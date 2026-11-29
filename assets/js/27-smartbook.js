@@ -1173,6 +1173,9 @@
     var route = q ? (q.from + ' → ' + q.to) : '—';
     $('sbSRoute').textContent = route;
     $('sbSDate').textContent = q ? (q.dateLabel + bsFull(q.date, ' · ') + (q.depTime ? ' · ' + q.depTime : '')) : '—';
+    /* 29 Nov 2026 (audit): coming back from Rupaidiha the point is where the passenger gets OFF -
+       the summary said "चढ्ने / Boarding" over it while the confirm sheet said "ओर्लने". */
+    (function () { var dt = $('sbSBoard') && $('sbSBoard').previousElementSibling; if (dt) { var k = q && q.pointType === 'drop' ? 'sDrop' : 'sBoard'; dt.setAttribute('data-sbi', k); dt.textContent = tr(k); } })();
     $('sbSBoard').textContent = q ? ((q.pointType === 'drop' ? q.point : q.boardingName + (q.boardingTime ? ' ' + q.boardingTime : '')) + (q.reportTime && q.pointType !== 'drop' ? ' (' + tr('report') + ' ' + q.reportTime + ')' : '')) : '—';
     $('sbSPax').textContent = tr('paxN', { n: S.pax.length }) + ' · ' + tr(S.type);
     $('sbSSeats').textContent = q && q.ok ? seatSummary(q) : '—';
