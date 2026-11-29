@@ -233,6 +233,25 @@ try {
     check('manager view has no "taken" mask', !str_contains($m['body'], 'pc-seat taken'));
     check('manager passenger list has both', str_contains($m['body'], 'Passenger list (2)'));
 
+    echo "\n== 1b. fx6: the public live chalani link is not handed to an agent ==\n";
+    $blockOff = Settings::getBool('chalani_link_agent_block_on', true) === false;
+    if ($blockOff) {
+        echo "  NOTE  chalani_link_agent_block_on = 0 in this database - the agent checks expect the link hidden\n";
+    }
+    if (!class_exists('OpsHub')) { require_once INCLUDE_PATH . '/opshub.php'; }
+    $pubOn = OpsHub::publicOn();
+    $linkUrl = '/admin/bus-control.php?date=' . rawurlencode($date) . '&tab=link';
+    $al = req('GET', $linkUrl, $jars['agent']);
+    check('agent: Bus Control has no "Share link" tab', $al['code'] === 200 && !str_contains($al['body'], 'Share link'), 'HTTP ' . $al['code']);
+    check('agent: ?tab=link falls back to Departures, no live chalani link anywhere', !str_contains($al['body'], 'chalani-live.php?k=')
+        && !str_contains($al['body'], 'Live chalani link · login बिना'));
+    $am = req('GET', '/admin/manifest.php?date=' . rawurlencode($date), $jars['agent']);
+    check('agent: the manifest / chalani page has no live chalani link either', !str_contains($am['body'], 'chalani-live.php?k='), 'HTTP ' . $am['code']);
+    $ml = req('GET', $linkUrl, $jars['manager']);
+    check('manager: the "Share link" tab is still there', $ml['code'] === 200 && str_contains($ml['body'], 'Share link'));
+    check('manager: the link card shows the link when the public link is on', !$pubOn || str_contains($ml['body'], 'chalani-live.php?k='),
+        $pubOn ? 'public link on' : 'public link off in this DB - card check skipped');
+
     echo "\n== 2. payslip.php: payroll's reports.view gate ==\n";
     $slip = '/admin/payslip.php?id=' . $state['pay'];
     $gateOff = Settings::getBool('payslip_reports_gate_on', true) === false;

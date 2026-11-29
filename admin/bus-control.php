@@ -51,6 +51,12 @@ unset($_SESSION['bc_flash']);
 /* 7 Nov 2026: one category per tab (departures · fleet · routes · extra seats · share link) */
 /* 16 Nov 2026 (P4-6a): + stops · offers · fares - read-only health counts and links, no new write path */
 $TABS = ['trips', 'fleet', 'routes', 'stops', 'offers', 'fares', 'extra', 'link'];
+/* 29 Nov 2026 (fx6): an agent login gets no "Share link" tab - the public chalani lists every
+   seller's passengers and paid/due (OpsHub::publicLinkForViewer, chalani_link_agent_block_on) */
+$linkTab = Auth::bookingScopeAdminId() === null || !Settings::getBool('chalani_link_agent_block_on', true);
+if (!$linkTab) {
+    $TABS = array_values(array_diff($TABS, ['link']));
+}
 $tab  = (string) ($_GET['tab'] ?? $_POST['tab'] ?? 'trips');
 if (!in_array($tab, $TABS, true)) {
     $tab = 'trips';
@@ -414,7 +420,7 @@ admin_header('Bus Control', 'bus-control');
 </form>
 <?php endif; ?>
 
-<?= pc_tabs([
+<?= pc_tabs(array_intersect_key([
     'trips'  => ['Departures', 'calendar', count($deps)],
     'fleet'  => ['Fleet', 'bus', count(array_filter($buses, static fn($b) => (int) $b['is_active'] === 1))],
     'routes' => ['Routes', 'route', count(array_filter($routes, static fn($r) => (int) $r['is_active'] === 1))],
@@ -423,7 +429,7 @@ admin_header('Bus Control', 'bus-control');
     'fares'  => ['Fares', 'cash', null],
     'extra'  => ['Extra seats', 'seat', $extraN],
     'link'   => ['Share link', 'link', null],
-], $tab, $keep) ?>
+], array_flip($TABS)), $tab, $keep) ?>
 
 <?php if ($tab === 'trips'): ?>
   <?php if ($deps === []): ?>
@@ -717,7 +723,7 @@ admin_header('Bus Control', 'bus-control');
   <section class="pc-card">
     <div class="pc-card-h"><h3>Live chalani link · login बिना</h3><?= OpsHub::publicOn() ? pc_badge('Link on', 'ok') : pc_badge('Link off', 'mute') ?></div>
     <div class="pc-card-b" style="display:grid;gap:12px">
-      <?php if (OpsHub::publicOn()): $pl = OpsHub::publicUrl(); ?>
+      <?php if (OpsHub::publicLinkForViewer()): $pl = OpsHub::publicUrl(); ?>
         <div class="pc-bar"><input class="pc-in" id="pubLink" style="flex:1 1 360px" readonly value="<?= $e($pl) ?>" onclick="this.select()">
           <button class="pc-btn" type="button" onclick="var i=document.getElementById('pubLink');i.select();try{navigator.clipboard.writeText(i.value)}catch(e){document.execCommand('copy')}this.lastChild.textContent='Copied'"><?= pc_icon('link') ?><span>Copy</span></button>
           <a class="pc-btn ok" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode(Settings::getString('company_name', APP_NAME) . ' — live chalani (seats, passengers, paid/due): ' . $pl) ?>"><?= pc_icon('share') ?>WhatsApp</a>

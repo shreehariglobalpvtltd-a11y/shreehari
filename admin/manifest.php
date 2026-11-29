@@ -1809,7 +1809,7 @@ $chPaxKey = (static function (array $rows): string {
   </details>
   <?php endif; ?>
 
-  <?php if (OpsHub::publicOn()): $mfPub = OpsHub::publicUrl($date); ?>
+  <?php if (OpsHub::publicLinkForViewer()): $mfPub = OpsHub::publicUrl($date); ?>
   <div class="mf-link no-print"><?= pc_icon('link') ?> <b>Live chalani link</b> <span class="muted">login बिना · agent लाई share</span>
     <input readonly value="<?= Security::e($mfPub) ?>" onclick="this.select()">
     <a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode('Live chalani ' . date('d M', strtotime($date)) . ': ' . $mfPub) ?>">WhatsApp</a>

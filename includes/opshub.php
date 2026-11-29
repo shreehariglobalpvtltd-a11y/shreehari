@@ -442,6 +442,27 @@ final class OpsHub
         return self::publicOn() && $real !== '' && $k !== '' && hash_equals($real, $k);
     }
 
+    /**
+     * 29 Nov 2026 (fx6, owner "Yes, block it"): may THIS login see / share the public live chalani
+     * link? The link lists every bus's passengers, sellers and paid/due, so an agent login (one whose
+     * bookings are scoped to their own sales) no longer gets it on Bus Control or the manifest - their
+     * own chalani stays. chalani_link_agent_block_on = 0 gives agents the link back.
+     */
+    public static function publicLinkForViewer(): bool
+    {
+        if (!self::publicOn()) {
+            return false;
+        }
+        try {
+            if (Auth::bookingScopeAdminId() !== null && Settings::getBool('chalani_link_agent_block_on', true)) {
+                return false;
+            }
+        } catch (Throwable $e) {
+            return false;   // unsure who is looking: do not hand the link out
+        }
+        return true;
+    }
+
     public static function publicUrl(?string $date = null): string
     {
         return self::staffBase() . '/chalani-live.php?k=' . rawurlencode(self::publicKey())
