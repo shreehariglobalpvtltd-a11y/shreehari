@@ -408,13 +408,66 @@ final class WebPush
         $keys     = is_array($sub['keys'] ?? null) ? $sub['keys'] : [];
         $p256dh   = trim((string) ($keys['p256dh'] ?? ''));
         $auth     = trim((string) ($keys['auth'] ?? ''));
-        if ($endpoint === '' || strlen($endpoint) > 1000 || !str_starts_with($endpoint, 'https://')) {
+        if ($endpoint === '' || strlen($endpoint) > 1000 || !str_starts_with($endpoint, 'https://') || !self::endpointAllowed($endpoint)) {
             return null;
         }
         if (strlen(self::b64uDecode($p256dh)) !== 65 || strlen(self::b64uDecode($auth)) !== 16) {
             return null;
         }
         return ['endpoint' => $endpoint, 'p256dh' => $p256dh, 'auth' => $auth];
+    }
+
+    /** The browser push services (fx5): exact hosts, then "any sub-domain of". */
+    private const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com'];
+    private const PUSH_HOST_SUFFIXES = ['.fcm.googleapis.com', '.push.services.mozilla.com', '.notify.windows.com', '.push.apple.com'];
+
+    /**
+     * 29 Nov 2026 (fx5 security review): is this endpoint a real browser push service? Every door
+     * that stores a subscription (api/push.php, admin/api/push.php, api/nav-share.php, the ring) goes
+     * through normaliseSubscription(), and send() asks again before it POSTs - so the server never
+     * POSTs to a URL somebody typed in (an internal box, loopback, any other site). https, port 443,
+     * no user:pass@, no IP literal, a host on the allow-list (Chrome/Edge FCM, Firefox, Safari/Apple,
+     * Windows WNS). push_host_check_on = 0 gives the old "any https URL" rule back.
+     */
+    public static function endpointAllowed(string $endpoint): bool
+    {
+        try {
+            if (!Settings::getBool('push_host_check_on', true)) {
+                return str_starts_with($endpoint, 'https://');
+            }
+        } catch (Throwable $e) {
+            // settings unreadable: keep the check on
+        }
+        return self::isPushServiceUrl($endpoint);
+    }
+
+    /** The plain rule, no switch (also used by AlertBus::pushEndpointOk for the ring doors). */
+    public static function isPushServiceUrl(string $endpoint): bool
+    {
+        if ($endpoint === '' || strlen($endpoint) > 1000 || preg_match('/[\x00-\x20\x7f\\\\]/', $endpoint) === 1) {
+            return false;
+        }
+        $u = parse_url($endpoint);
+        if (!is_array($u) || strtolower((string) ($u['scheme'] ?? '')) !== 'https' || isset($u['user']) || isset($u['pass'])) {
+            return false;
+        }
+        if (isset($u['port']) && (int) $u['port'] !== 443) {
+            return false;
+        }
+        $host = strtolower((string) ($u['host'] ?? ''));
+        if ($host === '' || filter_var($host, FILTER_VALIDATE_IP) !== false
+            || preg_match('/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/', $host) !== 1) {
+            return false;
+        }
+        if (in_array($host, self::PUSH_HOSTS, true)) {
+            return true;
+        }
+        foreach (self::PUSH_HOST_SUFFIXES as $sfx) {
+            if (strlen($host) > strlen($sfx) && str_ends_with($host, $sfx)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -615,6 +668,10 @@ final class WebPush
             }
             if (!function_exists('curl_init')) {
                 $res['error'] = 'no curl';
+                return $res;
+            }
+            if (!self::endpointAllowed($endpoint)) {   // fx5: a row stored before the check never makes the server POST elsewhere
+                $res['error'] = 'endpoint is not a browser push service';
                 return $res;
             }
             // 9 Oct 2026 (BRAND): the emblem-only icon (transparent, no baked name);

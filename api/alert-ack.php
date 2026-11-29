@@ -16,6 +16,14 @@
  *       in. "all" is part of the signature and works only while that alert is
  *       still ringing. `ids` is ignored at this door: a token answers only the
  *       one alert it was signed for.
+ *       fx5 (29 Nov, switch alert_ack_token_strict, default ON): the token
+ *       carries its own time and dies after AlertBus::ACK_TOKEN_TTL (24 h); an
+ *       old fx1 token works only while its alert still rings; and the person
+ *       must still have a ringing phone (AlertBus::tokenHolderLive) - optional
+ *       `ep` = the worker's push endpoint, which must then be that very phone.
+ *       The ring sender binds each token to the handset it was pushed to
+ *       ("<time>.<handset>.<sig>"); that handset must still ring for the person,
+ *       so a shared phone handed over to someone else loses the old owner's Seen.
  *
  *  The office's first Seen wins and stops the ring for everybody; later ones
  *  are a quiet success. An agent's Seen (and a counter's on anything but a new
@@ -58,6 +66,16 @@ try {
         $row = AlertBus::adminById($aid);
         if ($row === null) {
             Response::forbidden('यो खाता सक्रिय छैन · This account is not active.');
+        }
+        /* fx5 (alert_ack_token_strict, default ON): the token must also still have a ringing phone
+           behind it - a handset the office removed, handed over to another person, or one from before
+           a password change can no longer press Seen in that person's name. `ep` (the worker's own
+           push endpoint) is optional; when it is sent, that very handset must ring for this person. */
+        $ep = mb_substr(trim((string) Response::field('ep', '')), 0, 1000);
+        /* A token the ring sender made for one handset names it: that very handset must still ring for this
+           person (a shared phone handed over to someone else loses the old owner's Seen, with no sw.js change). */
+        if (AlertBus::ackStrictOn() && !AlertBus::tokenHolderLive($aid, $ep, AlertBus::ackTokenHandset($token))) {
+            Response::forbidden('यो फोनमा अब तपाईंको घण्टी छैन · This phone no longer rings for this account.');
         }
         $who = ['id' => (int) $row['id'], 'role' => (string) $row['role']];
         $via = 'push';

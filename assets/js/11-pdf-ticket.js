@@ -80,22 +80,105 @@ function fbMoney(b, amount) {
   var npr = tot > 0 && Math.abs(a - tot) < 0.005 ? fxT : a * rate;
   return 'NPR ' + Math.round(npr).toLocaleString('en-IN');
 }
+/* fx5 (29 Nov 2026): every band also carries its Nepali words, the server's
+   (Ticket::payWords) - `canvas` in Devanagari for the JPG, `pdf` romanised
+   for jsPDF (no Devanagari shaping, pdfSafe() would strip it). `text` stays
+   the English line it always was. A pay-at-boarding seat reads like the
+   server ticket: बसमा तिर्ने · PAY ON BOARDING · <due> · नगद वा अनलाइन · CASH OR ONLINE. */
 function fbPayBand(b) {
   var pay = (b && b.payment) || {};
   var known = typeof b.paidAmount === 'number';
   var due = known ? Math.max(0, Number(b.total || 0) - b.paidAmount) : null;
   var isCod = !!(b.codFlag || pay.method === 'cod');
+  var S = '  ·  ';
   if (b.status === 'confirmed' && (due === 0 || (due === null && !isCod))) {
     var methodTxt = pay.method === 'esewa' ? 'eSewa' : (pay.method === 'cod' ? 'CASH' : 'UPI');
-    return { kind: 'paid', text: 'PAID  ·  ' + fbMoney(b, b.total) + '  ·  ' + methodTxt };
+    var paidTxt = 'PAID' + S + fbMoney(b, b.total) + S + methodTxt;
+    return { kind: 'paid', text: paidTxt,
+      canvas: 'भुक्तानी भयो · ' + paidTxt, pdf: 'BHUKTANI BHAYO · ' + paidTxt };
   }
   if (isCod && (b.status === 'pending' || b.status === 'confirmed')) {
-    return { kind: 'cash', text: 'CASH ON BOARDING  ·  Pay ' + fbMoney(b, due === null ? b.total : due) + ' to the crew' };
+    var codAmt = fbMoney(b, due === null ? b.total : due);
+    return { kind: 'cash', text: 'CASH ON BOARDING' + S + 'Pay ' + codAmt + ' to the crew',
+      canvas: 'बसमा तिर्ने · PAY ON BOARDING' + S + codAmt + S + 'नगद वा अनलाइन · CASH OR ONLINE',
+      pdf: 'BASMA TIRNE · PAY ON BOARDING' + S + codAmt + S + 'NAGAD WA ONLINE · CASH OR ONLINE' };
   }
   if (b.status === 'confirmed' && due > 0) {
-    return { kind: 'due', text: 'CONFIRMED  ·  BALANCE DUE ' + fbMoney(b, due) };
+    var dueTxt = 'CONFIRMED' + S + 'BALANCE DUE ' + fbMoney(b, due);
+    return { kind: 'due', text: dueTxt,
+      canvas: 'तिर्न बाँकी · ' + dueTxt, pdf: 'TIRNA BAANKI · ' + dueTxt };
   }
-  return { kind: 'pending', text: 'PAYMENT PENDING  ·  Not valid until approved' };
+  return { kind: 'pending', text: 'PAYMENT PENDING' + S + 'Not valid until approved',
+    canvas: 'भुक्तानी बाँकी · PAYMENT PENDING' + S + 'Not valid until approved',
+    pdf: 'BHUKTANI BAANKI · PAYMENT PENDING' + S + 'Not valid for travel until approved' };
+}
+/* fx5 (29 Nov 2026): the BS date of the travel day, as the server ticket prints
+   it (Ticket::bsDate), from the app's own table (nepaliBS / bsDevanagari in
+   02-config.js - no second copy of the calendar). roman=false -> "कार्तिक १८, २०८३"
+   for the canvas; roman=true -> "BS 2083 Kartik 18" for jsPDF. '' outside the
+   table or for a date that is not a plain YYYY-MM-DD: never a guessed date. */
+var FB_BS_ROMAN = ['Baishakh', 'Jeth', 'Asar', 'Saun', 'Bhadau', 'Asoj', 'Kartik', 'Mangsir', 'Push', 'Magh', 'Fagun', 'Chait'];
+function fbBsDate(iso, roman) {
+  var s = String(iso || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || typeof nepaliBS !== 'function') return '';
+  var bs = null;
+  try { bs = nepaliBS(s); } catch (e) { bs = null; }
+  if (!bs || !bs.m) return '';
+  if (roman) return 'BS ' + bs.y + ' ' + FB_BS_ROMAN[bs.m - 1] + ' ' + bs.d;
+  var dv = typeof bsDevanagari === 'function' ? bsDevanagari : String;
+  return bs.monthName + ' ' + dv(bs.d) + ', ' + dv(bs.y);
+}
+/* fx5 (29 Nov 2026): ONE flag by direction, the server's rule
+   (TicketClean::flagByDirection): a trip that leaves a Nepal town for a town
+   outside Nepal flies NP, everything else IN. Towns are matched like
+   Boarding::isNepalTown - the town key (first part of the label, letters and
+   digits only, lower case) against the fixed Nepal keys and the Nepal main
+   points. */
+var FB_NEPAL_KEYS = ['rupaidiha', 'jamunaha', 'nepalgunj', 'nepalganj', 'kohalpur',
+  'kathmandu', 'lumbini', 'butwal', 'bhairahawa', 'dhangadhi'];
+function fbTownKey(label) {
+  var s = String(label || '').replace(/\[[^\]]*\]/g, ' ').replace(/@.*$/, ' ');
+  var town = s.split(/[—–\-·|,(]/)[0];
+  return town.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase().trim();
+}
+function fbIsNepalTown(city) {
+  var k = fbTownKey(city);
+  if (!k) return false;
+  if (FB_NEPAL_KEYS.indexOf(k) >= 0) return true;
+  var lists = [];
+  try { if (typeof CONFIG !== 'undefined' && CONFIG.mainPoints && Array.isArray(CONFIG.mainPoints.nepal)) lists.push(CONFIG.mainPoints.nepal); } catch (e) {}
+  try {
+    var mp = window.SHG_BOOT && SHG_BOOT.settings && SHG_BOOT.settings.main_points;
+    if (mp && Array.isArray(mp.nepal)) lists.push(mp.nepal);
+  } catch (e) {}
+  for (var li = 0; li < lists.length; li++) {
+    for (var ni = 0; ni < lists[li].length; ni++) {
+      if (typeof lists[li][ni] === 'string' && fbTownKey(lists[li][ni]) === k) return true;
+    }
+  }
+  return false;
+}
+/* 'NP' | 'IN' for the booking's route ends (the booking's own from/to when
+   the JSON carries them, else its route's) - not the chosen pickup. */
+function fbFlagCc(b, r) {
+  var from = (b && (b.fromCity || b.from_city)) || (r && r.from) || '';
+  var to   = (b && (b.toCity || b.to_city)) || (r && r.to) || '';
+  return fbIsNepalTown(from) && !fbIsNepalTown(to) ? 'NP' : 'IN';
+}
+/* One flag follows the server's own switch: ticket_clean_v2_on (default ON,
+   rides SHG_BOOT.settings) draws ONE flag there, OFF keeps both - so the
+   fallback never disagrees with the ticket the server would have sent. */
+function fbOneFlag() {
+  var st = window.SHG_BOOT && SHG_BOOT.settings;
+  return !(st && st.ticket_clean_v2_on === false);
+}
+/* The flag images to draw beside the PNR, left to right: [in, np] from
+   _flagImgs() -> the direction's one flag, or both (old layout) with the side
+   the bus leaves from first. */
+function fbFlagOrder(fl, b, r) {
+  if (fbOneFlag()) return [fbFlagCc(b, r) === 'NP' ? fl[1] : fl[0]];
+  var toIndia = /rupaidiha|nepal/i.test(String((r && r.from) || ''));
+  return toIndia ? [fl[1], fl[0]] : [fl[0], fl[1]];
 }
 /* "+977 98…" from the booking's own country; the bare number when unknown
    (D6-14) — never an assumed +91. */
@@ -183,10 +266,10 @@ async function buildTicketCanvas(b) {
   g.fillText('यात्रा टिकट · BOARDING PASS', W - pad, 66);
   g.fillStyle = '#fff'; g.font = 'bold 38px monospace';
   g.fillText(String(b.id), W - pad, 116);
-  /* both flags beside the PNR — the side the bus leaves from first */
+  /* the direction's one flag beside the PNR (fx5, fbFlagOrder - both flags
+     only while ticket_clean_v2_on is off, like the server) */
   var fl = await _flagImgs();
-  var toIndia = /rupaidiha|nepal/i.test(String(r.from || ''));
-  var fOrder = toIndia ? [fl[1], fl[0]] : [fl[0], fl[1]];
+  var fOrder = fbFlagOrder(fl, b, r);
   var fx = W - pad - g.measureText(String(b.id)).width - 18;
   for (var fi = fOrder.length - 1; fi >= 0; fi--) {
     var fimg = fOrder[fi]; if (!fimg) continue;
@@ -200,10 +283,13 @@ async function buildTicketCanvas(b) {
 
   /* Payment band (D6-02: paid only when the money is in, see fbPayBand) */
   var pb = fbPayBand(b);
-  var band = pb.text;
+  var band = pb.canvas || pb.text;   // Nepali + English (fx5)
   var bandBg = pb.kind === 'paid' ? '#0E7A42' : (pb.kind === 'pending' ? '#B02A2A' : '#C46A00');
   g.fillStyle = bandBg; g.fillRect(0, 206, W, 40);
-  g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center';
+  g.fillStyle = '#fff'; g.textAlign = 'center';
+  var bandPx = 20;
+  g.font = 'bold ' + bandPx + 'px sans-serif';
+  while (bandPx > 13 && g.measureText(band).width > W - pad * 2) { bandPx -= 1; g.font = 'bold ' + bandPx + 'px sans-serif'; }
   g.fillText(band, W / 2, 232); g.textAlign = 'left';
 
   /* Route — BOARDING CITY → DROP CITY (selected pickup drives the ticket) */
@@ -258,7 +344,7 @@ async function buildTicketCanvas(b) {
   /* 4 tiles */
   y += 100;
   var tiles = [
-    ['मिति · DATE',       fmtDate(b.date)],
+    ['मिति · DATE',       fmtDate(b.date), fbBsDate(b.date, false)],
     ['चढ्ने · BOARDING', (depHHMM || '—') + ' IST'],
     [(b.seats && b.seats.length > 1 ? 'सिट' : 'सिट नं.'), seatLabelJoin(b.seats, r.type, b.bookingType) || '—'],
     ['भाडा · FARE',      fbMoney(b, b.total)]
@@ -272,6 +358,10 @@ async function buildTicketCanvas(b) {
     g.fillText(t[0], tx + 20, y + 32);
     g.fillStyle = NAVY; g.font = 'bold 28px sans-serif';
     g.fillText(String(t[1]), tx + 20, y + 72);
+    if (t[2]) {   // fx5: the BS date under the AD date
+      g.fillStyle = MUTE; g.font = '17px sans-serif';
+      g.fillText(String(t[2]), tx + 20, y + 98);
+    }
   });
 
   /* Boarding + Drop */
@@ -620,11 +710,11 @@ async function downloadTicketPDF(b) {
   doc.setFont('courier', 'bold'); doc.setFontSize(16);
   doc.setTextColor(255, 255, 255);
   doc.text(String(b.id || ''), W - 24, 58, { align: 'right' });
-  /* both flags beside the PNR (9 Oct 2026) — the side the bus leaves from first */
+  /* the direction's one flag beside the PNR (fx5, fbFlagOrder - both flags,
+     the side the bus leaves from first, only while ticket_clean_v2_on is off) */
   try {
     var pdfFl = await _flagImgs();
-    var pToIndia = /rupaidiha|nepal/i.test(String(r.from || ''));
-    var pOrder = pToIndia ? [pdfFl[1], pdfFl[0]] : [pdfFl[0], pdfFl[1]];
+    var pOrder = fbFlagOrder(pdfFl, b, r);
     var pfx = W - 24 - doc.getTextWidth(String(b.id || '')) - 8;
     for (var pi = pOrder.length - 1; pi >= 0; pi--) {
       var pim = pOrder[pi]; if (!pim) continue;
@@ -639,11 +729,15 @@ async function downloadTicketPDF(b) {
   /* Payment status band (green paid / orange cash or balance due / red
      pending) — the same rule as the image (fbPayBand, D6-02). */
   var pb = fbPayBand(b);
-  var band = pb.kind === 'pending' ? 'PAYMENT PENDING  ·  Not valid for travel until approved' : pb.text;
+  /* fx5: romanised Nepali + English (pb.pdf), e.g. BASMA TIRNE · PAY ON BOARDING */
+  var band = pb.pdf || (pb.kind === 'pending' ? 'PAYMENT PENDING  ·  Not valid for travel until approved' : pb.text);
   var bandBg = pb.kind === 'paid' ? [14, 122, 66] : (pb.kind === 'pending' ? [176, 42, 42] : [196, 106, 0]);
   doc.setFillColor(bandBg[0], bandBg[1], bandBg[2]);
   doc.rect(0, 99, W, 18, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold');
+  var bandPt = 9;
+  doc.setFontSize(bandPt);
+  while (bandPt > 6.5 && doc.getTextWidth(pdfSafe(band)) > W - 48) { bandPt -= 0.5; doc.setFontSize(bandPt); }
   doc.text(band, W / 2, 111, { align: 'center' });
 
   /* ROUTE — big airline-style: BOARDING CITY (selected) → DROP CITY.
@@ -704,7 +798,7 @@ async function downloadTicketPDF(b) {
   /* 4-tile info strip: MITI / CHADNE / SEAT / BHADA */
   y += 50;
   var tiles = [
-    [hasDev ? 'मिति · DATE' : 'MITI · DATE',               fmtDate(b.date)],
+    [hasDev ? 'मिति · DATE' : 'MITI · DATE',               fmtDate(b.date), fbBsDate(b.date, !hasDev)],
     [hasDev ? 'चढ्ने · BOARDING' : 'CHADNE · BOARDING',     (depHHMM || '—') + ' IST'],
     [hasDev ? (b.seats && b.seats.length > 1 ? 'सिट' : 'सिट नं.') : (b.seats && b.seats.length > 1 ? 'SEATS' : 'SEAT'), seatLabelJoin(b.seats, r.type, b.bookingType) || '—'],
     [hasDev ? 'भाडा · FARE' : 'BHADA · FARE',              fbMoney(b, b.total)]
@@ -724,6 +818,11 @@ async function downloadTicketPDF(b) {
     var size = 12;
     while (size > 7.5 && doc.getTextWidth(String(t[1])) > tileW - 20) { size -= 0.5; doc.setFontSize(size); }
     doc.text(String(t[1]), tx + 10, y + 32);
+    if (t[2]) {   // fx5: the BS date under the AD date (romanised here)
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8);
+      doc.setTextColor(MUTE[0], MUTE[1], MUTE[2]);
+      doc.text(String(t[2]), tx + 10, y + 42);
+    }
   });
 
   /* BOARDING / DROP full details (with time) — the passenger's exact pickup */
@@ -782,7 +881,7 @@ async function downloadTicketPDF(b) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
     doc.setTextColor(INK[0], INK[1], INK[2]);
     var retLine = _boardName(b.ret, rr).toUpperCase() + ' → ' + _dropName(b.ret, rr).toUpperCase()
-      + '  ·  ' + fmtDate(b.ret.date) + '  ·  Seats ' + seatLabelJoin(b.ret.seats, rr.type, b.ret.bookingType);
+      + '  ·  ' + fmtDate(b.ret.date) + (fbBsDate(b.ret.date, true) ? ' (' + fbBsDate(b.ret.date, true) + ')' : '') + '  ·  Seats ' + seatLabelJoin(b.ret.seats, rr.type, b.ret.bookingType);
     doc.text(retLine, 90, y);
   }
 

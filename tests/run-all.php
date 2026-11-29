@@ -301,6 +301,12 @@ const CORE_SUITES = [
     'fx1-chalani-test.php'            => 'chalani PNG / PDF / thermal: money strip = sum of rows, BS + AD, masked public link',
     'fx1-agent-test.php'              => 'agent wallet home: own sales / commission / due only, credit banner, sub-agent approval',
     'fx1-counter-test.php'            => 'counter desk: fast entry, NPR first on a Nepal desk, gender never copied, clerk links',
+    // 29 Nov 2026 (fx5): security review fixes + ticket truth pass
+    'fx5-roles-test.php'              => 'Bus Control: an agent sees only own passengers + money; payslip needs reports.view',
+    'fx5-auth-test.php'               => 'login lock per account (not per typed text), driver PIN lock, change-password limits + 2FA-off needs password',
+    'fx5-ticket-test.php'             => 'ticket: BALANCE DUE state + PDF due box, reporting time, seat wrap, extras in sale currency, BS date on web',
+    'fx5-clientpdf-test.php'          => 'browser fallback ticket = server ticket: one flag by direction, BS date, Nepali + English COD band',
+    'fx5-push-host-test.php'          => 'push only to real browser push services (no SSRF through any subscribe door)',
 ];
 
 /**

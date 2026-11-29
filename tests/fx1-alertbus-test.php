@@ -430,9 +430,34 @@ try {
     AlertBus::ack($cr1, $who(1, 'superadmin'));
 
     $tok = AlertBus::ackToken((int) $c2['id'], $SUP);
-    check('token: 32 chars, right alert + person only', strlen($tok) === 32 && AlertBus::checkAckToken((int) $c2['id'], $SUP, $tok)
+    check('token: "<time>.<32 hex>", right alert + person only', preg_match('/^[0-9a-z]{1,10}\.[0-9a-f]{32}$/', $tok) === 1 && AlertBus::checkAckToken((int) $c2['id'], $SUP, $tok)
         && !AlertBus::checkAckToken((int) $c2['id'], $MGR, $tok) && !AlertBus::checkAckToken((int) $a2['id'], $SUP, $tok)
         && !AlertBus::checkAckToken((int) $c2['id'], $SUP, str_repeat('0', 32)) && !AlertBus::checkAckToken((int) $c2['id'], $SUP, ''));
+    /* fx5: the token expires (24 h) and an old fx1 token works only while its alert still rings */
+    $set('alert_ack_token_strict', true, 'bool');
+    $cid  = (int) $c2['id'];
+    $tOld = AlertBus::ackToken($cid, $SUP, false, time() - AlertBus::ACK_TOKEN_TTL - 60);
+    $tNew = AlertBus::ackToken($cid, $SUP, false, time() - AlertBus::ACK_TOKEN_TTL + 600);
+    [$tsPart, $sigPart] = explode('.', $tOld);
+    $forged = base_convert((string) time(), 10, 36) . '.' . $sigPart;            // an old signature with a fresh time
+    check('fx5 token: older than 24 h is refused; 23 h 50 min is fine; one from the future (beyond 5 min skew) is refused',
+        !AlertBus::checkAckToken($cid, $SUP, $tOld) && AlertBus::checkAckToken($cid, $SUP, $tNew)
+        && !AlertBus::checkAckToken($cid, $SUP, AlertBus::ackToken($cid, $SUP, false, time() + 3600)) && AlertBus::checkAckToken($cid, $SUP, AlertBus::ackToken($cid, $SUP, false, time() + 60)));
+    check('fx5 token: the time is inside the signature - a refreshed time on an old signature is refused', $tsPart !== '' && !AlertBus::checkAckToken($cid, $SUP, $forged)
+        && !AlertBus::checkAckToken($cid, $SUP, $tsPart . '.' . str_repeat('0', 32)) && !AlertBus::checkAckToken($cid, $SUP, str_repeat('z', 60)));
+    $legOpenRow = $raise('new_booking', ['title' => '🎫 legacy ' . $tag, 'body' => 'b'], $tag . ':leg1');
+    $legDoneRow = $raise('new_booking', ['title' => '🎫 legacy done ' . $tag, 'body' => 'b'], $tag . ':leg2');
+    AlertBus::ack($legDoneRow, $who($MGR, 'manager'));                             // the office answered it: that ring is over
+    $legOpen = substr(Security::sign('alertack|' . $legOpenRow . '|' . $SUP), 0, 32);
+    $legDone = substr(Security::sign('alertack|' . $legDoneRow . '|' . $SUP), 0, 32);
+    check('fx5 token: an fx1 token (no time) still works while its alert rings, not once the ring is over', $legOpenRow > 0 && AlertBus::isOpen($legOpenRow)
+        && AlertBus::checkAckToken($legOpenRow, $SUP, $legOpen) && !AlertBus::checkAckToken($legOpenRow, $SUP, $legOpen, true)
+        && !AlertBus::isOpen($legDoneRow) && !AlertBus::checkAckToken($legDoneRow, $SUP, $legDone));
+    $set('alert_ack_token_strict', false, 'bool');
+    check('fx5 switch alert_ack_token_strict = 0: the fx1 rule again (any age, an fx1 token for an ended ring)', AlertBus::checkAckToken($cid, $SUP, $tOld)
+        && AlertBus::checkAckToken($legDoneRow, $SUP, $legDone) && !AlertBus::checkAckToken($cid, $SUP, $forged) && !AlertBus::checkAckToken($legDoneRow, $MGR, $legDone));
+    $set('alert_ack_token_strict', true, 'bool');
+    AlertBus::ack($legOpenRow, $who(1, 'superadmin'));
     $sup = AlertBus::adminById($SUP);
     $k3 = AlertBus::ack((int) $c2['id'], ['id' => (int) $sup['id'], 'role' => (string) $sup['role']], 'push');
     check('Seen from the phone: the SOS is acked and its bell row is marked read', $k3['first'] === true && $alert('bell:' . $n2)['ack_via'] === 'push'
@@ -601,6 +626,8 @@ try {
     check('the tap switches it on - for that person, that handset', AlertBus::pushOptIn($epM, $MGR, true) === true && AlertBus::phoneRings($epM, $MGR) && !AlertBus::phoneRings($epM, $SUP)
         && count(AlertBus::ringSubs($MGR)) === 1 && AlertBus::ringSubs($MGR)[0]['endpoint'] === $epM && !array_key_exists('ring_hash', AlertBus::ringSubs($MGR)[0])
         && !array_key_exists('ring_pw', AlertBus::ringSubs($MGR)[0]) && AlertBus::ringSubs($SUP) === []);
+    check('fx5 Seen-token holder: the manager has a live ring phone (this very handset), support has none', AlertBus::tokenHolderLive($MGR) && AlertBus::tokenHolderLive($MGR, $epM)
+        && !AlertBus::tokenHolderLive($MGR, $epS) && !AlertBus::tokenHolderLive($SUP) && !AlertBus::tokenHolderLive(0));
     $calls = [];
     AlertBus::deliver(400, $tp + 2, $e4);
     check('…now the manager is rung, support (chat only) still is not', array_values(array_unique(array_column($ours($e4), 'adminId'))) === [$MGR], json_encode(array_column($ours($e4), 'adminId')));
@@ -613,12 +640,26 @@ try {
         check('real sender targets only ringing handsets (skipped: web push has no keys on this machine)', true);
     } else {
         $epM2 = $mkSub('m2', $MGR);            // a second phone of the manager: Office chat only
-        $e6   = $raise('new_booking', ['title' => '🎫 opt-in 3 ' . $tag, 'body' => 'b'], $tag . ':e6', $tp);
+        $tried = static fn(string $ep): bool => Database::scalar('SELECT last_sent_at FROM push_subscriptions WHERE endpoint_hash = :h', ['h' => sha1($ep)], null) !== null;
         $stub = AlertBus::$pusher;
+        /* fx5: with alert_push_host_check on (the default) a stored handset that is not a browser push service is never POSTed to */
+        $set('alert_push_host_check', true, 'bool');
+        $e7   = $raise('new_booking', ['title' => '🎫 host check ' . $tag, 'body' => 'b'], $tag . ':e7', $tp);
+        AlertBus::$pusher = null;
+        AlertBus::$recipients = [['id' => $MGR, 'role' => 'manager', 'full_name' => 'm']];
+        try { $r7 = AlertBus::deliver(10, $tp + 1, $e7); } finally { AlertBus::$pusher = $stub; AlertBus::$recipients = null; }
+        check('fx5 the real sender skips a stored handset whose host is not a push service (push.invalid): not even tried', !$tried($epM) && !$tried($epM2)
+            && (string) Database::scalar("SELECT detail FROM alert_deliveries WHERE alert_id = :a AND admin_id = :m AND channel = 'push'", ['a' => $e7, 'm' => $MGR], '') === 'sent 0, failed 0, skipped 1',
+            json_encode($r7));
+        AlertBus::ack($e7, $who($MGR, 'manager'));
+        $set('alert_push_host_check', false, 'bool');            // the fx1 check below sends to the marker handset on purpose
+        $set('push_host_check_on', false, 'bool');               // (and WebPush::send()'s own host check, fx5)
+        $e6   = $raise('new_booking', ['title' => '🎫 opt-in 3 ' . $tag, 'body' => 'b'], $tag . ':e6', $tp);
         AlertBus::$pusher = null;
         AlertBus::$recipients = [['id' => $MGR, 'role' => 'manager', 'full_name' => 'm']];
         try { $r6 = AlertBus::deliver(10, $tp + 1, $e6); } finally { AlertBus::$pusher = $stub; AlertBus::$recipients = null; }
-        $tried = static fn(string $ep): bool => Database::scalar('SELECT last_sent_at FROM push_subscriptions WHERE endpoint_hash = :h', ['h' => sha1($ep)], null) !== null;
+        $set('alert_push_host_check', true, 'bool');
+        $set('push_host_check_on', true, 'bool');
         check('the real sender tries ONLY the handset that tapped the button - never that person\'s chat-only handset', $r6['push'] === 0 && $r6['failed'] === 1
             && $tried($epM) && !$tried($epM2) && (string) Database::scalar("SELECT detail FROM alert_deliveries WHERE alert_id = :a AND admin_id = :m AND channel = 'push'", ['a' => $e6, 'm' => $MGR], '') === 'sent 0, failed 1, skipped 0',
             json_encode($r6));
@@ -629,6 +670,32 @@ try {
     check('…and it rings nobody until the subscription itself is bound to that person too', AlertBus::ringSubs($SUP) === [] && AlertBus::ringSubs($MGR) === []);
     Database::run('UPDATE push_subscriptions SET admin_id = :a WHERE endpoint_hash = :h', ['a' => $SUP, 'h' => sha1($epM)]);
     check('…then it rings for the new person only', count(AlertBus::ringSubs($SUP)) === 1 && AlertBus::ringSubs($MGR) === []);
+    check('fx5 after the hand-over the old owner\'s Seen tokens have no phone behind them; the new person\'s work from that handset only', !AlertBus::tokenHolderLive($MGR)
+        && !AlertBus::tokenHolderLive($MGR, $epM) && AlertBus::tokenHolderLive($SUP, $epM) && !AlertBus::tokenHolderLive($SUP, $epS));
+    /* fx5 review: the manager ALSO rings on an own phone. A token the sender made for the shared phone (now
+       handed over) must not work, even with no `ep` from the worker; a token made for the own phone still does. */
+    $epMown = $mkSub('mown', $MGR);
+    AlertBus::pushOptIn($epMown, $MGR, true);
+    $tShared = AlertBus::ackToken($e4, $MGR, false, null, $epM);
+    $tOwn    = AlertBus::ackToken($e4, $MGR, false, null, $epMown);
+    $hsOwn   = AlertBus::handsetTag($epMown);
+    check('fx5 handset token: "<time>.<handset>.<sig>", signed, the handset part cannot be swapped', preg_match('/^[0-9a-z]+\.[0-9a-f]{12}\.[0-9a-f]{32}$/', $tShared) === 1
+        && AlertBus::checkAckToken($e4, $MGR, $tShared) && AlertBus::checkAckToken($e4, $MGR, $tOwn) && AlertBus::ackTokenHandset($tShared) === AlertBus::handsetTag($epM)
+        && !AlertBus::checkAckToken($e4, $MGR, (string) preg_replace('/\.[0-9a-f]{12}\./', '.' . $hsOwn . '.', $tShared))
+        && !AlertBus::checkAckToken($e4, $SUP, $tShared) && AlertBus::ackTokenHandset(AlertBus::ackToken($e4, $MGR)) === '' && strlen($tShared) <= 64, $tShared);
+    check('fx5 hand-over with the old owner\'s own phone still ringing: the shared phone\'s token is dead, the own phone\'s token lives (no ep needed)',
+        AlertBus::tokenHolderLive($MGR) && !AlertBus::tokenHolderLive($MGR, '', AlertBus::ackTokenHandset($tShared)) && AlertBus::tokenHolderLive($MGR, '', AlertBus::ackTokenHandset($tOwn))
+        && !AlertBus::tokenHolderLive($MGR, $epMown, AlertBus::ackTokenHandset($tShared)) && AlertBus::tokenHolderLive($SUP, '', AlertBus::ackTokenHandset($tShared)) === true);
+    $plain = AlertBus::pushPayload($alert($tag . ':e4'), $MGR);
+    $bound = AlertBus::handsetPayload($plain, $epMown);
+    $set('alert_ack_token_strict', false, 'bool');
+    $offP  = AlertBus::handsetPayload($plain, $epMown);
+    $set('alert_ack_token_strict', true, 'bool');
+    check('fx5 handsetPayload(): the real sender re-signs the token for each handset (only the token changes); switch OFF leaves it as it was',
+        AlertBus::ackTokenHandset((string) $bound['ackToken']) === $hsOwn && AlertBus::checkAckToken($e4, $MGR, (string) $bound['ackToken'])
+        && array_diff_key($bound, ['ackToken' => 1]) === array_diff_key($plain, ['ackToken' => 1]) && $offP === $plain && AlertBus::handsetPayload($plain, '') === $plain
+        && str_contains((string) file_get_contents($ROOT . '/includes/alertbus.php'), 'WebPush::send($sub, self::handsetPayload($payload, '));
+    AlertBus::pushOptOut($epMown, $MGR);
     /* a password change / office reset releases that account's phones */
     Database::run('UPDATE admins SET password_hash = :p WHERE id = :i', ['p' => password_hash('changed-' . $tag, PASSWORD_BCRYPT), 'i' => $SUP]);
     $paused = array_values(array_filter(AlertBus::ringPhones(300), static fn(array $p): bool => $p['admin_id'] === $SUP));
@@ -636,6 +703,7 @@ try {
     $calls = [];
     AlertBus::deliver(400, $tp + 3, $e5);
     check('after a password change that account\'s phone stops ringing (listed as paused)', AlertBus::ringSubs($SUP) === [] && $ours($e5) === [] && count($paused) === 1 && $paused[0]['live'] === false);
+    check('fx5 …and its Seen tokens stop working with it (no live ring phone)', !AlertBus::tokenHolderLive($SUP) && !AlertBus::tokenHolderLive($SUP, $epM));
     check('…and picks the ring up again when its owner opens the panel on it (quiet sync)', AlertBus::pushOptIn($epM, $SUP, false) === true && count(AlertBus::ringSubs($SUP)) === 1);
     /* the push service rotated the endpoint: the ring follows it */
     $epNew = 'https://push.invalid/' . $tag . '/m-rotated';
@@ -655,6 +723,31 @@ try {
         && AlertBus::releasePhonesOf($SUP) === 1 && !AlertBus::phoneRings($epS) && AlertBus::releasePhonesOf($SUP) === 0);
     AlertBus::ack($e4, $who($MGR, 'manager'));
     AlertBus::ack($e5, $who($MGR, 'manager'));
+
+    /* ---------------- 7c. fx5: only real browser push services may ring ---------------- */
+    $okEp = ['https://fcm.googleapis.com/fcm/send/abc:APA91b', 'https://fcm.googleapis.com:443/wp/abc', 'https://updates.push.services.mozilla.com/wpush/v2/gAAA',
+             'https://web.push.apple.com/QGx1', 'https://api.push.apple.com/3/device/x', 'https://wns2-pn1p.notify.windows.com/w/?token=AwYAAA', 'https://jmt17.push.services.mozilla.com/x'];
+    $badEp = ['http://fcm.googleapis.com/fcm/send/x', 'https://10.0.0.5:8443/internal', 'https://127.0.0.1/x', 'https://[::1]/x', 'https://localhost/x',
+              'https://push.invalid/x', 'https://evilfcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://notify.windows.com.evil.example/x',
+              'https://fcm.googleapis.com:8443/x', 'https://user:pw@fcm.googleapis.com/x', 'https://fcm.googleapis.com:443@evil.example/x', 'https://evil.example\\@fcm.googleapis.com/x',
+              'https://evil.example/fcm.googleapis.com', 'https://xpush.apple.com/x', 'https://push.apple.com/x', 'https://notify.windows.com/x', 'ftp://fcm.googleapis.com/x',
+              'https://fcm.googleapis.com /x', "https://fcm.googleapis.com/\n", 'https://fcm.googleapis.com./x', '', 'https://' . str_repeat('a', 1000) . '.fcm.googleapis.com/x'];
+    $okBad  = array_values(array_filter($okEp, static fn(string $e): bool => !AlertBus::pushEndpointOk($e)));
+    $badOk  = array_values(array_filter($badEp, static fn(string $e): bool => AlertBus::pushEndpointOk($e)));
+    check('fx5 pushEndpointOk(): FCM / Mozilla / Apple / Windows push endpoints pass', $okBad === [], json_encode($okBad));
+    check('fx5 pushEndpointOk(): http, IP literals, loopback, look-alike hosts, other ports, user@, backslash, spaces, made-up hosts are refused', $badOk === [], json_encode($badOk));
+    $ackSrc  = (string) file_get_contents($ROOT . '/api/alert-ack.php');
+    $pushSrc = (string) file_get_contents($ROOT . '/api/alert-push.php');
+    check('fx5 the doors use them: alert-ack asks tokenHolderLive behind alert_ack_token_strict; alert-push refuses a non-push host behind alert_push_host_check',
+        str_contains($ackSrc, 'AlertBus::ackStrictOn() && !AlertBus::tokenHolderLive($aid, $ep, AlertBus::ackTokenHandset($token))') && str_contains($pushSrc, 'AlertBus::pushHostCheckOn() && !AlertBus::pushEndpointOk($sub[\'endpoint\'])')
+        && strpos($pushSrc, 'pushEndpointOk') < strpos($pushSrc, 'AlertBus::pushOptIn($sub'));
+    check('fx5 both switches default ON when the row is missing (a security fix)', (static function () use ($keep): bool {
+        $keep('alert_ack_token_strict');
+        $keep('alert_push_host_check');
+        Database::run("DELETE FROM settings WHERE skey IN ('alert_ack_token_strict', 'alert_push_host_check')");
+        Settings::flush();
+        return AlertBus::ackStrictOn() && AlertBus::pushHostCheckOn();
+    })());
 
     /* ---------------- 8. office WhatsApp ---------------- */
     check('WhatsApp: 0 messages so far (alert_wa_on ships off)', $waCalls === []);
@@ -1190,6 +1283,12 @@ JS);
                 && !$inFeed($http('hboss', '/api/alert-feed.php'), $tid), $a['body']);
             $t2   = $http('hboss', '/admin/notify-test.php', ['form' => ['channel' => 'alert', 'event' => 'driver_sos', 'via' => 'inapp'], 'headers' => ['X-CSRF-Token: ' . $csrf]]);
             $tid2 = (int) ($t2['json']['id'] ?? 0);
+            /* fx5: with alert_ack_token_strict on, a right token from a person with no ringing phone is refused */
+            $set('alert_ack_token_strict', true, 'bool');
+            $nophone = $http('', '/api/alert-ack.php', ['json' => ['id' => $tid2, 'admin' => $boss, 't' => AlertBus::ackToken($tid2, $boss)]]);
+            check('HTTP fx5 token ack: a valid token but no ringing phone behind it = 403, nothing acked', $nophone['code'] === 403
+                && Database::scalar('SELECT acked_at FROM alert_events WHERE id = :i', ['i' => $tid2], null) === null, 'HTTP ' . $nophone['code']);
+            $set('alert_ack_token_strict', false, 'bool');       // the fx1 checks below: the test people have no ringing phone
             $bad  = $http('', '/api/alert-ack.php', ['json' => ['id' => $tid2, 'admin' => $boss, 't' => str_repeat('a', 32)]]);
             $oth  = $http('', '/api/alert-ack.php', ['json' => ['id' => $tid2, 'admin' => $hsup, 't' => AlertBus::ackToken($tid2, $boss)]]);
             $up   = $http('', '/api/alert-ack.php', ['json' => ['id' => $tid2, 'admin' => $boss, 't' => AlertBus::ackToken($tid2, $boss), 'all' => 1]]);
@@ -1234,6 +1333,15 @@ JS);
                 $epR  = 'https://push.invalid/' . $tag . '/http';
                 $subs[] = $epR;
                 $subJ = ['endpoint' => $epR, 'keys' => ['p256dh' => WebPush::b64u(str_repeat("\x04", 65)), 'auth' => WebPush::b64u(str_repeat("\x01", 16))]];
+                /* fx5: with alert_push_host_check on, a host that is not a push service is refused (422) and nothing is stored */
+                $set('alert_push_host_check', true, 'bool');
+                $epX  = 'https://127.0.0.1:8443/' . $tag . '/ssrf';
+                $subs[] = $epX;
+                $hx   = $http('hboss', '/api/alert-push.php', ['json' => ['action' => 'subscribe', 'ask' => 1, 'subscription' => ['endpoint' => $epX] + $subJ], 'headers' => ['X-CSRF-Token: ' . $csrf]]);
+                check('HTTP fx5 subscribe: a non push-service endpoint is refused 422, nothing bound', $hx['code'] === 422
+                    && (int) Database::scalar('SELECT COUNT(*) FROM push_subscriptions WHERE endpoint_hash = :h', ['h' => sha1($epX)], 0) === 0 && !AlertBus::phoneRings($epX), $hx['body']);
+                $set('alert_push_host_check', false, 'bool');    // the fx1 checks below use a marker (push.invalid) handset
+                $set('push_host_check_on', false, 'bool');       // (normaliseSubscription()'s own host check, fx5; restored at the end)
                 $q  = $http('hboss', '/api/alert-push.php', ['json' => ['action' => 'subscribe', 'subscription' => $subJ], 'headers' => ['X-CSRF-Token: ' . $csrf]]);
                 $no = (int) Database::scalar('SELECT COUNT(*) FROM push_subscriptions WHERE endpoint_hash = :h', ['h' => sha1($epR)], 0);
                 $a1h = $http('hboss', '/api/alert-push.php', ['json' => ['action' => 'subscribe', 'ask' => 1, 'subscription' => $subJ], 'headers' => ['X-CSRF-Token: ' . $csrf]]);

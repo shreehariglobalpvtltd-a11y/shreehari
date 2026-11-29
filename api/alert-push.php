@@ -25,6 +25,11 @@
  *  Signed-in staff who can see the panel's bookings or payments; a view-only
  *  account is refused. CSRF on every POST. The customer door (api/push.php)
  *  is separate and never sets admin_id.
+ *
+ *  fx5 (29 Nov): subscribe takes only a real browser push endpoint
+ *  (AlertBus::pushEndpointOk - https, port 443, host fcm.googleapis.com /
+ *  *.push.services.mozilla.com / *.push.apple.com / *.notify.windows.com);
+ *  switch alert_push_host_check, default ON.
  * =====================================================================
  */
 
@@ -75,6 +80,11 @@ try {
         $sub = WebPush::normaliseSubscription(Response::field('subscription'));
         if ($sub === null) {
             Response::invalid(['subscription' => 'ब्राउजरले मान्य push subscription पठाएन · The browser did not send a valid push subscription.']);
+        }
+        /* fx5 (alert_push_host_check, default ON): only a real browser push service (FCM, Mozilla,
+           Apple, Windows) - otherwise every ring would make this server POST to a URL the caller chose. */
+        if (AlertBus::pushHostCheckOn() && !AlertBus::pushEndpointOk($sub['endpoint'])) {
+            Response::invalid(['subscription' => 'यो ब्राउजरको push सेवा चिनिएन · This is not a known browser push service.']);
         }
         /* Only a tap on "Ring on this phone" (ask) switches a handset on. The panel's quiet sync
            (no ask) moves a handset that already rings to whoever is signed in now, and leaves

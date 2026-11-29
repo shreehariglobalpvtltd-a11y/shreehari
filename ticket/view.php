@@ -62,6 +62,16 @@ if ($b !== null) {
         return $parts[0] . ' ' . mb_substr((string) end($parts), 0, 1) . '.';
     };
     $time = substr((string) (($leg['boarding_time'] ?? '') !== '' ? $leg['boarding_time'] : ($leg['dep_time'] ?? '')), 0, 5);
+    /* 29 Nov 2026 (fx5): BS beside AD and the IST time (NPT too on a Nepal company's ticket),
+       the same helpers the PNG / PDF print with (Ticket::bsDateLabel / zonedTime).
+       Switch ticket_web_bs_date_on (default ON); off = the bare AD date + HH:MM, as before. */
+    $dateTxt = (string) ($leg['travel_date'] ?? '') !== '' ? formatDate((string) $leg['travel_date'], 'D, j M Y') : '';
+    if ($dateTxt !== '' && Settings::getBool('ticket_web_bs_date_on', true)) {
+        $bsTxt = Ticket::bsDateLabel((string) $leg['travel_date']);
+        $dateTxt .= $bsTxt !== '' ? ' · ' . $bsTxt : '';
+        $zoned = $time !== '' ? Ticket::zonedTime($time, Ticket::companyOf($b)) : '';
+        $time  = $zoned !== '' ? $zoned : $time;
+    }
 
     /* The agent looking after this ticket (agent routing), if one accepted it -
        on the number Meta has seen them write from (India / Nepal share
@@ -82,7 +92,7 @@ if ($b !== null) {
         'pnr'      => $pnr,
         'status'   => (string) $b['status'],
         'route'    => trim((string) ($leg['from_city'] ?? '') . ' → ' . (string) ($leg['to_city'] ?? ''), ' →'),
-        'date'     => (string) ($leg['travel_date'] ?? '') !== '' ? formatDate((string) $leg['travel_date'], 'D, j M Y') : '',
+        'date'     => $dateTxt,
         'time'     => $time,
         // The stored stop carries its map point ("Surat - Departure @ 13:00 [21.17,72.83]"): words only here.
         'boarding' => trim((string) preg_replace('/\s*\[[-\d.,\s]+\]\s*$/', '', (string) ($leg['boarding_stop'] ?? ''))),

@@ -296,9 +296,13 @@ try {
     check('office "Revenue": today + this month', $rv !== null && str_contains($rv['text'], 'आज · Today:') && str_contains($rv['text'], 'This month'));
     check('a customer number writing "report" gets nothing from here', WaBot::blueprintWords('+91' . PHONES[3], PHONES[3], 'report') === null);
 
+    /* 26 Nov 2026 (fx4): a pay-at-boarding (COD) ticket gets NO pay link from the bot (owner's rule:
+       COD never shows a pay QR or link) unless wa_cod_pay_link_on = 1 brings the old link back. */
     $st = WaBot::blueprintWords('+91' . PHONES[0], PHONES[0], 'status');
-    check('"status" from A\'s number: PNR, Confirmed pay on boarding, pay link, track link', $st !== null && str_contains($st['text'], $pnrA)
-        && str_contains($st['text'], 'Confirmed, pay on boarding') && str_contains($st['text'], 'pay.php?pnr=' . rawurlencode($pnrA)) && str_contains($st['text'], 'track.php?pnr='),
+    $codLink = Settings::getBool('wa_cod_pay_link_on', false);
+    check('"status" from A\'s number: PNR, Confirmed pay on boarding, track link, pay link only with wa_cod_pay_link_on', $st !== null && str_contains($st['text'], $pnrA)
+        && str_contains($st['text'], 'Confirmed, pay on boarding') && str_contains($st['text'], 'track.php?pnr=')
+        && ($codLink === str_contains($st['text'], 'pay.php?pnr=' . rawurlencode($pnrA))),
         str_replace("\n", ' | ', (string) ($st['text'] ?? '')));
     $st = WaBot::blueprintWords('+91' . PHONES[1], PHONES[1], 'स्थिति');
     check('"स्थिति" from D\'s number: Payment pending', $st !== null && str_contains($st['text'], 'Payment pending'));

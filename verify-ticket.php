@@ -314,6 +314,15 @@ if ($authed && $booking !== null) {
     $pickupHHMM = Boarding::stopDisplay((string) ($leg['boarding_stop'] ?? ''))['time'];
     $dateLine  = formatDate((string) ($leg['travel_date'] ?? '')) . '  ·  '
         . ($pickupHHMM !== null ? $pickupHHMM : substr((string) ($leg['dep_time'] ?? ''), 0, 5));
+    /* 29 Nov 2026 (fx5): BS beside AD and the IST time (NPT too on a Nepal company's ticket),
+       the same helpers the PNG / PDF use. Switch ticket_web_bs_date_on (default ON). */
+    if (Settings::getBool('ticket_web_bs_date_on', true) && (string) ($leg['travel_date'] ?? '') !== '') {
+        $vHHMM  = $pickupHHMM !== null ? (string) $pickupHHMM : substr((string) ($leg['dep_time'] ?? ''), 0, 5);
+        $vBs    = Ticket::bsDateLabel((string) $leg['travel_date']);
+        $vZoned = $vHHMM !== '' ? Ticket::zonedTime($vHHMM, Ticket::companyOf($booking)) : '';
+        $dateLine = formatDate((string) $leg['travel_date']) . ($vBs !== '' ? '  ·  ' . $vBs : '')
+            . '  ·  ' . ($vZoned !== '' ? $vZoned : $vHHMM);
+    }
     $seatLine  = implode(' · ', array_map(static fn($s) => Seats::displayLabel((string) ($s['seat_no'] ?? $s), 'sleeper', (string) ($booking['booking_mode'] ?? 'sharing')), $booking['seats'] ?? []));
     $ticketNoLine = (string) ($booking['ticket_number'] ?? '');
 }

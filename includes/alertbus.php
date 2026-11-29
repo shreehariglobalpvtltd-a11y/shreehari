@@ -969,15 +969,115 @@ final class AlertBus
      * The service worker's Seen button has no session: this short signature is its proof.
      * It names ONE alert and ONE person. $all (a merged "N new alerts" notification) is part
      * of what is signed, so a single-alert token can never be turned into "mark everything seen".
+     *
+     * 29 Nov 2026 (fx5): the token also carries WHEN it was made ("<issued base36>.<sig 32 hex>",
+     * the time is inside the signature). With alert_ack_token_strict on (the default - a
+     * security fix) a token older than ACK_TOKEN_TTL is refused, and the token door also asks
+     * tokenHolderLive(): the person must still have a ringing phone (not removed by the office,
+     * not handed over to someone else, same password, account active). A pre-fx5 token (32 hex,
+     * no time) is accepted only while its alert is still ringing, so a tray full of old
+     * notifications dies with the ring instead of working forever.
      */
-    public static function ackToken(int $alertId, int $adminId, bool $all = false): string
+    public const ACK_TOKEN_TTL = 86400;
+
+    /** Seen tokens expire + need a live ring phone (fx5). Off = the fx1 rule: any valid signature, any age. */
+    public static function ackStrictOn(): bool
+    {
+        return Settings::getBool('alert_ack_token_strict', true);
+    }
+
+    /**
+     * With $endpoint (the real sender passes the handset it is pushing to) the token is also
+     * bound to THAT handset: "<issued base36>.<handset 12 hex>.<sig 32 hex>". The Seen door then
+     * asks that very handset to still ring for this person - so a shared counter phone that is
+     * handed over to somebody else cannot press Seen in the old owner's name, even while the old
+     * owner's own phone still rings. sw.js treats the token as an opaque string: no change there.
+     */
+    public static function ackToken(int $alertId, int $adminId, bool $all = false, ?int $now = null, string $endpoint = ''): string
+    {
+        $ts = base_convert((string) max(0, $now ?? time()), 10, 36);
+        if ($endpoint !== '') {
+            $hs = self::handsetTag($endpoint);
+            return $ts . '.' . $hs . '.' . substr(Security::sign('alertack3|' . $alertId . '|' . $adminId . '|' . $ts . '|' . $hs . ($all ? '|all' : '')), 0, 32);
+        }
+        return $ts . '.' . substr(Security::sign('alertack2|' . $alertId . '|' . $adminId . '|' . $ts . ($all ? '|all' : '')), 0, 32);
+    }
+
+    /** A short name for one handset inside a Seen token (not the office's sha1 key, not the endpoint). */
+    public static function handsetTag(string $endpoint): string
+    {
+        return substr(hash('sha256', 'alerthandset|' . $endpoint), 0, 12);
+    }
+
+    /** The handset a Seen token is bound to ('' for an unbound / fx1 token). Only the format is read - checkAckToken() checks the signature. */
+    public static function ackTokenHandset(string $token): string
+    {
+        return preg_match('/^[0-9a-z]{1,10}\.([0-9a-f]{12})\.[0-9a-f]{32}$/', $token, $m) === 1 ? $m[1] : '';
+    }
+
+    /** The payload for ONE handset: the Seen token re-made bound to that handset (fx5, with alert_ack_token_strict). */
+    public static function handsetPayload(array $payload, string $endpoint): array
+    {
+        if ($endpoint !== '' && self::ackStrictOn() && isset($payload['alertId'], $payload['adminId'], $payload['ackToken'])) {
+            $payload['ackToken'] = self::ackToken((int) $payload['alertId'], (int) $payload['adminId'], !empty($payload['ackAll']), null, $endpoint);
+        }
+        return $payload;
+    }
+
+    /** The fx1 format (no time inside): still checked, for notifications already in a tray. */
+    private static function legacyAckToken(int $alertId, int $adminId, bool $all): string
     {
         return substr(Security::sign('alertack|' . $alertId . '|' . $adminId . ($all ? '|all' : '')), 0, 32);
     }
 
-    public static function checkAckToken(int $alertId, int $adminId, string $token, bool $all = false): bool
+    public static function checkAckToken(int $alertId, int $adminId, string $token, bool $all = false, ?int $now = null): bool
     {
-        return $alertId > 0 && $adminId > 0 && strlen($token) === 32 && hash_equals(self::ackToken($alertId, $adminId, $all), $token);
+        if ($alertId <= 0 || $adminId <= 0 || $token === '' || strlen($token) > 64) {
+            return false;
+        }
+        $strict = self::ackStrictOn();
+        if (preg_match('/^([0-9a-z]{1,10})\.(?:([0-9a-f]{12})\.)?([0-9a-f]{32})$/', $token, $m) === 1) {
+            $want = ($m[2] ?? '') !== ''
+                ? substr(Security::sign('alertack3|' . $alertId . '|' . $adminId . '|' . $m[1] . '|' . $m[2] . ($all ? '|all' : '')), 0, 32)
+                : substr(Security::sign('alertack2|' . $alertId . '|' . $adminId . '|' . $m[1] . ($all ? '|all' : '')), 0, 32);
+            if (!hash_equals($want, $m[3])) {
+                return false;
+            }
+            if (!$strict) {
+                return true;
+            }
+            $age = ($now ?? time()) - (int) base_convert($m[1], 36, 10);
+            return $age >= -300 && $age <= self::ACK_TOKEN_TTL;          // 5 min of clock skew, never from the future
+        }
+        if (strlen($token) === 32 && hash_equals(self::legacyAckToken($alertId, $adminId, $all), $token)) {
+            return !$strict || self::isOpen($alertId, $now);
+        }
+        return false;
+    }
+
+    /**
+     * The token door's second question (fx5): does this person still have a phone that rings
+     * for them right now (ringSubs: opted in, still bound to them, active, today's password)?
+     * When the service worker also sends its own push endpoint, that very handset must be one
+     * of them - a phone handed over to somebody else loses the old owner's Seen at once.
+     * $handset (ackTokenHandset() of a handset-bound token) does the same without help from the
+     * worker: the handset the push was sent to must still ring for this person.
+     */
+    public static function tokenHolderLive(int $adminId, string $endpoint = '', string $handset = ''): bool
+    {
+        $subs = self::ringSubs($adminId);
+        if ($subs === []) {
+            return false;
+        }
+        $endpoint = trim($endpoint);
+        $okEp = $endpoint === '';
+        $okHs = $handset === '';
+        foreach ($subs as $s) {
+            $sEp = (string) ($s['endpoint'] ?? '');
+            $okEp = $okEp || hash_equals($sEp, $endpoint);
+            $okHs = $okHs || hash_equals(self::handsetTag($sEp), $handset);
+        }
+        return $okEp && $okHs;
     }
 
     /** Is this alert still ringing (nobody tapped Seen, repeats not used up)? */
@@ -1288,6 +1388,26 @@ final class AlertBus
         }
     }
 
+    /** Only real push-service endpoints may ring (fx5, default ON - a security fix: no server POST to a URL a user picked). */
+    public static function pushHostCheckOn(): bool
+    {
+        return Settings::getBool('alert_push_host_check', true);
+    }
+
+    /**
+     * Is this a real browser push service endpoint? https, port 443 (or none), no user:pass@,
+     * no IP literal, a host on the allow-list (Chrome/Edge FCM, Firefox autopush, Safari/Apple,
+     * Windows WNS). Anything else - an internal box, loopback, a made-up host - is refused.
+     * One rule for the whole app: WebPush::isPushServiceUrl() (the list lives there).
+     */
+    public static function pushEndpointOk(string $endpoint): bool
+    {
+        if (!class_exists('WebPush', false)) {
+            require_once INCLUDE_PATH . '/webpush.php';
+        }
+        return WebPush::isPushServiceUrl($endpoint);
+    }
+
     /**
      * One ring to one person: only to the handsets that were switched on for it (ringSubs) -
      * never to a phone that merely has Office chat push.
@@ -1302,8 +1422,13 @@ final class AlertBus
             return $out;
         }
         $payload['event'] = $event;
+        $hostCheck = self::pushHostCheckOn();
         foreach (self::ringSubs($adminId) as $sub) {
-            $r = WebPush::send($sub, $payload, $ttl, 'high', $topic);
+            if ($hostCheck && !self::pushEndpointOk((string) ($sub['endpoint'] ?? ''))) {
+                $out['skipped']++;                // a row stored before fx5 that is not a browser push service: never POSTed to
+                continue;
+            }
+            $r = WebPush::send($sub, self::handsetPayload($payload, (string) ($sub['endpoint'] ?? '')), $ttl, 'high', $topic);
             !empty($r['ok']) ? $out['sent']++ : $out['failed']++;
         }
         return $out;

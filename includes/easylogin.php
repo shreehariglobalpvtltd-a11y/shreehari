@@ -204,6 +204,133 @@ final class EasyLogin
     }
 
     /* =================================================================
+     *  Lockout keys (29 Nov 2026, fx5 auth)
+     *
+     *  The "5 wrong tries -> 15 min" lock used to be keyed on the text exactly as typed, so
+     *  "7", "07", "SHG-007" (or +91 / 0 / spaces on a mobile, or "D12" / "0012" for a driver)
+     *  each got their own 5 tries for ONE account. Now the lock is keyed on the account the
+     *  text opens ('a:<admins.id>' / 'd:<drivers.id>'), shared by every mode and by the
+     *  driver app door (api/driver.php); text that opens no account falls into a bucket of its
+     *  canonical form, so respelling an unknown name does not reset it either.
+     *  Switch: login_lock_by_account_on (default ON - security fix; 0 = the old raw-text key).
+     * ================================================================= */
+
+    public const LOCK_BUCKET = 'login_acct_lock';   // failures only, per account
+    public const LOCK_TRIES  = 5;
+    public const LOCK_SEC    = 900;
+
+    public static function lockByAccountOn(): bool
+    {
+        return Settings::getBool('login_lock_by_account_on', true);
+    }
+
+    /**
+     * One spelling for everything findAdmin() / findDriver() treat as the same input:
+     *   'm<10 digits>'  a mobile (+91 / +977 / 00 / leading 0 / spaces / dashes stripped)
+     *   'n<number>'     an agent code / driver number (SHG / D prefix and leading zeros dropped)
+     *   's<number>'     a staff number (SHG-S-0003, or a bare number in staff mode)
+     *   'u<text>'       anything else, lower case, no spaces
+     */
+    public static function canonical(string $mode, string $raw): string
+    {
+        $raw = mb_strtolower(trim(Security::clean($raw, 80)));
+        $d   = self::digits($raw);
+        if (strlen($d) >= 10 && ($mode === 'driver' || preg_match('/^[+\d\s\-().]+$/', $raw) === 1)) {
+            return 'm' . normalisePhone($raw);
+        }
+        if ($mode === 'driver') {
+            if (preg_match('/^(?:d[\s\-]*)?0*(\d{1,6})$/', $raw, $m) === 1 && (int) $m[1] > 0) {
+                return 'n' . (int) $m[1];
+            }
+        } elseif (preg_match('/^(?:shg[\s\-]*)?(s[\s\-]*)?0*(\d{1,6})$/', $raw, $m) === 1 && (int) $m[2] > 0) {
+            return ((trim((string) $m[1]) !== '' || $mode === 'staff') ? 's' : 'n') . (int) $m[2];
+        }
+        return 'u' . (string) preg_replace('/\s+/u', '', $raw);
+    }
+
+    /** 'a:<id>' / 'd:<id>' for a found account, else 't:a:<canonical>' / 't:d:<canonical>'. */
+    public static function lockKey(string $mode, string $raw, ?array $row): string
+    {
+        $drv = $mode === 'driver';
+        if ($row !== null && (int) ($row['id'] ?? 0) > 0) {
+            return ($drv ? 'd:' : 'a:') . (int) $row['id'];
+        }
+        return 't:' . ($drv ? 'd:' : 'a:') . mb_substr(self::canonical($mode, $raw), 0, 120);
+    }
+
+    /** Is this key serving a lockout right now? (A read only - counts nothing; fails open like rateLimit.) */
+    public static function lockedOut(string $key, string $bucket = self::LOCK_BUCKET): bool
+    {
+        try {
+            $until = (string) Database::scalar(
+                'SELECT blocked_until FROM rate_limits WHERE bucket = :b AND identifier = :i LIMIT 1',
+                ['b' => $bucket, 'i' => $key], '');
+            return $until !== '' && strtotime($until) > time();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Count one wrong try against the key. The LOCK_TRIES-th wrong try inside LOCK_SEC starts a
+     * LOCK_SEC wait. Returns false once the key is locked.
+     */
+    public static function countFail(string $key, string $bucket = self::LOCK_BUCKET, int $tries = self::LOCK_TRIES, int $window = self::LOCK_SEC, int $lock = self::LOCK_SEC): bool
+    {
+        try {
+            // rateLimit blocks when hits > max, so max = tries - 1 makes the tries-th failure the last one
+            return Security::rateLimit($bucket, $key, max(0, $tries - 1), $window, $lock);
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    /* 29 Nov 2026 (fx5 review): "read the lock, check the password, then count" let a burst through -
+       every request read "not locked" before any of them was counted, so 30 at once from one IP got
+       30 guesses. Now each try is counted BEFORE the password is checked, in the one atomic upsert of
+       Security::rateLimit: of any burst at most LOCK_TRIES get as far as the password check. A right
+       password takes its hit back (refund), so right tries still cost nothing; a wrong one starts the
+       wait as soon as LOCK_TRIES wrong tries are in (failed), so the 5th wrong try is the last. */
+
+    /** Count this try before the password is checked. false = the key is waiting: refuse, check nothing. */
+    public static function precount(string $key, string $bucket = self::LOCK_BUCKET, int $tries = self::LOCK_TRIES, int $window = self::LOCK_SEC, int $lock = self::LOCK_SEC): bool
+    {
+        try {
+            return Security::rateLimit($bucket, $key, max(1, $tries), $window, $lock);
+        } catch (Throwable) {
+            return true;   // fails open like rateLimit itself
+        }
+    }
+
+    /** The password was right: take back the hit precount() made. */
+    public static function refund(string $key, string $bucket = self::LOCK_BUCKET): void
+    {
+        try {
+            Database::run('UPDATE rate_limits SET hits = IF(hits > 0, hits - 1, 0) WHERE bucket = :b AND identifier = :i',
+                ['b' => $bucket, 'i' => $key]);
+        } catch (Throwable) {
+        }
+    }
+
+    /**
+     * The password was wrong (its hit is already in): once LOCK_TRIES wrong tries are counted, start the
+     * wait now. Returns false when the key is waiting after this try.
+     */
+    public static function failed(string $key, string $bucket = self::LOCK_BUCKET, int $tries = self::LOCK_TRIES, int $lock = self::LOCK_SEC): bool
+    {
+        try {
+            $now = date('Y-m-d H:i:s');
+            Database::run('UPDATE rate_limits SET blocked_until = :u
+                            WHERE bucket = :b AND identifier = :i AND hits >= :t
+                              AND (blocked_until IS NULL OR blocked_until <= :n)',
+                ['u' => date('Y-m-d H:i:s', time() + $lock), 'b' => $bucket, 'i' => $key, 't' => max(1, $tries), 'n' => $now]);
+        } catch (Throwable) {
+            return true;
+        }
+        return !self::lockedOut($key, $bucket);
+    }
+
+    /* =================================================================
      *  The door
      * ================================================================= */
 
@@ -218,16 +345,42 @@ final class EasyLogin
         if (!Security::rateLimit('easy_login_ip', $ip, 30, 600, 600)) {
             return ['ok' => false, 'error' => 'धेरै पटक प्रयास भयो — १० मिनेटपछि · Too many tries, wait 10 minutes.'];
         }
-        $key = $mode . ':' . mb_strtolower(trim($user));
-        if (!Security::rateLimit('easy_login_acct', $key, 5, 900, 900)) {
-            return ['ok' => false, 'error' => '५ पटक गलत भयो — १५ मिनेटपछि, वा कार्यालयलाई रिसेट गर्न भन्नुहोस् · 5 wrong tries: wait 15 minutes or ask the office to reset.'];
+        $locked = ['ok' => false, 'error' => '५ पटक गलत भयो — १५ मिनेटपछि, वा कार्यालयलाई रिसेट गर्न भन्नुहोस् · 5 wrong tries: wait 15 minutes or ask the office to reset.'];
+        $byAcct = self::lockByAccountOn();
+        if (!$byAcct) {   // the old lock (switch off): the text as typed, every try counted
+            $key = $mode . ':' . mb_strtolower(trim($user));
+            if (!Security::rateLimit('easy_login_acct', $key, 5, 900, 900)) {
+                return $locked;
+            }
+        }
+        /* fx5: find the account first, then lock on it (a correct password while locked is refused too,
+           so the lock cannot be used to test passwords). Text that opens no account: its canonical form,
+           every try counted. */
+        $row = $mode === 'driver' ? self::findDriver($user) : self::findAdmin($mode, $user);
+        $lockKey = self::lockKey($mode, $user, $row);
+        if ($byAcct) {
+            if ($row === null) {
+                if (!Security::rateLimit('easy_login_acct', $lockKey, 5, 900, 900)) {
+                    return $locked;
+                }
+            } elseif (!self::precount($lockKey)) {   // counted before the password check (one atomic step)
+                Logger::audit(($mode === 'driver' ? 'driver' : 'admin') . '.easy_login_locked', $mode === 'driver' ? 'driver' : 'admin',
+                    (string) $row['id'], null, ['mode' => $mode], 'easy login: account waiting after 5 wrong tries');
+                return $locked;
+            }
         }
 
         if ($mode === 'driver') {
-            $d = self::findDriver($user);
+            $d = $row;
             if ($d === null || !self::driverPasswordOk($d, $pw)) {
                 Logger::audit('driver.easy_login_fail', 'driver', $d !== null ? (string) $d['id'] : 'unknown', null, ['mode' => $mode], 'easy login');
+                if ($byAcct && $d !== null) {
+                    self::failed($lockKey);   // this try still says "did not match"; the next one waits (same as an unknown name)
+                }
                 return $bad;
+            }
+            if ($byAcct) {
+                self::refund($lockKey);   // a right password costs nothing
             }
             require_once __DIR__ . '/driverauth.php';
             $code = DriverAuth::pairCode((int) $d['id']);
@@ -235,10 +388,16 @@ final class EasyLogin
             return ['ok' => true, 'redirect' => '/driver/?pair=' . rawurlencode($code)];
         }
 
-        $a = self::findAdmin($mode, $user);
+        $a = $row;
         if ($a === null || (int) ($a['is_active'] ?? 0) !== 1 || !self::adminPasswordOk($a, $pw)) {
             Logger::audit('admin.easy_login_fail', 'admin', $a !== null ? (string) $a['id'] : 'unknown', null, ['mode' => $mode], 'easy login');
+            if ($byAcct && $a !== null) {
+                self::failed($lockKey);
+            }
             return $bad;
+        }
+        if ($byAcct) {
+            self::refund($lockKey);   // a right password costs nothing
         }
         // owner: changing the password is the person's choice, never forced at this door
         if ((int) ($a['must_change_pw'] ?? 0) === 1) {

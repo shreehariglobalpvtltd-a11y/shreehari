@@ -750,7 +750,9 @@
   function mini() {
     var name = S.d.agent_kind === 'org' && S.d.org_name && !isStaff() ? S.d.org_name : (S.d.full_name || '—');
     var desig = isStaff() ? (S.d.designation || C.designation || S.d.role_wanted || C.role) : (S.d.designation || (S.d.agent_kind === 'org' ? 'Authorised Booking Agency' : 'Ticketing Agent'));
-    return '<div class="ap-mini"><div class="h"><img class="lg" alt="" src="' + esc(C.logo || '/assets/img/logo-mark-tm.png') + '"><span>S HARI GLOBAL<small>PVT. LTD.</small></span></div><div class="p">' + (S.previews.selfie ? '<img alt="" src="' + S.previews.selfie + '">' : '') + '</div>'
+    var lg = '<img class="lg" alt="" src="' + esc(C.logo || '/assets/img/logo-mark-96h-tm.png') + '">';
+    if (C.logoWebp) lg = '<picture style="display:contents"><source type="image/webp" srcset="' + esc(C.logoWebp) + '">' + lg + '</picture>';
+    return '<div class="ap-mini"><div class="h">' + lg + '<span>S HARI GLOBAL<small>PVT. LTD.</small></span></div><div class="p">' + (S.previews.selfie ? '<img alt="" src="' + S.previews.selfie + '">' : '') + '</div>'
       + '<div class="n">' + esc(name) + '</div><div class="d">' + esc(desig) + '</div><div class="i">' + (isStaff() ? 'SHG-S-····' : 'SHG-····') + '</div></div>';
   }
 

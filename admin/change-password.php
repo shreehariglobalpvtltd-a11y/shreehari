@@ -23,6 +23,82 @@ $base  = '';   // root-relative: the panel must stay on the request host (.in or
 $forced = !empty($_SESSION[ADMIN_SESSION_KEY]['must_change_pw']);
 $flash  = null;
 
+/* 29 Nov 2026 (fx5): the easy door (code / mobile + password, Auth via = 'easy') opens its session
+   with via_otp = true, but that person DID type a password - so a forced change there still asks for
+   the current one (FirstName@2026 is accepted while the account is on it, so nobody is stuck). Without
+   this, anyone at an unattended easy-door browser could replace the password once the office ticked
+   "must change". Only this page reads it; _guard.php's own via_otp uses do not move.
+   Switch changepw_easy_needs_current_on (default ON - security fix; 0 = no current password, as before). */
+$easyNeedsCurrent = (string) ($_SESSION[ADMIN_SESSION_KEY]['via'] ?? '') === 'easy'
+    && Settings::getBool('changepw_easy_needs_current_on', true);
+
+/* 26 Nov 2026 (fx1): an account still on the office's starter password (FirstName@2026, pw_is_default = 1)
+   signs in with it at the easy door whatever password_hash holds - so "current password" here must accept
+   exactly what that door accepts (EasyLogin::adminPasswordOk), or the person can never set their own.
+   And the new password may not be that same starter word again.
+   29 Nov 2026 (fx5): defined up here so the two-factor OFF button checks the same rule. */
+$fx1CurrentOk = static function (array $r, string $pw): bool {
+    if ($pw === '') {
+        return false;
+    }
+    if (Security::verifyPassword($pw, (string) $r['password_hash'])) {
+        return true;
+    }
+    try {
+        require_once INCLUDE_PATH . '/easylogin.php';
+        return EasyLogin::on() && EasyLogin::adminPasswordOk($r, $pw);
+    } catch (Throwable $e) {
+        return false;
+    }
+};
+
+/* 29 Nov 2026 (fx5): a wrong "current password" here used to be free to repeat, so anyone at an
+   unattended signed-in browser could walk a password list. Now: 5 wrong tries in 15 minutes per
+   account (not per IP) -> the session is signed out and the account waits LOGIN_LOCKOUT_MIN minutes
+   before this page checks a current password again. Right tries count nothing.
+   Switch changepw_rate_limit_on (default ON - security fix; 0 = unlimited, as before). */
+$cpLimitOn = Settings::getBool('changepw_rate_limit_on', true);
+$cpKey     = 'admin:' . (int) $admin['id'];
+$cpLockSec = (defined('LOGIN_LOCKOUT_MIN') ? (int) LOGIN_LOCKOUT_MIN : 15) * 60;
+$cpOut = static function (string $why) use ($admin): never {
+    Logger::audit('admin.changepw.locked', 'admin', (string) $admin['id'], null, null, $why);
+    Auth::adminLogout();
+    Response::redirect('admin/login.php');
+};
+/* fx5 review: each try is counted BEFORE the password is checked (one atomic step), so a burst of
+   requests cannot all read "not locked" first; a right password takes its hit back. While the account
+   waits, this page says so (Nepali + English, on GET too) and checks nothing - it does NOT sign the
+   person out again, or someone under a forced change would loop between signing in and out. */
+$cpMin     = intdiv($cpLockSec + 59, 60);
+$cpMinNp   = strtr((string) $cpMin, ['0' => '०', '1' => '१', '2' => '२', '3' => '३', '4' => '४', '5' => '५', '6' => '६', '7' => '७', '8' => '८', '9' => '९']);
+$cpWaitMsg = 'धेरै पटक गलत हालको पासवर्ड — ' . $cpMinNp . ' मिनेटपछि फेरि प्रयास गर्नुहोस् · Too many wrong current passwords: wait '
+    . $cpMin . ' minutes, then try again.';
+$cpBegin = static function () use ($cpLimitOn, $cpKey, $cpLockSec, $admin): bool {
+    if (!$cpLimitOn) {
+        return true;
+    }
+    require_once INCLUDE_PATH . '/easylogin.php';
+    if (EasyLogin::precount($cpKey, 'changepw_cur', 5, 900, $cpLockSec)) {
+        return true;
+    }
+    Logger::audit('admin.changepw.locked', 'admin', (string) $admin['id'], null, null,
+        'current password asked while the account waits after 5 wrong tries - refused, not checked');
+    return false;
+};
+$cpRight = static function () use ($cpLimitOn, $cpKey): void {
+    if ($cpLimitOn) {
+        require_once INCLUDE_PATH . '/easylogin.php';
+        EasyLogin::refund($cpKey, 'changepw_cur');
+    }
+};
+$cpFail = static function () use ($cpLimitOn, $cpKey, $cpLockSec, $cpOut): void {
+    require_once INCLUDE_PATH . '/easylogin.php';
+    if ($cpLimitOn && !EasyLogin::failed($cpKey, 'changepw_cur', 5, $cpLockSec)) {
+        $cpOut('5 wrong current passwords in 15 minutes - signed out');
+    }
+};
+$cpWrong = 'हालको पासवर्ड मिलेन · Your current password is not correct.';
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'twofa') {
     // Self-service two-factor toggle (Point 10). The account is already
     // authenticated to be on this page; enabling needs a phone on file
@@ -30,13 +106,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
     // accounts that leave it off.
     Security::requireCsrf();
     $want = (($_POST['twofa'] ?? '') === 'on');
-    try {
-        Auth::setAdmin2fa((int) $admin['id'], $want, (int) $admin['id']);
-        $flash = ['ok', $want
-            ? 'Two-factor sign-in is now ON — you will get a code on your mobile at each login.'
-            : 'Two-factor sign-in is now OFF for your account.'];
-    } catch (Throwable $e) {
-        $flash = ['bad', $e->getMessage()];
+    /* 29 Nov 2026 (fx5): turning it OFF weakens every later sign-in, so it asks for the current
+       password (same rule and same 5-tries limit as a password change). Turning it ON is unchanged.
+       Switch twofa_off_needs_pw_on (default ON - security fix; 0 = one click, as before). */
+    $offOk = true;
+    if (!$want && Settings::getBool('twofa_off_needs_pw_on', true)) {
+        $r2 = Database::fetch('SELECT * FROM admins WHERE id = :id LIMIT 1', ['id' => (int) $admin['id']]);
+        if (!$cpBegin()) {
+            $offOk = false;
+            $flash = ['bad', $cpWaitMsg . ' दुई-चरण (two-factor) अझै खुला छ · Two-factor stays ON.'];
+        } elseif ($r2 === null || !$fx1CurrentOk($r2, (string) ($_POST['current_password'] ?? ''))) {
+            $offOk = false;
+            Logger::audit('admin.2fa.disable_fail', 'admin', (string) $admin['id'], null, null, 'wrong current password - two-factor stays ON');
+            $flash = ['bad', $cpWrong . ' दुई-चरण (two-factor) अझै खुला छ · Two-factor stays ON.'];
+            $cpFail();
+        } else {
+            $cpRight();
+        }
+    }
+    if ($offOk) {
+        try {
+            Auth::setAdmin2fa((int) $admin['id'], $want, (int) $admin['id']);
+            $flash = ['ok', $want
+                ? 'दुई-चरण साइन-इन खुला भयो · Two-factor sign-in is now ON — you will get a code on your mobile at each login.'
+                : 'दुई-चरण साइन-इन बन्द भयो · Two-factor sign-in is now OFF for your account.'];
+        } catch (Throwable $e) {
+            $flash = ['bad', $e->getMessage()];
+        }
     }
 } elseif (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     Security::requireCsrf();
@@ -64,22 +160,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
        reaching this session at all required a WhatsApp OTP to the registered
        mobile — a stronger proof than the temporary password being replaced. */
     $otpForced = $forced && !empty($_SESSION[ADMIN_SESSION_KEY]['via_otp']);
+    if ($easyNeedsCurrent) {
+        $otpForced = false;   // fx5: the easy door is a password door - the person typed one, so they type it again
+    }
 
-    /* 26 Nov 2026 (fx1): an account still on the office's starter password (FirstName@2026, pw_is_default = 1)
-       signs in with it at the easy door whatever password_hash holds - so "current password" here must accept
-       exactly what that door accepts (EasyLogin::adminPasswordOk), or the person can never set their own.
-       And the new password may not be that same starter word again. */
-    $fx1CurrentOk = static function (array $r, string $pw): bool {
-        if (Security::verifyPassword($pw, (string) $r['password_hash'])) {
-            return true;
-        }
-        try {
-            require_once INCLUDE_PATH . '/easylogin.php';
-            return EasyLogin::on() && EasyLogin::adminPasswordOk($r, $pw);
-        } catch (Throwable $e) {
-            return false;
-        }
-    };
     $fx1IsStarter = static function (array $r, string $pw): bool {
         try {
             require_once INCLUDE_PATH . '/easylogin.php';
@@ -90,20 +174,36 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
         }
     };
 
+    /* fx5: the try is counted before the check (an account that waits is told so, not checked);
+       a right current password takes its hit back */
+    $cpAllowed = true;
+    $curOk     = $otpForced;
+    if ($row !== null && !$otpForced) {
+        $cpAllowed = $cpBegin();
+        if ($cpAllowed) {
+            $curOk = $fx1CurrentOk($row, $current);
+            if ($curOk) {
+                $cpRight();
+            }
+        }
+    }
     if ($row === null) {
-        $flash = ['bad', 'Your account could not be loaded. Please sign in again.'];
-    } elseif (!$otpForced && !$fx1CurrentOk($row, $current)) {
-        $flash = ['bad', 'Your current password is not correct.'];
+        $flash = ['bad', 'खाता खुलेन, फेरि साइन इन गर्नुहोस् · Your account could not be loaded. Please sign in again.'];
+    } elseif (!$cpAllowed) {
+        $flash = ['bad', $cpWaitMsg];
+    } elseif (!$curOk) {
+        $flash = ['bad', $cpWrong];
         Logger::audit('admin.changepw.fail', 'admin', (string) $row['username'],
             null, null, 'wrong current password');
+        $cpFail();   // the 5th wrong try in 15 min signs this session out
     } elseif (strlen($next) < 8) {
-        $flash = ['bad', 'The new password must be at least 8 characters.'];
+        $flash = ['bad', 'नयाँ पासवर्ड कम्तीमा ८ अक्षर · The new password must be at least 8 characters.'];
     } elseif ($next !== $again) {
-        $flash = ['bad', 'The two new passwords do not match.'];
+        $flash = ['bad', 'दुवै नयाँ पासवर्ड मिलेनन् · The two new passwords do not match.'];
     } elseif (Security::verifyPassword($next, (string) $row['password_hash']) || $fx1IsStarter($row, $next)) {
         /* A forced change that re-sets the same temporary password would
            defeat the whole point of forcing it. */
-        $flash = ['bad', 'Please choose a password different from your current one.'];
+        $flash = ['bad', 'हालको भन्दा फरक पासवर्ड राख्नुहोस् · Please choose a password different from your current one.'];
     } else {
         Database::update('admins', [
             'password_hash'  => Security::hashPassword($next),
@@ -127,8 +227,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
             null, null, 'password changed by the account holder'
                 . ($otpForced ? ' (forced change via OTP session — old password not required)' : ''));
 
-        $flash  = ['ok', 'Your password has been changed.'];
+        $flash  = ['ok', 'पासवर्ड बदलियो · Your password has been changed.'];
         $forced = false;
+    }
+}
+
+/* fx5 review: while the account waits, say why (GET too) - signing in again lands here after the
+   5th wrong try, and this is where the person learns how long to wait */
+if ($flash === null && $cpLimitOn) {
+    require_once INCLUDE_PATH . '/easylogin.php';
+    if (EasyLogin::lockedOut($cpKey, 'changepw_cur')) {
+        $flash = ['bad', $cpWaitMsg];
     }
 }
 
@@ -150,7 +259,7 @@ admin_header('Change password', '');
   <?php
     // Mirrors the POST-side rule: a forced change on an OTP session does not
     // ask for the old password, because the agent never had one to type.
-    $otpForcedView = $forced && !empty($_SESSION[ADMIN_SESSION_KEY]['via_otp']);
+    $otpForcedView = $forced && !empty($_SESSION[ADMIN_SESSION_KEY]['via_otp']) && !$easyNeedsCurrent;   // fx5: not for an easy-door session
   ?>
   <?php if ($forced): ?>
     <p class="pwnote">
@@ -216,6 +325,11 @@ admin_header('Change password', '');
       <?= Security::csrfField() ?>
       <input type="hidden" name="action" value="twofa">
       <input type="hidden" name="twofa" value="<?= $my2fa ? 'off' : 'on' ?>">
+      <?php if ($my2fa && Settings::getBool('twofa_off_needs_pw_on', true)): ?>
+        <label for="cur2" style="display:block;margin:0 0 4px;font-weight:600">हालको पासवर्ड · Current password <span class="muted" style="font-weight:400">(बन्द गर्न चाहिन्छ · needed to turn it off)</span></label>
+        <input id="cur2" type="password" name="current_password" required autocomplete="current-password"
+               style="width:100%;max-width:460px;padding:10px;font-size:16px;margin-bottom:10px">
+      <?php endif; ?>
       <button class="btn <?= $my2fa ? 'ghost' : '' ?>" type="submit" <?= ($myPhone === '' && !$my2fa) ? 'disabled' : '' ?>>
         <?= $my2fa ? 'Turn OFF two-factor' : 'Turn ON two-factor' ?>
       </button>

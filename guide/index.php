@@ -88,7 +88,7 @@ video{display:block;width:100%;max-height:78vh;background:#000}
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><img src="/assets/img/logo-mark-tm.png" alt="S Hari Global" width="44" height="30"><div><b>S HARI GLOBAL PVT. LTD.</b><small><?= $h($sub) ?></small></div></div>
+  <div class="top"><picture style="display:flex;flex:0 0 auto"><source type="image/webp" srcset="/assets/img/logo-mark-96h-tm.webp"><img src="/assets/img/logo-mark-96h-tm.png" alt="S Hari Global" width="44" height="30"></picture><div><b>S HARI GLOBAL PVT. LTD.</b><small><?= $h($sub) ?></small></div></div>
   <div class="vbox">
     <video id="v" src="<?= $h($video) ?>" poster="<?= $h($thumb) ?>" autoplay muted playsinline controls preload="auto"></video>
     <button class="sound" id="snd" type="button">🔊 आवाज खोल्नुहोस् · Sound on</button>

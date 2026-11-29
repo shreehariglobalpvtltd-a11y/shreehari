@@ -151,7 +151,8 @@ $cfg = [
     'company'  => $company,
     'legal'    => (string) $co['legal'],
     'cin'      => (string) $co['cin'],
-    'logo'     => '/assets/img/logo-mark-tm.png',
+    'logo'     => '/assets/img/logo-mark-96h-tm.png',
+    'logoWebp' => '/assets/img/logo-mark-96h-tm.webp',
     'wa'       => Settings::bookingWhatsApp(),
     'office'   => Settings::officePhone(),
     'idTypes'  => AgentPro::ID_TYPES,
@@ -189,8 +190,8 @@ $cfg = [
 <header class="ap-top">
   <div class="ap-top-in ap-top-join">
     <picture class="ap-logo">
-      <source srcset="/assets/img/logo-mark-tm.webp" type="image/webp">
-      <img src="/assets/img/logo-mark-tm.png" alt="<?= Security::e($company) ?> logo" width="48" height="48">
+      <source srcset="/assets/img/logo-mark-96h-tm.webp" type="image/webp">
+      <img src="/assets/img/logo-mark-96h-tm.png" alt="<?= Security::e($company) ?> logo" width="48" height="48">
     </picture>
     <div class="ap-brand ap-brand-join">
       <b><?= Security::e(mb_strtoupper((string) $co['legal'])) ?></b>

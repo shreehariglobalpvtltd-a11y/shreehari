@@ -9,13 +9,21 @@
  * "Print" in the browser saves it as a PDF — the same way the shift slip and
  * the agent receipt are kept, no second PDF engine to maintain.
  *
- * Read-only. Same gate as Salary / Payroll (payments.view). The figures are
+ * Read-only. Same gate as Salary / Payroll (payments.view + reports.view). The figures are
  * exactly the payment row Payroll::pay() wrote; nothing is recomputed.
  */
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/payroll.php';
 $admin = admin_boot('payments.view');
+/* 29 Nov 2026 (fx5 sec-roles): payroll.php also asks reports.view - counter and
+   official desks hold payments.view only to verify a customer's UPI, and with
+   sequential ids they could step through every colleague's salary slip here.
+   payroll.php has no "my own slip" view, so neither does this page. Security
+   fix, default ON; payslip_reports_gate_on = 0 restores the old gate. */
+if (Settings::getBool('payslip_reports_gate_on', true)) {
+    Auth::requireAdmin('reports.view');
+}
 
 $e   = static fn($v): string => Security::e((string) $v);
 $pay = Payroll::payment((int) ($_GET['id'] ?? 0));

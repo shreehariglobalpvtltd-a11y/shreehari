@@ -490,7 +490,8 @@ PHP);
     $ch3 = http($q . '&format=chalani');
     $cb3 = $ch3['body'];
     $rowOf = static function (string $html, string $name): string {
-        foreach (explode('<tr', $html) as $seg) { if (str_contains($seg, $name . ' <small>')) { return $seg; } }
+        /* fx5: the chalani v20 sheet wraps the name in <span class="nmn">NAME</span> (fx4); the older sheet wrote "NAME <small>" */
+        foreach (explode('<tr', $html) as $seg) { if (str_contains($seg, $name . ' <small>') || str_contains($seg, '>' . $name . '</span>')) { return $seg; } }
         return '';
     };
     $rF = $rowOf($cb3, 'U12 F Pax'); $rE = $rowOf($cb3, 'U12 E Pax');
@@ -510,7 +511,8 @@ PHP);
         return '';
     };
     $gF = $grpOf($sb3, 'U12 F Pax');
-    check('screen: F\'s booking pill "अनलाइन ✓ · Online" (the tick says UPI beside it)', str_contains($gF, 'pm-online">अनलाइन ✓ · Online<') && !str_contains($gF, 'pm-cash') && str_contains($gF, 'UPI · '));
+    // fx5: the pill carries a data-mf-pm attribute (live JSON poll) between the class and the text
+    check('screen: F\'s booking pill "अनलाइन ✓ · Online" (the tick says UPI beside it)', (bool) preg_match('/pm-online"[^>]*>अनलाइन ✓ · Online</u', $gF) && !str_contains($gF, 'pm-cash') && str_contains($gF, 'UPI · '));
     check('screen: the cash / online badge = A + B in cash, C + E + F online', str_contains($sb3, 'नगद · Cash ' . inr($cashT) . ' — अनलाइन · Online ' . inr($onT)));
     $csv3 = http($q . '&format=csv');
     $pm3 = [];

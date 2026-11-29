@@ -29,6 +29,17 @@ $canBus   = Auth::isSuperadmin() || Auth::can('routes.edit') || Auth::can('sched
 $canSale  = Auth::isSuperadmin() || Auth::can('schedules.manage');
 $canRoute = Auth::isSuperadmin() || Auth::can('routes.edit');
 $canSet   = Auth::canManageSettings();
+/* 29 Nov 2026 (fx5 sec-roles): an agent reaches this page from the Buses hub
+   (schedules.view), but it printed every passenger of every bus - name, full
+   mobile, PNR, seller - and the bus-wide money. For an agent login the beds of
+   other sellers now read only "taken" (gender dot kept: the cabin rule needs
+   it, as on Seats::adminSeatMap), and the list + money cover their own sales
+   only - the same rule as manifest.php / seatmap.php. Security fix, default
+   ON; bus_control_agent_scope_on = 0 brings the old full view back. */
+$scopeId = Auth::bookingScopeAdminId();
+if ($scopeId !== null && !Settings::getBool('bus_control_agent_scope_on', true)) {
+    $scopeId = null;
+}
 
 $today = todayISO();
 $date  = (string) ($_GET['date'] ?? $_POST['date'] ?? $today);
@@ -202,7 +213,7 @@ if ($sids !== []) {
                 b.contact_phone, b.contact_country_code,
                 bp.full_name, bp.gender,
                 p.status AS pay_status, p.method AS pay_method,
-                a.role AS agent_role, a.full_name AS agent_name,
+                a.role AS agent_role, a.full_name AS agent_name, b.sold_by_admin_id,
                 (SELECT COUNT(*) FROM booking_seats x WHERE x.booking_id = b.id AND x.released_at IS NULL) AS seats_in_booking
            FROM booking_seats bs
            JOIN bookings b ON b.id = bs.booking_id
@@ -229,11 +240,17 @@ foreach ($seatRows as $r) {
     } catch (Throwable $ex) {
         $beds = [strtoupper((string) $r['seat_no'])];
     }
+    $woman  = in_array(strtolower((string) $r['gender']), ['female', 'f'], true);
+    $hidden = $scopeId !== null && (int) ($r['sold_by_admin_id'] ?? 0) !== $scopeId;   // fx5: another seller's bed - occupancy only
     foreach ($beds as $bed) {
-        $bySid[$sid]['beds'][$bed] = ['state' => $state, 'name' => (string) $r['full_name'], 'pnr' => (string) $r['pnr'],
-            'agent' => (string) ($r['agent_name'] ?? ''), 'phone' => (string) ($r['contact_phone'] ?? ''), 'cc' => (string) ($r['contact_country_code'] ?? ''), 'woman' => in_array(strtolower((string) $r['gender']), ['female', 'f'], true)];
+        $bySid[$sid]['beds'][$bed] = $hidden
+            ? ['state' => 'taken', 'name' => '', 'pnr' => '', 'agent' => '', 'phone' => '', 'cc' => '', 'woman' => $woman]
+            : ['state' => $state, 'name' => (string) $r['full_name'], 'pnr' => (string) $r['pnr'],
+               'agent' => (string) ($r['agent_name'] ?? ''), 'phone' => (string) ($r['contact_phone'] ?? ''), 'cc' => (string) ($r['contact_country_code'] ?? ''), 'woman' => $woman];
     }
-    $bySid[$sid]['money'][$state] = ($bySid[$sid]['money'][$state] ?? 0) + $share;
+    if (!$hidden) {
+        $bySid[$sid]['money'][$state] = ($bySid[$sid]['money'][$state] ?? 0) + $share;
+    }
     /* 16 Nov 2026 (owner: "chalani ma seat ma sabai ma thik hos"): count BERTHS -
        a private double cabin is one seat row on two berths, so +1 said one more free */
     $bySid[$sid]['seats'] = ($bySid[$sid]['seats'] ?? 0) + (Seats::isExtraSeat((string) $r['seat_no']) ? 1 : max(1, count($beds)));
@@ -322,6 +339,9 @@ $seatPic = static function (array $dep, array $info) use ($e, $extraN): string {
         if ($i === null) {
             return '<i class="pc-seat" title="' . $e($lbl) . ' · free">' . $e($lbl) . '</i>';
         }
+        if ($i['state'] === 'taken') {   // fx5: another seller's bed (agent view) - no name, PNR or seller
+            return '<i class="pc-seat taken' . ($i['woman'] ? ' w' : '') . '" title="' . $e($lbl) . ' · taken">' . $e($lbl) . '</i>';
+        }
         return '<i class="pc-seat ' . $e($i['state']) . ($i['woman'] ? ' w' : '') . '" title="' . $e($lbl . ' · ' . $i['name'] . ' · ' . $i['pnr'] . ($i['agent'] !== '' ? ' · ' . $i['agent'] : '')) . '">' . $e($lbl) . '</i>';
     };
     $h = '<div class="pc-seats">';
@@ -351,7 +371,10 @@ $seatPic = static function (array $dep, array $info) use ($e, $extraN): string {
 $legend = '<div class="pc-legend"><span><i style="background:#DCFCE7;border-color:#86EFAC"></i>Paid · भुक्तानी</span>'
     . '<span><i style="background:#FEF3C7;border-color:#FCD34D"></i>With agent · एजेन्टसँग</span>'
     . '<span><i style="background:#FEE2E2;border-color:#FCA5A5"></i>Due · बाँकी</span>'
-    . '<span><i></i>Free · खाली</span><span><i style="background:#DB2777;border-radius:50%;width:7px;height:7px;border:0"></i>Woman</span></div>';
+    . ($scopeId !== null ? '<span><i style="background:#E2E8F0;border-color:#94A3B8"></i>Taken · बुक भइसकेको</span>' : '')
+    . '<span><i></i>Free · खाली</span><span><i style="background:#DB2777;border-radius:50%;width:7px;height:7px;border:0"></i>Woman</span></div>'
+    . ($scopeId !== null ? '<style>.pc-seat.taken{background:#E2E8F0;border-color:#94A3B8;color:#334155}:root[data-theme="dark"] .pc-seat.taken{background:rgba(148,163,184,.25);border-color:rgba(148,163,184,.6);color:#E2E8F0}</style>'
+        . '<p class="pc-note">Names, mobiles and money show for your own tickets only · तपाईंले काटेको टिकट मात्र।</p>' : '');
 
 $prevD = date('Y-m-d', strtotime($date . ' -1 day'));
 $nextD = date('Y-m-d', strtotime($date . ' +1 day'));
@@ -377,7 +400,7 @@ admin_header('Bus Control', 'bus-control');
 <div class="pc-kpis">
   <div class="pc-kpi"><small>Departures</small><b><?= count($deps) ?></b><i><?= $onSale ?> on sale</i></div>
   <div class="pc-kpi"><small>Seats sold</small><b><?= $sold ?> / <?= $cap ?></b><i><?= $occ ?>% full<?= $exSold > 0 ? ' · +' . $exSold . ' extra' : '' ?></i></div>
-  <div class="pc-kpi ok"><small>Paid</small><b><?= $e(inr($money['paid'])) ?></b><i>received by the office</i></div>
+  <div class="pc-kpi ok"><small>Paid</small><b><?= $e(inr($money['paid'])) ?></b><i><?= $scopeId !== null ? 'your tickets only' : 'received by the office' ?></i></div>
   <div class="pc-kpi warn"><small>With agents</small><b><?= $e(inr($money['agent'])) ?></b><i>cash still with agents</i></div>
   <div class="pc-kpi bad"><small>Due</small><b><?= $e(inr($money['due'])) ?></b><i>not paid yet</i></div>
 </div>
@@ -438,7 +461,7 @@ admin_header('Bus Control', 'bus-control');
         <?= $seatPic($d, $info) ?>
         <?= $legend ?>
         <?php /* 12 Nov 2026 (owner: "chalani pani yahi ekai thau ma"): the passenger list, right in the card */
-        $cl = (array) ($info['beds'] ?? []);
+        $cl = array_filter((array) ($info['beds'] ?? []), static fn(array $b): bool => $b['state'] !== 'taken');   // fx5: an agent lists own sales only
         if ($cl !== []):
             $coachC = (string) ($d['coach_type'] ?? 'sleeper');
             uksort($cl, static fn($x, $y): int => strnatcmp(Seats::displayLabel((string) $x, $coachC, 'sharing'), Seats::displayLabel((string) $y, $coachC, 'sharing')));

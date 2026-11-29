@@ -31,6 +31,8 @@ final class Ticket
     private const NAVY   = [10, 42, 143];
     private const BLUE   = [26, 68, 200];
     private const ORANGE = [194, 84, 10];
+    /** 29 Nov 2026 (fx5): payWords() state 'due' - a CONFIRMED ticket with a balance (white text 4.9:1). */
+    private const DUE_RGB = [150, 95, 0];
     private const GOLD   = [243, 222, 138];
     private const INK    = [26, 26, 46];
     private const MUTE   = [110, 104, 92];
@@ -565,6 +567,74 @@ final class Ticket
 
     private const BS_MONTHS = ['बैशाख','जेठ','असार','साउन','भदौ','असोज',
                                'कार्तिक','मंसिर','पुष','माघ','फागुन','चैत'];
+
+    /**
+     * 29 Nov 2026 (fx5): the BS date for the web ticket pages (ticket/view.php,
+     * verify-ticket.php) - the same bsDate() the PNG / PDF print, '' outside BS_DATA.
+     * Only a leading Y-m-d is read, so a DATETIME travel_date works too.
+     */
+    public static function bsDateLabel(string $ymd): string
+    {
+        return self::bsDate(substr(trim($ymd), 0, 10));
+    }
+
+    /**
+     * 29 Nov 2026 (fx5): minutes before the pickup a passenger must report - the one
+     * setting the PNG, the 80 mm slip and SmartBook read (report_before_min, default 60).
+     * The PDF's रिपोर्टिङ column and its "reach early" note use it too.
+     */
+    public static function reportBeforeMin(): int
+    {
+        return max(0, min(240, Settings::getInt('report_before_min', 60)));
+    }
+
+    /**
+     * 29 Nov 2026 (fx5): the WIDTH a Helvetica string really takes on the PDF. PdfDoc::
+     * textWidth() counts UTF-8 bytes, so the two-byte '·' (one 278-unit glyph once text()
+     * converts it to WinAnsi) was measured as two 556-unit glyphs - every " · " line was
+     * centred too far left and shrunk too far. '·' -> '.' (both 278), any other non-ASCII
+     * letter counts once at the default width.
+     */
+    private static function pdfW(Pdf $pdf, string $text, float $size, string $font): float
+    {
+        $one = (string) preg_replace('/[^\x00-\x7F]/u', 'n', str_replace('·', '.', $text));
+        return $pdf->textWidth($one, $size, $font);
+    }
+
+    /** Centre a Helvetica line in [$x1, $x2] by its true width (pdfW). */
+    private static function pdfCenter(Pdf $pdf, float $x1, float $x2, float $y, string $text, float $size, string $font, array $rgb): void
+    {
+        $pdf->text($x1 + max(0.0, (($x2 - $x1) - self::pdfW($pdf, $text, $size, $font)) / 2), $y, $text, $size, $font, $rgb);
+    }
+
+    /**
+     * 29 Nov 2026 (fx5): a list that must fit $maxW at $minSize or more: shrink from
+     * $startSize; still too wide at the floor -> keep the first items and end with
+     * "+N" (the passenger table lists every berth), never drawn past the box.
+     *
+     * @param list<string> $items
+     * @return array{0:string, 1:float} [text, size]
+     */
+    private static function pdfFitList(Pdf $pdf, array $items, string $prefix, string $sep, float $maxW, float $startSize, float $minSize, string $font): array
+    {
+        $items = array_values(array_filter($items, static fn(string $s): bool => $s !== ''));
+        $all   = $prefix . ($items !== [] ? implode($sep, $items) : '—');
+        for ($s = $startSize; $s >= $minSize; $s -= 0.5) {
+            if (self::pdfW($pdf, $all, $s, $font) <= $maxW) {
+                return [$all, $s];
+            }
+        }
+        for ($k = count($items) - 1; $k >= 1; $k--) {
+            $t = $prefix . implode($sep, array_slice($items, 0, $k)) . ' +' . (count($items) - $k);
+            if (self::pdfW($pdf, $t, $minSize, $font) <= $maxW) {
+                return [$t, $minSize];
+            }
+        }
+        $t = $prefix . ($items[0] ?? '—') . (count($items) > 1 ? ' +' . (count($items) - 1) : '');
+        $s = $minSize;
+        while ($s > 4 && self::pdfW($pdf, $t, $s, $font) > $maxW) { $s -= 0.5; }
+        return [$t, $s];
+    }
 
     /**
      * "भदौ १७, २०८३" for an AD date, or '' when the date falls outside
@@ -2202,7 +2272,8 @@ final class Ticket
            नगद/CASH or अनलाइन/ONLINE (payWords). The longest wording that still fits
            at 12 px or more wins; the pill's room is unchanged. */
         $payW    = self::payWords($booking);
-        $pillCol = $payW['state'] === 'paid' ? $green : ($payW['state'] === 'board' ? $goldD : $red);
+        $pillCol = $payW['state'] === 'paid' ? $green : ($payW['state'] === 'board' ? $goldD
+            : ($payW['state'] === 'due' ? imagecolorallocate($im, ...self::DUE_RGB) : $red));   // fx5: a confirmed ticket's balance - its own amber, not the pending red
         $pillRoom = $embX + 50 - 60 - 40;   // the emblem's top-left corner is empty sky: the pill may run under its glow to x = embX + 50, clear of the globe
         $pillTxt = (string) end($payW['pill']);
         $pSz     = 0;
@@ -3616,6 +3687,9 @@ final class Ticket
      *
      *   state 'paid'    - nothing due; way 'cash' (नगद) or 'online' (अनलाइन) + detail (UPI / eSewa / BANK)
      *   state 'board'   - a pay-at-boarding ticket (is_cod) with money due: बसमा तिर्ने
+     *   state 'due'     - a CONFIRMED ticket (not pay-at-boarding) that still owes money:
+     *                     तिर्न बाँकी · BALANCE DUE - valid, only the balance is open
+     *                     (29 Nov 2026, fx5; switch ticket_due_state_on, default ON)
      *   state 'pending' - an online booking not approved yet (unchanged: PAYMENT PENDING)
      *
      * pill = PNG pill texts, longest first (the renderer takes the first that fits);
@@ -3660,6 +3734,19 @@ final class Ticket
                 'pill' => ['बसमा तिर्ने · PAY ON BOARDING', 'PAY ON BOARDING'],
                 'band' => [['बसमा तिर्ने · ', true], ['PAY ON BOARDING  ·  ' . $money . '  ·  ', false], ['नगद वा अनलाइन · ', true], ['CASH OR ONLINE', false]],
                 'word' => 'बसमा तिर्ने · PAY ON BOARDING'];
+        }
+        /* 29 Nov 2026 (fx5 ticket): a CONFIRMED ticket that still owes money (an office-confirmed
+           sale with a balance, a part-paid one) is a valid ticket - it said "NOT VALID UNTIL
+           APPROVED" while verify-ticket.php said Valid, so a crew or the border could refuse
+           it. Its own state 'due', Nepali first. Switch ticket_due_state_on (default ON).
+           A 'completed' (travelled) ticket with a balance is the same case - view.php
+           serves its PNG/PDF too - so it says BALANCE DUE as well. */
+        if (in_array((string) ($booking['status'] ?? ''), ['confirmed', 'completed'], true)
+            && Settings::getBool('ticket_due_state_on', true)) {
+            return ['state' => 'due', 'way' => '', 'detail' => '',
+                'pill' => ['तिर्न बाँकी · BALANCE DUE · ' . $money, 'तिर्न बाँकी · BALANCE DUE', 'BALANCE DUE'],
+                'band' => [['तिर्न बाँकी · ', true], ['CONFIRMED  ·  BALANCE DUE  ·  ' . $money, false]],
+                'word' => 'तिर्न बाँकी · BALANCE DUE'];
         }
         return ['state' => 'pending', 'way' => '', 'detail' => '', 'pill' => ['PAYMENT PENDING'],
             'band' => [['PAYMENT PENDING  ·  NOT VALID UNTIL APPROVED', false]], 'word' => 'PAYMENT DUE'];
@@ -3823,13 +3910,15 @@ final class Ticket
      *  the later of the two) to the moment it is applied - apply it AFTER the
      *  files are live. The integrator may still move both stamps to the
      *  deploy minute. */
+    // 29 Nov 2026 (fx5): the PNG's NPR extras strip / 'due' pill changed with no stamp move - staleBefore() also
+    // reads this file's own mtime, so the release that ships it redraws every cached PNG once (mp1-ticket-test pins 25 Nov).
     private const PNG_LAYOUT_CHANGED = '2026-11-25 13:45:00';   // IST: CLEAN TICKET (mp1 tk) - ticket_clean_v2_on: one big flag by direction, big From -> To, pickup QR + its phone, pay QR only while due (Nepal QR by country), PAID stamp (cash: नगद प्राप्त भयो / Cash received), Booked by footer; mantra / blessing / heritage / mandala not drawn. Was 2026-11-21 13:33:00:   // IST: NEPAL OFFICE ON EVERY TICKET - the Nepal office map QR rides on India tickets too, its line carries the Nepal phone + PAN (ticket_nepal_office_all); pickup map falls back to the office's own place in that town (admin/locations.php). Same geometry. Was 2026-11-19 14:30:00:   // IST: PLACES - the foot band shows three route photos (Bageshwari Nepalgunj, Pashupatinath, Sabarmati Ashram; ticket_places_on) instead of the drawn Sagarmatha / Buddha band; same height. Was 2026-11-19 00:30:00:   // IST: TK-1..TK-6 - big SEAT tile left of the PNR (40 px), the ticket's own verify QR right of it (ticket_verify_qr; barcode kept), the pay card holds the pickup / Nepal office map QRs (ticket_maps_qr) and, only while money is due, a smaller UPI QR with the EXACT due (ticket_pay_qr_upi); NPR sales print NPR big (Ticket::money); flags 32 px, issuing company first; corridor = the passenger's own ends. Was 2026-11-16 22:50:00:   // IST: PAY ON BOARDING (P1) - the pay pill and the status line say बसमा तिर्ने · PAY ON BOARDING while a pay-at-boarding ticket owes money, PAID · नगद/CASH or अनलाइन/ONLINE once paid (Ticket::payWords); the pay card under a pay-at-boarding QR says cash on the bus or online. Geometry unchanged. Was 2026-11-16 12:19:00:   // IST: REPORT 60 MIN - footer note says ६० मिनेट (was ३०), like every other place. Was 2026-11-07 11:00:00:   // IST: AGENT MOBILE - the issued-by chip and the "टिकट काट्ने" tile always print the agent's mobile (the name is shortened first). Was 2026-11-06 00:30:00:   // IST: BARCODE - verify QR + map QR replaced by a Code 128 barcode (Ticket::scanCode); pay QR only while money is due, else a PAID stamp. Was 2026-10-17 13:56:00:   // IST: PREMIUM BLUE - the homepage's royal blue / navy / orange on white: blue-white paper, white card, pale-blue tiles, orange accent bars (gold foil retired on the PNG), PNR capsule, SHARING BERTH / PRIVATE CABIN badge, route line with the S Hari coach (assets/img/ticket-coach.png), royal berth chips on an orange rim. Geometry unchanged. Was 2026-10-16 19:28:00:   // IST: WHITE LEGAL LINE - '- PRIVATE LIMITED -' set in white like the owner's logo file (was gold). Was 2026-10-16 00:15:00:   // IST: LOGO COLOURS - logo deep blue / royal band, logo-orange accents (was maroon), gold foil kept. Was 2026-10-15 11:50:00:   // IST: LOGO - the emblem big and free (HD cut, glow baked in, no seal), the name set like the company logo: brand wordmark + TM sign, gold '- PRIVATE LIMITED -' line; chip 236 wide; canvas +298 (PNG_HEAD_EXTRA). Was 2026-10-15 10:12:00:   // IST: LETTERHEAD - big centred emblem seal, company name under it, pay pill left / issued-by chip right; canvas +184 (PNG_HEAD_EXTRA). Was 2026-10-14 22:15:00:   // IST: TRUST - statutory line under the address (issue time IST/NPT, computer-generated, verify + refund pointers), GSTIN beside the CIN when set; canvas +46 (PNG_STAT_H). Was 2026-10-10 00:10:00:   // IST: GOLD template - ivory card + mandala, navy/royal band in a gold-foil double rule, mantra line on top, emblem in an embossed gold seal, maroon seat chips, stub tear line, MANDATORY payment QR card (due / company UPI / office WhatsApp), blessing line. Was 2026-10-09 20:10:00:   // IST: showcase upgrade - emblem without the white chip, India + Nepal flags, heritage band (Sagarmatha · Lumbini) appended under the footer, SECURITY CODE beside the verify QR, diagonal anti-fake microtext, Nepali header labels. Was 2026-10-08 23:42:00:   // IST: premium upgrade (pr1) - pickup-time clock, floor on the seat chip, map QR beside the verify QR, no phone in the QR, 'Departed' label. Was 2026-10-08 12:08:30:   // IST: pickup landmark + Google Maps QR of the pickup (master prompt 2.0). Was 2026-10-04 12:15:00:   // IST: per-company letterhead (India / Nepal), desk + other-side help numbers, address line, IST/NPT on the departure. Was 2026-09-24 10:30:00:   // IST: Nepali on the ticket shaped by HarfBuzz (includes/devshape.php) - conjuncts, reph and the i-matra drawn as written. Before: the two-floor seat labels and the counter location (both 24 Sep, 00:34 / 01:49).
 
     /** Bump whenever renderTicketPdf()'s layout changes — see pdfPath().
      *  A cached PDF older than this re-renders ONCE on its next open, so the
      *  seat box + stub pick up the current seat labels without a manual purge
      *  (23 Sep 2026: the two-floor grid A1-F6 / A7-F12). */
-    private const PDF_LAYOUT_CHANGED = '2026-11-25 13:45:00';   // IST: CLEAN TICKET (mp1 tk) - one big flag by direction, From / To dual labels with the place names big, cash band 'नगद प्राप्त भयो · Cash received', Nepal QR image as the pay slot while due; no mandala / mantra / heritage / blessing. Was 2026-11-19 00:30:00:   // IST: TK-1..TK-6 - bigger seat box (112 pt, 28 pt label), verify QR + pickup map QR beside the pay QR in the footer, pay QR only while due with the exact amount, NPR amounts on an NPR sale, PAN + Reg. on the Nepal letterhead, 18 pt flags. Was 2026-11-16 22:50:00:   // IST: PAY ON BOARDING (P1) - the payment band is Nepali first: बसमा तिर्ने · PAY ON BOARDING · INR X · नगद वा अनलाइन · CASH OR ONLINE, and PAID · INR X · नगद · CASH or अनलाइन · ONLINE (UPI); the footer pay QR is captioned अनलाइन भुक्तानी QR on such a ticket. Was 2026-11-16 12:19:00:   // IST: REPORT 60 MIN - the 'reach early' note says ६० मिनेट (was ३०). Was 2026-11-07 11:00:00:   // IST: AGENT MOBILE - the ISSUED BY line keeps the agent's mobile, bold. Was 2026-11-06 00:30:00:   // IST: BARCODE - stub QR -> Code 128 barcode, live-status QR removed, pay QR only while due. Was 2026-10-16 00:15:00:   // IST: LOGO COLOURS - logo deep blue / royal band, logo-orange accents (was maroon), gold foil kept. Was 2026-10-15 11:50:00:   // IST: LOGO - bigger gold seal (116x74), brand + TM sign with the legal form letter-spaced in gold under it. Was 2026-10-14 22:15:00:   // IST: TRUST - statutory small print in the footer (issue time IST/NPT, computer-generated, verify + refund pointers, GSTIN when set; two rows when one does not fit at 5 pt), single 'Thank you'. Was 2026-10-10 00:10:00:   // IST: GOLD template - cream page + mandala, gold-foil rules and corners, mantra strip, gold seal, MANDATORY payment QR in the footer, blessing line, long names clamped off the stub. Was 2026-10-09 20:10:00:   // IST: showcase upgrade - emblem aspect-correct without the white rect, flags, heritage card in the footer, SECURITY CODE on the stub, fare box no longer overlaps the Base / Disc line. Was 2026-10-08 23:42:00:   // IST: premium upgrade (pr1) - INR amounts, LOWER 1F / UPPER 2F seat box, bilingual headers, fixed DEPARTS label. Was 2026-10-04 12:15:00:   // IST: per-company letterhead, help numbers from the desk table (no hard-coded offices), INVOICE vs TAX INVOICE. Was 2026-09-24 10:30:00:   // IST: Nepali in the PDF shaped by HarfBuzz (glyph ids from DevShape into the Identity-H stream). Before: the two-floor seat labels, COUNTER line and desk code (24 Sep, 00:34 / 01:49).
+    private const PDF_LAYOUT_CHANGED = '2026-11-29 20:40:00';   // IST: fx5 TICKET - a confirmed ticket with a balance says तिर्न बाँकी · CONFIRMED · BALANCE DUE (own amber, was PAYMENT PENDING · NOT VALID UNTIL APPROVED); the बाँकी रकम box prints the DUE (+ Total / Paid on a part payment); रिपोर्टिङ = pickup - report_before_min (was - 30); seat box / stub measured by the true width, 5+ berths end "+N" inside the box; passenger rows fold sooner so the office contacts never cross the footer; NPR extras in NPR. Was 2026-11-25 13:45:00:   // IST: CLEAN TICKET (mp1 tk) - one big flag by direction, From / To dual labels with the place names big, cash band 'नगद प्राप्त भयो · Cash received', Nepal QR image as the pay slot while due; no mandala / mantra / heritage / blessing. Was 2026-11-19 00:30:00:   // IST: TK-1..TK-6 - bigger seat box (112 pt, 28 pt label), verify QR + pickup map QR beside the pay QR in the footer, pay QR only while due with the exact amount, NPR amounts on an NPR sale, PAN + Reg. on the Nepal letterhead, 18 pt flags. Was 2026-11-16 22:50:00:   // IST: PAY ON BOARDING (P1) - the payment band is Nepali first: बसमा तिर्ने · PAY ON BOARDING · INR X · नगद वा अनलाइन · CASH OR ONLINE, and PAID · INR X · नगद · CASH or अनलाइन · ONLINE (UPI); the footer pay QR is captioned अनलाइन भुक्तानी QR on such a ticket. Was 2026-11-16 12:19:00:   // IST: REPORT 60 MIN - the 'reach early' note says ६० मिनेट (was ३०). Was 2026-11-07 11:00:00:   // IST: AGENT MOBILE - the ISSUED BY line keeps the agent's mobile, bold. Was 2026-11-06 00:30:00:   // IST: BARCODE - stub QR -> Code 128 barcode, live-status QR removed, pay QR only while due. Was 2026-10-16 00:15:00:   // IST: LOGO COLOURS - logo deep blue / royal band, logo-orange accents (was maroon), gold foil kept. Was 2026-10-15 11:50:00:   // IST: LOGO - bigger gold seal (116x74), brand + TM sign with the legal form letter-spaced in gold under it. Was 2026-10-14 22:15:00:   // IST: TRUST - statutory small print in the footer (issue time IST/NPT, computer-generated, verify + refund pointers, GSTIN when set; two rows when one does not fit at 5 pt), single 'Thank you'. Was 2026-10-10 00:10:00:   // IST: GOLD template - cream page + mandala, gold-foil rules and corners, mantra strip, gold seal, MANDATORY payment QR in the footer, blessing line, long names clamped off the stub. Was 2026-10-09 20:10:00:   // IST: showcase upgrade - emblem aspect-correct without the white rect, flags, heritage card in the footer, SECURITY CODE on the stub, fare box no longer overlaps the Base / Disc line. Was 2026-10-08 23:42:00:   // IST: premium upgrade (pr1) - INR amounts, LOWER 1F / UPPER 2F seat box, bilingual headers, fixed DEPARTS label. Was 2026-10-04 12:15:00:   // IST: per-company letterhead, help numbers from the desk table (no hard-coded offices), INVOICE vs TAX INVOICE. Was 2026-09-24 10:30:00:   // IST: Nepali in the PDF shaped by HarfBuzz (glyph ids from DevShape into the Identity-H stream). Before: the two-floor seat labels, COUNTER line and desk code (24 Sep, 00:34 / 01:49).
 
     /**
      * How many passengers the ticket names one by one before it stops and
@@ -3878,19 +3967,26 @@ final class Ticket
     public static function extrasLine(array $booking, bool $latin = false): string
     {
         $parts = [];
+        /* 29 Nov 2026 (fx5): an NPR sale priced the extras in ₹ / INR beside an NPR total
+           (Booking::create adds them before the NPR freeze). Now in the sale's own currency,
+           like the total (Ticket::money, the frozen rate); an INR sale is unchanged.
+           Switch ticket_extras_sale_currency_on (default ON). */
+        $npr  = self::isNprSale($booking) && Settings::getBool('ticket_extras_sale_currency_on', true);
+        $fee  = static fn(float $f): string => $npr ? self::money($booking, $f, false)
+            : ($latin ? 'INR ' . indianNumber($f) : '₹' . number_format($f));
         $pcs   = max(0, (int) ($booking['luggage_pieces'] ?? 0));
         $lFee  = max(0.0, (float) ($booking['luggage_fee'] ?? 0));
         if ($pcs > 0) {
             $parts[] = $latin
-                ? 'Extra luggage ' . $pcs . ' pc' . ($lFee > 0 ? ' = INR ' . indianNumber($lFee) : '')
-                : 'अतिरिक्त सामान ' . $pcs . ' थान' . ($lFee > 0 ? ' ₹' . number_format($lFee) : '');
+                ? 'Extra luggage ' . $pcs . ' pc' . ($lFee > 0 ? ' = ' . $fee($lFee) : '')
+                : 'अतिरिक्त सामान ' . $pcs . ' थान' . ($lFee > 0 ? ' ' . $fee($lFee) : '');
         }
         $inf  = max(0, (int) ($booking['infant_count'] ?? 0));
         $iFee = max(0.0, (float) ($booking['infant_fee'] ?? 0));
         if ($inf > 0) {
             $parts[] = $latin
-                ? 'Infant (lap, no berth) ' . $inf . ($iFee > 0 ? ' = INR ' . indianNumber($iFee) : ' - free')
-                : 'शिशु (काखमा, बर्थ छैन) ' . $inf . ($iFee > 0 ? ' ₹' . number_format($iFee) : ' · निःशुल्क');
+                ? 'Infant (lap, no berth) ' . $inf . ($iFee > 0 ? ' = ' . $fee($iFee) : ' - free')
+                : 'शिशु (काखमा, बर्थ छैन) ' . $inf . ($iFee > 0 ? ' ' . $fee($iFee) : ' · निःशुल्क');
         }
         return implode('  ·  ', $parts);
     }
@@ -4239,7 +4335,8 @@ final class Ticket
            Bold; without the CID font the band is the English runs alone. The online
            pending band is the old text, unchanged. */
         $payW   = self::payWords($booking);
-        $bandBg = $payW['state'] === 'paid' ? [20, 110, 64] : ($payW['state'] === 'board' ? DocArt::GOLD_DEEP : self::ORANGE);
+        $bandBg = $payW['state'] === 'paid' ? [20, 110, 64] : ($payW['state'] === 'board' ? DocArt::GOLD_DEEP
+            : ($payW['state'] === 'due' ? self::DUE_RGB : self::ORANGE));   // fx5: 'due' = confirmed with a balance, its own amber
         $pdf->rect(0, 96, $W, 20, $bandBg, true);
         $pdf->line(0, 116.3, $W, 116.3, DocArt::GOLD, 0.8);
         $bandRuns = $payW['band'];
@@ -4388,7 +4485,10 @@ final class Ticket
         // Reporting time column
         $cx2 = $lx + $colW * 2;
         self::devText($pdf, $cx2, $infoY, 'रिपोर्टिङ', 7.5, $F7, self::MUTE);
-        $boardTime = $pickupHHMM !== '' ? date('g:i A', strtotime($pickupHHMM) - 30 * 60) : '—';
+        /* 29 Nov 2026 (fx5): the same report_before_min the PNG / 80 mm slip use (default 60) -
+           this column said pickup - 30 while the footer and the PNG said 60. */
+        $boardTime = $pickupHHMM !== '' && strtotime($pickupHHMM) !== false
+            ? date('g:i A', (int) strtotime($pickupHHMM) - self::reportBeforeMin() * 60) : '—';
         $pdf->text($cx2, $infoY + 14, $boardTime, 10, 'F2', self::INK);
 
         // SEAT — prominent orange box
@@ -4400,20 +4500,27 @@ final class Ticket
         /* The berths on one line, the floor on a second small line (8 Oct
            2026): "A3 · A4 · B9" over "1F · 1F · 2F", or "LOWER 1F" when every
            berth shares a floor — the box is 84pt wide and cannot take both. */
-        $boxLabels = self::seatLabelList($floorSeats, $booking, ' · ');
-        $seatText = $boxLabels !== '' ? $boxLabels : '—';
-        $seatSize = 28.0;   // 19 Nov 2026 (TK-3): starts at 28 pt (was 18), steps down to fit
-        while ($seatSize > 8 && $pdf->textWidth($seatText, $seatSize, 'F2') > $seatBoxW - 10) { $seatSize -= 0.5; }
-        $pdf->textCenter($seatBoxX, $seatBoxX + $seatBoxW, $infoY + 8 + (28 - $seatSize) / 2, $seatText, $seatSize, 'F2', [255, 255, 255]);
+        /* 29 Nov 2026 (fx5): measured by the TRUE width (pdfW - PdfDoc::textWidth counted the
+           two-byte '·' twice, so 5+ berths were centred off the box's left edge, white on the
+           cream card). Still too wide at 8 pt: the first berths + "+N" (every berth is in the
+           passenger table), never past the box. */
+        $boxItems = array_values(array_filter(array_map(static fn($s): string => self::seatLabel((string) $s, $booking), $floorSeats), 'strlen'));
+        [$seatText, $seatSize] = self::pdfFitList($pdf, $boxItems, '', ' · ', $seatBoxW - 10, 28.0, 8.0, 'F2');   // TK-3: starts at 28 pt
+        self::pdfCenter($pdf, $seatBoxX, $seatBoxX + $seatBoxW, $infoY + 8 + (28 - $seatSize) / 2, $seatText, $seatSize, 'F2', [255, 255, 255]);
         $boxFloors = array_map([self::class, 'floorCode'], $floorSeats);
         $uniqFl    = array_values(array_unique(array_filter($boxFloors, 'strlen')));
         if ($uniqFl !== []) {
-            $flText = count($uniqFl) === 1 && count(array_filter($boxFloors, 'strlen')) === count($boxFloors)
+            $oneFl  = count($uniqFl) === 1 && count(array_filter($boxFloors, 'strlen')) === count($boxFloors);
+            $flText = $oneFl
                 ? ($uniqFl[0] === '2F' ? 'UPPER 2F' : 'LOWER 1F')
                 : implode(' · ', array_map(static fn(string $f): string => $f !== '' ? $f : '-', $boxFloors));
             $flSize = 8.0;
-            while ($flSize > 5 && $pdf->textWidth($flText, $flSize, 'F2') > $seatBoxW - 8) { $flSize -= 0.5; }
-            $pdf->textCenter($seatBoxX, $seatBoxX + $seatBoxW, $infoY + 41, $flText, $flSize, 'F2', [255, 255, 255]);
+            while ($flSize > 5.5 && self::pdfW($pdf, $flText, $flSize, 'F2') > $seatBoxW - 8) { $flSize -= 0.5; }
+            if (!$oneFl && (str_contains($seatText, ' +') || self::pdfW($pdf, $flText, $flSize, 'F2') > $seatBoxW - 8)) {
+                $flText = 'MIXED 1F / 2F';   // fx5: the per-berth floors are in the passenger table
+                $flSize = 8.0;
+            }
+            self::pdfCenter($pdf, $seatBoxX, $seatBoxX + $seatBoxW, $infoY + 41, $flText, $flSize, 'F2', [255, 255, 255]);
         }
 
         /* ---- Stub: QR for boarding scan ---- */
@@ -4437,8 +4544,13 @@ final class Ticket
         $pdf->textCenter($sx, $sx + $sw, $stubY + 16, $fromCode . ' > ' . $toCode . '  ·  ' . formatDate($booking['travel_date'], 'j M'), 8, 'F1', self::INK);
         $stSeat = ($paxCount > 1 ? 'Seats ' : 'Seat ') . ($seatList !== '' ? $seatList : '—');
         $stSz   = 11.0;   // 19 Nov 2026 (TK-3): 11 pt (was 8)
-        while ($stSz > 7 && $pdf->textWidth($stSeat, $stSz, 'F2') > $sw - 4) { $stSz -= 0.5; }
-        $pdf->textCenter($sx, $sx + $sw, $stubY + 29, $stSeat, $stSz, 'F2', self::INK);
+        while ($stSz > 7 && self::pdfW($pdf, $stSeat, $stSz, 'F2') > $sw - 4) { $stSz -= 0.5; }
+        if (self::pdfW($pdf, $stSeat, $stSz, 'F2') > $sw - 4) {
+            /* 29 Nov 2026 (fx5): a big party ran across the perforation into the main card -
+               the plain berths (no per-berth floor) and "+N" once 7 pt is not enough. */
+            [$stSeat, $stSz] = self::pdfFitList($pdf, $boxItems, $paxCount > 1 ? 'Seats ' : 'Seat ', ' · ', $sw - 4, 7.0, 6.5, 'F2');
+        }
+        self::pdfCenter($pdf, $sx, $sx + $sw, $stubY + 29, $stSeat, $stSz, 'F2', self::INK);
         self::devCenter($pdf, $sx, $sx + $sw, $stubY + 46, 'बोर्डिङमा स्क्यान गर्नुहोस्', 6.5, $F7, self::MUTE);
         /* SECURITY CODE on the stub (9 Oct 2026, anti-fake) — the same letters
            the PNG prints and verify-ticket.php shows for this revision. */
@@ -4487,6 +4599,19 @@ final class Ticket
         $paxNames = array_map(static fn($p) => trim((string) ($p['full_name'] ?? '')), $booking['passengers']);
         $isGroup  = count($paxNames) > 1 && count(array_unique($paxNames)) === 1 && $paxNames[0] !== '';
 
+        /* 29 Nov 2026 (fx5): what sits between the passenger rows and the footer, known
+           BEFORE the rows are drawn - the desk note and the extras strip (18 pt each) and the
+           help-contact rows (13 pt per two). A 6-row party with a note + extras pushed the
+           office numbers onto the footer's "महत्त्वपूर्ण" notes; the rows now fold sooner. */
+        $tNotePdf  = self::ticketNote($booking);
+        $tExtraPdf = self::extrasLine($booking, true);
+        $stripsH   = ($tNotePdf !== '' ? 18 : 0) + ($tExtraPdf !== '' ? 18 : 0);
+        $offices   = self::helpContacts($coId, 4);
+        $offRowsH  = $offices !== [] ? ((int) ceil(count($offices) / 2) - 1) * 13 + 9 : 0;
+        $footTop   = $pdf->height() - 126;   // = $footY below
+        // the chain under the rows: +16 boarding, +84 contact, strips, +32 office rule, the office rows
+        $rowsRoom  = $footTop - 4 - $offRowsH - 32 - $stripsH - 84 - 16 - 2 - $tableY;
+
         if ($isGroup) {
             $seatCsv = self::seatLabelList(array_map(static fn($p) => (string) $p['seat_no'], $booking['passengers']), $booking, ' · ');
             self::devOrLatin($pdf, 52, $tableY + 5, $paxNames[0], 10, $F8, 'F2', self::INK);
@@ -4504,11 +4629,14 @@ final class Ticket
             // 6 rows is the geometry this page was designed for (the old
             // seat cap) — the boarding/fare/contact/offices chain below
             // fits exactly. Never exceed it.
-            $maxRows = 6;
-            $shown   = count($paxAll) > $maxRows ? array_slice($paxAll, 0, $maxRows - 1) : $paxAll;
             /* 18pt rows for a big party or a CORRECTED strip (9 Oct 2026):
-               the mandatory pay QR made the footer the fixed part of the page. */
-            $rowH = (count($paxAll) >= 5 || $markH > 0) ? 18 : 20;
+               the mandatory pay QR made the footer the fixed part of the page.
+               29 Nov 2026 (fx5): and whenever a note / extras strip is on the ticket. */
+            $rowH = (count($paxAll) >= 5 || $markH > 0 || $stripsH > 0) ? 18 : 20;
+            /* fx5: as many rows as the room above the footer takes (never more than 6, never
+               fewer than 3 - the last one folds the rest into "+ N more" with their seats). */
+            $maxRows = max(3, min(6, (int) floor($rowsRoom / $rowH)));
+            $shown   = count($paxAll) > $maxRows ? array_slice($paxAll, 0, $maxRows - 1) : $paxAll;
             foreach ($shown as $i => $pax) {
                 if ($i % 2 === 1) {
                     $pdf->rect(40, $tableY, $W - 80, $rowH, self::CREAM, true);
@@ -4556,6 +4684,20 @@ final class Ticket
         DocArt::pdfFoil($pdf, $W - 212, $boardY, 164, 2, 2);
         self::devText($pdf, $W - 205, $boardY + 10, $paid ? 'जम्मा रकम' : 'बाँकी रकम', 9, $F7, self::GOLD);
         $fareTx = $money((float) $booking['total_amount']);
+        /* 29 Nov 2026 (fx5): 'बाँकी रकम' (amount due) printed the TOTAL - a part-paid
+           ticket said INR 2,000 due here and INR 1,000 on the pay QR under it. While money
+           is due the box prints the DUE (an NPR sale through the same frozen-rate path as
+           the footer's $npDueTxt), and a part payment gets "Total X - Paid Y" below it.
+           Switch ticket_pdf_due_box_on (default ON); off = the total, as before. */
+        $partPaidTx = '';
+        if (!$paid && Settings::getBool('ticket_pdf_due_box_on', true)) {
+            $fareTx = (self::isNprSale($booking) && self::frozenNpr($booking) <= 0)
+                ? 'NPR ' . indianNumber(self::nprDue($booking, (float) $sumP['due']))
+                : $money((float) $sumP['due']);
+            if ($sumP['paid'] > 0) {
+                $partPaidTx = 'Total ' . $money((float) $booking['total_amount']) . '  -  Paid ' . $money((float) $sumP['paid']);
+            }
+        }
         /* 20pt from +23 (9 Oct 2026): at 22pt from +28 the amount ran down
            into the Base / Disc line under it on every discounted ticket. */
         $fareSz = 20.0;
@@ -4565,12 +4707,17 @@ final class Ticket
         /* 16 Nov 2026 (P4-5f): the whole discount (offer / desk + group +
            tier), and its source on the label row, right side: "छुट · GROUP10". */
         $discAll = self::discountTotal($booking);
-        if (self::isNprSale($booking) && $discAll <= 0) {
+        if ($partPaidTx !== '' && $discAll <= 0) {
+            // fx5: a part payment owns this row (it says how the due was reached)
+            $ppSz = 7.5;
+            while ($ppSz > 5.5 && self::pdfW($pdf, $partPaidTx, $ppSz, 'F2') > 165) { $ppSz -= 0.5; }
+            $pdf->text($W - 205, $boardY + 45, $partPaidTx, $ppSz, 'F2', [220, 210, 195]);
+        } elseif (self::isNprSale($booking) && $discAll <= 0) {
             // 19 Nov 2026 (TK-5): the INR the books keep, small under the NPR fare
             $pdf->text($W - 205, $boardY + 45, '(INR ' . indianNumber((float) $booking['total_amount']) . ')', 8, 'F2', [220, 210, 195]);
         }
         $nfPdf = self::isNprSale($booking) ? null : NormalFare::forBooking($booking);   // 20 Nov 2026 (nf1)
-        if ($nfPdf !== null && $discAll <= 0) {
+        if ($nfPdf !== null && $discAll <= 0 && $partPaidTx === '') {
             $pdf->text($W - 205, $boardY + 45, 'Normal ' . $money($nfPdf['normal']) . '  -  Save ' . $money($nfPdf['save']), 7.5, 'F1', [220, 210, 195]);
         }
         if ($discAll > 0) {
@@ -4592,7 +4739,12 @@ final class Ticket
         $paxLine = (count($seats) > 1 && $fps > 0)
             ? count($seats) . ' x ' . $money($fps) . ' · ' . self::latinUpper((string) $booking['status'])
             : count($seats) . ' seat(s) · ' . self::latinUpper((string) $booking['status']);
-        $pdf->text($W - 205, $boardY + 56, $paxLine, 7.5, 'F1', [200, 190, 170]);
+        if ($partPaidTx !== '' && $discAll > 0) {
+            $paxLine = $partPaidTx . ' · ' . self::latinUpper((string) $booking['status']);   // fx5: the discount row is taken
+        }
+        $plSz = 7.5;
+        while ($plSz > 5.5 && self::pdfW($pdf, $paxLine, $plSz, 'F1') > 165) { $plSz -= 0.5; }
+        $pdf->text($W - 205, $boardY + 56, $paxLine, $plSz, 'F1', [200, 190, 170]);
 
         /* Departure pill — STATIC (8 Oct 2026, D6-M2). The PDF is cached until
            the layout stamp moves, so a relative "UPCOMING IN 11D 23H" froze
@@ -4725,12 +4877,25 @@ final class Ticket
            OFFICE CONTACTS
            ============================================================== */
         $officeY = $cY + 32;
-        $pdf->line(40, $officeY - 4, $W - 40, $officeY - 4, self::LINE, 0.5);
         /* 4 Oct 2026: four Gujarat numbers used to be typed in here (two of
            them disagreed with the office's own list) and no Nepal number at
-           all. One contact truth now - see helpContacts(). */
-        $offices = self::helpContacts($coId, 4);
+           all. One contact truth now - see helpContacts() ($offices, read above). */
         $colW2 = ($W - 80) / 2;
+        if ($offices !== [] && $officeY + $offRowsH > $footTop - 4) {
+            /* 29 Nov 2026 (fx5): the last guard - the rows would cross the footer rule.
+               One line "Help: name num · name num" shrunk to the width (6.5 pt at least),
+               else none: the footer's own "Help:" line carries the desk number. */
+            $offices1 = 'Help: ' . implode('  ·  ', array_map(static fn(array $o): string => self::latin((string) $o[0]) . ' ' . self::latin((string) $o[1]), $offices));
+            $o1Sz = 7.5;
+            while ($o1Sz > 6.5 && self::pdfW($pdf, $offices1, $o1Sz, 'F1') > $W - 80) { $o1Sz -= 0.5; }
+            if ($officeY + 9 <= $footTop - 4 && self::pdfW($pdf, $offices1, $o1Sz, 'F1') <= $W - 80) {
+                $pdf->line(40, $officeY - 4, $W - 40, $officeY - 4, self::LINE, 0.5);
+                $pdf->text(40, $officeY, $offices1, $o1Sz, 'F1', self::INK);
+            }
+            $offices = [];
+        } elseif ($officeY - 4 < $footTop) {
+            $pdf->line(40, $officeY - 4, $W - 40, $officeY - 4, self::LINE, 0.5);
+        }
         foreach ($offices as $i => [$oName, $oNum]) {
             $ox = 40 + ($i % 2) * $colW2;
             $oy = $officeY + (int) floor($i / 2) * 13;
@@ -4767,7 +4932,8 @@ final class Ticket
         $notes = [
             'यात्राको समयमा टिकट साथमा राख्नुहोस्।',
             'मान्य फोटो परिचयपत्र साथमा राख्नुहोस्।',
-            'चढ्ने समयभन्दा ६० मिनेट अगाडि पुग्नुहोस्।',   // 16 Nov 2026: was ३० - every other place says 60
+            // 16 Nov 2026: was ३० - every other place says 60. 29 Nov 2026 (fx5): from report_before_min, like the रिपोर्टिङ column
+            'चढ्ने समयभन्दा ' . self::nepaliDigits((string) self::reportBeforeMin()) . ' मिनेट अगाडि पुग्नुहोस्।',
             'भारत–नेपाल सीमा पार गर्दा कागजात साथमा राख्नुहोस्।',
         ];
         foreach ($notes as $ni => $note) {

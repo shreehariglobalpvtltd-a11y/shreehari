@@ -81,11 +81,40 @@ try {
         /* 16 Nov 2026: 5 tries per phone in 15 minutes, then that phone waits 15 minutes. The old
            6 per 10 minutes never locked, so a 4-digit PIN could be walked through in days.
            Failed tries are audited in DriverAuth::login (driver.app_login_fail). */
-        if (!Security::rateLimit('driver_login_phone', normalisePhone($phone) ?: ('n' . preg_replace('/\D/', '', $phone)), 5, 900, 900)) {   // a driver number has its own bucket
-            Response::error('धेरै पटक प्रयास भयो — १५ मिनेटपछि फेरि, वा कार्यालयलाई PIN बदल्न भन्नुहोस् · Too many tries: wait 15 minutes, or ask the office to reset your PIN.', 429);
+        $tooMany = 'धेरै पटक प्रयास भयो — १५ मिनेटपछि फेरि, वा कार्यालयलाई PIN बदल्न भन्नुहोस् · Too many tries: wait 15 minutes, or ask the office to reset your PIN.';
+        /* 29 Nov 2026 (fx5): "12", "012", "0012", "D12" all open driver 12, and each spelling had its own
+           5 tries. Now the wait is on the driver the text opens ('d:<id>', shared with the easy-login
+           door, wrong tries only); text that opens nobody counts every try under its canonical form.
+           Switch login_lock_by_account_on (default ON - security fix) = 0 -> the old per-spelling bucket. */
+        require_once INCLUDE_PATH . '/easylogin.php';
+        $byAcct  = EasyLogin::lockByAccountOn();
+        $lockKey = '';
+        if (!$byAcct) {
+            if (!Security::rateLimit('driver_login_phone', normalisePhone($phone) ?: ('n' . preg_replace('/\D/', '', $phone)), 5, 900, 900)) {   // a driver number has its own bucket
+                Response::error($tooMany, 429);
+            }
+        } else {
+            $who     = EasyLogin::findDriver($phone);
+            $lockKey = EasyLogin::lockKey('driver', $phone, $who);
+            if ($who === null) {
+                if (!Security::rateLimit('driver_login_phone', $lockKey, 5, 900, 900)) {
+                    Response::error($tooMany, 429);
+                }
+                $lockKey = '';   // counted above
+            } elseif (!EasyLogin::precount($lockKey)) {   // fx5 review: counted BEFORE the PIN check, one atomic step (a burst gets 5 guesses, not 30)
+                Logger::audit('driver.app_login_locked', 'driver', (string) $who['id'], null, null, 'driver app: waiting after 5 wrong tries');
+                Response::error($tooMany, 429);
+            }
         }
         $ua  = Security::clean((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 160);
         $res = DriverAuth::login($phone, $pin, $ua);
+        if ($lockKey !== '') {
+            if ($res === null) {
+                EasyLogin::failed($lockKey);   // the 5th wrong PIN starts the 15-minute wait
+            } else {
+                EasyLogin::refund($lockKey);   // a right PIN costs nothing
+            }
+        }
         if ($res === null) {
             Response::error('मोबाइल/नम्बर वा पासवर्ड मिलेन · Mobile / number or password is wrong. Ask the office to reset it.', 401);
         }
