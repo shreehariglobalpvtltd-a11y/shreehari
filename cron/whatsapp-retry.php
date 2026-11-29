@@ -72,6 +72,18 @@ try {
     Logger::exception($e, 'whatsapp');
 }
 
+/* 29 Nov 2026 (owner: "sab automatic"): the AiSensy plan switches itself
+   on / off (includes/aisensyauto.php) - a free GET at most every 30 min. */
+try {
+    require_once INCLUDE_PATH . '/aisensyauto.php';
+    $ais = AiSensyAuto::tick();
+    if ($ais['changed'] !== '') {
+        echo '[' . date('c') . '] AiSensy auto: ' . $ais['changed'] . ' - ' . $ais['why'] . "\n";
+    }
+} catch (Throwable $e) {
+    Logger::exception($e, 'whatsapp');
+}
+
 // Activate each direct-Meta template only after the sending WABA approves it.
 if (Settings::getBool('wa_direct_meta_review', false)) {
     require_once ROOT_PATH . '/whatsapp/config.php';

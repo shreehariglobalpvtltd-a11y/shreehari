@@ -511,6 +511,17 @@ final class Notify
                $meta['meta_tpl'] (WaTplMeta::forPurpose: pay request, trip
                reminder, ticket changed, ...); a ticket uses the first READY
                of [whatsapp_template_name, shg_ticket_v2]. */
+            /* 29 Nov 2026 (owner: "jun sasto hunchha tei"): a ticket outside the
+               window goes on the CHEAPER working sender (WaRoute::cheaper). When
+               that is AiSensy it goes there first; if AiSensy fails, the Meta
+               template below still runs - the other sender is the fallback. */
+            if (in_array($purpose, ['ticket', 'ticket_resend', 'ticket_update'], true) && $bookingId !== null && $bookingId > 0
+                && !WaRoute::metaWindowOpen($number)) {
+                $pick = WaRoute::cheaper($number, Settings::getString('whatsapp_template_name', 'shg_ticket_image') ?: 'shg_ticket_image');
+                if ($pick['pick'] === 'aisensy' && self::aisensyCheaperTicket($number, $message, (int) $bookingId, $meta, $pick['why'])) {
+                    return true;
+                }
+            }
             $spec = null;
             if (WaRoute::metaTemplatesOn()) {
                 require_once __DIR__ . '/watplmeta.php';
@@ -2226,6 +2237,70 @@ final class Notify
      * does not dial) so the configured driver carries on exactly as before.
      * Once Meta billing is fixed, set aisensy_mode back to fallback.
      */
+    /**
+     * 29 Nov 2026: the ticket on AiSensy because WaRoute::cheaper() picked it
+     * (cheaper, or Meta cannot carry it). true = AiSensy accepted it; false =
+     * not sent (the caller carries on to the Meta template). Never throws.
+     * Tests replace the send: fn(string $to, int $bid, string $pnr): array{success, message_id, error, how}
+     */
+    public static $aisCheaperHook = null;
+
+    private static function aisensyCheaperTicket(string $number, string $message, int $bookingId, array $meta, string $why): bool
+    {
+        try {
+            $b = Database::fetch('SELECT id, pnr FROM bookings WHERE id = :b', ['b' => $bookingId]);
+            if ($b === null) {
+                return false;
+            }
+            $pnr = (string) $b['pnr'];
+            require_once __DIR__ . '/waroute.php';
+            $refuse = WaRoute::aisensyRefusal('shg_ticket_image');
+            if ($refuse !== '') {
+                Logger::info('cheaper sender AiSensy not used: ' . $refuse, ['pnr' => $pnr], 'whatsapp');
+                return false;
+            }
+            if (self::$aisCheaperHook !== null) {
+                $r = (self::$aisCheaperHook)($number, $bookingId, $pnr);
+                $to = $number;
+            } else {
+                if (!class_exists('AiSensyAPI') && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) {
+                    require_once ROOT_PATH . '/whatsapp/aisensy.php';
+                }
+                $to = AiSensyAPI::normalizePhone($number);
+                if ($to === '') {
+                    return false;
+                }
+                $r = AiSensyAPI::ticketTemplate($to, $bookingId, $pnr, '', false);
+            }
+            $ok = !empty($r['success']);
+            self::logMessage('whatsapp', $to, $message, $ok ? 'sent' : 'failed', [
+                'provider'  => 'aisensy',
+                'bookingId' => $bookingId,
+                'sid'       => (string) ($r['message_id'] ?? ''),
+                'error'     => $ok ? null : 'AiSensy (cheaper pick: ' . mb_substr($why, 0, 80) . '): ' . mb_substr((string) ($r['error'] ?? 'not accepted'), 0, 150),
+            ] + $meta);
+            if (!$ok) {
+                return false;
+            }
+            self::$journal[] = ['to' => $number, 'ok' => true, 'link' => null, 'driver' => 'aisensy', 'reason' => 'aisensy_cheaper', 'ref' => (string) ($r['message_id'] ?? '')];
+            if (($meta['purpose'] ?? '') === 'ticket') {
+                Security::rateLimit('ais_ticket', $pnr, 1, 2592000);   // the booking hook must not send a second AiSensy copy
+                try {
+                    require_once __DIR__ . '/waqueue.php';
+                    if (WaQueue::ready()) {
+                        WaQueue::recordSent($bookingId, $pnr, $to, 'customer', 'aisensy ' . (string) ($r['how'] ?? ''), (string) ($r['message_id'] ?? ''));
+                    }
+                } catch (Throwable $ignored) {
+                }
+            }
+            Logger::info('ticket sent on AiSensy (cheaper pick)', ['pnr' => $pnr, 'why' => $why], 'whatsapp');
+            return true;
+        } catch (Throwable $e) {
+            Logger::warning('cheaper AiSensy ticket failed: ' . $e->getMessage(), ['booking' => $bookingId], 'whatsapp');
+            return false;
+        }
+    }
+
     private static function whatsappAiSensyTicket(string $number, string $message, int $bookingId, array $meta): ?bool
     {
         try {

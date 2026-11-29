@@ -94,6 +94,111 @@ final class WaRoute
         return Settings::getBool('wa_meta_templates_on', false) && self::metaReady();
     }
 
+    /**
+     * 29 Nov 2026 (owner: "2 tai use garne, jun sasto hunchha tei decide garera
+     * use garne"): for ONE paid message (outside the 24 h window) pick the
+     * cheaper working sender - the Meta number's template or AiSensy.
+     *   1. switch wa_auto_cheapest_on off            -> meta (the old order)
+     *   2. AiSensy not usable (no key, mode off, meta_only, failing) -> meta
+     *   3. Meta not usable (templates off, billing hold, chat held 131070) -> aisensy
+     *   4. else the lower price: Meta = the rate card (wam_rate_<cc>_<cat>),
+     *      AiSensy = wam_rate_ais_<cc>_<cat> (default = the same card -> a tie);
+     *      a tie stays on Meta (our own number, the bot sees the replies).
+     * The other sender stays the fallback when the pick fails. Never throws.
+     *
+     * @return array{pick: string, why: string, meta: float, aisensy: float, country: string}
+     */
+    public static function cheaper(string $phone, string $template = 'shg_ticket_image', ?string $countryHint = null): array
+    {
+        $out = ['pick' => 'meta', 'why' => '', 'meta' => 0.0, 'aisensy' => 0.0, 'country' => ''];
+        try {
+            if (!Settings::getBool('wa_auto_cheapest_on', false)) {
+                $out['why'] = 'auto-cheapest is off';
+                return $out;
+            }
+            require_once __DIR__ . '/msgledger.php';
+            $cc  = MsgLedger::countryOf(self::intl($phone, $countryHint));
+            $cc  = $cc === '' ? 'IN' : $cc;
+            $cat = MsgLedger::templateCategory($template);
+            $out['country'] = $cc;
+            $out['meta']    = self::rateFor('meta', $cc, $cat);
+            $out['aisensy'] = self::rateFor('aisensy', $cc, $cat);
+            $ais = self::aisensyUsable();
+            if ($ais !== '') {
+                $out['why'] = 'AiSensy not usable: ' . $ais;
+                return $out;
+            }
+            $metaWhy = '';
+            if (!self::metaTemplatesOn()) {
+                $metaWhy = 'Meta templates are off';
+            } else {
+                try {
+                    require_once __DIR__ . '/wahealth.php';
+                    if (WaHealth::billingHold() !== '') {
+                        $metaWhy = 'Meta billing hold (131042)';
+                    } elseif (WaHealth::threadBlocked(self::intl($phone, $countryHint))) {
+                        $metaWhy = 'this chat is held by another app on Meta (131070)';
+                    }
+                } catch (Throwable $ignored) {
+                }
+            }
+            if ($metaWhy !== '') {
+                $out['pick'] = 'aisensy';
+                $out['why']  = $metaWhy;
+                return $out;
+            }
+            if ($out['aisensy'] < $out['meta']) {
+                $out['pick'] = 'aisensy';
+                $out['why']  = sprintf('AiSensy ₹%.3f < Meta ₹%.3f (%s %s)', $out['aisensy'], $out['meta'], $cc, $cat);
+            } else {
+                $out['why']  = sprintf('Meta ₹%.3f <= AiSensy ₹%.3f (%s %s)', $out['meta'], $out['aisensy'], $cc, $cat);
+            }
+        } catch (Throwable $e) {
+            $out['pick'] = 'meta';
+            $out['why']  = 'cheaper() failed: ' . $e->getMessage();
+        }
+        return $out;
+    }
+
+    /** ₹ per delivered message for one sender. Meta = the rate card; AiSensy = its own row, default the card. */
+    public static function rateFor(string $sender, string $cc, string $cat): float
+    {
+        require_once __DIR__ . '/msgledger.php';
+        $card = MsgLedger::rate($cc, $cat);
+        if ($sender !== 'aisensy') {
+            return $card;
+        }
+        $c = in_array($cc, ['IN', 'NP'], true) ? strtolower($cc) : 'ot';
+        return max(0.0, Settings::getFloat('wam_rate_ais_' . $c . '_' . $cat, $card));
+    }
+
+    /** '' when AiSensy can carry a paid message now, else why not. */
+    public static function aisensyUsable(): string
+    {
+        if (!self::aisensyOn()) {
+            return 'wa_policy is meta_only';
+        }
+        if (!class_exists('AiSensyAPI') && defined('ROOT_PATH') && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) {
+            require_once ROOT_PATH . '/whatsapp/aisensy.php';
+        }
+        if (!class_exists('AiSensyAPI') || !AiSensyAPI::enabled()) {
+            return 'no AiSensy key';
+        }
+        if (AiSensyAPI::mode() === 'off') {
+            return 'AiSensy backup is off (aisensy_mode)';
+        }
+        /* Plan expired / key refused: the last 3+ AiSensy sends in 6 h all failed. */
+        try {
+            $r = Database::fetch("SELECT COUNT(*) n, SUM(status IN ('sent','delivered','read')) ok FROM message_logs
+                                   WHERE provider = 'aisensy' AND created_at >= NOW() - INTERVAL 6 HOUR");
+            if ($r !== null && (int) $r['n'] >= 3 && (int) $r['ok'] === 0) {
+                return 'the last ' . (int) $r['n'] . ' AiSensy sends in 6 h all failed';
+            }
+        } catch (Throwable $ignored) {
+        }
+        return '';
+    }
+
     /** AiSensy spends only on UTILITY / AUTHENTICATION templates. */
     public static function utilityOnly(): bool
     {
