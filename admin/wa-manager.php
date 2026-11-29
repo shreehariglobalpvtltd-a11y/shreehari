@@ -175,10 +175,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $ready) {
             $n = 0;
             foreach (['in', 'np', 'ot'] as $cc) {
                 foreach (['utility', 'marketing', 'authentication'] as $cat) {
-                    $k = 'wam_rate_' . $cc . '_' . $cat;
-                    if (isset($_POST[$k]) && is_numeric($_POST[$k])) {
-                        Settings::set($k, (string) max(0, min(100, (float) $_POST[$k])), 'float', 'whatsapp');
-                        $n++;
+                    foreach (['wam_rate_' . $cc . '_' . $cat, 'wam_rate_ais_' . $cc . '_' . $cat] as $k) {
+                        if (isset($_POST[$k]) && is_numeric($_POST[$k])) {
+                            Settings::set($k, (string) max(0, min(100, (float) $_POST[$k])), 'float', 'whatsapp');
+                            $n++;
+                        }
                     }
                 }
             }
@@ -224,7 +225,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $ready) {
             if ($gcap !== '' && (!ctype_digit($gcap) || (int) $gcap > 100000)) {
                 throw new RuntimeException('All WhatsApp per day: a whole number, 0 = no cap. / ० = सीमा छैन।');
             }
-            $switches = ['wa_booking_on' => true, 'wa_book_combo_on' => true, 'wa_agent_on' => false, 'wa_route_on' => true, 'wa_inbound_replay_on' => true];
+            $switches = ['wa_booking_on' => true, 'wa_book_combo_on' => true, 'wa_agent_on' => false, 'wa_route_on' => true, 'wa_inbound_replay_on' => true, 'wa_auto_cheapest_on' => false];
             $before = [];
             $after  = [];
             foreach ($switches as $k => $default) {
@@ -628,6 +629,7 @@ admin_page_head('Every WhatsApp, SMS and email the system sent — who got it, w
           'wa_agent_on'      => [Settings::getBool('wa_agent_on', false), 'AI assistant (optional)', 'Questions the local answers do not know go to the AI. Selling never needs it.'],
           'wa_route_on'      => [Settings::getBool('wa_route_on', true), 'Agent routing', 'A ticket the customer did not get is handed to the route agent (free messages only).'],
           'wa_inbound_replay_on' => [Settings::getBool('wa_inbound_replay_on', true), 'Answer stuck messages again', 'A customer message the bot could not answer (a crash) is answered by the replay a few minutes later (max 3 tries, never after 1 hour). Off = never answered late.'],
+          'wa_auto_cheapest_on' => [Settings::getBool('wa_auto_cheapest_on', false), 'सस्तो बाटो आफैं · Cheapest sender, automatic', 'A paid ticket (outside the 24 h chat) goes on whichever of Meta / AiSensy is cheaper and working right now; the other one is the fallback. Prices: the rate card below.'],
       ];
     ?>
     <?php foreach ($sw as $k => [$on, $title, $help]): ?>
@@ -683,8 +685,13 @@ admin_page_head('Every WhatsApp, SMS and email the system sent — who got it, w
       <?php foreach (['in' => 'India', 'np' => 'Nepal', 'ot' => 'Other'] as $cc => $cl): foreach (['utility' => 'ticket / utility', 'marketing' => 'offer / marketing', 'authentication' => 'OTP'] as $cat => $catL): ?>
         <label><?= $e($cl . ' — ' . $catL) ?><input type="number" step="0.001" min="0" name="wam_rate_<?= $cc ?>_<?= $cat ?>" value="<?= $e(MsgLedger::rate(strtoupper($cc), $cat)) ?>" <?= $canEdit ? '' : 'disabled' ?>></label>
       <?php endforeach; endforeach; ?>
+      <?php foreach (['in' => 'India', 'np' => 'Nepal', 'ot' => 'Other'] as $cc => $cl): ?>
+        <label><?= $e('AiSensy · ' . $cl . ' — ticket / utility') ?><input type="number" step="0.001" min="0" name="wam_rate_ais_<?= $cc ?>_utility" value="<?= $e(WaRoute::rateFor('aisensy', strtoupper($cc), 'utility')) ?>" <?= $canEdit ? '' : 'disabled' ?>></label>
+      <?php endforeach; ?>
       <label>SMS (each)<input type="number" step="0.001" min="0" name="wam_rate_sms" value="<?= $e(MsgLedger::rate('IN', 'sms')) ?>" <?= $canEdit ? '' : 'disabled' ?>></label>
     </div>
+    <?php $cmpIn = WaRoute::cheaper('919800000000'); $cmpNp = WaRoute::cheaper('9779800000000'); ?>
+    <p class="muted text-xs" style="margin:8px 0 0">माथिका पहिला ९ = Meta नम्बरको दर; "AiSensy" = AiSensy को दर (AiSensy dashboard मा देखिएको प्रति message पैसा राख्नुहोस्)। अहिले टिकट: भारत → <b><?= $e($cmpIn['pick'] === 'aisensy' ? 'AiSensy' : 'Meta') ?></b>, नेपाल → <b><?= $e($cmpNp['pick'] === 'aisensy' ? 'AiSensy' : 'Meta') ?></b> · <?= $e($cmpIn['why']) ?></p>
     <?php if ($canEdit): ?><p style="margin:10px 0 0"><button class="btn" type="submit">Save rates</button></p><?php endif; ?>
   </form></div>
 </details>
