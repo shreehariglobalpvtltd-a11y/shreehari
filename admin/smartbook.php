@@ -262,6 +262,10 @@ html.sb-one-form #smartBook #sbQMode{display:none}
 #smartBook[data-staff] .sbx-block[hidden]{display:none}
 /* fx1: F | M as two buttons while nothing is chosen (never pre-set) */
 #smartBook[data-staff] .sb-p .sb-g.sb-g2{min-width:52px;border-right:1px solid var(--sb-line,#e0e8f2)}
+/* 29 Nov 2026 (audit, 360 px phone): the F | M | age chip is ~240 px; beside the − 1 + stepper it ran
+   off the card ("पुरुष" cut, the age band hidden). Too narrow for both -> the chips drop under the stepper. */
+#smartBook[data-staff] .sb-paxline{flex-wrap:wrap}
+#smartBook[data-staff] .sb-paxline .sb-paxrow{flex:1 1 244px}
 /* fx1: the card's language, in the gear menu */
 .sbx-lang{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;font-weight:700}
 .sbx-lang button{min-width:48px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#e0e8f2);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
