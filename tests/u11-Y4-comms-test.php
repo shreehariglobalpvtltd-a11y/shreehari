@@ -112,7 +112,7 @@ function cleanup(): void {
  */
 function bottomBarsUnhandled(array $bars): array
 {
-    $known = ['os-dock', 'sb-bar'];   // admin_css() raises --admin-fab-bottom over these: the link moves up instead
+    $known = ['os-dock', 'sb-bar', 'hm-bar'];   // these raise --admin-fab-bottom (admin_css() / _guard.php hub bar, fx4): the link moves up instead
     foreach ($bars as $s) {
         if (preg_match('/^\.([\w-]+)/', $s, $m) === 1) { $known[] = $m[1]; }
     }
@@ -266,6 +266,21 @@ $setSwitch = static function (bool $on) use ($prior): void {
     else { Database::run('UPDATE settings SET svalue = :v WHERE skey = :k', ['v' => $on ? '1' : '0', 'k' => PROMO_KEY]); }
     Settings::flush();
 };
+
+/* 29 Nov 2026 (fx5): the fx4 call-style ring card covers the bottom of every staff page while an alert
+   is unseen, and the shared test DB always holds unseen test bookings. This suite measures the bars
+   and the AI link, not the ring: the ring is off for its run and put back exactly as found. */
+$ringRow = Database::fetch("SELECT svalue FROM settings WHERE skey = 'alert_ring_on'");
+if ($ringRow === null) { Settings::set('alert_ring_on', '0', 'bool', 'alerts', false); }
+else { Database::run("UPDATE settings SET svalue = '0' WHERE skey = 'alert_ring_on'"); }
+Settings::flush();
+register_shutdown_function(static function () use ($ringRow): void {
+    try {
+        if ($ringRow === null) { Database::delete('settings', 'skey = :k', ['k' => 'alert_ring_on']); }
+        else { Database::run('UPDATE settings SET svalue = :v WHERE skey = :k', ['v' => $ringRow['svalue'], 'k' => 'alert_ring_on']); }
+        Settings::flush();
+    } catch (Throwable $e) {}
+});
 
 echo "\n=== Y4 comms: comments tab, offer link, AI Centre quality, AI link ===\n\n";
 cleanup();

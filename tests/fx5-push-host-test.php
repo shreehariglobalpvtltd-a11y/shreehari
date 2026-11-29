@@ -51,7 +51,8 @@ $setMem = static function (?string $v) use ($cache, $ref): void {
 };
 
 $ok  = ['https://fcm.googleapis.com/fcm/send/abc:APA91b', 'https://fcm.googleapis.com:443/wp/abc', 'https://updates.push.services.mozilla.com/wpush/v2/gAAA',
-        'https://web.push.apple.com/QGx1', 'https://wns2-pn1p.notify.windows.com/w/?token=AwYAAA', 'https://jmt17.push.services.mozilla.com/x'];
+        'https://web.push.apple.com/QGx1', 'https://wns2-pn1p.notify.windows.com/w/?token=AwYAAA', 'https://jmt17.push.services.mozilla.com/x',
+        'https://jmt17.google.com/fcm/send/abc', 'https://android.googleapis.com/gcm/send/abc'];
 $bad = ['http://fcm.googleapis.com/x', 'https://10.0.0.5/internal', 'https://127.0.0.1/x', 'https://[::1]/x', 'https://localhost/x', 'https://169.254.169.254/latest',
         'https://push.invalid/x', 'https://fcm.googleapis.com.evil.example/x', 'https://evilfcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x',
         'https://user:pw@fcm.googleapis.com/x', 'https://fcm.googleapis.com:443@evil.example/x', 'https://evil.example\\@fcm.googleapis.com/x',
@@ -86,7 +87,9 @@ $setMem('0');
 check('4 push_host_check_on = 0 -> the old "any https" rule', WebPush::endpointAllowed('https://push.invalid/x') === true
     && WebPush::endpointAllowed('http://push.invalid/x') === false
     && is_array(WebPush::normaliseSubscription(['endpoint' => 'https://push.invalid/x', 'keys' => $keys])));
+check('4 push_host_check_on = 0 is the ONE master rollback: the ring door\'s check is off with it', AlertBus::pushHostCheckOn() === false);
 $setMem('1');
+check('4 push_host_check_on = 1 -> the ring door checks again', AlertBus::pushHostCheckOn() === Settings::getBool('alert_push_host_check', true));
 check('4 push_host_check_on = 1 -> checked', WebPush::endpointAllowed('https://push.invalid/x') === false);
 $cache->setValue(null, $orig);
 

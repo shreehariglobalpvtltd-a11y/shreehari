@@ -1404,6 +1404,9 @@ function admin_footer(): void
         if (admin_ai_link_ok()) {
             echo '<i hidden data-shg-copilot="1"></i>';
         }
+        // 29 Nov 2026 (fx5): the bubble steps aside while a page's own bottom bar is up, like the 🤖 AI link
+        // (at 360px it sat on payments "✓ Approve picked" and took the taps). The menu still opens AI settings.
+        echo '<style>body:has(' . implode(',', admin_ai_link_bars()) . ') .shg-aib-fab{display:none!important}</style>';
     } elseif (admin_ai_link_ok()) {
         echo admin_ai_link_html();
     }

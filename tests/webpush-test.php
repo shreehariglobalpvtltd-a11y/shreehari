@@ -137,6 +137,20 @@ if ($hasTable) {
             Database::delete('push_subscriptions', 'endpoint_hash = :h', ['h' => sha1($e)]);
         }
     };
+    /* fx5 (29 Nov 2026): push goes only to real browser push services (push_host_check_on, default ON).
+       This store suite uses marker endpoints (push.example.invalid, 127.0.0.1:9), so for it the check is
+       off in Settings' in-memory cache only - nothing is written; tests/fx5-push-host-test.php covers the check. */
+    $sRef   = new ReflectionClass('Settings');
+    $sCache = $sRef->getProperty('cache');
+    $sCache->setAccessible(true);
+    Settings::get('push_host_check_on');
+    $sOrig  = $sCache->getValue();
+    $sMem   = (array) ($sOrig ?? []);
+    check('fx5: with the host check on (default), a marker endpoint is refused', WebPush::normaliseSubscription(['endpoint' => $ep1, 'keys' => ['p256dh' => $V['ua_public'], 'auth' => $V['auth']]]) === null
+        || Settings::getBool('push_host_check_on', true) === false);
+    $sMem['push_host_check_on'] = ['value' => '0', 'type' => 'bool', 'public' => false];
+    $sCache->setValue(null, $sMem);
+    if ($sRef->hasProperty('decoded')) { $d = $sRef->getProperty('decoded'); $d->setAccessible(true); $d->setValue(null, []); }
     try {
         $sub = WebPush::normaliseSubscription(['endpoint' => $ep1, 'keys' => ['p256dh' => $V['ua_public'], 'auth' => $V['auth']]]);
         check('normaliseSubscription accepts a real browser shape', $sub !== null);
@@ -168,6 +182,8 @@ if ($hasTable) {
         check('unsubscribe() retires the endpoint', WebPush::unsubscribe($ep2) && (int) Database::scalar('SELECT is_active FROM push_subscriptions WHERE id = :i', ['i' => (int) $nid], 1) === 0);
     } finally {
         $cleanup();
+        $sCache->setValue(null, $sOrig);
+        if ($sRef->hasProperty('decoded')) { $d = $sRef->getProperty('decoded'); $d->setAccessible(true); $d->setValue(null, []); }
     }
 }
 

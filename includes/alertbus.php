@@ -1391,7 +1391,9 @@ final class AlertBus
     /** Only real push-service endpoints may ring (fx5, default ON - a security fix: no server POST to a URL a user picked). */
     public static function pushHostCheckOn(): bool
     {
-        return Settings::getBool('alert_push_host_check', true);
+        // push_host_check_on is the ONE master rollback (it also governs WebPush's own check, which every
+        // subscribe door and send() apply): 0 there turns the whole host check off, the ring door included.
+        return Settings::getBool('alert_push_host_check', true) && Settings::getBool('push_host_check_on', true);
     }
 
     /**

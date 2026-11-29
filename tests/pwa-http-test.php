@@ -126,12 +126,13 @@ function bootOf(string $html): array
     return is_array($b) ? $b : [];
 }
 
-/** A browser-shaped push subscription with a real P-256 key. */
+/** A browser-shaped push subscription with a real P-256 key. fx5 (29 Nov 2026): the endpoint is on
+    a real push host (push_host_check_on refuses any other); this suite never sends to it. */
 function fakeSub(): array
 {
     $pair = WebPush::generateKeyPair();
     return [
-        'endpoint' => 'https://push.example.invalid/shg-http-test/' . bin2hex(random_bytes(10)),
+        'endpoint' => 'https://fcm.googleapis.com/fcm/send/shg-http-test-' . bin2hex(random_bytes(10)),
         'keys'     => ['p256dh' => WebPush::b64u($pair['pub']), 'auth' => WebPush::b64u(random_bytes(16))],
     ];
 }
@@ -386,6 +387,13 @@ try {
     $r = req('POST', '/api/push.php', ['jar' => $JAR2, 'headers' => $H2,
         'json' => ['action' => 'subscribe', 'subscription' => $sub2, 'pnr' => $pnr, 'k' => 'wrongkey000000000000']]);
     check('a wrong ticket key cannot subscribe (401)', $r['code'] === 401, 'HTTP ' . $r['code']);
+    $evil = ['endpoint' => 'https://127.0.0.1:8443/shg-http-test/' . bin2hex(random_bytes(6))] + $sub2;
+    $endpoints[] = $evil['endpoint'];
+    $r = req('POST', '/api/push.php', ['jar' => $JAR2, 'headers' => $H2,
+        'json' => ['action' => 'subscribe', 'subscription' => $evil, 'pnr' => $pnr, 'k' => Ticket::downloadToken($pnr), 'lang' => 'ne']]);
+    check('fx5: an endpoint that is not a browser push service is refused (422), nothing stored', $r['code'] === 422
+        && (int) Database::scalar('SELECT COUNT(*) FROM push_subscriptions WHERE endpoint_hash = :h', ['h' => sha1($evil['endpoint'])], 0) === 0
+        || Settings::getBool('push_host_check_on', true) === false, 'HTTP ' . $r['code']);
     $r = req('POST', '/api/push.php', ['jar' => $JAR2, 'headers' => $H2,
         'json' => ['action' => 'subscribe', 'subscription' => $sub2, 'pnr' => $pnr, 'k' => Ticket::downloadToken($pnr), 'lang' => 'ne']]);
     check('the keyed ticket link subscribes this phone', ($r['json']['ok'] ?? false) === true, 'HTTP ' . $r['code'] . ' ' . substr($r['body'], 0, 200));

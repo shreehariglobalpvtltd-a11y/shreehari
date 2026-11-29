@@ -418,7 +418,8 @@ final class WebPush
     }
 
     /** The browser push services (fx5): exact hosts, then "any sub-domain of". */
-    private const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com'];
+    private const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com',
+                                'jmt17.google.com', 'android.googleapis.com'];   // Chrome desktop builds / legacy GCM hand these out too
     private const PUSH_HOST_SUFFIXES = ['.fcm.googleapis.com', '.push.services.mozilla.com', '.notify.windows.com', '.push.apple.com'];
 
     /**

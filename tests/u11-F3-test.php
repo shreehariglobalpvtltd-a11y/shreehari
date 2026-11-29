@@ -574,6 +574,18 @@ if ($base === '' || !function_exists('curl_init') || $node === null || $brw === 
         foreach ($jars as $j) { @unlink($j); }
     };
     register_shutdown_function($cleanup);
+    /* 29 Nov 2026 (fx5): the fx4 call-style ring card covers the bottom of every staff page while an
+       alert is unseen - and the shared test DB always holds unseen test bookings. This suite measures
+       the Pause row, not the ring: the ring is off for its run and put back exactly as found. */
+    $ringRow = Database::fetch("SELECT svalue FROM settings WHERE skey = 'alert_ring_on'");
+    if ($ringRow === null) { Settings::set('alert_ring_on', '0', 'bool', 'alerts', false); }
+    else { $q("UPDATE settings SET svalue = '0' WHERE skey = 'alert_ring_on'"); }
+    Settings::flush();
+    register_shutdown_function(static function () use ($ringRow, $q): void {
+        if ($ringRow === null) { $q("DELETE FROM settings WHERE skey = 'alert_ring_on'"); }
+        else { $q('UPDATE settings SET svalue = ? WHERE skey = ?', [$ringRow['svalue'], 'alert_ring_on']); }
+        Settings::flush();
+    });
 
     try {
         /* ---------- 1. the ticket modal, light and dark ---------- */
