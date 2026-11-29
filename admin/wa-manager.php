@@ -210,6 +210,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $ready) {
             if (!in_array($pol, [WaRoute::META_FIRST, WaRoute::META_ONLY, WaRoute::AISENSY_ONLY], true)) {
                 throw new RuntimeException('Unknown sending policy.');
             }
+            /* 29 Nov 2026 (owner: "2 tai option ma rakhdine"): the AiSensy ticket
+               backup (aisensy_mode) on the same form - off | fallback | always.
+               A form from before this field keeps the stored value. */
+            $aisModeBefore = class_exists('AiSensyAPI') ? AiSensyAPI::mode() : strtolower(Settings::getString('aisensy_mode', 'fallback'));
+            $aisMode = isset($_POST['aisensy_mode']) ? strtolower(trim((string) $_POST['aisensy_mode'])) : $aisModeBefore;
+            if (!in_array($aisMode, ['off', 'fallback', 'always'], true)) {
+                throw new RuntimeException('AiSensy backup: off, fallback or always.');
+            }
             /* 16 Nov 2026 (P6-11e): the ceiling on ALL WhatsApp a day. A form
                from before this field (no input posted) keeps the stored value. */
             $gcap = isset($_POST['wa_global_daily_cap']) ? trim((string) $_POST['wa_global_daily_cap']) : (string) WaRoute::globalCap();
@@ -225,14 +233,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $ready) {
             }
             $before += ['wa_policy' => WaRoute::policy(), 'wa_paid_daily_limit' => Settings::getString('wa_paid_daily_limit', ''),
                         'wa_meta_free_allowance' => (string) Settings::getInt('wa_meta_free_allowance', 0),
-                        'wa_global_daily_cap' => (string) WaRoute::globalCap()];
-            $after  += ['wa_policy' => $pol, 'wa_paid_daily_limit' => $lim === '' ? '' : (string) (int) $lim,
+                        'wa_global_daily_cap' => (string) WaRoute::globalCap(), 'aisensy_mode' => $aisModeBefore];
+            $after  += ['aisensy_mode' => $aisMode, 'wa_policy' => $pol, 'wa_paid_daily_limit' => $lim === '' ? '' : (string) (int) $lim,
                         'wa_meta_free_allowance' => (string) (int) ($allow === '' ? 0 : $allow),
                         'wa_global_daily_cap' => (string) (int) ($gcap === '' ? 0 : $gcap)];
             foreach ($switches as $k => $default) {
                 Settings::set($k, $after[$k] === 1 ? '1' : '0', 'bool', 'whatsapp');
             }
             Settings::set('wa_policy', $after['wa_policy'], 'string', 'whatsapp');
+            if ($after['aisensy_mode'] !== $before['aisensy_mode']) {
+                Settings::set('aisensy_mode', $after['aisensy_mode'], 'string', 'whatsapp');
+            }
             Settings::set('wa_paid_daily_limit', $after['wa_paid_daily_limit'], 'string', 'whatsapp');
             Settings::set('wa_meta_free_allowance', $after['wa_meta_free_allowance'], 'int', 'whatsapp');
             if ($after['wa_global_daily_cap'] !== $before['wa_global_daily_cap']) {
@@ -633,6 +644,18 @@ admin_page_head('Every WhatsApp, SMS and email the system sent — who got it, w
           <?php endforeach; ?>
         </select>
       </label>
+      <?php
+        if (!class_exists('AiSensyAPI') && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) { require_once ROOT_PATH . '/whatsapp/aisensy.php'; }
+        $aisNow = class_exists('AiSensyAPI') ? AiSensyAPI::mode() : 'off';
+        $aisKey = class_exists('AiSensyAPI') && AiSensyAPI::enabled();
+      ?>
+      <label>AiSensy टिकट backup · AiSensy ticket backup<?= $aisKey ? '' : ' (key छैन · no key)' ?>
+        <select name="aisensy_mode" <?= $canEdit ? '' : 'disabled' ?>>
+          <?php foreach (['off' => 'बन्द — Meta मात्र · Off (Meta only)', 'fallback' => 'Meta ले नपुर्‍याए AiSensy · Backup when Meta fails', 'always' => 'दुवैबाट पठाउने (महँगो) · Both, every ticket (costly)'] as $av => $al): ?>
+            <option value="<?= $e($av) ?>" <?= $aisNow === $av ? 'selected' : '' ?>><?= $e($al) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
       <label>Paid messages per day (empty = no limit, 0 = never pay)
         <input type="number" min="0" step="1" name="wa_paid_daily_limit" value="<?= $e(Settings::getString('wa_paid_daily_limit', '')) ?>" placeholder="no limit" <?= $canEdit ? '' : 'disabled' ?>>
       </label>
@@ -644,6 +667,7 @@ admin_page_head('Every WhatsApp, SMS and email the system sent — who got it, w
       </label>
     </div>
     <p class="muted text-xs" style="margin:8px 0 0">At the daily cap only offers, campaigns, broadcasts and the agents' good-morning wait for tomorrow — tickets, OTP / login codes, bot replies, trip updates and office alerts always go. The office gets one bell + WhatsApp note at 80 %. The Campaigns and WhatsApp-marketing pages still use their own daily caps. / सीमामा अफर र क्याम्पेन मात्र रोकिन्छ।</p>
+    <p class="muted text-xs" style="margin:8px 0 0">दुई बाटो: Meta नम्बर (२४ घण्टाभित्र फ्री) पहिले, AiSensy (अर्को नम्बर, पैसा लाग्छ) backup। AiSensy plan सक्रिय भएपछि मात्र "backup" छान्नुहोस्। / Two ways: the Meta number first (free inside 24 h), AiSensy (its own number, paid) as the backup — pick "backup" only once the AiSensy plan is active.</p>
     <p class="muted text-xs" style="margin:8px 0 0">Past the paid limit a ticket is not lost: it waits for the customer's "hi" on the Meta number (free) and shows on <a href="/admin/wa-pending.php">Tickets to hand over</a>.</p>
     <?php if ($canEdit): ?><p style="margin:10px 0 0"><button class="btn" type="submit">Save switches</button></p><?php else: ?><p class="muted text-xs">Changing these needs the Settings permission.</p><?php endif; ?>
   </form></div>

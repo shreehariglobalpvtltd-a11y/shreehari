@@ -216,6 +216,7 @@ const CORE_SUITES = [
     'u8-W5-reminder24-test.php'       => '24 h trip reminder OFF by default, claimed once, skipped without the ENUM value',
     'u8-W5-agent-alerts-test.php'     => 'breakdown / SOS reaches the agents only when the switch is ON',
     'u8-W5-wa-cap-test.php'           => 'daily WhatsApp cap: 0 = none, tickets / OTP / bot replies never blocked, 80 % alert once',
+    'wa-two-ways-test.php'            => 'WhatsApp two ways: Meta number + AiSensy ticket backup switch (aisensy_mode) on wa-manager, audited',
     'social-posts-test.php'           => 'Facebook post queue: drafts, approve, publish only approved + switch ON, permission error marks failed',
     'u8-W6-facebook-pages-test.php'   => 'FB posts page + nav entry, support inbox shows Facebook source',
     // 16 Nov 2026 (mv3, units X1..X5): the last owner-decision items, every one switched OFF / 0.
