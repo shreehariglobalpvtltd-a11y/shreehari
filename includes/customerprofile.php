@@ -64,6 +64,21 @@ final class CustomerProfile
         $_SESSION[self::SESSION_KEY] = $userId;
         if ($userId > 0) {
             self::remember($userId, $via);
+            /* 30 Nov 2026 (otp1): a proven door (WhatsApp code / hi, e-mail code) registers this phone
+               while the OTP system is on for the number (trusted_devices: no code next time here). */
+            if (in_array($via, ['otp', 'whatsapp', 'email'], true)) {
+                try {
+                    require_once __DIR__ . '/otpservice.php';
+                    require_once __DIR__ . '/trusteddevices.php';
+                    $u = Database::fetch('SELECT phone, country_code FROM users WHERE id = :id', ['id' => $userId]);
+                    $intl = $u !== null ? OtpService::intl((string) $u['phone'], (string) ($u['country_code'] ?? '')) : '';
+                    if ($intl !== '' && OtpService::activeFor('customer', $intl)) {
+                        TrustedDevices::trust('customer', $userId, 'customer', $via);
+                    }
+                } catch (Throwable $e) {
+                    // registering the phone never costs the sign-in
+                }
+            }
         }
         if (!self::ready() || $userId <= 0) {
             return;

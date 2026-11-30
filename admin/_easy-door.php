@@ -32,6 +32,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if ($mode !== 'driver' && Auth::admin() === null && Auth::deviceHold() !== null) {
                 Response::redirect('admin/login.php?step=devices');   // the device-limit step (old door) - only when the office set a limit
             }
+            if ($mode !== 'driver' && Auth::admin() === null && Auth::newDeviceHold()) {
+                Response::redirect('admin/login.php?step=admin_otp');   // 30 Nov 2026 (otp1): new device - one WhatsApp code
+            }
             $go = (string) $r['redirect'];
             if ($mode !== 'driver' && isset($safeNext) && $safeNext !== 'index.php') {
                 $go = '/admin/' . $safeNext;   // a deep link still wins

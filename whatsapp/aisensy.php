@@ -90,6 +90,19 @@ final class AiSensyAPI
 
     public static function apiKey(): string
     {
+        /* 30 Nov 2026 (otp1): a key pasted on Admin -> OTP & AiSensy (aisensy_key_from_admin = 1) wins
+           over the server .env, so the owner can put the new key after buying the plan without SSH. */
+        if (class_exists('Settings')) {
+            try {
+                if (Settings::getBool('aisensy_key_from_admin', false)) {
+                    $k = trim(Settings::getString('aisensy_api_key', ''));
+                    if ($k !== '') {
+                        return $k;
+                    }
+                }
+            } catch (Throwable $ignored) {
+            }
+        }
         return self::config('AISENSY_API_KEY', 'aisensy_api_key');
     }
 
@@ -282,6 +295,45 @@ final class AiSensyAPI
 
     private static bool $ticketCtx = false;
 
+    /** 30 Nov 2026 (otp1): true while sendAuthCode() sends a login code. */
+    private static bool $otpCtx = false;
+
+    /**
+     * 30 Nov 2026 (otp1): one login code on the AiSensy AUTHENTICATION template
+     * ($tpl, e.g. shg_login_otp): body {{1}} = code, the copy-code button = code.
+     * Its own switch lives in OtpService (otp_aisensy_on); the ticket-sender gates
+     * do not apply. The code is never logged or written to the ledger.
+     *
+     * @return array{success: bool, message_id: string, http: int, error: string, response: mixed}
+     */
+    public static function sendAuthCode(string $phone, string $code, string $tpl): array
+    {
+        $out  = ['success' => false, 'message_id' => '', 'http' => 0, 'error' => '', 'response' => null];
+        $to   = self::normalizePhone($phone);
+        $code = preg_replace('/\D/', '', $code) ?? '';
+        $key  = self::apiKey();
+        if ($to === '' || $code === '' || $key === '' || preg_match('/^[a-z0-9_]{1,512}$/', $tpl) !== 1) {
+            $out['error'] = $to === '' ? 'invalid phone number' : ($key === '' ? 'AISENSY_API_KEY not configured' : 'bad code or template');
+            return $out;
+        }
+        $prev = self::$otpCtx;
+        self::$otpCtx = true;
+        try {
+            $r = self::post($to, $tpl, $key, ['to' => $to, 'type' => 'template', 'template' => [
+                'language'   => ['policy' => 'deterministic', 'code' => self::config('AISENSY_TEMPLATE_LANG', 'aisensy_template_lang', 'en')],
+                'name'       => $tpl,
+                'components' => [
+                    ['type' => 'body', 'parameters' => [['type' => 'text', 'text' => $code]]],
+                    ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $code]]],
+                ],
+            ]], $out);
+            unset($r['response']);   // AiSensy may echo the request back; nothing with the code leaves here
+            return $r + ['response' => null];
+        } finally {
+            self::$otpCtx = $prev;
+        }
+    }
+
     public static function ticketOnly(): bool
     {
         return strtolower(trim(self::config('AISENSY_SCOPE', 'aisensy_scope', 'ticket_only'))) !== 'all';
@@ -302,6 +354,11 @@ final class AiSensyAPI
     /** POST one message; retries once on a network failure or AiSensy 5xx (a 4xx is final). */
     private static function post(string $to, string $label, string $key, array $body, array $out): array
     {
+        // 30 Nov 2026 (otp1): a login code has its own switch (otp_aisensy_on, OtpService) - the
+        // ticket-sender gates below (aisensy_mode, wa_policy, ticket-only scope) are not about it.
+        if (self::$otpCtx) {
+            return self::postNow($to, $label, $key, $body, $out);
+        }
         if (self::mode() === 'off' || Settings::getString('wa_policy', 'meta_first') === 'meta_only') {
             $out['error'] = 'AiSensy outbound disabled';
             return $out;
@@ -312,6 +369,12 @@ final class AiSensyAPI
             self::log('SKIP', $to, $label, $out);
             return $out;
         }
+        return self::postNow($to, $label, $key, $body, $out);
+    }
+
+    /** 30 Nov 2026 (otp1): the HTTP part of post(), with no sender gates (a login code uses it directly). */
+    private static function postNow(string $to, string $label, string $key, array $body, array $out): array
+    {
         $url = self::API_BASE . self::projectId() . '/messages';
         for ($attempt = 1; $attempt <= 2; $attempt++) {
             $r = self::request('POST', $url, $key, $body);
@@ -349,6 +412,16 @@ final class AiSensyAPI
      */
     private static function ledger(string $to, string $label, array $body, array $out, string $status): void
     {
+        if (self::$otpCtx) {
+            // 30 Nov 2026 (otp1): a login code never reaches the ledger - its variables are hidden
+            foreach ((array) ($body['template']['components'] ?? []) as $ci => $c) {
+                foreach ((array) ($c['parameters'] ?? []) as $pi => $prm) {
+                    if (($prm['type'] ?? '') === 'text') {
+                        $body['template']['components'][$ci]['parameters'][$pi]['text'] = '(login code hidden)';
+                    }
+                }
+            }
+        }
         try {
             if (!class_exists('MsgLedger') && defined('INCLUDE_PATH') && is_file(INCLUDE_PATH . '/msgledger.php')) {
                 require_once INCLUDE_PATH . '/msgledger.php';

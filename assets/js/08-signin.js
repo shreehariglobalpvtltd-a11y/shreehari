@@ -345,6 +345,14 @@ async function sendOtp() {
     toast((e && e.message) || t('errOtpSend'));
     return;
   }
+  /* 30 Nov 2026 (otp1): this phone already proved this number with a code
+     (trusted_devices) - the server signed it in, no code to type. */
+  if (result && result.trusted && result.signedIn && result.user) {
+    lgSetUserFrom(result.user, p, Object.assign({ name: name, address: address }, extras));
+    lgAfterSignIn();
+    toast(t('devTrusted'));
+    return;
+  }
   lgOtpStep({ p: p, cc: cc, country: country, name: name, address: address, extras: extras }, result || {});
 }
 
@@ -622,11 +630,50 @@ function profileCardHTML() {
     </div>
     <div class="lg-prof-actions">
       ${USER.otpVerified
-        ? '<button class="btn btn-ghost btn-sm" type="button" id="lgEditBtn">✏️ ' + t('lgEdit') + '</button>' + (window.PublicKeyCredential ? '<button class="btn btn-ghost btn-sm" type="button" id="lgPkAddBtn">👆 ' + t('lgPkAdd') + '</button>' : '')
+        ? '<button class="btn btn-ghost btn-sm" type="button" id="lgEditBtn">✏️ ' + t('lgEdit') + '</button>' + '<button class="btn btn-ghost btn-sm" type="button" id="lgDevBtn">📱 ' + t('devT') + '</button>' + (window.PublicKeyCredential ? '<button class="btn btn-ghost btn-sm" type="button" id="lgPkAddBtn">👆 ' + t('lgPkAdd') + '</button>' : '')
         : '<button class="btn btn-orange btn-sm" type="button" id="lgVerifyBtn">🟢 ' + t('lgVerifyNow') + '</button>'}
       <button class="btn btn-ghost btn-sm" type="button" id="myLogoutBtn">${t('myLogout')}</button>
     </div>
   </div>`;
+}
+
+/* 30 Nov 2026 (otp1): "My phones" - the phones registered to this number
+   (api/devices.php). Remove one = it asks the WhatsApp code again. */
+async function openMyDevices() {
+  let d;
+  try { d = await shgApi.get('/devices.php'); } catch (e) { toast((e && e.message) || t('apiErr')); return; }
+  const appLbl = { travel: 'S Hari Travel app', manage: 'S Hari Manage app', driver: 'Driver app', web: 'Browser' };
+  const day = (s) => String(s || '').slice(0, 10);
+  const rows = (d.devices || []).map((x) => `<li class="dev-row">
+      <div class="dev-id"><b>${x.current ? '📍 ' : '📱 '}${esc(x.label || 'Phone')}</b>
+        <small>${esc(appLbl[x.app] || x.app)}${x.current ? ' · <span class="badge ok">' + t('devThis') + '</span>' : ''}</small>
+        <small>${t('devLast')}: ${esc(day(x.last))} · ${t('devUntil')}: ${esc(x.expires)}</small></div>
+      <button class="btn btn-ghost btn-sm" type="button" data-dev="${x.id}">${x.current ? t('devForget') : t('devRemove')}</button>
+    </li>`).join('');
+  openModal(`
+    <h3 class="m-title">📱 ${t('devT')}</h3>
+    <p class="m-sub">${t('devP')}</p>
+    ${rows ? '<ul class="dev-list">' + rows + '</ul>' : '<p class="m-sub">' + t('devNone') + '</p>'}
+    ${(d.devices || []).filter((x) => !x.current).length > 1 ? '<button class="btn btn-ghost btn-block" type="button" id="devAllBtn">' + t('devRemoveAll') + '</button>' : ''}
+    <style>.dev-list{list-style:none;margin:8px 0;padding:0}.dev-row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line,#e5e7eb)}.dev-id{display:flex;flex-direction:column;min-width:0}.dev-id b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dev-id small{color:var(--muted,#6b7280);font-size:12px}.dev-row .btn{flex:0 0 auto;min-height:40px}</style>`);
+  document.querySelectorAll('[data-dev]').forEach((b) => {
+    b.onclick = async () => {
+      const id = Number(b.getAttribute('data-dev'));
+      const cur = (d.devices || []).find((x) => x.id === id);
+      b.disabled = true;
+      try {
+        await shgApi.post('/devices.php', cur && cur.current ? { action: 'forget_this' } : { action: 'revoke', id: id });
+        toast(t('devRemoved'));
+        openMyDevices();
+      } catch (e) { b.disabled = false; toast((e && e.message) || t('apiErr')); }
+    };
+  });
+  const all = $('#devAllBtn');
+  if (all) all.onclick = async () => {
+    all.disabled = true;
+    try { await shgApi.post('/devices.php', { action: 'revoke_all' }); toast(t('devRemoved')); openMyDevices(); }
+    catch (e) { all.disabled = false; toast((e && e.message) || t('apiErr')); }
+  };
 }
 
 function openProfileEdit() {

@@ -51,6 +51,29 @@ try {
         Response::invalid(['phone' => 'Enter a valid mobile number.']);
     }
 
+    /* 30 Nov 2026 (otp1): the one OTP system (includes/otpservice.php). While it is OFF
+       (otp_on = 0 and this number is not a test number) every line below behaves exactly
+       as before. ON: codes go AiSensy -> Meta -> free window, expire in otp_expiry_min,
+       a right code registers this phone (trusted_devices) and a registered phone typing
+       the same number signs in with no code. */
+    require_once INCLUDE_PATH . '/otpservice.php';
+    require_once INCLUDE_PATH . '/trusteddevices.php';
+    $otpIntl = OtpService::intl($phone, $country);
+    $otpOn   = in_array($purpose, ['login', 'register', 'verify'], true) && OtpService::activeFor('customer', $otpIntl);
+    $signedInUser = static function (array $user) use ($countryOut): array {
+        require_once INCLUDE_PATH . '/customerprofile.php';
+        return CustomerProfile::forApp((int) $user['id']) + [
+            'phone'    => $user['phone'],
+            'name'     => $user['full_name'],
+            'role'     => $user['role'],
+            'points'   => (int) $user['loyalty_points'],
+            'tier'     => $user['loyalty_tier'],
+            'country'  => $countryOut((string) ($user['country_code'] ?? '')),
+            'lang'     => (string) ($user['preferred_lang'] ?? ''),
+            'verified' => true,
+        ];
+    };
+
     // ------------------------------------------------------------------
     //  'quick' = name + mobile WITHOUT the code ("continue without code").
     //  8 Oct 2026 (owner, overrides the 4 Sep "name + mobile is the sign-in"
@@ -118,6 +141,27 @@ try {
         // issueOtp() never stopped one IP rotating through many numbers.
         Security::requireRateLimit('otp_request_ip', Security::clientIp(), 10, 300);
 
+        /* 30 Nov 2026 (otp1): a phone that already proved THIS number with a code
+           (trusted_devices, otp_trust_days idle window) signs in without a new one. */
+        if ($otpOn) {
+            $acct = Database::fetch('SELECT id, is_blocked FROM users WHERE phone = :p LIMIT 1', ['p' => $phone]);
+            if ($acct !== null && (int) ($acct['is_blocked'] ?? 0) !== 1 && TrustedDevices::isTrusted('customer', (int) $acct['id'])) {
+                $name = Security::clean(Response::field('name', ''), 120);
+                $user = Auth::loginUser($phone, $name, $country);
+                require_once INCLUDE_PATH . '/customerprofile.php';
+                CustomerProfile::markVerified((int) $user['id'], Security::clean(Response::field('address', ''), 255), [], 'device');
+                OtpService::log('trusted_skip', 'customer', $otpIntl, '', '', 'user:' . (int) $user['id']);
+                Response::success([
+                    'sent'     => false,
+                    'trusted'  => true,
+                    'signedIn' => true,
+                    'verified' => true,
+                    'needsOtp' => false,
+                    'user'     => $signedInUser($user),
+                ], 'यो फोन दर्ता छ — कोड बिना खुल्यो · This phone is registered: signed in without a code.');
+            }
+        }
+
         /* 8 Oct 2026 (D8-M1): a GLOBAL ceiling on paid code sends. Every
            bucket above is per IP or per number, so many IPs rotating random
            numbers could drain the AiSensy wallet — and an empty wallet stops
@@ -155,7 +199,7 @@ try {
             ], 'WhatsApp could not deliver the code right now.');
         }
 
-        $result = Auth::issueOtp($phone, $purpose, 'sms');
+        $result = Auth::issueOtp($phone, $purpose, 'sms', $otpOn ? OtpService::expiryMinutes() : 0);
 
         if (!$result['ok']) {
             Response::error($result['error'] ?? 'Could not send a code.', 429);
@@ -176,7 +220,14 @@ try {
         $sendErr = '';
         $company = Settings::getString('company_name', APP_NAME);
         $otpText = $company . ' को कोड: ' . $code . ' (' . OTP_EXPIRY_MINUTES . ' मिनेट सम्म मान्य)। यो कोड कसैलाई नबताउनुहोस्।';
-        if (in_array($purpose, ['login', 'register', 'verify'], true) && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) {
+        $channel = 'whatsapp';
+        if ($otpOn) {
+            // 30 Nov 2026 (otp1): AiSensy -> Meta auth template -> free window (OtpService::order)
+            $d       = OtpService::deliver($otpIntl, $code, 'customer', 'phone');
+            $sent    = $d['sent'];
+            $channel = $d['channel'] !== '' ? $d['channel'] : 'whatsapp';
+            $sendErr = $sent ? '' : 'no channel delivered';
+        } elseif (in_array($purpose, ['login', 'register', 'verify'], true) && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) {
             try {
                 if (!class_exists('AiSensyAPI')) {
                     require_once ROOT_PATH . '/whatsapp/aisensy.php';
@@ -210,7 +261,7 @@ try {
 
         $payload = [
             'sent'     => $sent,
-            'channel'  => 'whatsapp',
+            'channel'  => $otpOn ? $channel : 'whatsapp',
             'expires'  => $result['expires'],
             'resendIn' => OTP_RESEND_SECONDS,
             // "Continue without code" = the plain name + mobile sign-in of
@@ -232,6 +283,9 @@ try {
 
         $check = Auth::verifyOtp($phone, $code, $purpose);
         if (!$check['ok']) {
+            if ($otpOn) {
+                OtpService::log('bad_code', 'customer', $otpIntl, '', (string) ($check['error'] ?? ''), 'phone');
+            }
             Response::error($check['error'] ?? 'Incorrect code.', 401);
         }
 
@@ -248,6 +302,11 @@ try {
                 'idType'   => (string) Response::field('idType', ''),
                 'idNumber' => Security::clean((string) Response::field('idNumber', ''), 60),
             ]);
+            if ($otpOn) {
+                // 30 Nov 2026 (otp1): this phone is now registered for this number (no code next time)
+                OtpService::log('verified', 'customer', $otpIntl, '', '', 'user:' . (int) $user['id']);
+                TrustedDevices::trust('customer', (int) $user['id'], 'customer', 'otp');
+            }
             Response::success([
                 'signedIn' => true,
                 'verified' => true,

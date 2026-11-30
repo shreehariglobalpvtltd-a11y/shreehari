@@ -170,7 +170,7 @@ $devPanel = static function (array $hold, string $btnCls, string $altCls): strin
    held device step keep every older door exactly as it was.
    ===================================================================== */
 require_once INCLUDE_PATH . '/easylogin.php';
-if (EasyLogin::on() && Auth::deviceHold() === null) {
+if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold()) {   // 30 Nov 2026 (otp1): a held code step shows first
     $easyPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['door'] ?? '') === 'easy';
     $easyGet  = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && array_intersect(array_keys($_GET), ['classic', 'step', 'other', 'code', 'forget', 'relock', 'portal_old']) === [];
     if ($easyPost || $easyGet) {
@@ -368,6 +368,11 @@ if (Auth::oneDoorOn()) {
             }
             /* 16 Nov 2026 (P1-5b/5c): whichever door ran, a sign-in held at the device limit
                shows the device step (nothing is open yet, so it must not "go" anywhere). */
+            /* 30 Nov 2026 (otp1): whichever door ran, a sign-in held at the NEW-DEVICE code step
+               shows the code step (nothing is open yet). */
+            if ($mode !== 'dev_cancel' && Auth::newDeviceHeldThisRequest()) {
+                $r = ['step' => 'admin_otp', 'notice' => '📱 नयाँ यन्त्र — WhatsApp मा आएको ६ अङ्कको कोड हाल्नुहोस्। एक पटक मात्र, पछि यो यन्त्रमा कोड चाहिँदैन · New device: enter the 6-digit WhatsApp code once — this device is then remembered.'];
+            }
             if ($mode !== 'dev_cancel' && Auth::deviceHold() !== null) {
                 if (($r['flash'] ?? '') === 'pin_saved') {
                     $_SESSION['home_flash'] = '✅ PIN / pattern राखियो — अबदेखि कोड र PIN / pattern ले मात्र भित्र आउनुहोस् · Saved. From now on sign in with your code and PIN / pattern.';
@@ -424,12 +429,15 @@ if (Auth::oneDoorOn()) {
         // 16 Nov 2026 (W1 review): not while a sign-in is held at the device limit —
         // enterRemembered() starts a new door (Auth::clearDoorState) and would drop the hold.
         if ($codeFirst && !$classic && $step === 'start' && (string) ($_GET['other'] ?? '') !== '1'
-            && (string) ($_GET['forget'] ?? '') !== '1' && Auth::deviceHold() === null && QuickUnlock::rememberedDevice() !== null) {
+            && (string) ($_GET['forget'] ?? '') !== '1' && Auth::deviceHold() === null && !Auth::newDeviceHold() && QuickUnlock::rememberedDevice() !== null) {
             $step = CodeLogin::enterRemembered()['step'];
         }
         // 16 Nov 2026 (P1-5b/5c): a held sign-in (device limit) — continue or cancel first
         if (Auth::deviceHold() !== null) {
             $step = 'devices';
+        } elseif ($want !== 'start' && Auth::newDeviceHold()) {
+            $step = 'admin_otp';   // 30 Nov 2026 (otp1): held at the new-device code step
+            $notice = $notice !== '' ? $notice : '📱 नयाँ यन्त्र — WhatsApp मा आएको ६ अङ्कको कोड हाल्नुहोस्। एक पटक मात्र, पछि यो यन्त्रमा कोड चाहिँदैन · New device: enter the 6-digit WhatsApp code once — this device is then remembered.';
         }
     }
     if ($step === 'devices' && Auth::deviceHold() === null) {
@@ -1354,6 +1362,9 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <div class="links"><a href="<?= $h($odUrl(['step' => 'start'])) ?>">← फेरि सुरु · Start again</a></div>
 
   <?php elseif ($step === 'admin_otp'): ?>
+  <?php if (Auth::newDeviceHold()): /* 30 Nov 2026 (otp1) */ ?>
+  <p class="sub">🔐 यो फोन / कम्प्युटर नयाँ हो। सुरक्षाका लागि WhatsApp कोड एक पटक चाहिन्छ — पछि यही यन्त्रमा सिधै खुल्छ · This device is new: one WhatsApp code, then it is remembered.</p>
+  <?php endif; ?>
   <form method="post" action="/admin/login.php" autocomplete="off">
     <?= $hid() ?><input type="hidden" name="mode" value="admin_2fa_verify">
     <label for="aotp">WhatsApp कोड · One-time code</label>
@@ -1714,6 +1725,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 if (Auth::deviceHold() !== null) {
     $step = 'devices';   // 16 Nov 2026 (P1-5b/5c): a sign-in held at the device limit
+} elseif (Auth::newDeviceHold() && ($mode ?? '') !== 'dev_cancel') {
+    $step = 'admin_otp';   // 30 Nov 2026 (otp1): held at the new-device code step
 }
 
 $company = Settings::getString('company_name', APP_NAME);
