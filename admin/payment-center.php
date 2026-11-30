@@ -618,6 +618,10 @@ $urlsCard = static function () use ($e): void {
            . '<div class="pc-copy"><input class="pc-url" readonly value="' . $e($u['url']) . '" onclick="this.select()" aria-label="' . $e($u['label']) . '"><button class="btn" type="button" onclick="pcCopy(this)">📋 Copy</button></div>'
            . '<small class="muted" style="display:block;font-size:12px;margin-top:2px">' . $e($u['note']) . '</small></div>';
     }
+    /* pg1: ICICI status, connection test, ₹1 UAT test, production keys - one page */
+    if (Auth::isSuperadmin() && is_file(__DIR__ . '/pay-lab.php')) {
+        echo '<a class="btn" href="/admin/pay-lab.php" style="margin-top:4px">🧪 ICICI Pay Lab — जाँच, ₹1 test, production key</a>';
+    }
     echo '</div>';
 };
 $bankAcctCard = static function (string $country) use ($e): void {

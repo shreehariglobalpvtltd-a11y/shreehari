@@ -83,8 +83,15 @@ if (!$response) {
 
 icici_log('INITIATE_RESPONSE', ['pnr' => $pnr] + $response);
 
-if (isset($response['redirectURI'], $response['tranCtx'])) {
+/* pg1: the browser goes only to the bank's own https host (icicibank.com / icici.bank.in) */
+$bankHost = strtolower((string) parse_url((string) ($response['redirectURI'] ?? ''), PHP_URL_HOST));
+if (isset($response['redirectURI'], $response['tranCtx'])
+    && str_starts_with(strtolower((string) $response['redirectURI']), 'https://')
+    && preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', $bankHost) === 1) {
     PayEvents::log((int) $booking['id'], $pnr, 'icici_open');
+    /* pg1: the pay page can ask the bank about this attempt even if the customer never comes back */
+    require_once INCLUDE_PATH . '/payintents.php';
+    PayIntents::create((int) $booking['id'], 'icici', 'sale', $txnNo, (float) $amount, ICICI_ENVIRONMENT, null, 3600);
     header('Location: ' . $response['redirectURI'] . '?tranCtx=' . urlencode((string) $response['tranCtx']), true, 302);
     exit;
 }

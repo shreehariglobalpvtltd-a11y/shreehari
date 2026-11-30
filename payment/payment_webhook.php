@@ -22,7 +22,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $rawBody     = (string) file_get_contents('php://input');
-$webhookData = json_decode($rawBody, true);
+/* pg1: numbers kept exactly as the bank wrote them ("1.10" stays "1.10") - the secureHash is over the text */
+$webhookData = icici_decode_json($rawBody);
 if (!is_array($webhookData) || $webhookData === []) {
     $webhookData = $_POST; // form-encoded
 }
