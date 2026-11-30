@@ -518,8 +518,28 @@ function whatsappLink(string $phone, string $message = ''): string
 
 /**
  * UPI deep link with the exact amount pre-filled.
+ *
+ * pg3-00 (30 Nov 2026): a second branch, OFF by default (upi_link_bankqr_on). Only when it is
+ * switched on AND the ICICI eazypay QR text saved in upi_bankqr_template is unsigned and pays
+ * this same VPA does the link copy the bank QR's merchant fields (upiLinkBankQr). Off - or any
+ * template that does not fit - gives the link below, byte for byte the link of before
+ * (tests/pg3-wave0-test.php compares it with a frozen copy).
  */
 function upiLink(string $vpa, string $name, float $amount, string $note = ''): string
+{
+    $bank = upiLinkBankBranch($vpa, $amount, $note);
+    if ($bank !== null) {
+        return $bank;
+    }
+
+    return upiLinkPlain($vpa, $name, $amount, $note);
+}
+
+/**
+ * The ordinary UPI link (pa, pn, am, cu, tn) - what upiLink() has always returned, and still
+ * returns while upi_link_bankqr_on is off. admin/pay-linkcheck.php shows it next to the bank's QR.
+ */
+function upiLinkPlain(string $vpa, string $name, float $amount, string $note = ''): string
 {
     $params = [
         'pa' => $vpa,
@@ -533,6 +553,93 @@ function upiLink(string $vpa, string $name, float $amount, string $note = ''): s
     }
 
     return 'upi://pay?' . http_build_query($params);
+}
+
+/**
+ * pg3-00: the bank-field link while upi_link_bankqr_on is on, else null. Never throws: a
+ * settings or template problem falls back to the ordinary link.
+ */
+function upiLinkBankBranch(string $vpa, float $amount, string $note = ''): ?string
+{
+    try {
+        if (!class_exists('Settings', false) || !Settings::getBool('upi_link_bankqr_on', false)) {
+            return null;
+        }
+        return upiLinkBankQr(Settings::getString('upi_bankqr_template', ''), $vpa, $amount, $note);
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * pg3-00: a upi://pay link split into its parameters, in the order written. Each part is
+ * ['key' => lower-case name, 'rawKey' => the name as written, 'raw' => the value as written
+ * (still encoded), 'value' => the value decoded]. null when $uri is not a upi://pay link.
+ *
+ * @return list<array{key: string, rawKey: string, raw: string, value: string}>|null
+ */
+function upiQueryParts(string $uri): ?array
+{
+    $uri = trim(str_replace(["\r", "\n", "\t"], '', $uri));
+    if (preg_match('~^upi://pay\?(.*)$~is', $uri, $m) !== 1) {
+        return null;
+    }
+    $out = [];
+    foreach (explode('&', $m[1]) as $pair) {
+        if ($pair === '') {
+            continue;
+        }
+        $eq  = strpos($pair, '=');
+        $rk  = $eq === false ? $pair : substr($pair, 0, $eq);
+        $rv  = $eq === false ? '' : substr($pair, $eq + 1);
+        $out[] = ['key' => strtolower(rawurldecode($rk)), 'rawKey' => $rk, 'raw' => $rv, 'value' => urldecode($rv)];
+    }
+    return $out;
+}
+
+/**
+ * pg3-00: today's link rebuilt on the bank's own QR. The template is the text an ICICI eazypay
+ * QR reads as (upi://pay?pa=...&pn=...&mc=...&tr=...). Its merchant fields are copied exactly as
+ * written, in their order; am / cu / tn are ours (the fare, INR, the PNR).
+ *
+ * null (= use the ordinary link) when the template is not a upi://pay link, has no pa, pays a
+ * different VPA from $vpa, or is SIGNED (sign=...): adding an amount to a signed QR breaks its
+ * signature, so a signed QR is never rewritten.
+ */
+function upiLinkBankQr(string $template, string $vpa, float $amount, string $note = ''): ?string
+{
+    if (strlen($template) > 1000) {
+        return null;
+    }
+    $parts = upiQueryParts($template);
+    if ($parts === null || $parts === []) {
+        return null;
+    }
+    $pa = '';
+    foreach ($parts as $p) {
+        if ($p['key'] === 'sign') {
+            return null;
+        }
+        if ($p['key'] === 'pa') {
+            $pa = trim($p['value']);
+        }
+    }
+    if ($pa === '' || strcasecmp($pa, trim($vpa)) !== 0) {
+        return null;
+    }
+    $keep = [];
+    foreach ($parts as $p) {
+        if (in_array($p['key'], ['am', 'cu', 'tn'], true)) {
+            continue;
+        }
+        $keep[] = $p['rawKey'] . '=' . $p['raw'];
+    }
+    $keep[] = 'am=' . number_format($amount, 2, '.', '');
+    $keep[] = 'cu=INR';
+    if ($note !== '') {
+        $keep[] = 'tn=' . rawurlencode($note);
+    }
+    return 'upi://pay?' . implode('&', $keep);
 }
 
 /**

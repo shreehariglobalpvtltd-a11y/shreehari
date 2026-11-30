@@ -9,6 +9,10 @@
  *     phone": the first ring, then again every alert_ring_repeat_min minutes
  *     up to alert_ring_repeat_max times, until someone taps Seen
  *   · agents at their credit warning line: one alert per agent per day
+ *   · pg3-21 night cover (30 Nov 2026): a payment proof with no office decision
+ *     for alert_proof_waiting_min minutes rings the owner (AdminAlerts::proofWatch,
+ *     before deliver so the ring leaves in the same run); again every 30 min, at
+ *     most 3 a night per proof. It reads and alerts only - never cancels anything.
  *   · drops this feature's own rows older than 30 days
  *
  * Switches are checked BEFORE any claim (alert_bus_on, alert_push_on,
@@ -24,6 +28,7 @@
 declare(strict_types=1);
 require __DIR__ . '/_cron.php';
 require_once INCLUDE_PATH . '/alertbus.php';
+require_once INCLUDE_PATH . '/adminalerts.php';
 
 Settings::flush();
 
@@ -35,6 +40,7 @@ if (!AlertBus::on()) {
 $out = [];
 try {
     $out['sweep']   = AlertBus::sweep();
+    $out['proof']   = AdminAlerts::proofWatch();
     $out['deliver'] = AlertBus::deliver(40);
     $out['credit']  = AlertBus::creditWatch();
     /* housekeeping once an hour is plenty */

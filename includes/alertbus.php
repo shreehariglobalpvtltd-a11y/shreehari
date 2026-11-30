@@ -74,6 +74,11 @@ final class AlertBus
                                 ['superadmin', 'manager', 'accountant']],
         'agent_credit_low'  => ['एजेन्टको उधारो सीमा नजिक', 'Agent credit low', '💳', 'alert', false,
                                 ['superadmin', 'manager', 'operations', 'accountant', 'agent']],
+        /* pg3-21 (30 Nov 2026): night cover. A payment proof nobody decided for
+           alert_proof_waiting_min minutes (AdminAlerts::proofWatch, cron/alert-ring.php): the owner's
+           phone rings ONCE per alert (raised with 'once'), at most 3 alerts a night per proof. */
+        'proof_waiting'     => ['भुक्तानी प्रमाण पर्खिरहेको', 'Payment proof waiting', '💳', 'alert', true,
+                                ['superadmin']],
     ];
 
     /** Roles a row of the matrix may name. 'viewer' is read-only and never gets an alert. */
@@ -333,7 +338,8 @@ final class AlertBus
 
     /**
      * Record one alert. $srcKey is the dedupe: the same key is stored once.
-     * $ctx: title, body, link, icon, booking_id, pnr, actor (admin id), desk, amount, at (unix), ring (test rows only).
+     * $ctx: title, body, link, icon, booking_id, pnr, actor (admin id), desk, amount, at (unix), ring (test rows only),
+     * once (pg3-21: the ring window is ONE repeat slot, so deliver() sends it once and never repeats it).
      * Returns the new row id, 0 for a repeat / unknown event / bus off. Never throws.
      */
     public static function raise(string $event, array $ctx, string $srcKey, ?int $now = null): int
@@ -370,7 +376,7 @@ final class AlertBus
                 'icon'           => mb_substr((string) ($ctx['icon'] ?? $def[2]), 0, 4),
                 'ring'           => $ring ? 1 : 0,
                 'created_at'     => date('Y-m-d H:i:s', $at),
-                'ring_until'     => $ring ? date('Y-m-d H:i:s', $at + self::cfg()['window']) : null,
+                'ring_until'     => $ring ? date('Y-m-d H:i:s', $at + (!empty($ctx['once']) ? self::cfg()['repeat'] : self::cfg()['window'])) : null,
             ]);
         } catch (Throwable $e) {
             self::warn('raise failed', $e, ['event' => $event]);
