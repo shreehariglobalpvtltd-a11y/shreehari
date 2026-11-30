@@ -1677,7 +1677,7 @@ if (window.MutationObserver) {
   var btns = document.querySelectorAll('[data-pick-map]');
   if (!btns.length) return;
   var MLG = '4.7.1', OWN = '/assets/vendor/maplibre-gl-' + MLG + '/', CDN = 'https://unpkg.com/maplibre-gl@' + MLG + '/dist/';
-  var CREDIT = '© OpenStreetMap contributors', styleDown = false;
+  var CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>', styleDown = false;   /* = SHGOwnStyle.credit */
   var modal = null, map = null, marker = null, target = null, picked = null, libP = null;
   function loadLib() {
     if (libP) return libP;

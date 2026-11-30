@@ -58,6 +58,9 @@ final class Security
                  // tiles.openfreemap.org: the zoomed-out world map below our own
                  // tiles' zoom 8 (until MAP-100 #94 self-hosts it).
                  . "connect-src 'self' https://tiles.openfreemap.org "
+                 // Map Wave 0 review: the staff domain (.network) may have no /navdata
+                 // of its own; its maps then read the public site's copy (own-style.js).
+                 . "https://www.shreehariglobal.in "
                  // 13 Sep 2026: live INR→NPR check on the Border Crossing Prep card — keyless.
                  . "https://open.er-api.com "
                  // 5 Oct 2026: Google Ads conversion pings (see script-src).

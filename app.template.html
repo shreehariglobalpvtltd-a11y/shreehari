@@ -4614,12 +4614,14 @@ s.addEventListener('click',function(e){e.preventDefault();
   var GEO_KEY = 'shg:geo', geoBusy = false;
   function geoGet() { try { var g = JSON.parse(sessionStorage.getItem(GEO_KEY) || 'null'); return g && g.at && Date.now() - g.at < 2 * 3600e3 ? g : null; } catch (e) { return null; } }
   /* Map Wave 0 (#93/#99, 30 Nov 2026): the area name comes from OUR place index
-     (/api/nav-search.php?city=, reads nav_places, stores nothing), asked with a
-     ~100 m rounded point - the customer's position is never sent to a public
+     (/api/nav-search.php, reads nav_places, stores nothing), asked with a
+     ~100 m rounded point in a POST body (never in a URL / the web server's
+     access log) - the customer's position is never sent to a public
      server any more (was: the public Nominatim reverse lookup) */
   function geoPlace(g) {
-    var u = '/api/nav-search.php?city=' + (+g.lat).toFixed(3) + ',' + (+g.lng).toFixed(3);
-    fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var pt = (+g.lat).toFixed(3) + ',' + (+g.lng).toFixed(3);
+    fetch('/api/nav-search.php', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ city: pt }) }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       var out = j && j.name ? String(j.name) : '';
       if (out) { g.place = out.slice(0, 110); try { sessionStorage.setItem(GEO_KEY, JSON.stringify(g)); } catch (e) {} }
     }).catch(function () {});

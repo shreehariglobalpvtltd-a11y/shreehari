@@ -1285,6 +1285,21 @@ var ML_OWN = '/assets/vendor/maplibre-gl-4.7.1/maplibre-gl.js';
 var ML_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js';
 var ROUTE_API = '/api/nav-route.php?json=';
 var SEARCH_API = '/api/nav-search.php';
+/* Map Wave 0 review (30 Nov 2026): every map carries the OpenMapTiles (tile schema) and
+   OpenStreetMap (data) credit with links; OpenFreeMap too while its zoomed-out planet tile
+   is drawn (meta.fallbackTiles, until #94). Same string as assets/nav/own-style.js. */
+var MAP_CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+var OFM_CREDIT = '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>';
+/* where /navdata lives: '' = this site; the staff domain (*.network) may have none on the
+   server and then reads the public site's copy (needs its CORS header) - see loadOwnStyles */
+var NAVD_PUB = 'https://www.shreehariglobal.in', NAVD = '';
+function navdUrl(p) { return (NAVD || location.origin) + p; }
+/* a reverse lookup carries a position: it goes in a POST body, never in the URL (the web
+   server's access log keeps request lines) - #99 */
+function revLookup(lat, lng, ms) {
+  return fetchT(SEARCH_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rev: (+lat).toFixed(6) + ',' + (+lng).toFixed(6) }) }, ms || 6000);
+}
 var LIMITS_API = '/api/nav-limits.php';
 /* ai1 (21 Oct 2026): AI guide, temple layer, S Hari bus line */
 var AI_API = '/api/nav-ai.php', TEMPLE_API = '/api/nav-temples.php', TT_API = '/api/timetable.php';
@@ -1605,8 +1620,8 @@ function brandDay(st) {
   });
   return st;
 }
-function prepOwn(st) {
-  var o = location.origin;
+function prepOwn(st, meta) {
+  var o = NAVD || location.origin;
   /* Map Wave 0 (#96): the style's own 3D extrusion (from z14, always on) is dropped -
      3D buildings come only from add3d(): when the rider wants 3D, zoomed in (z15+),
      never in battery saver */
@@ -1615,14 +1630,21 @@ function prepOwn(st) {
   if (typeof st.sprite === 'string' && st.sprite.charAt(0) === '/') st.sprite = o + st.sprite;
   Object.keys(st.sources || {}).forEach(function (k) {
     var s = st.sources[k];
-    if (s && s.type === 'vector') { s.tiles = ['shgt://{z}/{x}/{y}']; delete s.url; s.maxzoom = 14; }
+    if (s && s.type === 'vector') {
+      s.tiles = ['shgt://{z}/{x}/{y}']; delete s.url; s.maxzoom = 14;
+      s.attribution = (meta && meta.fallbackTiles ? OFM_CREDIT + ' ' : '') + MAP_CREDIT;
+    }
   });
   return st;
 }
 function loadOwnStyles() {
   function get(u) { return fetchT(u, { credentials: 'same-origin' }, 5000).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
-  return Promise.all([get('/navdata/meta.json'), get('/navdata/style/day.json'), get('/navdata/style/night.json')])
-    .then(function (a) { registerTiles(a[0]); S.own = { meta: a[0], day: brandDay(prepOwn(a[1])), night: brandNight(prepOwn(a[2])) }; })
+  function from(b) { return Promise.all([get(b + '/navdata/meta.json'), get(b + '/navdata/style/day.json'), get(b + '/navdata/style/night.json')]); }
+  /* this site first; on the staff domain (no /navdata of its own on the server: it answers the
+     app's HTML) the public site's copy - the maps stay ours either way */
+  var alt = /\.network$/i.test(location.hostname) && location.origin !== NAVD_PUB;
+  return from(NAVD).catch(function (e) { if (!alt || NAVD) throw e; return from(NAVD_PUB).then(function (a) { NAVD = NAVD_PUB; return a; }); })
+    .then(function (a) { registerTiles(a[0]); S.own = { meta: a[0], day: brandDay(prepOwn(a[1], a[0])), night: brandNight(prepOwn(a[2], a[0])) }; })
     .catch(function () { S.own = null; });
 }
 function tileBox(z, x, y) {
@@ -1636,9 +1658,10 @@ function inCoverage(z, x, y) {
   for (var i = 0; i < cov.length; i++) { var c = cov[i]; if (b[0] >= c[0] && b[1] >= c[1] && b[2] <= c[2] && b[3] <= c[3]) return true; }
   return false;
 }
-function ownTileUrl(z, x, y) { return '/navdata/tiles/' + z + '/' + x + '/' + y + '.pbf'; }
-/* shgt:// = our tile inside the covered area, the public planet tile outside
-   it; a tile saved for offline use is read from the page's own cache first. */
+function ownTileUrl(z, x, y) { return NAVD + '/navdata/tiles/' + z + '/' + x + '/' + y + '.pbf'; }
+/* shgt:// = our tile inside the covered area (one that does not come stays empty - no
+   public server is asked for it), the zoomed-out planet tile outside it, then ours;
+   a tile saved for offline use is read from the page's own cache first. */
 function registerTiles(meta) {
   if (registerTiles.done || !window.maplibregl || !maplibregl.addProtocol) return;
   registerTiles.done = true;
@@ -1663,9 +1686,9 @@ function registerTiles(meta) {
     var z = +m[1], x = +m[2], y = +m[3];
     var own = function () { return grab(ownTileUrl(z, x, y), { credentials: 'same-origin' }); };
     var planet = function () { return fb ? grab(fb.replace('{z}', z).replace('{x}', x).replace('{y}', y), {}) : Promise.resolve(null); };
-    var first = inCoverage(z, x, y) ? own : planet, second = first === own ? planet : own;
-    return first().catch(function () { return null; })
-      .then(function (d) { return d || second().catch(function () { return null; }); })
+    var mine = inCoverage(z, x, y);
+    return (mine ? own : planet)().catch(function () { return null; })
+      .then(function (d) { return d || (mine ? null : own().catch(function () { return null; })); })
       .then(function (d) { if (ac && ac.signal && ac.signal.aborted) { var e = new Error('aborted'); e.name = 'AbortError'; throw e; } return d ? { data: d } : empty; });
   });
 }
@@ -1674,7 +1697,7 @@ function registerTiles(meta) {
    map is a plain background (land colour only) - routes, the blue dot, stops and
    search still work - and the rider is told in Nepali (mapDownNote). */
 function blankStyle(key) {
-  return { version: 8, name: 'shg-blank', glyphs: location.origin + '/navdata/fonts/{fontstack}/{range}.pbf',
+  return { version: 8, name: 'shg-blank', glyphs: navdUrl('/navdata/fonts/{fontstack}/{range}.pbf'),
     sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': key === 'light' ? DAY_LAND : '#0B1426' } }] };
 }
 function styleFor(key) {
@@ -1843,9 +1866,9 @@ function initMap() {
     maxPitch: 70, attributionControl: false, fadeDuration: 180, renderWorldCopies: false,
     dragRotate: true, pitchWithRotate: true, clickTolerance: 4
   });
-  /* Map Wave 0: the OpenStreetMap credit is always there, also on the plain fallback map
-     (MapLibre drops it next to our style's longer "© OpenStreetMap contributors · SHARI NAV") */
-  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© OpenStreetMap contributors' }), 'bottom-left');
+  /* Map Wave 0: the OpenMapTiles + OpenStreetMap credit (linked) is always there, also on the
+     plain fallback map (MapLibre folds it into the tile source's longer credit, prepOwn) */
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: MAP_CREDIT }), 'bottom-left');
   map.touchZoomRotate.enableRotation();
   /* our style never got going: show the plain built-in map (no outside server) and
      say so in Nepali; our style is asked again in the background (retryOwnStyle).
@@ -1898,7 +1921,7 @@ function longPress(ll) {
   reverseName(p);
 }
 function reverseName(p) {
-  fetchT(SEARCH_API + '?rev=' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6), { credentials: 'same-origin' }, 6000)
+  revLookup(p.lat, p.lng, 6000)
     .then(function (r) { return r.json(); })
     .then(function (j) { if (j && j.name && S.to === p) { p.name = j.name; p.sub = 'Near ' + j.name + ' · ' + p.lat.toFixed(5) + ', ' + p.lng.toFixed(5); if (S.level === 'place') renderPlace(); } })
     .catch(function () {});
@@ -2514,7 +2537,7 @@ function pickMoved() {
   clearTimeout(pickT);
   pickT = setTimeout(function () {
     $('#pickPin').classList.remove('lift');
-    fetchT(SEARCH_API + '?rev=' + c.lat.toFixed(6) + ',' + c.lng.toFixed(6), { credentials: 'same-origin' }, 5000).then(function (r) { return r.json(); })
+    revLookup(c.lat, c.lng, 5000).then(function (r) { return r.json(); })
       .then(function (j) { $('#pickT').textContent = (j && j.name) || 'Dropped pin'; }).catch(function () { $('#pickT').textContent = 'Dropped pin'; });
   }, 350);
 }
@@ -4413,7 +4436,7 @@ function openLayers() {
       '<div class="prog" id="offProg" hidden><i></i></div><div class="row-s" id="offTxt"></div></div>'
       : '<div class="note" style="margin-top:0">Offline maps need the SHARI NAV map server, which is not reachable right now.</div>') +
     fire('layersHtml').join('') +
-    '<div class="row-s" style="margin-top:18px;text-align:center">Map data © OpenStreetMap contributors · Routing: SHARI NAV (Valhalla)</div>');
+    '<div class="row-s" style="margin-top:18px;text-align:center">Map data ' + MAP_CREDIT + ' · Routing: SHARI NAV (Valhalla)</div>');
   $$('#modalCard [data-style]').forEach(function (b) { b.onclick = function () { setStyle(b.dataset.style); openLayers(); }; });
   $('#tg3d').onclick = function () { S.b3d = !S.b3d; LS.set('shg:nm:3d', S.b3d); add3d(); if (S.map.getLayer('b3d') && S.map.getLayer('acc-fill')) S.map.moveLayer('b3d', 'acc-fill'); openLayers(); };
   $('#tgTerrain').onclick = function () {
@@ -6062,7 +6085,7 @@ function aiCmdRun(k, L) {
         if (!me) return aiNeedLoc({ q: 'where am i' }, L);
         if (map && !aiDriving()) { S.follow = 'follow'; map.flyTo({ center: me, zoom: Math.max(map.getZoom(), 15.5), duration: 900, essential: true }); try { locUI(); } catch (e) {} }
         if (navigator.onLine === false) return say('whereNo', see);
-        return fetchT(SEARCH_API + '?rev=' + me[1].toFixed(6) + ',' + me[0].toFixed(6), { credentials: 'same-origin' }, 6000)
+        return revLookup(me[1], me[0], 6000)
           .then(function (r) { return r.json(); })
           .then(function (j) {
             var nm = j && j.name ? String(j.name) : '';

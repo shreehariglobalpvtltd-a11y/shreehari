@@ -39,6 +39,21 @@ const KV_ALLOWED = [
    public purpose — the customer app falls back to its packaged defaults. */
 const KV_PUBLIC_READ = ['routes', 'settings', 'delays', 'livetrips', 'livebus'];
 
+/* 30 Nov 2026 (Map Wave 0 review, #99): the coach-position keys stop being public while the
+   public-feed kill switch is off (map_public_feed_on = 0); staff who manage the store still read them. */
+const KV_FEED_KEYS = ['livetrips', 'livebus'];
+function kv_public(string $key): bool
+{
+    if (!in_array($key, KV_PUBLIC_READ, true)) {
+        return false;
+    }
+    if (in_array($key, KV_FEED_KEYS, true)) {
+        require_once INCLUDE_PATH . '/navlive.php';
+        return NavLive::publicFeedOn();
+    }
+    return true;
+}
+
 const KV_MAX_VALUE_BYTES = 4 * 1024 * 1024; // 4 MB per key — generous, but bounded.
 
 /**
@@ -113,7 +128,7 @@ try {
             // bridge falls back to their own browser copy exactly as it
             // does for the single-key read.
             $values[$key] = null;
-            if ($isAdmin || in_array($key, KV_PUBLIC_READ, true)) {
+            if ($isAdmin || kv_public($key)) {
                 $wanted[] = $key;
             }
         }
@@ -142,7 +157,7 @@ try {
             Response::success(['found' => false, 'value' => null]);
         }
 
-        $isPublic = in_array($key, KV_PUBLIC_READ, true);
+        $isPublic = kv_public($key);
         if (!$isPublic && !kv_may_manage()) {
             // Not readable by this visitor — report a miss so the bridge
             // transparently falls back to their local browser copy.

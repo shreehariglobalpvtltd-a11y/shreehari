@@ -35,7 +35,7 @@
   var GREY = '#9AA5B8', BLUE = '#2F7BE5';
   var COACH = '/assets/img/bus-shg-sm.webp', HD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 12.8L8 11.2l-5.2 3.1z"/></svg>';
   var OWNSTYLE = C.ownStyle || '/assets/nav/own-style.js';
-  var CREDIT = '© OpenStreetMap contributors';
+  var CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';   /* = SHGOwnStyle.credit */
   var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   var map = null, ready = false, box = null, V = null, line = null, cum = [], merc = [], stops = [], stopEls = [];
   var bus = null, busEl = null, busLbl = null, busKm = null, anim = 0, userMoved = false, fitBtn = null, chip = null, lastD = null;

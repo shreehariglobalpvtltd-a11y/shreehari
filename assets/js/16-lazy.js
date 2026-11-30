@@ -682,7 +682,7 @@ function tcBuildMap(container, style) {
        tilt ceiling, fenced to the India + Nepal corridor. */
     fadeDuration: 250, maxPitch: 60, maxBounds: [[61.0, 4.5], [99.5, 38.5]], minZoom: 3.8
   });
-  TC.map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© OpenStreetMap contributors' }), 'bottom-left');
+  TC.map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' }), 'bottom-left');
   TC.map.on('load', function() {
     tcDrawRouteOnMap();
     tcStartPaxTracking();

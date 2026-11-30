@@ -21,7 +21,11 @@
  *   10. part 2 (front end): #34 one plain route colour, #96 lighter
  *       navigator, the navigator / small maps / search / weather /
  *       where-am-I on our own services only (node harnesses run the real
- *       functions), the OSM credit on every map
+ *       functions), the linked OpenMapTiles + OSM credit on every map
+ *   Review fixes (30 Nov): staff-domain /navdata fallback, no planet tile
+ *   for a missing own tile, MET cache rules (Expires, If-Modified-Since,
+ *   back-off, one cache per point), eta.php / kv coach keys obey the
+ *   public-feed switch, positions in POST bodies, stable off-snapshot time.
  *
  *  Section 1 covers html + js as well: after part 2 the only third-party geo
  *  host left in deployable code is navigate.html's opt-in terrain source.
@@ -106,15 +110,17 @@ const BANNED = [
     'photon.komoot.io'                     => '/photon\.komoot\.io/i',
     'tile.openstreetmap.org'               => '/\btile\.openstreetmap\.org/i',
     'basemaps.cartocdn.com'                => '/cartocdn\.com/i',
-    'server.arcgisonline.com'              => '/arcgisonline\.com/i',
+    'Esri (arcgisonline.com / *.arcgis.com)' => '/arcgis(online)?\.com/i',
     'router.project-osrm.org'              => '/router\.project-osrm\.org/i',
     'routing.openstreetmap.de'             => '/routing\.openstreetmap\.de/i',
     'api.open-meteo.com'                   => '/open-meteo\.com/i',
     'api.openweathermap.org'               => '/openweathermap\.org/i',
-    'maps.googleapis.com/maps/api/js'      => '/maps\.googleapis\.com\/maps\/api\/js/i',
-    'overpass-api.de'                      => '/overpass-api\.de/i',
+    'maps.googleapis.com (any Google Maps API)' => '/maps\.googleapis\.com/i',
+    'Overpass (any mirror)'                => '/overpass(-api)?\.[a-z]/i',
     'tile.opentopomap.org'                 => '/opentopomap\.org/i',
     's3.amazonaws.com/elevation-tiles-prod' => '/elevation-tiles-prod/i',
+    /* review nit: any other map / routing / geocoding / IP-location service must be let in on purpose */
+    'other map / geocoding service'        => '/mapbox\.com|maptiler\.com|stadiamaps\.com|thunderforest\.com|openrouteservice\.org|graphhopper\.com|locationiq\.com|opencagedata\.com|geoapify\.com|positionstack\.com|mapquestapi\.com|api\.tomtom\.com|hereapi\.com|ip-api\.com|ipapi\.co\b/i',
 ];
 /* Part 2 (front end) cleared every entry of the old pending list. The ONE
    known exception left: navigate.html's opt-in 3D terrain (elevation tiles,
@@ -307,6 +313,24 @@ $uri = (string) $_SERVER['REQUEST_URI'];
 file_put_contents(__DIR__ . '/calls.log', $_SERVER['REQUEST_METHOD'] . ' ' . $uri . "\n", FILE_APPEND);
 header('Content-Type: application/json');
 $fb = str_starts_with($uri, '/fb/');
+if (str_starts_with($uri, '/met/')) {                 // a fake MET Norway locationforecast (compact)
+    file_put_contents(__DIR__ . '/met.log', ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '-') . "\n", FILE_APPEND);
+    if (is_file(__DIR__ . '/metfail.flag')) { http_response_code(429); header('Retry-After: 900'); echo '{}'; return true; }
+    $lm = 'Mon, 30 Nov 2026 10:00:00 GMT';
+    header('Last-Modified: ' . $lm);
+    header('Expires: ' . gmdate('D, d M Y H:i:s', time() + 3600) . ' GMT');
+    if (($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '') === $lm) { http_response_code(304); return true; }
+    $ts = [];
+    $t0 = intdiv(time(), 3600) * 3600 - 3600;
+    for ($i = 0; $i < 240; $i++) {
+        $ts[] = ['time' => gmdate('Y-m-d\TH:i:s\Z', $t0 + $i * 3600), 'data' => [
+            'instant' => ['details' => ['air_temperature' => $i % 2 ? 29 : 17, 'wind_speed' => 2]],
+            'next_1_hours' => ['summary' => ['symbol_code' => 'partlycloudy_day'], 'details' => ['precipitation_amount' => 0]],
+            'next_6_hours' => ['summary' => ['symbol_code' => 'partlycloudy_day']]]];
+    }
+    echo json_encode(['type' => 'Feature', 'properties' => ['timeseries' => $ts]]);
+    return true;
+}
 if (is_file(__DIR__ . '/fail.flag') && !$fb) { http_response_code(503); echo '{"error":"down"}'; return true; }
 $path = (string) preg_replace('#^/fb#', '', (string) parse_url($uri, PHP_URL_PATH));
 switch ($path) {
@@ -327,7 +351,9 @@ if (is_string($ini) && $ini !== '') {
 }
 $pE = $startServer([['-n'], [$tmp . '/fake.php']], $tmp . '/fake.log');
 $pA = $startServer([$iniArgs, ['-t', $ROOT]], $tmp . '/app.log');
-$booking = Database::fetch("SELECT * FROM bookings WHERE pnr IS NOT NULL AND pnr <> '' ORDER BY id DESC LIMIT 1");
+/* the OLDEST booking: shari_test is shared, and other suites running at the same time create
+   and delete their newest bookings (the newest one vanished mid-test on 30 Nov) */
+$booking = Database::fetch("SELECT * FROM bookings WHERE pnr IS NOT NULL AND pnr <> '' ORDER BY id ASC LIMIT 1");
 if ($pE === null || $pA === null) {
     check('php -S servers started (fake engine + app)', false, 'could not start php -S');
 } else {
@@ -363,25 +389,99 @@ if ($pE === null || $pA === null) {
         dropS('nav_fallback_url');
         @unlink($tmp . '/fail.flag');
 
-        // weather, day mode: from the server's cache (no network in a test)
+        /* weather (review fix): ONE cache per point holds MET's answer with its Expires /
+           Last-Modified; both modes read it; If-Modified-Since after Expires; one shared
+           back-off after a 429 / 403 / 5xx. A fake MET on the fake server (no network). */
         $wxDir = sys_get_temp_dir() . '/shg-navwx';
         @mkdir($wxDir, 0775, true);
-        $wxFile = $wxDir . '/21.17_72.83_d.json';
-        $wxKeep = is_file($wxFile) ? file_get_contents($wxFile) : null;
-        file_put_contents($wxFile, (string) json_encode(['2030-01-02' => ['min' => 17, 'max' => 29, 'sym' => 'partlycloudy_day']]));
-        [$c, $b] = $http('GET', $A . '/api/nav-weather.php?lat=21.17&lng=72.83&day=2030-01-02');
+        $wxFile = $wxDir . '/22.22_77.77.met.json';
+        $boFile = $wxDir . '/_backoff.json';
+        $wxKeep = [$wxFile => is_file($wxFile) ? file_get_contents($wxFile) : null, $boFile => is_file($boFile) ? file_get_contents($boFile) : null];
+        @unlink($wxFile); @unlink($boFile); @unlink($tmp . '/met.log'); @unlink($tmp . '/metfail.flag');
+        setS('nav_weather_url', 'http://127.0.0.1:' . $pE . '/met/compact');
+        clearRate();
+        $met = static fn (): array => array_values(array_filter(explode("\n", (string) @file_get_contents($tmp . '/met.log'))));
+        $age = static function (int $sec) use ($wxFile): void {        // make the cached copy older + past its Expires
+            $e = json_decode((string) file_get_contents($wxFile), true);
+            $e['at'] = time() - $sec; $e['exp'] = time() - 60;
+            file_put_contents($wxFile, (string) json_encode($e));
+        };
+        $W = $A . '/api/nav-weather.php?lat=22.22&lng=77.77';
+        $wxDay = date('Y-m-d', time() + 2 * 86400);
+        [$c, $b, $h] = $http('GET', $W . '&day=' . $wxDay);
         $j = json_decode($b, true);
-        check('nav-weather ?day=: low / high / sky label + MET credit', $c === 200 && ($j['day']['min'] ?? null) === 17 && ($j['day']['max'] ?? null) === 29
-            && ($j['day']['label'] ?? '') === '⛅ Partly cloudy' && ($j['credit'] ?? '') === 'Weather: MET Norway', $b);
-        [$c] = $http('GET', $A . '/api/nav-weather.php?lat=21.17&lng=72.83&day=2030-01-09');
-        check('...a day MET does not forecast: 404 (the box hides)', $c === 404);
-        [$c] = $http('GET', $A . '/api/nav-weather.php?lat=21.17&lng=72.83&day=tomorrow');
+        check('nav-weather ?day=: low / high / sky label + MET credit, from MET once', $c === 200 && ($j['day']['min'] ?? null) === 17 && ($j['day']['max'] ?? null) === 29
+            && ($j['day']['label'] ?? '') === '⛅ Partly cloudy' && ($j['credit'] ?? '') === 'Weather: MET Norway' && ($h['x-shg-wx'] ?? '') === 'met' && count($met()) === 1, $c . ' ' . substr($b, 0, 160));
+        [$c, $b, $h] = $http('GET', $W);
+        $j = json_decode($b, true);
+        check('...the hourly mode on the same point: NO second MET call (one shared cache)', $c === 200 && count($j['hours'] ?? []) === 12 && ($h['x-shg-wx'] ?? '') === 'cache' && count($met()) === 1, ($h['x-shg-wx'] ?? '') . ' calls ' . count($met()));
+        $e = json_decode((string) @file_get_contents($wxFile), true);
+        check("...the cache keeps MET's Expires and Last-Modified", is_array($e) && ($e['exp'] ?? 0) > time() && ($e['lm'] ?? '') === 'Mon, 30 Nov 2026 10:00:00 GMT');
+        $age(7200);
+        [$c, $b, $h] = $http('GET', $W);
+        check("...after Expires: If-Modified-Since, MET's 304 keeps the body", $c === 200 && ($h['x-shg-wx'] ?? '') === '304' && count($met()) === 2
+            && ($met()[1] ?? '') === 'Mon, 30 Nov 2026 10:00:00 GMT', ($h['x-shg-wx'] ?? '') . ' ' . implode(' | ', $met()));
+        [$c] = $http('GET', $W . '&day=2030-01-09');
+        check('...a day MET does not forecast: 404 (the box hides), no MET call', $c === 404 && count($met()) === 2);
+        [$c] = $http('GET', $W . '&day=tomorrow');
         check('...a bad date: 400', $c === 400);
-        $wxKeep === null ? @unlink($wxFile) : file_put_contents($wxFile, (string) $wxKeep);
+        touch($tmp . '/metfail.flag');
+        $age(7200);
+        [$c, $b, $h] = $http('GET', $W);
+        $bo = json_decode((string) @file_get_contents($boFile), true);
+        check('MET answers 429 (Retry-After 900): the older copy is served, everyone backs off 15 min', $c === 200 && ($h['x-shg-wx'] ?? '') === 'stale' && count($met()) === 3
+            && is_array($bo) && ($bo['until'] ?? 0) >= time() + 880 && ($bo['http'] ?? 0) === 429, $c . ' ' . ($h['x-shg-wx'] ?? ''));
+        [$c, , $h] = $http('GET', $W);
+        check('...the next request does not ask MET (back-off)', $c === 200 && ($h['x-shg-wx'] ?? '') === 'backoff' && count($met()) === 3);
+        @unlink($wxFile);
+        [$c, , $h] = $http('GET', $W);
+        check('...no copy at all during the back-off: 503 + Retry-After, still no MET call', $c === 503 && (int) ($h['retry-after'] ?? 0) > 800 && count($met()) === 3, $c . ' ' . ($h['retry-after'] ?? ''));
+        @unlink($tmp . '/metfail.flag');
+        foreach ($wxKeep as $wf => $wv) { $wv === null ? @unlink($wf) : file_put_contents($wf, (string) $wv); }
+        dropS('nav_weather_url');
 
         // reverse lookups carry a position: never in a shared cache
-        [$c, , $h] = $http('GET', $A . '/api/nav-search.php?city=21.17,72.83');
+        [$c, $bG, $h] = $http('GET', $A . '/api/nav-search.php?city=21.17,72.83');
         check('nav-search ?city= answers with Cache-Control private', $c === 200 && str_starts_with((string) ($h['cache-control'] ?? ''), 'private'), (string) ($h['cache-control'] ?? ''));
+        // review fix (#99): the position in a POST body - not in the URL / the web server's access log
+        [$c, $bP, $h] = $http('POST', $A . '/api/nav-search.php', (string) json_encode(['city' => '21.17,72.83']));
+        check('nav-search POST {city}: the same answer, Cache-Control no-store', $c === 200 && $bP === $bG && ($h['cache-control'] ?? '') === 'no-store'
+            && array_key_exists('name', (array) json_decode($bP, true)), $c . ' ' . substr($bP, 0, 80));
+        [$c, $bR] = $http('POST', $A . '/api/nav-search.php', (string) json_encode(['rev' => '21.170200,72.831100']));
+        [, $bR2] = $http('GET', $A . '/api/nav-search.php?rev=21.170200,72.831100');
+        check('nav-search POST {rev}: the same answer as ?rev=', $c === 200 && $bR === $bR2 && array_key_exists('name', (array) json_decode($bR, true)), $bR);
+
+        // review fix: the public-feed kill switch also reaches eta.php and the kv coach keys
+        $rc = Database::fetch("SELECT route_code FROM routes WHERE is_active = 1 AND route_code IS NOT NULL AND route_code <> '' LIMIT 1");
+        $kvMade = Database::fetch("SELECT id FROM kv_store WHERE kscope = 'global' AND kkey = 'livebus'") === null;
+        if ($kvMade) {
+            Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('global', 'livebus', :v, 'map0-test')", ['v' => '{"lat":21.2,"lng":72.8}']);
+        }
+        try {
+            clearRate();
+            dropS('map_public_feed_on');
+            [, $kb1] = $http('GET', $A . '/api/kv.php?action=get&key=livebus');
+            [, $km1] = $http('GET', $A . '/api/kv.php?action=mget&keys=livebus,routes');
+            setS('map_public_feed_on', false, 'bool');
+            [$ce, $be] = $http('GET', $A . '/api/eta.php?route=' . rawurlencode((string) ($rc['route_code'] ?? 'r2')));
+            [, $kb0] = $http('GET', $A . '/api/kv.php?action=get&key=livebus');
+            [, $km0] = $http('GET', $A . '/api/kv.php?action=mget&keys=livebus,livetrips,routes');
+            $je = json_decode($be, true);
+            check('kill switch off: /api/eta.php answers live:false (reason off), no km to any stop', $ce === 200 && ($je['data']['live'] ?? null) === false
+                && ($je['data']['stops'] ?? null) === [] && ($je['data']['reason'] ?? '') === 'off', $be);
+            $k1 = json_decode($kb1, true); $k0 = json_decode($kb0, true); $m1 = json_decode($km1, true); $m0 = json_decode($km0, true);
+            check('...the public kv "livebus" key reads as a miss while off (and as before while on)', ($k1['data']['found'] ?? null) === true
+                && ($k0['data']['found'] ?? null) === false && array_key_exists('value', $k0['data'] ?? []) && $k0['data']['value'] === null, $kb1 . ' / ' . $kb0);
+            check('...the batch read too (livebus / livetrips null, routes untouched)', is_string($m1['data']['values']['livebus'] ?? null)
+                && array_key_exists('livebus', $m0['data']['values'] ?? []) && $m0['data']['values']['livebus'] === null
+                && array_key_exists('livetrips', $m0['data']['values']) && $m0['data']['values']['livetrips'] === null
+                && array_key_exists('routes', $m0['data']['values']), substr($km0, 0, 120));
+        } finally {
+            dropS('map_public_feed_on');
+            if ($kvMade) {
+                Database::run("DELETE FROM kv_store WHERE kscope = 'global' AND kkey = 'livebus' AND updated_by = 'map0-test'");
+            }
+        }
 
         // track.php with the kill switch
         if ($booking !== null) {
@@ -415,6 +515,7 @@ if ($pE === null || $pA === null) {
  *  4. Kill switches (no row = on, as before)
  * ===================================================================== */
 echo "\n-- 4. kill switches --\n";
+$src0 = static fn (string $rel): string => (string) @file_get_contents($ROOT . '/' . $rel);
 try {
     dropS('map_public_feed_on'); dropS('map_track_links_on');
     check('no row: public feed on, keyed links on', NavLive::publicFeedOn() && WhereIs::linksOn() && NavLive::followLinksOn());
@@ -422,6 +523,15 @@ try {
     busCacheGone();
     $snap = NavLive::buses();
     check('map_public_feed_on = 0: the public answer is empty and says off', $snap['buses'] === [] && $snap['gps'] === [] && $snap['fleet'] === [] && ($snap['off'] ?? false) === true && $snap['t'] > 0);
+    sleep(1);
+    $snap2 = NavLive::buses();
+    check('...its time stays the moment the switch was first seen off (the long-poll waits, no 1.2 s loop)', $snap2['t'] === $snap['t'] && $snap['t'] <= (int) round(microtime(true) * 1000) - 900, $snap['t'] . ' / ' . $snap2['t']);
+    setS('map_public_feed_on', true, 'bool');
+    busCacheGone();
+    NavLive::buses();
+    check('...back on: the off stamp is gone (the next off period gets its own moment)', !is_file(sys_get_temp_dir() . '/shg-navlive-off.stamp'));
+    setS('map_public_feed_on', false, 'bool');
+    busCacheGone();
     if ($booking !== null) {
         setS('track_link_days', 0, 'int');
         $k = Ticket::trackToken((string) $booking['pnr']);
@@ -431,11 +541,13 @@ try {
         check('map_track_links_on = 0: the same key is refused', !WhereIs::authorised($booking, $k) && WhereIs::keyMatches($booking, $k));
         check('...and a shared trip\'s follow link is closed too', !NavLive::followLinksOn());
     }
+    check('a shared trip\'s "arrived" push obeys the follow-link switch too', str_contains($src0('api/nav-share.php'), "if (\$out['status'] === 'arrived' && NavLive::followLinksOn())"));
 } catch (Throwable $e) {
     check('kill switch section: ' . $e->getMessage(), false);
 } finally {
     restoreSettings();
     busCacheGone();
+    @unlink(sys_get_temp_dir() . '/shg-navlive-off.stamp');
 }
 
 /* =====================================================================
@@ -743,7 +855,11 @@ check('#93 no satellite / hybrid map type (Esri imagery); a saved choice falls b
     !preg_match("/\\['(sat|hyb)', '/", $nav) && str_contains($nav, "p === 'sat' || p === 'hyb' ? 'light' : p") && str_contains($nav, "k: 'noSat'"));
 check('#93 navigator: no CARTO backup - our style or a plain built-in map + Nepali note', str_contains($nav, 'function blankStyle(') && str_contains($nav, 'function mapDownNote(')
     && str_contains($nav, 'नक्सा अहिले खुलेन') && str_contains($nav, 'function retryOwnStyle('));
-check('#93 navigator: OSM credit always on the map', str_contains($nav, "customAttribution: '© OpenStreetMap contributors'"));
+$navCredit = preg_match("/^var MAP_CREDIT = '([^']+)';/m", $nav, $mm) === 1 ? $mm[1] : '';
+$ownCredit = preg_match("/var CREDIT = '([^']+)'\s*\n\s*\+ '([^']+)';/", $src('assets/nav/own-style.js'), $mm) === 1 ? $mm[1] . $mm[2] : '';
+check('#93 navigator: the linked OpenMapTiles + OpenStreetMap credit always on the map (= own-style.js)', $navCredit !== '' && $navCredit === $ownCredit
+    && str_contains($navCredit, 'href="https://openmaptiles.org/"') && str_contains($navCredit, 'href="https://www.openstreetmap.org/copyright"')
+    && str_contains($nav, 'customAttribution: MAP_CREDIT') && str_contains($nav, "s.attribution = (meta && meta.fallbackTiles ? OFM_CREDIT + ' ' : '') + MAP_CREDIT;"), $navCredit);
 check('#93 navigator: wide search = our own index (no public geocoder)', str_contains($nav, 'function wideSearch(') && !str_contains($nav, 'function nominatim(')
     && str_contains($nav, 'खोज सर्भरले अहिले जवाफ दिएन'));
 $rf = $grab($nav, 'async function routeFetch(', "\nfunction normalize(");
@@ -766,43 +882,105 @@ if ($r !== null) {
 /* own-style.js: the one style loader of the small maps */
 $own = $src('assets/nav/own-style.js');
 check('own-style.js exists', $own !== '');
-$harness = "global.window=global;global.location={origin:'https://shg.test'};var proto=null,reqs=[],down=false;\n"
+$harness = "global.window=global;global.location={origin:'https://shg.test',hostname:'shg.test'};var proto=null,reqs=[],down=false,ownTiles=true,html=false;\n"
     . "global.maplibregl={addProtocol:function(n,fn){proto={n:n,fn:fn};}};global.AbortController=function(){this.signal={};this.abort=function(){};};\n"
     . "var META={coverage:[[71,10,88,28]],fallbackTiles:'https://planet.example/{z}/{x}/{y}.pbf'};\n"
-    . "var STYLE={version:8,glyphs:'/navdata/fonts/{fontstack}/{range}.pbf',sprite:'/navdata/sprites/ofm',sources:{openmaptiles:{type:'vector',tiles:['/navdata/tiles/{z}/{x}/{y}.pbf'],maxzoom:14}},\n"
+    . "var STYLE={version:8,glyphs:'/navdata/fonts/{fontstack}/{range}.pbf',sprite:'/navdata/sprites/ofm',sources:{openmaptiles:{type:'vector',url:'/navdata/tiles.json',attribution:'© OpenStreetMap contributors · SHARI NAV',maxzoom:14}},\n"
     . " layers:[{id:'background',type:'background'},{id:'building-3d',type:'fill-extrusion',source:'openmaptiles'}]};\n"
-    . "global.fetch=function(u){reqs.push(String(u)); if(down) return Promise.reject(new Error('down'));\n"
-    . " if(u==='/navdata/meta.json') return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(META);}});\n"
-    . " if(/\\/navdata\\/style\\/(day|night)\\.json$/.test(u)) return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(STYLE);}});\n"
+    . "function J(v){return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(v);}});}\n"
+    . "function HTML(){return Promise.resolve({ok:true,status:200,json:function(){return Promise.reject(new SyntaxError('Unexpected token <'));}});}\n"
+    . "global.fetch=function(u){u=String(u);reqs.push(u); if(down) return Promise.reject(new Error('down'));\n"
+    . " var rel=u.charAt(0)==='/'; if(html&&rel) return HTML();\n"
+    . " if(/\\/navdata\\/meta\\.json$/.test(u)) return J(META);\n"
+    . " if(/\\/navdata\\/style\\/(day|night)\\.json$/.test(u)) return J(STYLE);\n"
+    . " if(/\\/navdata\\/tiles\\//.test(u)&&!ownTiles) return Promise.resolve({ok:false,status:502});\n"
     . " if(/\\.pbf$/.test(u)) return Promise.resolve({ok:true,status:200,arrayBuffer:function(){return Promise.resolve(new ArrayBuffer(3));}});\n"
     . " return Promise.resolve({ok:false,status:404});};\n"
     . "var SRC=require('fs').readFileSync(" . $q($ROOT . '/assets/nav/own-style.js') . ",'utf8'); eval(SRC);\n"
+    . "var z=10,n=1<<z,lng=77.5,lat=23*Math.PI/180,X=Math.floor((lng+180)/360*n),Y=Math.floor((1-Math.log(Math.tan(lat)+1/Math.cos(lat))/Math.PI)/2*n);\n"
     . "(async function(){var out={}; var st=await SHGOwnStyle.load(false);\n"
-    . " out.glyphs=st.glyphs; out.sprite=st.sprite; out.tiles=st.sources.openmaptiles.tiles; out.types=st.layers.map(function(l){return l.type;}); out.proto=proto&&proto.n;\n"
-    . " var z=10,n=1<<z,lng=77.5,lat=23*Math.PI/180,x=Math.floor((lng+180)/360*n),y=Math.floor((1-Math.log(Math.tan(lat)+1/Math.cos(lat))/Math.PI)/2*n);\n"
-    . " reqs=[]; var d5=await proto.fn({url:'shgo://5/22/13'},null); out.z5=reqs; reqs=[]; var d10=await proto.fn({url:'shgo://10/'+x+'/'+y},null); out.z10=reqs;\n"
+    . " out.glyphs=st.glyphs; out.sprite=st.sprite; out.tiles=st.sources.openmaptiles.tiles; out.attr=st.sources.openmaptiles.attribution; out.url=st.sources.openmaptiles.url||null;\n"
+    . " out.types=st.layers.map(function(l){return l.type;}); out.proto=proto&&proto.n;\n"
+    . " reqs=[]; var d5=await proto.fn({url:'shgo://5/22/13'},null); out.z5=reqs; reqs=[]; var d10=await proto.fn({url:'shgo://10/'+X+'/'+Y},null); out.z10=reqs;\n"
     . " out.bytes=[d5.data.byteLength,d10.data.byteLength]; out.blank=SHGOwnStyle.blank(true); out.credit=SHGOwnStyle.credit;\n"
-    . " delete global.SHGOwnStyle; down=true; eval(SRC); reqs=[]; out.down=await SHGOwnStyle.load(true); out.downReqs=reqs; out.downText=SHGOwnStyle.downText;\n"
+    . " ownTiles=false; reqs=[]; var dd=await proto.fn({url:'shgo://10/'+X+'/'+Y},null); out.ownDown={reqs:reqs,bytes:dd.data.byteLength}; ownTiles=true;\n"
+    . " delete global.SHGOwnStyle; html=true; eval(SRC); reqs=[]; out.htmlHere=await SHGOwnStyle.load(false); out.htmlHereReqs=reqs;\n"
+    . " delete global.SHGOwnStyle; global.location={origin:'https://shreehariglobal.network',hostname:'shreehariglobal.network'}; eval(SRC); reqs=[];\n"
+    . " var sn=await SHGOwnStyle.load(false); out.net={glyphs:sn&&sn.glyphs,reqs:reqs.slice()}; html=false;\n"
+    . " delete global.SHGOwnStyle; global.location={origin:'https://shg.test',hostname:'shg.test'}; down=true; eval(SRC); reqs=[]; out.down=await SHGOwnStyle.load(true); out.downReqs=reqs; out.downText=SHGOwnStyle.downText;\n"
     . " console.log(JSON.stringify(out));})();";
 $r = $own !== '' ? $js('own-style', $harness) : null;
 if ($r !== null) {
     check('own style: glyphs, sprite absolute on our origin; tiles through shgo://', $r['glyphs'] === 'https://shg.test/navdata/fonts/{fontstack}/{range}.pbf'
-        && $r['sprite'] === 'https://shg.test/navdata/sprites/ofm' && $r['tiles'] === ['shgo://{z}/{x}/{y}'] && $r['proto'] === 'shgo', json_encode($r));
+        && $r['sprite'] === 'https://shg.test/navdata/sprites/ofm' && $r['tiles'] === ['shgo://{z}/{x}/{y}'] && $r['proto'] === 'shgo' && $r['url'] === null, json_encode($r));
     check('own style: the always-on 3D extrusion is dropped (flat small maps)', $r['types'] === ['background']);
     check('own style: zoomed out (z5) = the planet tile only; inside our coverage (z10) = OUR tile only', $r['z5'] === ['https://planet.example/5/22/13.pbf']
         && count($r['z10']) === 1 && str_starts_with($r['z10'][0], 'https://shg.test/navdata/tiles/10/') && $r['bytes'] === [3, 3]);
+    check('own style (review nit): our tile in our coverage does not come = empty, the public planet server is NOT asked instead',
+        count($r['ownDown']['reqs']) === 1 && str_starts_with($r['ownDown']['reqs'][0], 'https://shg.test/navdata/tiles/10/') && $r['ownDown']['bytes'] === 0, json_encode($r['ownDown']));
+    check('own style (review fix): the tile source credits OpenFreeMap (planet tile in use) + OpenMapTiles + OpenStreetMap, linked',
+        str_starts_with((string) $r['attr'], '<a href="https://openfreemap.org/"') && str_ends_with((string) $r['attr'], (string) $r['credit'])
+        && str_contains((string) $r['credit'], '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>')
+        && str_contains((string) $r['credit'], '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>'), (string) $r['attr']);
+    check('own style (review fix): a host answering HTML for /navdata = null on the public site (no other origin asked)',
+        $r['htmlHere'] === null && array_filter($r['htmlHereReqs'], static fn ($u) => !str_starts_with($u, '/navdata/')) === [], json_encode($r['htmlHereReqs']));
+    check('own style (review fix): on the staff domain (*.network) with no /navdata of its own, the public site\'s copy is read',
+        $r['net']['glyphs'] === 'https://www.shreehariglobal.in/navdata/fonts/{fontstack}/{range}.pbf'
+        && in_array('https://www.shreehariglobal.in/navdata/meta.json', $r['net']['reqs'], true)
+        && in_array('https://www.shreehariglobal.in/navdata/style/day.json', $r['net']['reqs'], true), json_encode($r['net']));
     check('own style: our map server down = null (the page shows the plain map + Nepali line), nothing else asked',
         $r['down'] === null && array_filter($r['downReqs'], static fn ($u) => !str_starts_with($u, '/navdata/')) === []
-        && str_contains((string) $r['downText'], 'नक्सा अहिले खुलेन') && $r['credit'] === '© OpenStreetMap contributors'
+        && str_contains((string) $r['downText'], 'नक्सा अहिले खुलेन')
         && ($r['blank']['sources'] ?? null) === [] && ($r['blank']['layers'][0]['type'] ?? '') === 'background');
 }
+
+/* navigate.html: the same rules in its own copy (registerTiles / loadOwnStyles), run in node */
+$navCfg = $grab($nav, 'var MAP_CREDIT = ', "/* a reverse lookup carries a position");
+$navTiles = $grab($nav, 'function tileBox(z, x, y) {', "/* Map Wave 0 (#93, 30 Nov 2026): our own /navdata style only.");
+$navLoad = $grab($nav, 'function prepOwn(st, meta) {', "\nfunction tileBox(z, x, y) {");
+$navCfg = str_replace("\r\n", "\n", $navCfg); $navTiles = str_replace("\r\n", "\n", $navTiles); $navLoad = str_replace("\r\n", "\n", $navLoad);
+check('navigate.html: credit / navdata base, tile protocol and style loader found', $navCfg !== '' && $navTiles !== '' && $navLoad !== '');
+$r = $navCfg !== '' && $navTiles !== '' && $navLoad !== '' ? $js('nav-tiles', "global.window=global;var R2D=180/Math.PI,OFFLINE_CACHE='x',S={},reqs=[],ownTiles=false,html=true,proto=null;\n"
+    . "global.location={origin:'https://shreehariglobal.network',hostname:'shreehariglobal.network'};\n"
+    . "global.maplibregl={addProtocol:function(n,fn){proto=fn;}};global.caches={open:function(){return Promise.resolve({match:function(){return Promise.resolve(null);}});}};\n"
+    . "var META={coverage:[[71,10,88,28]],fallbackTiles:'https://planet.example/{z}/{x}/{y}.pbf'};\n"
+    . "var STYLE={version:8,glyphs:'/navdata/fonts/{fontstack}/{range}.pbf',sprite:'/navdata/sprites/ofm',sources:{openmaptiles:{type:'vector',url:'/navdata/tiles.json'}},layers:[{id:'b',type:'fill-extrusion'},{id:'bg',type:'background'}]};\n"
+    . "function J(v){return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(v);}});}\n"
+    . "global.fetch=function(u){u=String(u);reqs.push(u); if(/\\/navdata\\/tiles\\//.test(u)&&!ownTiles) return Promise.resolve({status:502});\n"
+    . " return Promise.resolve({status:200,arrayBuffer:function(){return Promise.resolve(new ArrayBuffer(4));}});};\n"
+    . "function fetchT(u){u=String(u);reqs.push(u); if(html&&u.charAt(0)==='/') return Promise.resolve({ok:true,status:200,json:function(){return Promise.reject(new SyntaxError('<'));}});\n"
+    . " return /meta\\.json$/.test(u)?J(META):J(STYLE);}\n"
+    . "function brandDay(s){return s;} function brandNight(s){return s;}\n"
+    . $navCfg . "\n" . $navTiles . "\n" . $navLoad . "\n"
+    . "var z=10,n=1<<z,lng=77.5,lat=23*Math.PI/180,X=Math.floor((lng+180)/360*n),Y=Math.floor((1-Math.log(Math.tan(lat)+1/Math.cos(lat))/Math.PI)/2*n);\n"
+    . "(async function(){var out={}; await loadOwnStyles(); out.navd=NAVD; out.glyphs=S.own&&S.own.day.glyphs; out.attr=S.own&&S.own.day.sources.openmaptiles.attribution;\n"
+    . " out.types=S.own&&S.own.day.layers.map(function(l){return l.type;});\n"
+    . " reqs=[]; var d=await proto({url:'shgt://10/'+X+'/'+Y},null); out.in={reqs:reqs.slice(),bytes:d.data.byteLength};\n"
+    . " reqs=[]; d=await proto({url:'shgt://5/22/13'},null); out.out={reqs:reqs.slice(),bytes:d.data.byteLength};\n"
+    . " ownTiles=true; reqs=[]; d=await proto({url:'shgt://10/'+X+'/'+(Y+1)},null); out.in2={reqs:reqs.slice(),bytes:d.data.byteLength};\n"
+    . " console.log(JSON.stringify(out));})();") : null;
+if ($r !== null) {
+    check('navigate.html on the staff domain: no /navdata there = the public site\'s copy, our style still', $r['navd'] === 'https://www.shreehariglobal.in'
+        && $r['glyphs'] === 'https://www.shreehariglobal.in/navdata/fonts/{fontstack}/{range}.pbf' && $r['types'] === ['background'], json_encode($r));
+    check('navigate.html: the tile source credits OpenFreeMap + OpenMapTiles + OpenStreetMap', str_contains((string) $r['attr'], 'https://openfreemap.org/')
+        && str_contains((string) $r['attr'], 'https://openmaptiles.org/') && str_contains((string) $r['attr'], 'https://www.openstreetmap.org/copyright'));
+    check('navigate.html (review nit): our tile in our coverage does not come = empty, no planet tile asked instead', count($r['in']['reqs']) === 1
+        && str_starts_with($r['in']['reqs'][0], 'https://www.shreehariglobal.in/navdata/tiles/10/') && $r['in']['bytes'] === 0, json_encode($r['in']));
+    check('navigate.html: zoomed out = the planet tile; in coverage with our server up = our tile only', $r['out']['reqs'] === ['https://planet.example/5/22/13.pbf']
+        && $r['out']['bytes'] === 4 && count($r['in2']['reqs']) === 1 && $r['in2']['bytes'] === 4, json_encode([$r['out'], $r['in2']]));
+}
+check('service worker: an HTML answer for /navdata (a host without it) is never kept or served as a tile', str_contains($sw, "var isPage = function (r) { return /text\\/html/i.test(")
+    && str_contains($sw, 'if (hit && navStatic && !isPage(hit)) return hit;') && str_contains($sw, "res.status === 200 && !isPage(res)"));
+check('CSP connect-src lets the staff domain read the public /navdata copy', str_contains($src('includes/security.php'), '. "https://www.shreehariglobal.in "'));
+check('deploy check tool: tools/navdata-preflight.php (read-only, every host must draw our map)', str_contains($src('tools/navdata-preflight.php'), "PHP_SAPI !== 'cli'")
+    && str_contains($src('tools/navdata-preflight.php'), 'shreehariglobal.network'));
 
 /* the five small maps: our style, the credit visible, no public style */
 $pages = ['assets/js/track-map.js', 'assets/js/16-lazy.js', 'admin/map.php', 'admin/routes.php', 'assets/nav/gps-center.js'];
 foreach ($pages as $p) {
     $s = $src($p);
-    check("$p: our own style + '© OpenStreetMap contributors' on the map, no public style URL", str_contains($s, 'SHGOwnStyle')
-        && str_contains($s, "customAttribution") && str_contains($s, '© OpenStreetMap contributors') && !str_contains($s, 'tiles.openfreemap.org/styles'));
+    check("$p: our own style + the linked OpenMapTiles / OpenStreetMap credit on the map, no public style URL", str_contains($s, 'SHGOwnStyle')
+        && str_contains($s, "customAttribution") && $ownCredit !== '' && str_contains($s, $ownCredit) && !str_contains($s, 'tiles.openfreemap.org/styles'));
 }
 check('own-style.js is loaded where those maps live', str_contains($src('track.php'), "ownStyle: '/assets/nav/own-style.js?v=")
     && str_contains($src('admin/map.php'), '<script src="/assets/nav/own-style.js?v=') && str_contains($src('admin/routes.php'), '<script src="/assets/nav/own-style.js?v=')
@@ -833,22 +1011,32 @@ $r = $wa !== '' && $wd !== '' ? $js('where-am-i', "global.window=global;var LANG
     . "global.navigator={geolocation:{getCurrentPosition:function(ok){asked++;ok({coords:{latitude:21.1702,longitude:72.8311}});}}};\n"
     . "global.localStorage={setItem:function(){stored++;},getItem:function(){return null;}};global.sessionStorage=global.localStorage;\n"
     . "function haversineKm(){return 999;}\n"
-    . "global.fetch=function(u){calls.push(u);return Promise.resolve({ok:true,json:function(){return Promise.resolve({name:'Udhana · Surat'});}});};\n"
+    . "global.fetch=function(u,o){calls.push([u,(o&&o.method)||'GET',(o&&o.body)||'']);return Promise.resolve({ok:true,json:function(){return Promise.resolve({name:'Udhana · Surat'});}});};\n"
     . $wa . "\n" . $wd . "\n(async function(){var ups=[];describeWhereAmI(function(u){ups.push(u);}); var first=ups.slice(), a1=asked;\n"
     . " describeWhereAmI(function(u){ups.push(u);}); await new Promise(function(r){setTimeout(r,30);});\n"
     . " console.log(JSON.stringify({first:first,askedAfterFirst:a1,asked:asked,calls:calls,last:ups[ups.length-1],stored:stored}));})();") : null;
 if ($r !== null) {
     check('where-am-I: the first tap only explains why (Nepali), the phone is not asked yet', ($r['first'][0]['state'] ?? '') === 'ask'
         && str_contains((string) ($r['first'][0]['text'] ?? ''), 'हाम्रो आफ्नै सर्भरमा') && $r['askedAfterFirst'] === 0, json_encode($r));
-    check('where-am-I: second tap = one fix, our own endpoint at ~1 km, nothing stored', $r['asked'] === 1 && $r['calls'] === ['/api/nav-search.php?city=21.17,72.83']
+    check('where-am-I: second tap = one fix, our own endpoint at ~1 km in a POST body (not in a URL / access log), nothing stored', $r['asked'] === 1
+        && $r['calls'] === [['/api/nav-search.php', 'POST', '{"city":"21.17,72.83"}']]
         && ($r['last']['text'] ?? '') === 'near Udhana · Surat' && $r['stored'] === 0);
 }
 
 /* booking place (app.template.html geoPlace): our endpoint, rounded */
 $tpl = $src('app.template.html');
 $gp = $grab($tpl, 'function geoPlace(g) {', 'function geoNote()');
-check('booking place name comes from our index (~100 m point), not a public server', $gp !== '' && str_contains($gp, "'/api/nav-search.php?city=' + (+g.lat).toFixed(3)")
-    && !preg_match('/https?:/', $gp));
+check('booking place name comes from our index (~100 m point in a POST body), not a public server', $gp !== ''
+    && str_contains($gp, "var pt = (+g.lat).toFixed(3) + ',' + (+g.lng).toFixed(3);") && str_contains($gp, "method: 'POST'") && str_contains($gp, 'body: JSON.stringify({ city: pt })')
+    && !str_contains($gp, '?city=') && !preg_match('/https?:/', $gp));
+$posUrl = [];
+foreach (['navigate.html', 'assets/js/03-accounts.js', 'app.template.html', 'assets/nav/nav-guide.js', 'assets/nav/nav-more.js', 'assets/nav/nav-yatra.js'] as $p) {
+    if (preg_match('/nav-search\.php\?(city|rev)=|SEARCH_API \+ \'\?rev=/', $src($p)) === 1) { $posUrl[] = $p; }
+}
+check('#99 no reverse lookup puts a position in a URL (navigator, where-am-I, booking place, guide, yatra, rain-on-route)', $posUrl === [], implode(', ', $posUrl));
+if (preg_match('/nav-search\.php\?city=/', $src('assets/js/08-signin.js')) === 1) {
+    info('assets/js/08-signin.js still asks ?city= in the URL (payment session owns that file) - GET keeps working');
+}
 
 /* ticket weather (10-track.js) */
 $trk = str_replace("\r\n", "\n", $src('assets/js/10-track.js'));

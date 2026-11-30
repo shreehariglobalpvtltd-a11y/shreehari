@@ -363,16 +363,19 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache, hit;
       try { cache = await caches.open(TILE_CACHE); hit = await cache.match(req); } catch (e) { return plainNetwork(req); }
-      if (hit && navStatic) return hit;
+      /* Map Wave 0 review: a host with no /navdata of its own answers the app's HTML with a
+         200 (the staff domain did) - that is never kept, nor served from an older copy */
+      var isPage = function (r) { return /text\/html/i.test((r && r.headers && r.headers.get('content-type')) || ''); };
+      if (hit && navStatic && !isPage(hit)) return hit;
       try {
         var res = await fetch(req);
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && !isPage(res)) {
           try { await cache.put(req, res.clone()); } catch (e) {}
           if (navStatic) trimCache(TILE_CACHE, MAX_TILES);
         }
         return res;
       } catch (e) {
-        return hit || netError();
+        return hit && !isPage(hit) ? hit : netError();
       }
     })());
     return;

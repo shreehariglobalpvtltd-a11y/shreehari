@@ -256,9 +256,21 @@ final class NavLive
     {
         $snapshotMs = $now === null ? (int) round(microtime(true) * 1000) : $now * 1000;
         $now = $now ?? time();
+        $offFile = sys_get_temp_dir() . '/shg-navlive-off.stamp';
         if (!self::publicFeedOn()) {
-            // kill switch: the same shape every page already handles for "no coach on the road"
-            return ['t' => $snapshotMs, 'buses' => [], 'gps' => [], 'fleet' => [], 'off' => true];
+            /* kill switch: the same shape every page already handles for "no coach on the road".
+               Review fix: 't' is the moment the switch was first seen off (a stamp file), not
+               "now" - so the long-poll delivers the empty state once and then waits as usual
+               (a fresh t on every call answered each poll at once, ~5x the requests). */
+            if (!is_file($offFile)) {
+                @touch($offFile, intdiv($snapshotMs, 1000));
+            }
+            clearstatcache(true, $offFile);
+            $offMs = is_file($offFile) ? (int) filemtime($offFile) * 1000 : 0;
+            return ['t' => $offMs > 0 ? $offMs : $snapshotMs, 'buses' => [], 'gps' => [], 'fleet' => [], 'off' => true];
+        }
+        if (is_file($offFile)) {
+            @unlink($offFile);                          // back on: the next off period gets its own moment
         }
         $hide = self::hidePlaceholders();
         require_once __DIR__ . '/fleet.php';

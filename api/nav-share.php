@@ -180,7 +180,7 @@ try {
     if (NavLive::followLinksOn()) {                      // kill switch (#99): followers get nothing new
         NavLive::publish('share:' . $token, $out);
     }
-    if ($out['status'] === 'arrived') {
+    if ($out['status'] === 'arrived' && NavLive::followLinksOn()) {   // ...not the "arrived" push either
         navShareArrivalPush($row);
     }
     Response::success(['status' => $out['status']]);

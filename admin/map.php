@@ -749,7 +749,7 @@ window.ADMAP = {
      30 Nov 2026 (Map Wave 0, #93): the map is OUR /navdata style (assets/nav/own-style.js); our map server down =
      a plain background (buses, routes and stops still draw) and a line saying so - no public tile server instead. */
   var MLG = '4.7.1', OWN = '/assets/vendor/maplibre-gl-' + MLG + '/maplibre-gl.js', CDN = 'https://unpkg.com/maplibre-gl@' + MLG + '/dist/maplibre-gl.js';
-  var CREDIT = '© OpenStreetMap contributors';
+  var CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';   /* = SHGOwnStyle.credit */
   var HD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 12.8L8 11.2l-5.2 3.1z"/></svg>';
   var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }

@@ -5,6 +5,8 @@
  *   ?q=station&lat=21.17&lng=72.83&limit=8  -> places, nearest first among equal matches
  *   ?rev=21.1702,72.8311                     -> the nearest named place / road (≤ 400 m)
  *   ?city=21.17,72.83                        -> {name: "Area · Town"} (the "where am I" line)
+ *   POST {"rev": "lat,lng"} / {"city": "lat,lng"} (JSON body) -> the same; preferred, so the
+ *        position never sits in a URL (the web server's access log keeps request lines)
  *
  * Our boarding points and offices come first, then nav_places — the named
  * shops, temples, hospitals, stations, bus stops and streets of all of India
@@ -19,10 +21,22 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once dirname(__DIR__) . '/includes/navcats.php';
 
 header('Content-Type: application/json; charset=utf-8');
-/* 30 Nov 2026 (Map Wave 0, #99): ?rev= and ?city= carry a position - never kept by a shared cache.
+/* 30 Nov 2026 (Map Wave 0, #99): rev / city carry a position - never kept by a shared cache.
    This is the reverse lookup the site and the navigator use instead of any public service; it
-   reads nav_places only and stores nothing. */
-header(isset($_GET['rev']) || isset($_GET['city']) ? 'Cache-Control: private, max-age=300' : 'Cache-Control: public, max-age=300');
+   reads nav_places only and stores nothing. Review fix: the position may come in a POST JSON
+   body (read-only, no CSRF needed) so it is not written to the web server's access log with
+   the visitor's IP; GET ?rev= / ?city= still answer for older pages. */
+$revQ = isset($_GET['rev']) ? (string) $_GET['rev'] : null;
+$cityQ = isset($_GET['city']) ? (string) $_GET['city'] : null;
+$isPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+if ($isPost) {
+    $body = json_decode((string) file_get_contents('php://input', false, null, 0, 512), true);
+    if (is_array($body)) {
+        $revQ = isset($body['rev']) && is_scalar($body['rev']) ? (string) $body['rev'] : $revQ;
+        $cityQ = isset($body['city']) && is_scalar($body['city']) ? (string) $body['city'] : $cityQ;
+    }
+}
+header($isPost ? 'Cache-Control: no-store' : ($revQ !== null || $cityQ !== null ? 'Cache-Control: private, max-age=300' : 'Cache-Control: public, max-age=300'));
 header('X-Content-Type-Options: nosniff');
 
 if (!Security::rateLimit('nav_search', Security::clientIp(), 120, 60)) {
@@ -47,8 +61,8 @@ $icon = static function (string $kind): string {
 
 try {
     /* ---- reverse: what is here? ---- */
-    if (isset($_GET['rev'])) {
-        [$rl, $rg] = array_map('floatval', explode(',', (string) $_GET['rev']) + [1 => 0]);
+    if ($revQ !== null) {
+        [$rl, $rg] = array_map('floatval', explode(',', $revQ) + [1 => 0]);
         $d = 0.004;
         $row = Database::fetch(
             'SELECT name, name_en, kind, lat, lng, (POW(lat - :a, 2) + POW((lng - :b) * 0.92, 2)) AS d2
@@ -61,8 +75,8 @@ try {
     }
 
     /* ---- which town / area am I in? (the navigator's "current city" line) ---- */
-    if (isset($_GET['city'])) {
-        [$cl, $cg] = array_map('floatval', explode(',', (string) $_GET['city']) + [1 => 0]);
+    if ($cityQ !== null) {
+        [$cl, $cg] = array_map('floatval', explode(',', $cityQ) + [1 => 0]);
         $near = static function (array $kinds, float $box) use ($cl, $cg): ?array {
             $in = implode(',', array_map(static fn ($k) => "'" . $k . "'", $kinds));
             return Database::fetch(

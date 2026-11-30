@@ -395,7 +395,8 @@ var AREA = {};
 function areaName(p) {
   var k = p[1].toFixed(2) + ',' + p[0].toFixed(2);
   if (AREA[k] !== undefined) return Promise.resolve(AREA[k]);
-  return X.fetchT('/api/nav-search.php?city=' + p[1].toFixed(4) + ',' + p[0].toFixed(4), { credentials: 'same-origin' }, 6000)
+  /* the point goes in a POST body, never in a URL (web server access log) - #99 */
+  return X.fetchT('/api/nav-search.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: p[1].toFixed(4) + ',' + p[0].toFixed(4) }) }, 6000)
     .then(function (r) { return r.json(); }).then(function (j) { AREA[k] = j.name || ''; return AREA[k]; }).catch(function () { return ''; });
 }
 
@@ -1095,7 +1096,7 @@ function landmark(N) {
         var key = m.loc[1].toFixed(5) + ',' + m.loc[0].toFixed(5);
         if (LMC[key] === undefined && online()) {
           LMC[key] = null;
-          X.fetchT('/api/nav-search.php?rev=' + m.loc[1].toFixed(5) + ',' + m.loc[0].toFixed(5), { credentials: 'same-origin' }, 5000)
+          X.fetchT('/api/nav-search.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: key }) }, 5000)
             .then(function (r) { return r.json(); })
             .then(function (j) {
               var nm = (j && j.name) || '';

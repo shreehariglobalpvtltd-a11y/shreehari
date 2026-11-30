@@ -94,7 +94,7 @@ function wire(){
  /* 30 Nov 2026 (Map Wave 0, #93): OUR /navdata style (assets/nav/own-style.js, loaded before this file); our map
     server down = a plain background (the buses still draw) and a line saying so - no public tile server instead */
  var mkMap=function(st){
-  try{map=new maplibregl.Map({container:'gcMap',style:st,center:[76.5,25.5],zoom:5,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors'}});
+  try{map=new maplibregl.Map({container:'gcMap',style:st,center:[76.5,25.5],zoom:5,attributionControl:{compact:true,customAttribution:'<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>'}});
    map.addControl(new maplibregl.NavigationControl(),'top-right');map.on('load',function(){var load=$('#gcMapLoad');if(load)load.remove();drawLine();draw();});map.on('dragstart',function(){$('#gcFollow').checked=false;});
   }catch(e){map=null;var load=$('#gcMapLoad');if(load)load.textContent='Map unavailable on this browser; GPS status remains available below.';}
  };

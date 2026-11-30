@@ -308,8 +308,9 @@ function haversineKm(lat1, lng1, lat2, lng2) {
    (Help section, any page), separate from the live navigator's continuous
    high-accuracy watchPosition. Single-shot, low-power getCurrentPosition;
    resolves a place name from data already on this page first (instant,
-   free, offline) and only asks OUR place index (/api/nav-search.php?city=,
-   rounded to ~1 km, nothing stored) when nothing known is nearby. Never runs
+   free, offline) and only asks OUR place index (/api/nav-search.php, the
+   ~1 km point in a POST body - never in a URL, so not in the web server's
+   access log either; nothing stored) when nothing known is nearby. Never runs
    alongside the full nav view's watchPosition loop — this is the "just roughly
    where am I" helper, that one is the "turn-by-turn while moving" helper.
    Map Wave 0 (#93/#99, 30 Nov 2026): the first tap only explains why the
@@ -338,7 +339,8 @@ const _lightGeoCache = {};   /* this page view only (memory) - never written to 
 function reverseGeocodeCached(lat, lng) {
   const key = lat.toFixed(2) + ',' + lng.toFixed(2); /* ~1.1km cells — the only precision ever sent */
   if (_lightGeoCache[key]) return Promise.resolve(_lightGeoCache[key]);
-  return fetch('/api/nav-search.php?city=' + key, { credentials: 'same-origin' })
+  return fetch('/api/nav-search.php', { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: key }) })
     .then((r) => { if (!r.ok) throw new Error('search ' + r.status); return r.json(); })
     .then((j) => {
       if (!j || !j.name) throw new Error('no name');
