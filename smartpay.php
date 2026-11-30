@@ -51,6 +51,7 @@ $owns    = $booking !== null && (
     || ($me !== null && (int) ($booking['user_id'] ?? 0) > 0 && (int) $booking['user_id'] === (int) ($me['id'] ?? 0))
     || ($me !== null && !isPlaceholderPhone((string) $booking['contact_phone']) && normalisePhone((string) ($me['phone'] ?? '')) === normalisePhone((string) $booking['contact_phone']))
     || ($key !== '' && Ticket::checkDownloadToken($pnr, $key))
+    || PayIntents::returnOwns($pnr)      // pg2 review: back from the bank page this browser opened (pay page only)
 );
 /* pg1: ?pg=ok|wait|fail - the way back from the bank's page (payment/payment_return.php).
    pg2: + held; and the sheet is decided below from what the SERVER knows, never from ?pg alone */
@@ -157,7 +158,7 @@ if ($booking !== null && $owns) {
 /* pg1 (30 Nov 2026): Instant UPI - ICICI's dynamic UPI QR / the UPI apps opened directly, then the
    animated sheet asks the bank until the money is in. Only when the owner switched ICICI on
    (payment_gateway has "icici"), for an India sale, nothing part-paid, not cash-on-boarding. */
-$instant = $state === 'pay' && !$npFirst && $booking !== null && $owns && $holdOk
+$instant = $state === 'pay' && !$npFirst && $booking !== null && $owns && $holdOk && $money === ''
     && in_array('icici', PaymentAdapters::enabledKeys(), true) && Settings::getBool('icici_upi_qr_on', true)
     && PayIntents::ready() && is_file(ROOT_PATH . '/payment/icici_config.php')
     && (int) ($booking['is_cod'] ?? 0) === 0 && $due > 0 && abs($due - (float) $booking['total_amount']) < 0.01;
@@ -167,6 +168,20 @@ $merchant = trim((string) ($F['brand']['legal'] ?? '')) !== '' ? (string) $F['br
 /* pg2: what the customer sees big - रू for a Nepal sale (qa1), ₹ otherwise - on every sheet too */
 $showCur = $npFirst && $npr > 0 ? 'NPR' : 'INR';
 $showAmt = $showCur === 'NPR' ? (float) $npr : (float) $due;
+/* pg2 review: the verify sheet shows the money the customer actually sent - the Nepal wallet tab
+   in रू, the UPI tab / the bank in ₹ - whatever the sale's own currency */
+$vCur = $showCur;
+$vAmt = $showAmt;
+if ($state === 'verifying' && $booking !== null) {
+    $pm = (string) Database::scalar('SELECT method FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $booking['id']], '');
+    if ($pm === 'esewa' && $npr > 0) {
+        $vCur = 'NPR';
+        $vAmt = (float) $npr;
+    } elseif (in_array($pm, ['upi', 'bank'], true)) {
+        $vCur = 'INR';
+        $vAmt = (float) $due;
+    }
+}
 $help  = (string) $F['support']['phone'];
 $helpT = (string) $F['support']['tel'];
 ?><!DOCTYPE html>
@@ -297,13 +312,14 @@ a{color:var(--primary)}
       <div class="row"><span data-t="amtNpr">Amount (NPR)</span><b>NPR <?= $e(number_format((float) $qr['esewa']['npr'])) ?></b></div>
       <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks.</p>
       <?php if ($qr['esewa']['qr'] !== ''):
-          /* pg2: save the QR to the gallery / share it, so the wallet app can scan it from the photos */
+          /* pg2: save the QR to the gallery / share it, so the wallet app can scan it from the photos
+             (pg2 review: the link takes the picture from the <img> at the tap - never a second copy in the page) */
           $qsrc = (string) $qr['esewa']['qr'];
           $qext = preg_match('~^data:image/(jpe?g|png|webp|gif)~i', $qsrc, $qm) === 1 ? strtolower($qm[1]) : strtolower((string) pathinfo((string) parse_url($qsrc, PHP_URL_PATH), PATHINFO_EXTENSION));
           $qext = in_array($qext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) ? ($qext === 'jpeg' ? 'jpg' : $qext) : 'png';
           $qname = $pnr . '-' . (strtolower((string) preg_replace('/[^A-Za-z0-9]+/', '', $npW)) ?: 'wallet') . '-qr.' . $qext; ?>
       <div class="qa">
-        <a class="btn alt" id="npSave" href="<?= $e($qsrc) ?>" download="<?= $e($qname) ?>" data-t="saveQr">Save QR to photos</a>
+        <a class="btn alt" id="npSave" href="#" download="<?= $e($qname) ?>" data-t="saveQr">Save QR to photos</a>
         <button type="button" class="btn alt" id="npShare" data-name="<?= $e($qname) ?>" data-t="shareQr">Share</button>
       </div>
       <?php endif; ?>
@@ -365,7 +381,8 @@ a{color:var(--primary)}
       errHold: 'The hold is almost over — pay with the QR below and send the UTR.', errPart: 'Part of this booking is already paid — use the QR below.',
       errBank: 'The bank did not give a QR just now — tap again in a moment, or use the QR below.', errMany: 'Too many tries — please wait a minute.',
       errNet: 'No internet — check the connection and tap again.', errOld: 'This page is out of date — opening it again…',
-      shareText: '{brand} bus ticket {pnr} — amount {amt}. Scan this QR from the gallery in your wallet app and write {pnr} in the remarks.', copied: 'Copied' },
+      shareText: '{brand} bus ticket {pnr} — amount {amt}. Scan this QR from the gallery in your wallet app and write {pnr} in the remarks.', copied: 'Copied',
+      errPaid: 'This booking already has a payment — it is being confirmed. Please do not pay again.', holdQr: 'Long-press the QR to save it' },
     hi: { who: 'यह पेज बुकिंग करने वाले फ़ोन से खोलें, या मोबाइल से My Bookings में देखें।', myB: 'My Bookings', pay: 'भुगतान राशि', held: 'बर्थ रखी गई है', card: 'कार्ड / बैंक',
       scan: 'GPay / PhonePe / Paytm / BHIM से स्कैन करें — राशि और PNR भरे हुए हैं।', payee: 'प्राप्तकर्ता', copyUpi: 'UPI ID कॉपी करें', openUpi: 'UPI ऐप खोलें',
       amtNpr: 'राशि (NPR)', esewaNote: 'eSewa ऐप से यह राशि भेजें, remarks में PNR लिखें।', copyEsewa: 'eSewa ID कॉपी करें', gwNote: 'बैंक पेज के बाद आप यहीं लौटेंगे। टिकट ऑफिस पक्का करता है।',
@@ -377,7 +394,8 @@ a{color:var(--primary)}
       errOff: 'Instant UPI अभी बंद है — नीचे के QR से भुगतान करें।', errHold: 'होल्ड का समय खत्म होने वाला है — नीचे के QR से भुगतान कर UTR भेजें।', errPart: 'कुछ राशि पहले ही दी जा चुकी है — नीचे का QR इस्तेमाल करें।',
       errBank: 'बैंक ने अभी QR नहीं दिया — थोड़ी देर में फिर दबाएँ, या नीचे का QR लें।', errMany: 'बहुत बार हो गया — एक मिनट रुकें।', errNet: 'नेट नहीं — कनेक्शन देखकर फिर दबाएँ।', errOld: 'पेज पुराना हो गया — फिर खोल रहे हैं…',
       saveQr: 'QR फ़ोटो में सेव करें', shareQr: 'शेयर करें', remarks: 'Remarks', copyRem: 'Remarks (PNR) कॉपी करें',
-      shareText: '{brand} बस टिकट {pnr} — राशि {amt}। यह QR वॉलेट ऐप में गैलरी से स्कैन करें और remarks में {pnr} लिखें।' },
+      shareText: '{brand} बस टिकट {pnr} — राशि {amt}। यह QR वॉलेट ऐप में गैलरी से स्कैन करें और remarks में {pnr} लिखें।',
+      errPaid: 'इस बुकिंग का भुगतान पहले ही आ चुका है — पक्का हो रहा है। दोबारा भुगतान न करें।', holdQr: 'QR को देर तक दबाकर सेव करें' },
     ne: { who: 'यो पेज बुकिङ गरेको फोनबाट खोल्नुहोस्, वा मोबाइलले My Bookings मा हेर्नुहोस्।', myB: 'My Bookings', pay: 'तिर्नुपर्ने रकम', held: 'बर्थ राखिएको छ', card: 'कार्ड / बैंक',
       scan: 'GPay / PhonePe / Paytm / BHIM ले स्क्यान गर्नुहोस् — रकम र PNR भरिएको छ।', payee: 'पाउने', copyUpi: 'UPI ID कपी', openUpi: 'UPI एप खोल्नुहोस्',
       amtNpr: 'रकम (NPR)', esewaNote: 'eSewa एपबाट यो रकम पठाउनुहोस्, remarks मा PNR लेख्नुहोस्।', copyEsewa: 'eSewa ID कपी', gwNote: 'बैंक पेजपछि यहीँ फर्किनुहुन्छ। टिकट अफिसले पक्का गर्छ।',
@@ -389,7 +407,8 @@ a{color:var(--primary)}
       errOff: 'Instant UPI अहिले बन्द छ — तलको QR बाट तिर्नुहोस्।', errHold: 'होल्ड समय सकिन लाग्यो — तलको QR बाट तिरेर UTR पठाउनुहोस्।', errPart: 'केही रकम तिरिसकिएको छ — तलको QR प्रयोग गर्नुहोस्।',
       errBank: 'बैंकले अहिले QR दिएन — केही बेरपछि फेरि थिच्नुहोस्, वा तलको QR प्रयोग गर्नुहोस्।', errMany: 'धेरै पटक भयो — एक मिनेट पर्खनुहोस्।', errNet: 'नेट छैन — जडान हेरेर फेरि थिच्नुहोस्।', errOld: 'पेज पुरानो भयो — फेरि खोल्दैछौं…',
       saveQr: 'QR फोटोमा सेभ गर्नुहोस्', shareQr: 'सेयर गर्नुहोस्', remarks: 'Remarks', copyRem: 'Remarks (PNR) कपी',
-      shareText: '{brand} बस टिकट {pnr} — रकम {amt}। यो QR वालेट एपमा ग्यालरीबाट स्क्यान गर्नुहोस्, remarks मा {pnr} लेख्नुहोस्।' }
+      shareText: '{brand} बस टिकट {pnr} — रकम {amt}। यो QR वालेट एपमा ग्यालरीबाट स्क्यान गर्नुहोस्, remarks मा {pnr} लेख्नुहोस्।',
+      errPaid: 'यो बुकिङको भुक्तानी आइसकेको छ — पक्का हुँदैछ। फेरि नतिर्नुहोस्।', holdQr: 'QR मा लामो थिचेर सेभ गर्नुहोस्' }
   };
   var EN = {}; document.querySelectorAll('[data-t]').forEach(function (el) { EN[el.getAttribute('data-t')] = el.textContent; });
   var lang = 'ne'; try { lang = localStorage.getItem('shg:lang') || 'ne'; } catch (e) {}
@@ -413,30 +432,46 @@ a{color:var(--primary)}
       var m = document.getElementById('method'); if (m) m.value = b.getAttribute('data-pane') === 'esewa' ? 'esewa' : 'upi';
     });
   });
+  /* pg2 review: the clipboard, else the old copy command (in-app browsers), else the caller's own fallback */
+  var copyText = function (text, ok, no) {
+    var old = function () {
+      var r = false;
+      try { var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+        document.body.appendChild(ta); ta.select(); r = document.execCommand('copy'); ta.remove(); } catch (e) { r = false; }
+      if (r) ok(); else if (no) no();
+    };
+    try { if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(ok, old); return; } } catch (e) {}
+    old();
+  };
   document.querySelectorAll('[data-copy]').forEach(function (b) {
     b.addEventListener('click', function () {
-      var t = document.getElementById(b.getAttribute('data-copy')).textContent;
-      try { navigator.clipboard.writeText(t).then(function () { b.textContent = tr('copied') + ' ✓'; }); } catch (e) {}
+      copyText(document.getElementById(b.getAttribute('data-copy')).textContent, function () { b.textContent = tr('copied') + ' ✓'; });
     });
   });
 
-  var timer = document.getElementById('timer');
-  if (timer) {
-    var end = Date.now() + (+timer.getAttribute('data-left') || 0) * 1000;
-    var tick = function () {
-      var s = Math.max(0, Math.round((end - Date.now()) / 1000));
-      document.getElementById('clock').textContent = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
-      if (s <= 0) { timer.innerHTML = '<span>' + tr('late') + '</span>'; return; }
-      setTimeout(tick, 1000);
-    };
-    tick();
-  }
+  var timer = document.getElementById('timer'), end = 0, ticking = false;
+  var tick = function () {
+    var s = Math.max(0, Math.round((end - Date.now()) / 1000)), c = document.getElementById('clock');
+    if (s <= 0 || !c) { ticking = false; timer.innerHTML = '<span data-t="late"></span>'; timer.firstChild.textContent = tr('late'); return; }
+    c.textContent = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+    setTimeout(tick, 1000);
+  };
+  /* pg2 review: a tap keeps the hold longer (the bank page / Instant UPI) - the page's clock follows the server */
+  var holdTo = function (sec) {
+    if (!timer || !(sec > 0)) return;
+    var n = Date.now() + sec * 1000;
+    if (n < end + 5000) return;
+    end = n;
+    if (!ticking) { timer.innerHTML = '<span data-t="held"></span><span id="clock"></span>'; timer.firstChild.textContent = tr('held'); ticking = true; tick(); }
+  };
+  if (timer) { end = Date.now() + (+timer.getAttribute('data-left') || 0) * 1000; ticking = true; tick(); }
 
   /* pg2: what the server decided for the way back from the bank; the URL forgets it (a reload never replays it) */
   var PNR = <?= json_encode($pnr) ?>, KEY = <?= json_encode($key) ?>, CSRF = <?= json_encode($csrf) ?>;
   var PG = <?= json_encode($pg) ?>, PGUAT = <?= json_encode($pgUat) ?>, AMT = <?= json_encode((float) $due) ?>;
   var SHOWN = <?= json_encode($showAmt) ?>, CUR = <?= json_encode($showCur) ?>, TEL = <?= json_encode($helpT) ?>, MERCHANT = <?= json_encode($merchant) ?>, BRAND = <?= json_encode($brand) ?>;
   var NPRA = <?= json_encode((float) $npr) ?>, AMTF = <?= json_encode(number_format($due)) ?>;
+  var VAMT = <?= json_encode($vAmt) ?>, VCUR = <?= json_encode($vCur) ?>, cA = SHOWN, cC = CUR;   /* the amount / currency the sheets show */
   var QS = null; try { QS = new URLSearchParams(location.search); } catch (e) {}
   var BACK = QS ? QS.get('upi') : null;
   if (QS && (QS.has('pg') || QS.has('upi'))) { QS.delete('pg'); QS.delete('upi'); try { history.replaceState(null, '', location.pathname + (QS.toString() ? '?' + QS : '')); } catch (e) {} }
@@ -453,7 +488,9 @@ a{color:var(--primary)}
       .then(function (j) {
         if (j && j.ok) {
           if (!window.PaySheet) { location.reload(); return; }
-          PaySheet.open('verify', { amount: SHOWN, cur: CUR, onClose: function () { location.reload(); } });
+          var mv = document.getElementById('method'), nep = !!mv && mv.value === 'esewa' && NPRA > 0;
+          cA = nep ? NPRA : AMT; cC = nep ? 'NPR' : 'INR';
+          PaySheet.open('verify', { amount: cA, cur: cC, onClose: function () { location.reload(); } });
           watch(false);
         } else { err.textContent = (j && j.error) || 'Error'; btn.disabled = false; }
       })
@@ -463,21 +500,24 @@ a{color:var(--primary)}
   /* pg1: one watcher for every way the money can arrive (office check, bank e-mail bot, ICICI
      status) - the animated sheet shows it the moment the server knows. pg2: a decline of the QR
      on screen shows at once (fail + a fresh QR); paid at the bank but not takeable = held. */
-  var sheetRef = '', retry = null;
-  function held(d) { PaySheet.held({ amount: SHOWN, cur: CUR, tel: TEL ? '+' + TEL : '', uat: !!(d && d.uat) || PGUAT }); }
+  var sheetRef = '', retry = null, onIntent = null;
+  function held(d) { PaySheet.held({ amount: cA, cur: cC, tel: TEL ? '+' + TEL : '', uat: !!(d && d.uat) || PGUAT }); }
   function watch(fast) {
     if (!window.PaySheet) return;
-    PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: fast,
+    PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: fast, ref: sheetRef,
       onTick: function (d) {
+        holdTo(d.expiresIn);
         var it = d.intent;
+        if (onIntent) onIntent(it);                     /* a QR kept for this tab that the bank closed is dropped */
         if (!it || !sheetRef || it.ref !== sheetRef) return;
         if (it.state === 'failed') { PaySheet.stop(); PaySheet.fail({ uat: !!d.uat, retry: retry }); }
         else if (it.state === 'expired') { PaySheet.retime(0); }
+        else if (it.state === 'held') { PaySheet.stop(); held(d); }
       },
       onPaid: function (d) {
-        if (d.status === 'confirmed') { PaySheet.success({ amount: SHOWN, cur: CUR, href: location.href.split('#')[0] }); return; }
+        if (d.status === 'confirmed') { PaySheet.success({ amount: cA, cur: cC, href: location.href.split('#')[0] }); return; }
         /* the bank says paid, the ticket is still being confirmed (UAT test, or a person checks it) */
-        PaySheet.success({ amount: SHOWN, cur: CUR, bankOnly: true, uat: !!d.uat, stay: true, trust: sheetRef ? MERCHANT : '' });
+        PaySheet.success({ amount: cA, cur: cC, bankOnly: true, uat: !!d.uat, stay: true, trust: sheetRef ? MERCHANT : '' });
         if (!d.uat) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: false, confirmedOnly: true, onPaid: function () { location.reload(); } }); }
       },
       onHeld: held,
@@ -497,7 +537,8 @@ a{color:var(--primary)}
   } else if (PG === 'fail' && window.PaySheet) {
     PaySheet.fail({ uat: PGUAT, retry: function () { location.href = '/payment/initiate_payment.php?pnr=' + encodeURIComponent(PNR) + (KEY ? '&k=' + encodeURIComponent(KEY) : ''); } });
   } else if (document.getElementById('verifying')) {
-    PaySheet.open('verify', { amount: SHOWN, cur: CUR });
+    cA = VAMT; cC = VCUR;
+    PaySheet.open('verify', { amount: cA, cur: cC });
     watch(false);
   } else if (timer) {
     watch(false);
@@ -507,17 +548,22 @@ a{color:var(--primary)}
      tab), the last UPI app first, "did not open" -> QR + other apps, errors in the page's language. */
   var hero = document.getElementById('instant');
   if (hero && window.PaySheet) {
-    var APPS = PaySheet.apps, perr = document.getElementById('psErr'), busy = null, upi = null, CK = 'shg:upi:' + PNR + ':' + AMT;
+    var APPS = PaySheet.apps, perr = document.getElementById('psErr'), busy = null, busyPre = false, tapping = false, upi = null, CK = 'shg:upi:' + PNR + ':' + AMT;
     var store = function (u) { try { if (u) sessionStorage.setItem(CK, JSON.stringify(u)); else sessionStorage.removeItem(CK); } catch (e) {} };
     var forget = function () { upi = null; store(null); };
     var fresh = function () {
       if (!upi) { try { upi = JSON.parse(sessionStorage.getItem(CK) || 'null'); } catch (e) { upi = null; } }
       return upi && upi.upi && upi.until - Date.now() > 90000 ? upi : null;
     };
+    /* pg2 review: the bank closed the QR this tab keeps (declined / expired / paid) - never launch it again */
+    onIntent = function (it) { if (it && it.state !== 'open' && fresh() && it.ref === upi.ref) forget(); };
     var lastApp = function () { var a = ''; try { a = localStorage.getItem('shg:upiApp') || ''; } catch (e) {} return APPS[a] ? a : ''; };
+    /* pg2 review: an app is remembered only once it really opened; one that did not open is forgotten */
+    var remember = function (app) { if (!APPS[app]) return; try { localStorage.setItem('shg:upiApp', app); } catch (e) {} paint(); };
+    var unremember = function (app) { if (app && lastApp() === app) { try { localStorage.removeItem('shg:upiApp'); } catch (e) {} paint(); } };
     var errText = function (e) {
       var c = e && e.code, m = (e && e.msg) || '';
-      if (c === 409) return tr(/hold/i.test(m) ? 'errHold' : (/part/i.test(m) ? 'errPart' : 'errOff'));
+      if (c === 409) return tr(/hold/i.test(m) ? 'errHold' : (/part/i.test(m) ? 'errPart' : (/already/i.test(m) ? 'errPaid' : 'errOff')));
       if (c === 429) return tr('errMany');
       if (c === 419) return tr('errOld');
       return c ? tr('errBank') : tr('errNet');
@@ -528,27 +574,39 @@ a{color:var(--primary)}
         .then(function (r) { return r.json().then(function (j) { return [r.status, j]; }, function () { return [r.status, null]; }); })
         .then(function (x) { if (!x[1] || !x[1].ok) { var er = new Error('paylive'); er.code = x[0]; er.msg = (x[1] && x[1].error) || ''; throw er; } return x[1].data; });
     };
-    var getUpi = function (prefetch, app) {
+    var getUpi = function (prefetch, app, again) {
       if (busy) return busy;
-      busy = post({ action: 'upi', pnr: PNR, k: KEY, prefetch: prefetch ? 1 : 0, app: app || 'any' })
+      busyPre = !!prefetch;
+      busy = post({ action: 'upi', pnr: PNR, k: KEY, prefetch: prefetch ? 1 : 0, app: app || 'any', again: again ? 1 : 0 })
         .then(function (d) { d.until = Date.now() + (d.expiresIn || 0) * 1000; upi = d; store(d); return d; });
-      busy.then(function () { busy = null; }, function () { busy = null; });
+      busy.then(function () { busy = null; busyPre = false; }, function () { busy = null; busyPre = false; });
       return busy;
     };
-    var setBusy = function (on) { ['psAny', 'psScan'].forEach(function (id) { var b = document.getElementById(id); b.disabled = on; b.setAttribute('aria-busy', on ? 'true' : 'false'); }); };
+    /* one tap at a time: the buttons AND the app tiles wait while the bank makes the QR */
+    var setBusy = function (on) {
+      tapping = on;
+      ['psAny', 'psScan'].forEach(function (id) { var b = document.getElementById(id); b.disabled = on; b.setAttribute('aria-busy', on ? 'true' : 'false'); });
+      var box = document.getElementById('psApps'); box.classList.toggle('busy', on); box.setAttribute('aria-busy', on ? 'true' : 'false');
+      box.querySelectorAll('a').forEach(function (a) { if (on) a.setAttribute('aria-disabled', 'true'); else a.removeAttribute('aria-disabled'); });
+    };
     var launch = function (u, app) {
-      var gone = false, off = function () { gone = true; }, vis = function () { if (document.hidden) gone = true; };
-      window.addEventListener('pagehide', off); window.addEventListener('blur', off); document.addEventListener('visibilitychange', vis);
+      var gone = false, off = function () { gone = true; }, away = function () { gone = true; remember(app); }, vis = function () { if (document.hidden) away(); };
+      window.addEventListener('pagehide', away); window.addEventListener('blur', off); document.addEventListener('visibilitychange', vis);
       location.href = app ? PaySheet.appLink(u.upi, app) : u.upi;
       setTimeout(function () {
-        window.removeEventListener('pagehide', off); window.removeEventListener('blur', off); document.removeEventListener('visibilitychange', vis);
-        if (!gone && !document.hidden) PaySheet.noApp(app ? APPS[app][0] : 'UPI');
+        window.removeEventListener('pagehide', away); window.removeEventListener('blur', off); document.removeEventListener('visibilitychange', vis);
+        if (!gone && !document.hidden) { unremember(app); PaySheet.noApp(app ? APPS[app][0] : 'UPI'); }
       }, app ? 1500 : 2500);
     };
-    var tell = function (u, app) {      /* the tap: keep the hold, grow this QR's window, count the funnel - never blocks the app */
-      post({ action: 'open', pnr: PNR, k: KEY, ref: u.ref, app: app }).then(function (d) {
+    var tell = function (u, app, again) { /* the tap: keep the hold, grow this QR's window, count the funnel - never blocks the app */
+      post({ action: 'open', pnr: PNR, k: KEY, ref: u.ref, app: app, again: again ? 1 : 0 }).then(function (d) {
         u.until = Date.now() + d.expiresIn * 1000; store(u); if (sheetRef === u.ref) PaySheet.retime(d.expiresIn);
-      }, function (e) { if (e.code === 410 || e.code === 409) { forget(); if (sheetRef === u.ref) PaySheet.retime(0); } });
+      }, function (e) {
+        if (e.code !== 410 && e.code !== 409) return;
+        forget();
+        if (sheetRef !== u.ref) return;
+        if (e.code === 409) PaySheet.warn(errText(e)); else PaySheet.retime(0);
+      });
     };
     var sheet = function (u, app, showQr) {
       sheetRef = u.ref;
@@ -559,29 +617,31 @@ a{color:var(--primary)}
         renew: function () { forget(); start(app, showQr); } });
       watch(true);
     };
-    var start = function (app, showQr, after) {
+    var start = function (app, showQr, after, again) {
+      if (tapping) return;                               /* a second tap while the bank makes the QR: ignored */
       perr.textContent = '';
-      if (app && APPS[app]) { try { localStorage.setItem('shg:upiApp', app); } catch (e) {} paint(); }
-      var how = app || (showQr ? 'qr' : 'any'), go = function (u, cached) {
+      var how = app || (showQr ? 'qr' : 'any'), go = function (u, told) {
         sheet(u, app, showQr);
-        if (cached) tell(u, how);
+        if (told) tell(u, how, again);
         if (PaySheet.touch && !showQr) setTimeout(function () { launch(u, app); }, 200);
         if (after) after();
       };
       var u = fresh();
       if (u) { go(u, true); return; }
+      var joined = !!busy && busyPre;                    /* the tap met the idle fetch: the tap still tells the server */
       setBusy(true);
-      getUpi(false, how).then(function (u2) { setBusy(false); go(u2, false); }, function (e) {
+      getUpi(false, how, again).then(function (u2) { setBusy(false); go(u2, joined); }, function (e) {
         setBusy(false);
-        if (PaySheet.isOpen()) PaySheet.fail({ sub: errText(e), retry: e.code === 409 ? null : function () { start(app, showQr); } });
+        /* the sheet may be waiting for money already on its way: a note there, never "did not go through" */
+        if (PaySheet.isOpen()) PaySheet.warn(errText(e), e.code === 409 ? null : function () { start(app, showQr); });
         else perr.textContent = errText(e);
         if (e.code === 419) setTimeout(function () { location.reload(); }, 1500);
       });
     };
-    var paint = function () {    /* the remembered UPI app first, highlighted; the big button names it */
+    var paint = function () { /* the remembered UPI app first, highlighted; the big button names it */
       var a = lastApp(), box = document.getElementById('psApps'), L = document.getElementById('psAnyL'), A = document.getElementById('psAnyA');
       box.querySelectorAll('a').forEach(function (x) { x.classList.remove('last'); var s = x.querySelector('.ps-last'); if (s) s.remove(); });
-      if (!a || !PaySheet.touch) return;
+      if (!a || !PaySheet.touch) { L.setAttribute('data-t', 'instAny'); L.textContent = tr('instAny'); A.hidden = false; return; }
       var tile = box.querySelector('[data-app="' + a + '"]');
       if (tile) { box.insertBefore(tile, box.firstChild); tile.classList.add('last'); var s = document.createElement('span'); s.className = 'ps-last'; s.textContent = tr('lastUsed'); tile.appendChild(s); }
       L.removeAttribute('data-t'); L.textContent = tr('payWith').split('{app}').join(APPS[a][0]).split('{amt}').join(AMTF); A.hidden = true;
@@ -591,11 +651,12 @@ a{color:var(--primary)}
     document.querySelectorAll('#psApps a').forEach(function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); start(a.getAttribute('data-app'), false); }); });
     document.getElementById('psAny').addEventListener('click', function () { start(PaySheet.touch ? lastApp() : '', false); });
     document.getElementById('psScan').addEventListener('click', function () { start('', true); });
-    /* back from an app that is not installed (Android fallback ?upi=<app>, or the old #upi) */
-    var missed = function (name) { start('', true, function () { PaySheet.noApp(name); }); };
-    if (BACK !== null) missed(APPS[BACK] ? APPS[BACK][0] : 'UPI');
-    else if (location.hash === '#upi') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} missed('UPI'); }
-    window.addEventListener('hashchange', function () { if (location.hash === '#upi') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} missed('UPI'); } });
+    /* back from an app that is not installed (Android fallback ?upi=<app>, or the old #upi): that app is
+       not remembered, the same tap goes on with the QR (not counted twice) */
+    var missed = function (name, app) { unremember(app); start('', true, function () { PaySheet.noApp(name); }, true); };
+    if (BACK !== null) missed(APPS[BACK] ? APPS[BACK][0] : 'UPI', BACK);
+    else if (location.hash === '#upi') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} missed('UPI', ''); }
+    window.addEventListener('hashchange', function () { if (location.hash === '#upi') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} missed('UPI', ''); } });
     /* zero wait: the bank's QR is fetched once the page is idle (never for a Nepal sale / ICICI off - no hero then) */
     var pre = function () {
       if (fresh() || BACK !== null) return;
@@ -607,11 +668,14 @@ a{color:var(--primary)}
   }
 
   /* pg2: Nepal QR - save it to the gallery / share it (the wallet app scans from photos), copy the remarks */
+  var npImg = document.querySelector('#p-esewa img.qr'), npSave = document.getElementById('npSave');
+  if (npSave) npSave.addEventListener('click', function (ev) { if (npImg && npImg.src) npSave.href = npImg.src; else ev.preventDefault(); });
   var share = document.getElementById('npShare');
   if (share) share.addEventListener('click', function () {
-    var img = document.querySelector('#p-esewa img.qr'), name = share.getAttribute('data-name') || (PNR + '-qr.png');
+    var img = npImg, name = share.getAttribute('data-name') || (PNR + '-qr.png');
     var text = tr('shareText').split('{brand}').join(BRAND).split('{pnr}').join(PNR).split('{amt}').join('रू ' + Number(NPRA).toLocaleString('en-IN'));
-    var copy = function () { try { navigator.clipboard.writeText(text).then(function () { share.textContent = tr('copied') + ' ✓'; }); } catch (e) {} };
+    /* no share sheet and no clipboard (some in-app browsers): say how to keep the QR */
+    var copy = function () { copyText(text, function () { share.textContent = tr('copied') + ' ✓'; }, function () { share.textContent = tr('holdQr'); }); };
     var plain = function () { if (navigator.share) navigator.share({ title: PNR, text: text }).then(null, function (e) { if (!e || e.name !== 'AbortError') copy(); }); else copy(); };
     if (!img || !window.File || !navigator.canShare) { plain(); return; }
     fetch(img.src).then(function (r) { return r.blob(); }).then(function (b) {

@@ -638,11 +638,16 @@ function icici_note_failed(array $booking, string $txnNo, string $code, string $
     return ['state' => 'failed', 'booking' => $booking, 'message' => $desc];
 }
 
-/** pg2: an attempt turned paid ('HELD' = paid at the bank, the booking could not take it). */
+/**
+ * pg2: an attempt turned paid ('HELD' = paid at the bank, the booking could not take it).
+ * pg2 review: the Instant UPI funnel (pl_paid / pl_held) counts Instant UPI QRs only; the bank's
+ * card / net-banking page has its own pl_sale_paid / pl_sale_held.
+ */
 function icici_intent_paid(?array $it, array $booking, string $code): void
 {
     if ($it !== null && PayIntents::finish((int) $it['id'], 'paid', $code)) {
-        PayEvents::log((int) $booking['id'], (string) $booking['pnr'], $code === 'HELD' ? 'pl_held' : 'pl_paid');
+        $qr = in_array((string) ($it['kind'] ?? ''), ['upi_qr', 'upi_pre'], true);
+        PayEvents::log((int) $booking['id'], (string) $booking['pnr'], ($qr ? 'pl_' : 'pl_sale_') . ($code === 'HELD' ? 'held' : 'paid'));
     }
 }
 
@@ -669,6 +674,8 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
     $txnNo  = (string) ($data['merchantTxnNo'] ?? '');
     $txnId  = (string) ($data['txnID'] ?? '');
     $amount = (string) ($data['amount'] ?? '');
+    /* pg2 review: what the BANK said it charged - the mp1 strict rule and PayAuto see only this */
+    $bankAmt = $amount;
     $mid    = (string) ($data['merchantId'] ?? '');
 
     if ($mid !== '' && $mid !== ICICI_MERCHANT_ID) {
@@ -699,9 +706,14 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
     $p        = $booking['_payment'] ?? null;
     $expected = icici_amount_for($booking);
     if ($amount === '' && $it !== null) {
-        $amount = number_format((float) $it['amount'], 2, '.', '');   // the amount WE sent the bank for this attempt
+        /* the amount WE sent the bank for this attempt - only to see that the booking still costs
+           that (held otherwise); never handed to the strict rule or PayAuto as the bank's word */
+        $amount = number_format((float) $it['amount'], 2, '.', '');
     }
-    $already = $p !== null && (string) ($p['utr_number'] ?? '') === $utr;
+    $pUtr    = (string) ($p['utr_number'] ?? '');
+    /* the same bank payment, even if an older signal wrote it under the merchant reference */
+    $already = $p !== null && ($pUtr === $utr || ($pUtr === 'ICICI-' . $txnNo && $txnNo !== '')
+        || (str_starts_with($pUtr, 'ICICI-') && $txnNo !== '' && str_contains((string) ($p['gateway_payload'] ?? ''), '"merchantTxnNo":"' . $txnNo . '"')));
 
     if ($already) {
         /* return + advice + the sheet's Status Check all land here. pg2: while the booking is still
@@ -712,6 +724,15 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
             return ['state' => 'success', 'booking' => $booking, 'message' => 'already recorded'];
         }
     } else {
+        /* pg2 review: the booking already holds ANOTHER ICICI payment (two tabs / two phones paid):
+           never overwrite it - this one is held, the office refunds one of them by hand */
+        if ($p !== null && str_starts_with($pUtr, 'ICICI-') && !in_array((string) ($p['status'] ?? ''), ['rejected', 'refunded'], true)) {
+            icici_log($source . '_SECOND_PAYMENT', ['pnr' => $pnr, 'txn' => $txnNo, 'bankTxn' => $txnId, 'first' => $pUtr]);
+            icici_admin_alert((int) $booking['id'], 'ICICI second payment · ' . $pnr . ' · ' . ($txnId !== '' ? $txnId : $txnNo),
+                "Rs $amount paid again (bank id $txnId) — the booking already has $pUtr. Keep one, refund the other by hand.", true);
+            icici_intent_paid($it, $booking, 'HELD');
+            return ['state' => 'held', 'booking' => $booking, 'message' => 'Already paid once — our office will contact you.'];
+        }
         if ($amount !== '' && abs((float) $amount - (float) $expected) > 0.009) {
             icici_log($source . '_AMOUNT_MISMATCH', ['pnr' => $pnr, 'paid' => $amount, 'expected' => $expected, 'txn' => $txnNo]);
             icici_admin_alert((int) $booking['id'], 'ICICI amount mismatch · ' . $pnr,
@@ -742,17 +763,14 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
               WHERE booking_id = :b AND utr_number = :u',
             [
                 'h' => icici_is_uat() ? 'icici_uat_test' : 'icici_paid',
-                'n' => mb_substr($tag . ' · bank txn ' . $txnId . ' · Rs ' . $amount . ' · via ' . strtolower($source), 0, 255),
+                'n' => mb_substr($tag . ' · bank txn ' . $txnId . ' · Rs ' . ($bankAmt !== '' ? $bankAmt : $amount . ' (sent; the bank did not say)') . ' · via ' . strtolower($source), 0, 255),
                 'g' => json_encode(['source' => $source, 'env' => ICICI_ENVIRONMENT, 'data' => $data], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 'b' => $booking['id'],
                 'u' => $utr,
             ]
         );
         PayEvents::log((int) $booking['id'], $pnr, 'icici_paid');
-        icici_log($source . '_RECORDED', ['pnr' => $pnr, 'txn' => $txnNo, 'bankTxn' => $txnId, 'amount' => $amount, 'env' => ICICI_ENVIRONMENT]);
-        if ($it === null) {
-            PayEvents::log((int) $booking['id'], $pnr, 'pl_paid');
-        }
+        icici_log($source . '_RECORDED', ['pnr' => $pnr, 'txn' => $txnNo, 'bankTxn' => $txnId, 'amount' => $bankAmt, 'env' => ICICI_ENVIRONMENT]);
         icici_intent_paid($it, $booking, $code);
     }
 
@@ -761,10 +779,11 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
        mismatch: stays in Verify Payments. pg2: this point is reached only with the bank's own
        Status Check SUC for this reference (kit 2.2 "confirm independently using the STATUS API"). */
     /* 25 Nov 2026 (mp1, icici_strict_fields_on, default on): the amount and the merchant id must
-       be present AND equal (ours / the booking's); a currency, when sent, INR (or ISO 356). */
+       be present AND equal (ours / the booking's); a currency, when sent, INR (or ISO 356).
+       pg2 review: the amount is the BANK's own ($bankAmt) - never the one we sent. */
     $curGiven = strtoupper(trim((string) ($data['currencyCode'] ?? $data['currency'] ?? '')));
     if (Settings::getBool('icici_strict_fields_on', true)
-        && ($amount === '' || $mid === '' || $mid !== ICICI_MERCHANT_ID || abs((float) $amount - (float) $expected) > 0.009
+        && ($bankAmt === '' || $mid === '' || $mid !== ICICI_MERCHANT_ID || abs((float) $bankAmt - (float) $expected) > 0.009
             || ($curGiven !== '' && $curGiven !== 'INR' && $curGiven !== '356'))) {
         icici_log($source . '_AUTOCONFIRM', ['pnr' => $pnr, 'ok' => false, 'why' => 'missing amount / merchant id, or a currency other than INR - left for a person']);
         return ['state' => 'success', 'booking' => icici_load_booking(null, (int) $booking['id']), 'message' => $already ? 'already recorded' : ''];
@@ -774,7 +793,7 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
         $cur = strtoupper((string) ($data['currencyCode'] ?? $data['currency'] ?? 'INR'));
         $cur = $cur === '356' ? 'INR' : $cur;                       // ISO 4217 numeric for INR
         $auto = PayAuto::confirmFromProvider((int) $booking['id'], 'icici', !icici_is_uat(), $txnId !== '' ? $txnId : $txnNo,
-            $utr, (float) ($amount !== '' ? $amount : $expected), $cur);
+            $utr, (float) ($bankAmt !== '' ? $bankAmt : $expected), $cur);
         icici_log($source . '_AUTOCONFIRM', ['pnr' => $pnr, 'ok' => $auto['ok'], 'why' => $auto['why']]);
     } catch (Throwable $e) {
         icici_log($source . '_AUTOCONFIRM_ERROR', ['pnr' => $pnr, 'e' => $e->getMessage()]);
@@ -835,7 +854,13 @@ function icici_apply_status(string $ref, array $st, string $source = 'STATUS'): 
  * watching - a customer who paid and closed the page, a QR paid at 14:59, a payment that lands
  * after the hold ran out (then the office gets the "paid but booking closed" alert instead of
  * silence). At most $limit bank questions a run, one per attempt a minute; stops at the first
- * silence. Attempts past their window + 30 min are closed as expired.
+ * silence.
+ *
+ * pg2 review: every open attempt is asked in turn - the one asked longest ago first, an attempt
+ * whose window closed 30 min ago before all others (it needs its last question) - so a busy hour
+ * of new QRs never starves an old one. An attempt is closed as expired only after the bank was
+ * asked about it AFTER its window (or a day later, whatever happened). An idle-fetched QR nobody
+ * tapped ('upi_pre') is asked once, after its window, and closed.
  *
  * @return array{asked:int, paid:int, held:int, failed:int, expired:int}
  */
@@ -845,16 +870,24 @@ function icici_sweep_intents(int $limit = 10): array
     if (!PayIntents::ready()) {
         return $out;
     }
+    $max = PayIntents::MAX_CHECKS;
     try {
         $out['expired'] = (int) Database::run(
-            "UPDATE pay_intents SET state = 'expired' WHERE state = 'open' AND provider = 'icici' AND expires_at < NOW() - INTERVAL 30 MINUTE"
+            "UPDATE pay_intents SET state = 'expired'
+              WHERE state = 'open' AND provider = 'icici' AND expires_at < NOW() - INTERVAL 30 MINUTE
+                AND ((last_check_at IS NOT NULL AND last_check_at > expires_at)
+                     OR booking_id IS NULL OR kind NOT IN ('sale', 'upi_qr', 'upi_pre') OR checks >= {$max}
+                     OR expires_at < NOW() - INTERVAL 1 DAY)"
         );
         $rows = Database::fetchAll(
-            "SELECT id, ref FROM pay_intents
-              WHERE state = 'open' AND provider = 'icici' AND booking_id IS NOT NULL AND kind IN ('sale', 'upi_qr')
+            "SELECT id, ref, kind, expires_at FROM pay_intents
+              WHERE state = 'open' AND provider = 'icici' AND booking_id IS NOT NULL AND checks < {$max}
+                AND (kind IN ('sale', 'upi_qr') OR (kind = 'upi_pre' AND expires_at < NOW()))
                 AND created_at < NOW() - INTERVAL 60 SECOND
                 AND (last_check_at IS NULL OR last_check_at < NOW() - INTERVAL 60 SECOND)
-              ORDER BY id DESC LIMIT " . max(1, min(50, $limit))
+              ORDER BY (kind = 'upi_pre') ASC, (expires_at < NOW() - INTERVAL 30 MINUTE) DESC,
+                       COALESCE(last_check_at, created_at) ASC, id ASC
+              LIMIT " . max(1, min(50, $limit))
         );
     } catch (Throwable $e) {
         return $out;
@@ -869,6 +902,13 @@ function icici_sweep_intents(int $limit = 10): array
         $res = icici_apply_status((string) $r['ref'], $st, 'SWEEP');
         if (isset($out[$res['state'] === 'success' ? 'paid' : $res['state']])) {
             $out[$res['state'] === 'success' ? 'paid' : $res['state']]++;
+        }
+        /* the bank answered "not (yet) paid" after the window: that was the last question */
+        $exp = strtotime((string) $r['expires_at']);
+        if ($res['state'] === 'pending' && $st['verified'] && $exp !== false
+            && ($exp < time() - 1800 || ((string) $r['kind'] === 'upi_pre' && $exp < time()))
+            && PayIntents::finish((int) $r['id'], 'expired', $st['code'] !== '' ? $st['code'] : 'PENDING')) {
+            $out['expired']++;
         }
         if (!$st['verified'] && $st['code'] === '') {
             break;                                        // the bank is not answering - next run

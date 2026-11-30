@@ -34,6 +34,11 @@
  *   - the language and the currency (₹ / रू) are read at every call;
  *   - success: a 2-tone chime (≤ 300 ms, only after a tap on the page,
  *     never with reduced motion or a hidden page), the ticket in ≤ 2.5 s.
+ *   - (pg2 review) money wins: a success / held always replaces a fail
+ *     sheet, a fail never replaces them; a QR that could not be fetched
+ *     while the sheet waits is only a note (warn) - the sheet keeps asking;
+ *     a timed-out QR is never shown again (not by "Show QR", not by "did
+ *     not open", not after coming back from the app).
  *
  *  UPI apps open DIRECTLY (Android intent with the app's package: GPay,
  *  PhonePe, Paytm, BHIM - any other UPI app through the plain upi:// link;
@@ -130,6 +135,7 @@ html.ps-open .ps-hero:after{animation-play-state:paused}
 .ps-apps a:hover{box-shadow:0 6px 18px rgba(21,52,105,.12)}
 .ps-apps a span{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:900;font-size:13px;letter-spacing:-.02em}
 .ps-apps a.last{box-shadow:0 0 0 3px #f0b54a}
+.ps-apps.busy a{pointer-events:none;opacity:.6;cursor:progress}
 .ps-apps a .ps-last{position:absolute;top:-9px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#f0b54a;color:#3d2600;border-radius:99px;padding:1px 7px;font-size:9.5px;font-weight:900;width:auto;height:auto;letter-spacing:0}
 .ps-hero{position:relative;overflow:hidden;border:0!important;background:linear-gradient(135deg,#0d47c6,#216af8 55%,#3a8bff)!important;color:#fff}
 .ps-hero:after{content:"";position:absolute;inset:-40% -20% auto auto;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 70%);animation:ps-float 6s ease-in-out infinite;pointer-events:none}
@@ -231,7 +237,7 @@ HTML;
   function $(id) { return document.getElementById(id); }
   var ov = $('psOv'), html = document.documentElement, timer = null, clockEnd = 0, lastMin = -1, done = false, cur = {}, mode = '';
   var pollTimer = null, polling = false, inflight = false, P = null, started = 0, netBad = 0, checking = false, moreTimer = null, wasHidden = false;
-  var lastFocus = null, pushed = false, onCloseFn = null, gestured = false;
+  var lastFocus = null, pushed = false, onCloseFn = null, gestured = false, doneKind = '';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var android = /Android/i.test(navigator.userAgent), ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
   var touch = android || ios;
@@ -291,10 +297,10 @@ HTML;
     (function f(n) { var p = Math.max(0, Math.min(1, (n - s) / d)), e = 1 - Math.pow(1 - p, 3); el.textContent = money(Math.round(to * e)); if (p < 1) requestAnimationFrame(f); })(s);
   }
   function more(why) {
-    var box = $('psMore'); if (done || mode !== 'wait' || !cur.apps) return;
+    var box = $('psMore'); if (done || mode !== 'wait' || !cur.apps || cur.expired) return;
     box.innerHTML = ''; var h = document.createElement('b'); h.textContent = t('another'); box.appendChild(h);
     cur.apps.forEach(function (k) { if (!APPS[k] || k === cur.app) return; var b = document.createElement('button'); b.type = 'button'; b.textContent = APPS[k][0]; b.onclick = function () { if (cur.onApp) cur.onApp(k); }; box.appendChild(b); });
-    if (cur.qr) { var q = document.createElement('button'); q.type = 'button'; q.textContent = t('showQr'); q.onclick = function () { $('psQr').className = 'ps-qr on'; }; box.appendChild(q); }
+    if (cur.qr && !cur.expired) { var q = document.createElement('button'); q.type = 'button'; q.textContent = t('showQr'); q.onclick = function () { if (!cur.expired) $('psQr').className = 'ps-qr on'; }; box.appendChild(q); }
     box.hidden = false; if (why) say(why);
   }
 
@@ -362,7 +368,7 @@ HTML;
     inflight = true;
     var c = P;
     fetch('/api/paylive.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': c.csrf },
-      body: JSON.stringify({ action: 'status', pnr: c.pnr, k: c.k || '' }) })
+      body: JSON.stringify({ action: 'status', pnr: c.pnr, k: c.k || '', ref: c.ref || '' }) })
       .then(function (r) { return r.json().then(null, function () { return { ok: false, code: r.status }; }); })
       .then(function (j) {
         inflight = false;
@@ -370,7 +376,7 @@ HTML;
         if (c !== P) { later(800); return; }               /* a newer poll() took over mid-flight */
         if (!j || !j.ok) { trouble(j ? +j.code || 0 : 0); return; }
         var d = j.data; netBad = 0; net(false);
-        if (checking) { checking = false; if (!done && mode === 'wait') $('psSub').textContent = cur.sub || t('waitSub'); }
+        if (checking) { checking = false; if (!done && mode === 'wait') $('psSub').textContent = cur.expired ? t('qrOver') : (cur.sub || t('waitSub')); }
         if (c.onTick) c.onTick(d);
         if (c.confirmedOnly ? d.status === 'confirmed' : (d.paid || d.status === 'confirmed')) { polling = false; if (c.onPaid) c.onPaid(d); return; }
         if (d.held && c.onHeld) { polling = false; c.onHeld(d); return; }
@@ -385,7 +391,7 @@ HTML;
     if (wasHidden && mode === 'wait' && !done && ov.className.indexOf(' on') >= 0) {
       /* back from the UPI app: say so and ask at once; still pending 90 s later -> the other apps */
       checking = true; $('psSub').textContent = t('checking');
-      if (!moreTimer) moreTimer = setTimeout(function () { more(t('another')); }, 90000);
+      if (!moreTimer && !cur.expired) moreTimer = setTimeout(function () { more(t('another')); }, 90000);
     }
     wasHidden = false; ask();
   });
@@ -399,11 +405,11 @@ HTML;
     t: t, apps: APPS, appLink: appLink, touch: touch, close: function () { close(); }, money: money,
     isOpen: function () { return ov.className.indexOf(' on') >= 0; },
     /** The QR's real time left changed (the hold was kept, or the bank closed it: 0). */
-    retime: function (sec) { if (done || mode !== 'wait') return; if (sec > 0) clock(sec, cur.onEnd); else if (cur.onEnd) cur.onEnd(); },
+    retime: function (sec) { if (done || mode !== 'wait' || cur.expired) return; if (sec > 0) clock(sec, cur.onEnd); else if (cur.onEnd) cur.onEnd(); },
     /** mode: 'wait' (UPI app / QR) | 'verify' (office / bank checking a sent UTR).
         o: {amount, cur, seconds, uat, qr, showQr, again(), renew(), sub, trust, apps[], app, onApp(k), onClose()} */
     open: function (m, o) {
-      o = o || {}; done = false; mode = m === 'verify' ? 'verify' : 'wait'; cur = o; clearTimeout(moreTimer); moreTimer = null;
+      o = o || {}; done = false; doneKind = ''; mode = m === 'verify' ? 'verify' : 'wait'; cur = o; clearTimeout(moreTimer); moreTimer = null;
       show(''); onCloseFn = o.onClose || null;
       $('psCoin').textContent = o.cur === 'NPR' ? 'रू' : '₹';
       $('psTitle').textContent = t(mode);
@@ -412,7 +418,8 @@ HTML;
       tag(!!o.uat); trust(o); $('psMore').hidden = true;
       var q = $('psQr'); q.className = 'ps-qr'; if (o.qr) { q.src = o.qr; if (o.showQr) q.className = 'ps-qr on'; }
       o.onEnd = function () {
-        if (done || mode !== 'wait' || !o.qr) return;          /* this QR is over: take it away, the page keeps listening */
+        if (done || mode !== 'wait' || !o.qr || cur !== o) return; /* this QR is over: take it away for good, the page keeps listening */
+        o.expired = true; clearTimeout(moreTimer); moreTimer = null; checking = false;
         q.className = 'ps-qr'; $('psSub').textContent = t('qrOver'); $('psMore').hidden = true; clearInterval(timer); $('psClock').textContent = t('over');
         btn($('psPri'), o.renew ? t('newQr') : '', o.renew); btn($('psSec'), '', null);
       };
@@ -427,13 +434,14 @@ HTML;
     },
     /** An app the customer picked did not open: the QR and the other apps at once. */
     noApp: function (name) {
-      if (done || mode !== 'wait') return;
+      if (done || mode !== 'wait' || cur.expired) return;
       if (cur.qr) $('psQr').className = 'ps-qr on';
       var s = t('noApp').replace('{app}', name || 'UPI'); $('psSub').textContent = s; more(s);
     },
     /** The money is in: draw the tick, confetti, buzz, chime - then the ticket (≤ 2.5 s). bankOnly = received, ticket not yet confirmed. */
     success: function (o) {
-      if (done) return; done = true; o = o || {}; clearTimeout(moreTimer); show('ps-ok'); clearInterval(timer); $('psClock').textContent = '';
+      if (done && doneKind !== 'fail') return; /* money wins over an earlier "did not go through" */
+      done = true; doneKind = 'ok'; o = o || {}; clearTimeout(moreTimer); show('ps-ok'); clearInterval(timer); $('psClock').textContent = '';
       onCloseFn = null; $('psQr').className = 'ps-qr'; $('psMore').hidden = true; net(false);
       if (o.cur) cur.cur = o.cur;
       $('psTitle').textContent = t(o.bankOnly ? 'bankOk' : 'ok');
@@ -451,7 +459,8 @@ HTML;
     },
     /** pg2: paid at the bank, the booking could not take it - no retry, the office settles it. */
     held: function (o) {
-      o = o || {}; done = true; polling = false; clearTimeout(moreTimer); show('ps-held'); clearInterval(timer); $('psClock').textContent = '';
+      o = o || {}; if (doneKind === 'ok') return;
+      done = true; doneKind = 'held'; polling = false; clearTimeout(moreTimer); show('ps-held'); clearInterval(timer); $('psClock').textContent = '';
       onCloseFn = null; $('psQr').className = 'ps-qr'; $('psMore').hidden = true; $('psCross').textContent = o.cur === 'NPR' ? 'रू' : '₹';
       $('psTitle').textContent = t('held'); $('psSub').textContent = o.sub || t('heldSub');
       if (o.amount) $('psAmt').textContent = money(o.amount, o.cur); else $('psAmt').textContent = '';
@@ -461,7 +470,8 @@ HTML;
       say(t('held') + '. ' + $('psSub').textContent);
     },
     fail: function (o) {
-      o = o || {}; done = true; clearTimeout(moreTimer); show('ps-bad'); clearInterval(timer); $('psClock').textContent = '';
+      o = o || {}; if (doneKind === 'ok' || doneKind === 'held') return; /* never "did not go through" over money */
+      done = true; doneKind = 'fail'; clearTimeout(moreTimer); show('ps-bad'); clearInterval(timer); $('psClock').textContent = '';
       onCloseFn = null; $('psQr').className = 'ps-qr'; $('psMore').hidden = true; $('psCross').textContent = '!';
       $('psTitle').textContent = o.title || t('fail');
       $('psSub').textContent = o.sub || t('failSub');
@@ -471,7 +481,16 @@ HTML;
       say($('psTitle').textContent + '. ' + $('psSub').textContent);
       try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
     },
-    /** Ask api/paylive.php until the money is in. o: {pnr, k, csrf, fast, confirmedOnly, onPaid(d), onHeld(d), onOver(d), onTick(d)} */
+    /** pg2 review: a side problem while the sheet waits (a new QR could not be fetched): say it, offer
+        the retry, keep asking - never a "did not go through" over money that may be on its way. */
+    warn: function (msg, retry) {
+      if (doneKind === 'ok' || doneKind === 'held') return;
+      if (doneKind === 'fail') { $('psSub').textContent = msg; btn($('psPri'), retry ? t('retry') : '', retry); say(msg); return; }
+      if (!this.isOpen()) return;
+      $('psSub').textContent = msg; btn($('psPri'), retry ? t('retry') : '', retry); say(msg);
+      if (polling) ask();
+    },
+    /** Ask api/paylive.php until the money is in. o: {pnr, k, csrf, ref, fast, confirmedOnly, onPaid(d), onHeld(d), onOver(d), onTick(d)} */
     poll: function (o) {
       P = o; started = Date.now(); netBad = 0; polling = true;
       if (!inflight) later(o.fast ? 1500 : 3000);

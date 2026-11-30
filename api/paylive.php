@@ -27,10 +27,18 @@
  *       idle (zero wait at the tap) - no hold change, no funnel event;
  *       otherwise the hold is kept (HoldRelease::keepForGateway) and the
  *       QR never outlives the hold (refused under 2 minutes).
+ *       pg2 review: refused once the booking has a payment (any proof, or
+ *       money at the bank) - never a second charge; a prefetched QR is kind
+ *       'upi_pre' (not asked about, keeps no seat) until the tap promotes
+ *       it; prefetch has its own rate bucket.
  *
  *   open → { ref, expiresIn }   pg2: the customer tapped a UPI app / Show
  *       QR with the prefetched QR: the hold is kept, the QR's window grows
- *       with it (never past its own 15 minutes), funnel pl_open + pl_app_*.
+ *       with it (never past its own 15 minutes), funnel pl_open + pl_app_*
+ *       (again:1 = the same tap coming back from a missing app: no count).
+ *
+ *   status may carry ref (the QR on the customer's sheet): a prefetched QR
+ *   the sheet shows is promoted even if the tap's own call was lost.
  *
  *  Nothing here marks a booking paid by itself.
  * =====================================================================
@@ -55,11 +63,11 @@ function paylive_icici(): bool
     return $ok;
 }
 
-/** May this browser see / pay this booking? (smartpay.php's rule) */
+/** May this browser see / pay this booking? (smartpay.php's rule, + the way back from the bank page) */
 function paylive_owns(array $b, string $pnr, string $key): bool
 {
     return in_array($pnr, Auth::ownPnrs(), true) || Auth::customerMayOpen($b)
-        || ($key !== '' && Ticket::checkDownloadToken($pnr, $key));
+        || ($key !== '' && Ticket::checkDownloadToken($pnr, $key)) || PayIntents::returnOwns($pnr);
 }
 
 /** pg2: the UPI app the customer picked, as one short safe word (funnel). */
@@ -115,6 +123,13 @@ try {
 
     if ($action === 'status') {
         Security::requireRateLimit('paylive_status', $ip, 200, 300);
+        $sref = strtoupper(Security::clean((string) ($in['ref'] ?? ''), 40));
+        if ($sref !== '' && (string) $b['status'] === 'pending' && PayIntents::ready()) {
+            $si = PayIntents::byRef($sref);
+            if ($si !== null && (int) ($si['booking_id'] ?? 0) === $bid && (string) $si['kind'] === 'upi_pre') {
+                PayIntents::promote((int) $si['id']);       // the sheet shows it: a real attempt now
+            }
+        }
         if ((string) $b['status'] === 'pending' && PayIntents::ready() && paylive_icici()) {
             foreach (PayIntents::askable($bid) as $it) {
                 if ((string) $it['provider'] !== 'icici' || !PayIntents::claimCheck((int) $it['id'], 4)) {
@@ -146,11 +161,18 @@ try {
         $prefetch = $action === 'upi' && !empty($in['prefetch']);
         if ($action === 'open') {
             Security::requireRateLimit('paylive_open', $ip, 30, 600);
+        } elseif ($prefetch) {
+            Security::requireRateLimit('paylive_pre', $ip, 20, 600);   // page views never use up the taps' bucket
         } else {
             Security::requireRateLimit('paylive_upi', $ip, 12, 600);
         }
         if ((string) $b['status'] !== 'pending' || (int) ($b['is_cod'] ?? 0) === 1) {
             Response::error('This booking cannot be paid online now.', 409);
+        }
+        /* pg2 review: money already on its way (a proof, or a QR / bank page the bank says is paid):
+           never a second charge from another tab or phone */
+        if (SmartPay::hasProof($bid) || PayIntents::moneyState($bid) !== '') {
+            Response::error('This booking already has a payment - it is being confirmed. Please do not pay again.', 409);
         }
         require_once INCLUDE_PATH . '/payqr.php';
         if (!in_array('icici', PaymentAdapters::enabledKeys(), true) || !Settings::getBool('icici_upi_qr_on', true)
@@ -171,11 +193,12 @@ try {
         }
         if ($action === 'open') {
             $it = PayIntents::byRef(strtoupper(Security::clean((string) ($in['ref'] ?? ''), 40)));
-            if ($it === null || (int) ($it['booking_id'] ?? 0) !== $bid || (string) $it['state'] !== 'open' || (string) $it['kind'] !== 'upi_qr') {
+            if ($it === null || (int) ($it['booking_id'] ?? 0) !== $bid || (string) $it['state'] !== 'open'
+                || !in_array((string) $it['kind'], ['upi_qr', 'upi_pre'], true)) {
                 Response::error('This QR is no longer open.', 410);
             }
         } else {
-            $it = PayIntents::openFor($bid, 'upi_qr');
+            $it = PayIntents::openQr($bid);
             if ($it === null || abs((float) $it['amount'] - (float) $amount) > 0.009
                 || strtotime((string) $it['expires_at']) < time() + 90 || (string) ($it['upi'] ?? '') === '') {
                 $ref = icici_txn_for_booking($bid, 'Q');
@@ -183,8 +206,9 @@ try {
                 if ($q === null) {
                     Response::error('The bank did not give a QR just now - please use the QR below.', 502);
                 }
-                /* the QR never outlives the hold: HoldRelease keeps the seat only while it is open */
-                PayIntents::create($bid, 'icici', 'upi_qr', $ref, (float) $amount, (string) ICICI_ENVIRONMENT, $q['upi'],
+                /* the QR never outlives the hold: HoldRelease keeps the seat only while it is open.
+                   pg2 review: fetched while the page was idle = 'upi_pre' until the tap */
+                PayIntents::create($bid, 'icici', $prefetch ? 'upi_pre' : 'upi_qr', $ref, (float) $amount, (string) ICICI_ENVIRONMENT, $q['upi'],
                     max(120, min($q['expiresAt'], time() + $holdLeft) - time()));
                 $it = PayIntents::byRef($ref);
                 PayEvents::log($bid, $pnr, 'icici_qr');
@@ -194,11 +218,15 @@ try {
             Response::error('Could not start the payment.', 500);
         }
         if (!$prefetch) {
-            /* the hold may just have grown: the open QR stays payable as long - never past its own 15 minutes */
+            /* the tap: the QR becomes a real attempt; the hold may just have grown, so the open QR
+               stays payable as long - never past its own 15 minutes */
+            PayIntents::promote((int) $it['id']);
             PayIntents::extend((int) $it['id'], time() + $holdLeft, (int) strtotime((string) $it['created_at']) + 900);
             $it = PayIntents::byRef((string) $it['ref']) ?? $it;
-            PayEvents::log($bid, $pnr, 'pl_open');
-            PayEvents::log($bid, $pnr, 'pl_app_' . paylive_app((string) ($in['app'] ?? 'any')));
+            if (empty($in['again'])) {
+                PayEvents::log($bid, $pnr, 'pl_open');
+                PayEvents::log($bid, $pnr, 'pl_app_' . paylive_app((string) ($in['app'] ?? 'any')));
+            }
         }
         $left = min(max(0, (int) strtotime((string) $it['expires_at']) - time()), $holdLeft);
         if ($action === 'open') {

@@ -29,14 +29,17 @@ final class PayEvents
     public static function log(?int $bookingId, string $pnr, string $kind): void
     {
         try {
-            $ua = mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+            /* pg2 review: the pay-sheet funnel (pl_*) is a count only - no IP, no browser string
+               (and a cron / bank server writing pl_paid is not a "bot" view) */
+            $anon = str_starts_with($kind, 'pl_');
+            $ua   = $anon ? '' : mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
             Database::insert('payment_events', [
                 'booking_id' => ($bookingId !== null && $bookingId > 0) ? $bookingId : null,
                 'pnr'        => mb_substr(strtoupper(trim($pnr)), 0, 40),
-                'kind'       => $kind,
-                'is_bot'     => self::looksAutomated($ua) ? 1 : 0,
-                'ip'         => mb_substr((string) Security::clientIp(), 0, 45),
-                'user_agent' => $ua,
+                'kind'       => mb_substr($kind, 0, 20),
+                'is_bot'     => !$anon && self::looksAutomated($ua) ? 1 : 0,
+                'ip'         => $anon ? null : mb_substr((string) Security::clientIp(), 0, 45),
+                'user_agent' => $anon ? null : $ua,
             ]);
         } catch (Throwable $e) {
             // Tracking must never break the page a customer is paying on.

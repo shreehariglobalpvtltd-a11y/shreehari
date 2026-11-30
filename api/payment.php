@@ -17,6 +17,10 @@
  * keyed link's k, OR the typed mobile equals the booking's (never the
  * walk-in placeholder). The office still verifies every proof by hand —
  * nothing here confirms a booking.
+ *
+ * pg2 review (30 Nov 2026): OR this browser is on its way back from the bank
+ * page it opened for this PNR (PayIntents::rememberReturn - set only for an
+ * owner, short-lived) - the pay page it lands on has no k in its URL.
  */
 
 declare(strict_types=1);
@@ -60,6 +64,10 @@ try {
         ))
         || ($key !== '' && Ticket::checkDownloadToken((string) $booking['pnr'], $key))
         || ($realContact && $typed !== '' && $typed === normalisePhone($contact));
+    if (!$owns) {
+        require_once INCLUDE_PATH . '/payintents.php';
+        $owns = PayIntents::returnOwns((string) $booking['pnr']);
+    }
     if (!$owns) {
         Response::forbidden('Enter the mobile number used for this booking. / बुकिङको मोबाइल नम्बर हाल्नुहोस्।');
     }

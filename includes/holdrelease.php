@@ -88,7 +88,12 @@ final class HoldRelease
 
     /**
      * pg2: "an open online attempt for booking <$col> is still inside its window + grace" as a
-     * subquery ('' while the pay_intents table is not there yet).
+     * subquery ('' while the pay_intents table is not there yet). $col is "<table>.id".
+     *
+     * pg2 review: bounded by the booking's own hold - every attempt is created no longer than
+     * the hold (initiate_payment.php / api/paylive.php), so an attempt whose window runs past the
+     * hold (+2 min clock slack) keeps nothing: re-opening the bank page after the hold ended can
+     * never keep a seat for ever. An idle-fetched QR ('upi_pre') was never tapped: it keeps nothing.
      */
     public static function intentClause(string $col): string
     {
@@ -98,8 +103,10 @@ final class HoldRelease
         if (!PayIntents::ready()) {
             return '';
         }
+        $t = str_contains($col, '.') ? substr($col, 0, (int) strrpos($col, '.')) : 'bookings';
         return "SELECT 1 FROM pay_intents pi WHERE pi.booking_id = {$col} AND pi.state = 'open'"
-            . " AND pi.kind IN ('sale', 'upi_qr') AND pi.expires_at > NOW() - INTERVAL " . self::INTENT_GRACE_MIN . ' MINUTE';
+            . " AND pi.kind IN ('sale', 'upi_qr') AND pi.expires_at > NOW() - INTERVAL " . self::INTENT_GRACE_MIN . ' MINUTE'
+            . " AND pi.expires_at <= {$t}.expires_at + INTERVAL 2 MINUTE";
     }
 
     /**
@@ -191,8 +198,9 @@ final class HoldRelease
         $extra = $ids !== [] ? ' AND b.id IN (' . implode(',', $ids) . ')' : '';
         /* pg2 (30 Nov 2026, owner: "never lose the seat while paying"): an ONLINE attempt that is
            still open (pay_intents: the ICICI bank page / the in-page UPI QR) keeps the seat until
-           that attempt's own window + 5 minutes. Bounded: every attempt is created no longer than
-           the booking's hold (keepForGateway's cap), so nothing is held for ever. */
+           that attempt's own window + 5 minutes. Bounded: an attempt keeps the seat only while its
+           window lies inside the booking's hold (intentClause), and the hold itself never passes
+           keepForGateway's cap - so nothing is held for ever. */
         $live = self::intentClause('b.id');
         $extra .= $live !== '' ? ' AND NOT EXISTS (' . $live . ')' : '';
 

@@ -11,9 +11,15 @@
  * pg2 (30 Nov 2026): only the booking's own browser (its session, the signed-in
  * owner) or its keyed link (&k=) may start a bank attempt - never a PNR alone -
  * and only while ICICI is switched on for customers (never a UAT bank page for a
- * customer; a super admin may still try UAT). The PNR is remembered in this
- * browser's session, so the way back from the bank opens the pay page without
- * any key in the URL. At most 3 open bank pages per booking.
+ * customer; a super admin may still try UAT). At most 3 open bank pages per booking.
+ *
+ * pg2 review: once the attempt is really made, this browser gets a short "way back
+ * from the bank" mark for this PNR (PayIntents::rememberReturn) - it opens only the
+ * pay page and its status, so the return needs no key in the URL. It is NOT the
+ * booking browser's own list (Auth::rememberOwnPnr): a keyed link must never gain
+ * cancel / My Bookings. No attempt starts in the last 2 minutes of the hold, and an
+ * attempt never outlives the hold (no floor), so re-opening the bank page cannot
+ * keep a seat for ever.
  */
 
 declare(strict_types=1);
@@ -36,7 +42,7 @@ if (!Security::rateLimit('icici_initiate', Security::clientIp(), 10, 300)) {
 $booking = icici_load_booking($pnr);
 $key     = Security::clean((string) ($_REQUEST['k'] ?? ''), 64);
 $owner   = $booking !== null && (in_array($pnr, Auth::ownPnrs(), true) || Auth::customerMayOpen($booking)
-    || ($key !== '' && Ticket::checkDownloadToken($pnr, $key)));
+    || PayIntents::returnOwns($pnr) || ($key !== '' && Ticket::checkDownloadToken($pnr, $key)));
 if ($booking === null || !$owner) {
     http_response_code(404);
     icici_render_page('बुकिङ भेटिएन', '<p>Booking <code>' . icici_h($pnr) . '</code> not found. Open the payment from the phone that booked it, or from My Bookings.</p>', 'bad');
@@ -54,9 +60,6 @@ if (!Security::rateLimit('icici_initiate_pnr', $pnr, 6, 900)
     icici_render_page('केही बेरपछि प्रयास गर्नुहोस्', '<p>Several bank pages are already open for this booking. Finish one, or wait a few minutes.</p>', 'wait');
     exit;
 }
-/* the way back from the bank (payment_return.php -> smartpay.php, no key in the URL) finds this PNR in the session */
-Auth::rememberOwnPnr($pnr);
-
 $why = icici_cannot_pay_reason($booking);
 if ($why !== '') {
     icici_render_page('भुक्तानी गर्न मिल्दैन', '<p>' . icici_h($why) . '</p><p>बुकिङ नं.: <code>' . icici_h($pnr) . '</code></p>', 'wait');
@@ -67,6 +70,15 @@ if ($why !== '') {
 // the cron sweep cannot free (and resell) the seat while the customer pays.
 require_once INCLUDE_PATH . '/holdrelease.php';
 HoldRelease::keepForGateway((int) $booking['id']);
+/* pg2 review: the attempt lives exactly as long as the (just kept) hold - and none starts in
+   its last 2 minutes (a hold that can no longer be kept is over: pay by QR + UTR) */
+$holdRaw = Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $booking['id']], null);
+$holdAt  = $holdRaw !== null && (string) $holdRaw !== '' ? strtotime((string) $holdRaw) : false;
+if ($holdAt !== false && $holdAt - time() < 120) {
+    http_response_code(409);
+    icici_render_page('होल्ड समय सकिन लाग्यो', '<p>The hold time is almost over — please pay with the UPI / Nepal QR on the pay page and send the UTR.</p><p>बुकिङ नं.: <code>' . icici_h($pnr) . '</code></p>', 'wait');
+    exit;
+}
 
 $amount   = icici_amount_for($booking);
 $txnNo    = icici_txn_for_booking((int) $booking['id']);
@@ -114,11 +126,12 @@ if (isset($response['redirectURI'], $response['tranCtx'])
     && preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', $bankHost) === 1) {
     PayEvents::log((int) $booking['id'], $pnr, 'icici_open');
     /* pg1: the pay page can ask the bank about this attempt even if the customer never comes back.
-       pg2: the attempt lives as long as the (just extended) hold - HoldRelease::expireStale keeps
-       the seat while it is open, so it must never outlive the hold by much. */
-    $holdAt = strtotime((string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $booking['id']], ''));
-    PayIntents::create((int) $booking['id'], 'icici', 'sale', $txnNo, (float) $amount, ICICI_ENVIRONMENT, null,
-        $holdAt !== false ? max(300, $holdAt - time()) : 3600);
+       pg2: the attempt lives exactly as long as the (just kept) hold - never longer (no floor):
+       HoldRelease::expireStale keeps the seat only while an attempt's window is inside the hold. */
+    $ttl = $holdAt !== false ? $holdAt - time() : 3600;
+    PayIntents::create((int) $booking['id'], 'icici', 'sale', $txnNo, (float) $amount, ICICI_ENVIRONMENT, null, $ttl);
+    /* the way back from the bank (payment_return.php -> smartpay.php, no key in the URL) */
+    PayIntents::rememberReturn($pnr, $ttl);
     header('Location: ' . $response['redirectURI'] . '?tranCtx=' . urlencode((string) $response['tranCtx']), true, 302);
     exit;
 }

@@ -24,8 +24,10 @@
  *
  * pg2: the bank's signed POST proves nothing about WHICH browser carries it, so
  * the way back never carries the ticket key (k): smartpay.php opens for the
- * customer's own session (initiate_payment.php remembered the PNR there), and the
- * result itself is recorded only after the bank's Status Check (icici_apply_result).
+ * customer's own session (initiate_payment.php gave it a short "way back from the
+ * bank" mark for this PNR - PayIntents::rememberReturn, pay page + status only),
+ * and the result itself is recorded only after the bank's Status Check
+ * (icici_apply_result).
  */
 
 declare(strict_types=1);

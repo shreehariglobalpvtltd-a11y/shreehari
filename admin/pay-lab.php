@@ -248,7 +248,7 @@ $recent  = PayIntents::ready() ? Database::fetchAll(
     'SELECT i.*, b.pnr FROM pay_intents i LEFT JOIN bookings b ON b.id = i.booking_id ORDER BY i.id DESC LIMIT 15'
 ) : [];
 /* pg2: the Instant UPI funnel, last 7 days (read-only; payment_events + pay_intents) */
-$funnel = ['open' => 0, 'paid' => 0, 'held' => 0, 'qr' => 0, 'apps' => [], 'att' => 0, 'attPaid' => 0, 'median' => null];
+$funnel = ['open' => 0, 'paid' => 0, 'held' => 0, 'qr' => 0, 'apps' => [], 'att' => 0, 'attPaid' => 0, 'median' => null, 'sale' => 0];
 try {
     foreach (Database::fetchAll(
         "SELECT kind, COUNT(*) AS n FROM payment_events
@@ -262,6 +262,8 @@ try {
             $funnel[substr($k, 3)] = (int) $r['n'];
         } elseif ($k === 'icici_qr') {
             $funnel['qr'] = (int) $r['n'];
+        } elseif ($k === 'pl_sale_paid') {
+            $funnel['sale'] = (int) $r['n'];        // pg2 review: the bank's card / net-banking page - not Instant UPI
         }
     }
     arsort($funnel['apps']);
@@ -417,7 +419,7 @@ echo PaySheet::css();
       <?php foreach ($funnel['apps'] as $app => $n): ?><tr><td><?= $e((string) $app) ?></td><td><?= (int) $n ?></td></tr><?php endforeach; ?>
     </table>
     <?php endif; ?>
-    <p style="font-size:12px;color:var(--mut);margin:6px 0 0">Bank QR बनेको (prefetch सहित): <?= (int) $funnel['qr'] ?> · पढ्ने मात्र — कुनै बुकिङ / पैसा फेरिँदैन।</p>
+    <p style="font-size:12px;color:var(--mut);margin:6px 0 0">Bank QR बनेको (prefetch सहित): <?= (int) $funnel['qr'] ?> · Card / Net banking पेजबाट तिरिएको: <?= (int) $funnel['sale'] ?> · पढ्ने मात्र — कुनै बुकिङ / पैसा फेरिँदैन।</p>
   </div>
 
   <?php if ($recent !== []): ?>

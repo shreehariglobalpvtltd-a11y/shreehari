@@ -17,6 +17,11 @@
  *   G the sheet: real modal, screen-reader status, one set of listeners, offline chip, chime rules
  *   H the way in and out: initiate_payment owner + switch + caps, return without the key, cron sweep,
  *     the Pay Lab funnel (read-only)
+ *   I the final review: a keyed link never gains the booking browser's rights (cancel / My Bookings),
+ *     no bank page in the last 2 min of a hold and none outlives it, the BANK's amount decides
+ *     auto-confirm, the sweep asks every attempt (oldest first, a last question before closing),
+ *     no second charge (paylive refuses, a second ICICI payment is held), an idle-fetched QR is no
+ *     attempt until the tap, the funnel without IP / browser, the sheet's client races closed
  *
  *   php -c .claude/php-dev.ini -d extension=sodium tests/pg2-pay-ux-test.php
  * =====================================================================
@@ -69,7 +74,7 @@ if (($argv[1] ?? '') === '--child') {
         $o['withRaw'] = icici_verify_response_hash($d, $raw);
         $o['tampered'] = icici_verify_response_hash($d, str_replace('"n":5', '"n":6', $raw));
     } elseif ($case === 'sweep') {
-        $o = icici_sweep_intents(10);
+        $o = icici_sweep_intents((int) ($in['limit'] ?? 10));
     } elseif ($case === 'codes') {
         $o = ['R1000' => icici_code_hint('R1000'), 'R1001' => in_array('R1001', ICICI_PENDING_CODES, true), '039' => icici_code_hint('039'),
               '0000' => icici_code_hint('0000'), 'P0060' => icici_code_hint('P0060')];
@@ -85,14 +90,35 @@ if (($argv[1] ?? '') === '--api') {
     $_SERVER['HTTP_HOST'] = 'localhost';
     $_SERVER['REMOTE_ADDR'] = '198.51.100.' . random_int(10, 250);
     $_SERVER['REQUEST_METHOD'] = 'POST';
-    $_SERVER['SCRIPT_NAME'] = $_SERVER['REQUEST_URI'] = '/api/paylive.php';
+    $script = (string) ($in['script'] ?? 'api/paylive.php');
+    $_SERVER['SCRIPT_NAME'] = $_SERVER['REQUEST_URI'] = '/' . $script;
     $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
     $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Linux; Android 14) pg2-test';
     $_SERVER['HTTP_X_CSRF_TOKEN'] = 'pg2-csrf';
     $_POST = (array) ($in['post'] ?? []);
-    $_SESSION = [(string) $in['csrfName'] => 'pg2-csrf'];      /* no session in the CLI: this is the browser's own */
+    $_SESSION = [(string) $in['csrfName'] => 'pg2-csrf'] + (array) ($in['session'] ?? []);   /* no session in the CLI: this is the browser's own */
     echo "\n";
-    require $ROOT . '/api/paylive.php';
+    require $ROOT . '/' . $script;
+    exit(0);
+}
+/* ---------- child: payment/initiate_payment.php as one browser GET (pg2 review) ---------- */
+if (($argv[1] ?? '') === '--init') {
+    putenv('SHG_ICICI_TEST_ENV=' . $argv[2]);
+    $in = json_decode((string) base64_decode((string) ($argv[3] ?? '')), true) ?: [];
+    foreach ((array) ($in['env'] ?? []) as $k => $v) { putenv($k . '=' . $v); }
+    $_SERVER['HTTP_HOST'] = 'localhost';
+    $_SERVER['REMOTE_ADDR'] = '192.0.2.' . random_int(10, 250);
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['SCRIPT_NAME'] = $_SERVER['REQUEST_URI'] = '/payment/initiate_payment.php';
+    $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Linux; Android 14) pg2-test';
+    $_GET = $_REQUEST = (array) ($in['get'] ?? []);
+    $_SESSION = (array) ($in['session'] ?? []);
+    ob_start();
+    register_shutdown_function(static function (): void {
+        $html = (string) ob_get_clean();
+        echo "\n" . json_encode(['code' => http_response_code(), 'session' => $_SESSION ?? [], 'text' => mb_substr(trim((string) preg_replace('/\s+/', ' ', strip_tags((string) preg_replace('~<style\b.*?</style>~is', '', $html)))), 0, 300)]);
+    });
+    require $ROOT . '/payment/initiate_payment.php';
     exit(0);
 }
 /* ---------- child: a page ---------- */
@@ -104,6 +130,7 @@ if (($argv[1] ?? '') === '--page') {
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_SERVER['SCRIPT_NAME'] = $_SERVER['REQUEST_URI'] = '/' . $cfg['page'];
     $_GET = (array) ($cfg['get'] ?? []);
+    $_SESSION = (array) ($cfg['session'] ?? []);
     if (!empty($cfg['admin'])) {
         define('SHG_APP', true);
         require_once $ROOT . '/includes/bootstrap.php';
@@ -194,6 +221,11 @@ function icici_test_transport(string $url, string $body, string $type): ?string 
     return (string) json_encode($r);
 }
 function icici_log(string $c, array $d): void { }
+/* the bank's Initiate Sale (payment/initiate_payment.php), answered locally */
+function icici_api_post(string $url, array $data): ?array {
+    $f = getenv('SHG_PG2_CALLS'); if ($f) { @file_put_contents($f, 'x', FILE_APPEND); }
+    return ['responseCode' => 'R1000', 'redirectURI' => 'https://pgpayuat.icici.bank.in/pg/showPayPage', 'tranCtx' => 'ctx' . substr((string) ($data['merchantTxnNo'] ?? ''), -4)];
+}
 PHP);
 }
 
@@ -243,11 +275,14 @@ $lastJson = static function (string $out): array {
 $child = static function (string $env, string $case, array $in = []) use ($php, $lastJson): array {
     return $lastJson((string) shell_exec($php . ' --child ' . $env . ' ' . $case . ' ' . base64_encode((string) json_encode($in)) . ' 2>&1'));
 };
-$api = static function (string $env, array $post, array $envVars = []) use ($php, $lastJson): array {
-    $out = (string) shell_exec($php . ' --api ' . $env . ' ' . base64_encode((string) json_encode(['post' => $post, 'env' => $envVars, 'csrfName' => CSRF_TOKEN_NAME])) . ' 2>&1');
+$api = static function (string $env, array $post, array $envVars = [], array $session = [], string $script = 'api/paylive.php') use ($php, $lastJson): array {
+    $out = (string) shell_exec($php . ' --api ' . $env . ' ' . base64_encode((string) json_encode(['post' => $post, 'env' => $envVars, 'csrfName' => CSRF_TOKEN_NAME, 'session' => $session, 'script' => $script])) . ' 2>&1');
     $p = strpos($out, '{"ok"');
     $j = $p !== false ? json_decode(substr($out, $p), true) : null;
     return is_array($j) ? $j : ['_raw' => mb_substr($out, 0, 500)];
+};
+$initPay = static function (string $env, array $get, array $session = [], array $envVars = []) use ($php, $lastJson): array {
+    return $lastJson((string) shell_exec($php . ' --init ' . $env . ' ' . base64_encode((string) json_encode(['get' => $get, 'session' => $session, 'env' => $envVars])) . ' 2>&1'));
 };
 $page = static function (string $pageFile, array $get, array $more = []) use ($php): string {
     $out = trim((string) shell_exec($php . ' --page ' . base64_encode((string) json_encode(['page' => $pageFile, 'get' => $get] + $more)) . ' 2>&1'));
@@ -343,7 +378,8 @@ $r = $child('production', 'apply', ['source' => 'RETURN', 'data' => $ret($b, $t,
 check('B an unknown field makes the payload untrusted: a "success" with the bank still pending records nothing (pg=wait)', ($r['state'] ?? '') === 'pending' && $proofs($b) === 0, json_encode($r));
 $r = $child('production', 'apply', ['source' => 'RETURN', 'data' => $ret($b, $t, '0000', ['amount' => $amt($b), 'extraField' => 'x']), 'env' => ['SHG_PG2_ST' => 'SUC', 'SHG_PG2_AM' => $amt($b)]]);
 check('B ... the same with the bank\'s Status Check SUC: recorded and confirmed from the BANK\'s answer', ($r['state'] ?? '') === 'success' && $proofs($b) === 1 && $status($b) === 'confirmed', json_encode($r));
-check('B the attempt turned paid once and the funnel counted pl_paid once', ($iState($t)['state'] ?? '') === 'paid' && $events($b, 'pl_paid') === 1);
+check('B the attempt turned paid once; a bank-page sale counts as pl_sale_paid (never in the Instant UPI funnel)', ($iState($t)['state'] ?? '') === 'paid'
+    && $events($b, 'pl_sale_paid') === 1 && $events($b, 'pl_paid') === 0);
 $n = $child('production', 'nested');
 check('B a nested value ({} / {"n":5}) hashes as the kit writes it; a changed nested value fails', ($n['withRaw'] ?? false) === true && ($n['tampered'] ?? true) === false, json_encode($n));
 
@@ -366,20 +402,34 @@ $old = $mk(); $qo = $txn($old, 'Q'); $intent($old, $qo, 'upi_qr');
 Database::run('UPDATE pay_intents SET created_at = NOW() - INTERVAL 2 HOUR, expires_at = NOW() - INTERVAL 1 HOUR WHERE ref = :r', ['r' => $qo]);
 $s = $child('production', 'sweep', ['env' => ['SHG_PG2_ST' => 'SUC', 'SHG_PG2_AM' => $amt($b)]]);
 check('C cron sweep: a QR paid while nobody watched is recorded and confirmed', ($s['asked'] ?? 0) >= 1 && $status($b) === 'confirmed' && $proofs($b) === 1, json_encode($s) . ' ' . $status($b));
-check('C cron sweep: an attempt 30 min past its window is closed as expired (never asked)', ($iState($qo)['state'] ?? '') === 'expired', json_encode($iState($qo)));
+check('C cron sweep (review): an attempt 30 min past its window gets its LAST question before it is closed - paid there = recorded, never closed unasked',
+    ($iState($qo)['state'] ?? '') === 'paid', json_encode($iState($qo)));
 
 /* ---------------- D hold ---------------- */
 echo "-- D never lose the seat while paying\n";
+$holdAt = static function (array $b, string $ref, int $minAgo): void {      /* the hold and the attempt end together (as created) */
+    Database::run('UPDATE bookings SET expires_at = NOW() - INTERVAL ' . $minAgo . ' MINUTE WHERE id = :i', ['i' => (int) $b['id']]);
+    Database::run('UPDATE pay_intents SET expires_at = NOW() - INTERVAL ' . $minAgo . ' MINUTE WHERE ref = :r', ['r' => $ref]);
+};
 $b = $mk(); $q = 'PG2T' . random_int(100000, 999999); $intent($b, $q, 'upi_qr', 'uat', 600);
-Database::run('UPDATE bookings SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = :i', ['i' => (int) $b['id']]);
+$holdAt($b, $q, 1);
 $x = HoldRelease::expireStale(10, [(int) $b['id']]);
 check('D an open online attempt keeps the seat after the hold clock ran out', $x['expired'] === 0 && $status($b) === 'pending', json_encode($x));
-Database::run('UPDATE pay_intents SET expires_at = NOW() - INTERVAL 4 MINUTE WHERE ref = :r', ['r' => $q]);
+$holdAt($b, $q, 4);
 $x = HoldRelease::expireStale(10, [(int) $b['id']]);
 check('D ... still kept within the attempt\'s window + 5 min', $x['expired'] === 0 && $status($b) === 'pending');
-Database::run('UPDATE pay_intents SET expires_at = NOW() - INTERVAL 6 MINUTE WHERE ref = :r', ['r' => $q]);
+$holdAt($b, $q, 6);
 $x = HoldRelease::expireStale(10, [(int) $b['id']]);
 check('D ... and released once the attempt\'s window + 5 min is over (bounded)', $x['expired'] === 1 && $status($b) === 'expired', json_encode($x));
+$b = $mk(); $q = 'PG2T' . random_int(100000, 999999); $intent($b, $q, 'sale', 'uat', 1800);
+Database::run('UPDATE bookings SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = :i', ['i' => (int) $b['id']]);
+$x = HoldRelease::expireStale(10, [(int) $b['id']]);
+check('D (review) an attempt whose window runs past the booking\'s hold keeps nothing - re-opening the bank page cannot hold a seat for ever',
+    $x['expired'] === 1 && $status($b) === 'expired', json_encode($x));
+$b = $mk(); $q = 'PG2T' . random_int(100000, 999999); $intent($b, $q, 'upi_pre', 'uat', 600);
+$holdAt($b, $q, 1);
+$x = HoldRelease::expireStale(10, [(int) $b['id']]);
+check('D (review) a QR fetched while the page was idle (never tapped) keeps no seat', $x['expired'] === 1 && $status($b) === 'expired', json_encode($x));
 $b = $mk(); $q = 'PG2T' . random_int(100000, 999999); $intent($b, $q, 'upi_qr', 'uat', 600);
 Database::run('UPDATE bookings SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = :i', ['i' => (int) $b['id']]);
 PayIntents::finish((int) PayIntents::byRef($q)['id'], 'failed', '039');
@@ -426,10 +476,15 @@ $pre = $j['data'] ?? [];
 check('E prefetch (page idle): a bank QR for exactly the amount, no hold change, no funnel event, never past the hold',
     str_starts_with((string) ($pre['upi'] ?? ''), 'upi://pay?') && (string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $u['id']], '') === $exp0
     && $events($u, 'pl_open') === 0 && (int) ($pre['expiresIn'] ?? 9999) <= 601, json_encode($j));
+$kindOf = static fn(string $ref): string => (string) Database::scalar('SELECT kind FROM pay_intents WHERE ref = :r', ['r' => $ref], '');
+@unlink($CALLS);
+$j2 = $api('production', ['action' => 'status', 'pnr' => (string) $u['pnr'], 'k' => $uk], ['SHG_PG2_ST' => 'PENDING', 'SHG_PG2_CALLS' => $CALLS]);
+check('E (review) the idle-fetched QR is kind upi_pre and the status poll never asks the bank about it (nobody has seen it)',
+    $kindOf((string) ($pre['ref'] ?? '')) === 'upi_pre' && ($j2['ok'] ?? false) === true && $calls() === 0, json_encode($j2) . ' calls=' . $calls());
 $j = $api('production', ['action' => 'open', 'pnr' => (string) $u['pnr'], 'k' => $uk, 'ref' => (string) ($pre['ref'] ?? ''), 'app' => 'phonepe'], []);
 $exp1 = (string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $u['id']], '');
-check('E the tap (open): the hold is kept (HoldRelease::keepForGateway), the QR window grows with it, pl_open + pl_app_phonepe counted',
-    ($j['ok'] ?? false) === true && strtotime($exp1) > strtotime($exp0) && $events($u, 'pl_open') === 1 && $events($u, 'pl_app_phonepe') === 1
+check('E the tap (open): the hold is kept (HoldRelease::keepForGateway), the QR window grows with it, pl_open + pl_app_phonepe counted, the QR is a real attempt (upi_qr)',
+    ($j['ok'] ?? false) === true && strtotime($exp1) > strtotime($exp0) && $events($u, 'pl_open') === 1 && $events($u, 'pl_app_phonepe') === 1 && $kindOf((string) ($pre['ref'] ?? '')) === 'upi_qr'
     && (int) ($j['data']['expiresIn'] ?? 0) > 601 && (int) $j['data']['expiresIn'] <= 900, json_encode($j) . " $exp0 -> $exp1");
 $j = $api('production', ['action' => 'open', 'pnr' => (string) $u['pnr'], 'k' => $uk, 'ref' => 'SHNOPE', 'app' => '<script>'], []);
 check('E open with a reference that is not this booking\'s open QR -> 410', (int) ($j['code'] ?? 0) === 410, json_encode($j));
@@ -481,7 +536,7 @@ check('F the last UPI app: remembered (shg:upiApp), its tile first with "Last us
     str_contains($html, "localStorage.setItem('shg:upiApp', app)") && str_contains($html, "tr('lastUsed')") && str_contains($html, "tr('payWith')")
     && str_contains($html, "पछिल्लो पटक") && str_contains($html, 'Pay ₹{amt} with {app}') && str_contains($html, 'id="psAnyL"'));
 check('F an app that does not open (1.5 s, no blur / hidden / pagehide) -> the QR + the other apps; Android falls back with ?upi=<app>',
-    str_contains($html, 'PaySheet.noApp(') && str_contains($html, "window.addEventListener('pagehide', off)") && str_contains($html, "QS.get('upi')"));
+    str_contains($html, 'PaySheet.noApp(') && str_contains($html, "window.addEventListener('pagehide', away)") && str_contains($html, "QS.get('upi')"));
 check('F trust line in the hero (ICICI · secure · straight to the company) with the company name', str_contains($html, 'class="ps-trust"') && str_contains($html, 'data-t="trust"')
     && str_contains($html, 'सिधै कम्पनीको खातामा'));
 check('F Instant UPI errors are the page language (never "Failed to fetch"), the buttons are busy-guarded, one request in flight',
@@ -513,7 +568,8 @@ check('F no Instant UPI for a Nepal sale even with ICICI on', !str_contains($htm
 $v = $mk();
 BookingService::submitPaymentProof((string) $v['pnr'], ['utr' => '6' . date('z') . random_int(10000000, 99999999), 'method' => 'upi']);
 $html = $page('smartpay.php', ['pnr' => (string) $v['pnr'], 'k' => Ticket::downloadToken((string) $v['pnr'])]);
-check('F office / bank e-mail bot confirms -> the same animation (the verify sheet polls, onPaid -> success)', str_contains($html, "PaySheet.open('verify', { amount: SHOWN, cur: CUR })") && str_contains($html, 'onPaid: function (d)'));
+check('F office / bank e-mail bot confirms -> the same animation (the verify sheet polls, onPaid -> success)', str_contains($html, "PaySheet.open('verify', { amount: cA, cur: cC })") && str_contains($html, 'onPaid: function (d)'));
+check('F (review) the verify sheet after a reload shows the money that was sent: a UPI proof in ₹ (VCUR INR)', str_contains($html, 'VCUR = "INR"') && str_contains($html, 'cA = VAMT; cC = VCUR;'));
 
 /* ---------------- G the sheet ---------------- */
 echo "-- G the sheet\n";
@@ -540,9 +596,10 @@ check('G held: its own state, no retry, the office phone', str_contains($js, 'he
 /* ---------------- H in and out ---------------- */
 echo "-- H the way in and out\n";
 $init = (string) file_get_contents($ROOT . '/payment/initiate_payment.php');
-check('H initiate_payment: only the booking\'s own browser / keyed link, only while ICICI is on (UAT never for a customer), at most 3 open bank pages, the PNR remembered for the way back',
+check('H initiate_payment: only the booking\'s own browser / keyed link, only while ICICI is on (UAT never for a customer), at most 3 open bank pages, a way-back mark only after the attempt is made',
     str_contains($init, 'Auth::customerMayOpen($booking)') && str_contains($init, 'Ticket::checkDownloadToken($pnr, $key)') && str_contains($init, '(new IciciAdapter())->available()')
-    && str_contains($init, "icici_is_uat() && !Auth::isSuperadmin()") && str_contains($init, "PayIntents::openCount((int) \$booking['id'], 'sale') >= 3") && str_contains($init, 'Auth::rememberOwnPnr($pnr)'));
+    && str_contains($init, "icici_is_uat() && !Auth::isSuperadmin()") && str_contains($init, "PayIntents::openCount((int) \$booking['id'], 'sale') >= 3")
+    && !str_contains($init, 'Auth::rememberOwnPnr(') && strpos($init, 'PayIntents::rememberReturn(') > strpos($init, 'icici_cannot_pay_reason(') && strpos($init, 'PayIntents::rememberReturn(') > strpos($init, "PayIntents::create("));
 $b = $mk();
 $s = (new IciciAdapter())->start($b, 1.0);
 check('H the Card / Net banking link carries the owner\'s key (initiate_payment needs it)', str_contains((string) $s['url'], '&k=' . rawurlencode(Ticket::downloadToken((string) $b['pnr']))));
@@ -563,6 +620,143 @@ if ($sup > 0) {
 } else {
     check('H Pay Lab funnel (structure; no super admin in this DB)', str_contains((string) file_get_contents($ROOT . '/admin/pay-lab.php'), 'Instant UPI funnel'));
 }
+
+/* ---------------- I the final review ---------------- */
+echo "-- I the final review\n";
+setKeep('payment_gateway', 'icici', 'string');
+setKeep('icici_upi_qr_on', '1', 'bool');
+$ownKey = Auth::OWN_PNRS_KEY; $retKey = PayIntents::RETURN_KEY;
+$saleOf = static fn(array $b): ?array => Database::fetch("SELECT * FROM pay_intents WHERE booking_id = :b AND kind = 'sale' ORDER BY id DESC LIMIT 1", ['b' => (int) $b['id']]);
+
+/* a keyed link (k) - e.g. scanned from someone's ticket QR - starts a bank page but gains nothing else */
+$b = $mk(); $bk = Ticket::downloadToken((string) $b['pnr']);
+Database::run('UPDATE bookings SET expires_at = NOW() + INTERVAL 10 MINUTE WHERE id = :i', ['i' => (int) $b['id']]);
+@unlink($CALLS);
+$r = $initPay('production', ['pnr' => (string) $b['pnr'], 'k' => $bk], [], ['SHG_PG2_CALLS' => $CALLS]);
+$sess = (array) ($r['session'] ?? []); $si = $saleOf($b);
+$bHold = (string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $b['id']], '');
+check('I a keyed link starts the bank page but never joins the booking browser\'s own list (cancel / My Bookings stay closed) - only a short way-back mark',
+    $calls() === 1 && $si !== null && !in_array((string) $b['pnr'], (array) ($sess[$ownKey] ?? []), true)
+    && (int) ($sess[$retKey][(string) $b['pnr']] ?? 0) > time() && (int) ($sess[$retKey][(string) $b['pnr']] ?? 0) <= time() + 10800, json_encode($r));
+check('I the bank attempt never outlives the (kept) hold - no 5-minute floor', $si !== null && strtotime((string) $si['expires_at']) <= strtotime($bHold) + 1,
+    ($si['expires_at'] ?? '-') . ' vs hold ' . $bHold);
+$mark = [$retKey => [(string) $b['pnr'] => time() + 600]];
+$j = $api('production', ['action' => 'status', 'pnr' => (string) $b['pnr']], ['SHG_PG2_ST' => 'PENDING'], $mark);
+$j0 = $api('production', ['action' => 'status', 'pnr' => (string) $b['pnr']], ['SHG_PG2_ST' => 'PENDING']);
+check('I the way-back mark opens the pay page\'s status without any key; without it a PNR alone gets 404', ($j['ok'] ?? false) === true && (int) ($j0['code'] ?? 0) === 404,
+    json_encode($j) . ' / ' . json_encode($j0));
+$html = $page('smartpay.php', ['pnr' => (string) $b['pnr'], 'pg' => 'wait'], ['session' => $mark]);
+check('I ... and smartpay.php opens for it (the way back from the bank, no k in the URL)', !str_contains($html, 'data-t="who"') && str_contains($html, 'var PG = "wait"'), mb_substr(strip_tags($html), 0, 200));
+$j = $api('production', ['pnr' => (string) $b['pnr'], 'utr' => '7' . random_int(10000000000, 99999999999), 'method' => 'upi'], [], $mark, 'api/payment.php');
+$j0 = $api('production', ['pnr' => (string) $b['pnr'], 'utr' => '7' . random_int(10000000000, 99999999999), 'method' => 'upi'], [], [], 'api/payment.php');
+check('I ... and the pay page\'s own "Paid? Tell us" form works there too (api/payment.php); a PNR alone is still refused',
+    ($j['ok'] ?? false) === true && ($j0['ok'] ?? true) === false && (int) ($j0['code'] ?? 0) === 403, json_encode($j) . ' / ' . json_encode($j0));
+$old = (string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $b['id']], '');
+$c = $mk(); Database::update('bookings', ['status' => 'confirmed'], 'id = :i', ['i' => (int) $c['id']]);
+$r = $initPay('production', ['pnr' => (string) $c['pnr'], 'k' => Ticket::downloadToken((string) $c['pnr'])]);
+$sess = (array) ($r['session'] ?? []);
+check('I a keyed link on a CONFIRMED booking: refused, and that browser gains nothing (no own PNR, no mark, no attempt)',
+    !in_array((string) $c['pnr'], (array) ($sess[$ownKey] ?? []), true) && !isset($sess[$retKey][(string) $c['pnr']]) && $saleOf($c) === null
+    && str_contains((string) ($r['text'] ?? ''), 'confirmed'), json_encode($r));
+$h = $mk();
+Database::run('UPDATE bookings SET created_at = NOW() - INTERVAL 10 DAY, expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = :i', ['i' => (int) $h['id']]);
+@unlink($CALLS);
+$r = $initPay('production', ['pnr' => (string) $h['pnr'], 'k' => Ticket::downloadToken((string) $h['pnr'])], [], ['SHG_PG2_CALLS' => $CALLS]);
+check('I no bank page once the hold is over and cannot be kept (409; no attempt, the bank not asked) - re-opening it can never hold a seat for ever',
+    (int) ($r['code'] ?? 0) === 409 && $calls() === 0 && $saleOf($h) === null && !isset(((array) ($r['session'] ?? []))[$retKey][(string) $h['pnr']]), json_encode($r));
+
+/* the BANK's amount decides auto-confirm (mp1 strict rule) */
+$a = $mk(); $ak = Ticket::downloadToken((string) $a['pnr']); $qa = $txn($a, 'Q'); $intent($a, $qa, 'upi_qr');
+$r = $child('production', 'applystatus', ['ref' => $qa, 'env' => ['SHG_PG2_ST' => 'SUC']]);
+check('I a bank SUC that does not state the amount: the proof is recorded, auto-confirm waits for a person (never our own amount as the bank\'s)',
+    ($r[0] ?? '') === 'success' && $proofs($a) === 1 && $status($a) === 'pending', json_encode($r) . ' ' . $status($a));
+/* no second charge */
+$j = $api('production', ['action' => 'upi', 'pnr' => (string) $a['pnr'], 'k' => $ak], ['SHG_PG2_ST' => 'SUC']);
+$jp = $api('production', ['action' => 'upi', 'pnr' => (string) $a['pnr'], 'k' => $ak, 'prefetch' => '1'], ['SHG_PG2_ST' => 'SUC']);
+check('I Instant UPI refuses a booking that already has a payment (another tab / phone): 409 "already", no new QR',
+    (int) ($j['code'] ?? 0) === 409 && str_contains((string) ($j['error'] ?? ''), 'already') && (int) ($jp['code'] ?? 0) === 409, json_encode($j));
+$utr1 = (string) Database::scalar("SELECT utr_number FROM payments WHERE booking_id = :b AND utr_number LIKE 'ICICI-%' ORDER BY id DESC LIMIT 1", ['b' => (int) $a['id']], '');
+$qa2 = $txn($a, 'Q'); $intent($a, $qa2, 'upi_qr');
+$r = $child('production', 'applystatus', ['ref' => $qa2, 'times' => 2, 'env' => ['SHG_PG2_ST' => 'SUC', 'SHG_PG2_AM' => $amt($a)]]);
+check('I a SECOND ICICI payment on the same booking is held: the first proof is kept (never overwritten), one office alert, "do not pay again"',
+    ($r[0] ?? '') === 'held' && ($r[1] ?? '') === 'held' && $utr1 !== ''
+    && (string) Database::scalar("SELECT utr_number FROM payments WHERE booking_id = :b AND utr_number LIKE 'ICICI-%' ORDER BY id DESC LIMIT 1", ['b' => (int) $a['id']], '') === $utr1
+    && $alerts($a, 'ICICI second payment') === 1 && ($iState($qa2)['last_code'] ?? '') === 'HELD', json_encode($r));
+
+/* an idle-fetched QR is no attempt until the customer taps / sees it */
+$v = $mk(); $vk = Ticket::downloadToken((string) $v['pnr']);
+Database::run('UPDATE bookings SET expires_at = NOW() + INTERVAL 10 MINUTE WHERE id = :i', ['i' => (int) $v['id']]);
+$j = $api('production', ['action' => 'upi', 'pnr' => (string) $v['pnr'], 'k' => $vk, 'prefetch' => '1'], ['SHG_PG2_ST' => 'SUC']);
+$vref = (string) ($j['data']['ref'] ?? '');
+$j = $api('production', ['action' => 'open', 'pnr' => (string) $v['pnr'], 'k' => $vk, 'ref' => $vref, 'app' => 'gpay', 'again' => '1'], []);
+check('I the same tap coming back from a missing app (again) keeps the hold but is not counted twice', ($j['ok'] ?? false) === true && $events($v, 'pl_open') === 0 && $kindOf($vref) === 'upi_qr', json_encode($j));
+$w = $mk(); $wk = Ticket::downloadToken((string) $w['pnr']);
+Database::run('UPDATE bookings SET expires_at = NOW() + INTERVAL 10 MINUTE WHERE id = :i', ['i' => (int) $w['id']]);
+$j = $api('production', ['action' => 'upi', 'pnr' => (string) $w['pnr'], 'k' => $wk, 'prefetch' => '1'], ['SHG_PG2_ST' => 'SUC']);
+$wref = (string) ($j['data']['ref'] ?? '');
+@unlink($CALLS);
+$j = $api('production', ['action' => 'status', 'pnr' => (string) $w['pnr'], 'k' => $wk, 'ref' => $wref], ['SHG_PG2_ST' => 'PENDING', 'SHG_PG2_CALLS' => $CALLS]);
+check('I the sheet showing an idle-fetched QR (status with its ref, even if the tap\'s own call was lost) makes it a real attempt: promoted and asked',
+    $kindOf($wref) === 'upi_qr' && $calls() === 1, json_encode($j) . ' calls=' . $calls());
+
+/* the funnel */
+$sl = $mk(); $slt = $txn($sl); $intent($sl, $slt, 'sale');
+$r = $child('production', 'applystatus', ['ref' => $slt, 'env' => ['SHG_PG2_ST' => 'SUC', 'SHG_PG2_AM' => $amt($sl)]]);
+check('I a bank-page (card / net banking) payment is pl_sale_paid, never pl_paid', ($r[0] ?? '') === 'success' && $events($sl, 'pl_sale_paid') === 1 && $events($sl, 'pl_paid') === 0, json_encode($r));
+$plAll = (int) Database::scalar("SELECT COUNT(*) FROM payment_events e JOIN bookings b ON b.id = e.booking_id WHERE b.contact_phone = :p AND e.kind LIKE 'pl\\_%'", ['p' => PG2_PHONE], 0);
+$plPii = (int) Database::scalar("SELECT COUNT(*) FROM payment_events e JOIN bookings b ON b.id = e.booking_id WHERE b.contact_phone = :p AND e.kind LIKE 'pl\\_%'
+    AND (e.ip IS NOT NULL OR e.user_agent IS NOT NULL)", ['p' => PG2_PHONE], 0);
+check('I the funnel events (pl_*) keep no IP and no browser string', $plAll > 0 && $plPii === 0, "$plAll / $plPii");
+
+/* the pages: the client races closed (structure; the behaviour runs in the browser) */
+$u = $mk(); $uk = Ticket::downloadToken((string) $u['pnr']);
+Database::run('UPDATE bookings SET expires_at = NOW() + INTERVAL 10 MINUTE WHERE id = :i', ['i' => (int) $u['id']]);
+$html = $page('smartpay.php', ['pnr' => (string) $u['pnr'], 'k' => $uk]);
+check('I a tap during the idle QR fetch joins it AND still tells the server (hold kept, funnel counted)', str_contains($html, 'var joined = !!busy && busyPre;') && str_contains($html, 'go(u2, joined)'));
+check('I one tap at a time: the app tiles are busy too, a second tap is ignored', str_contains($html, "box.classList.toggle('busy', on)") && str_contains($html, 'if (tapping) return;')
+    && str_contains(PaySheet::css(), '.ps-apps.busy a{pointer-events:none'));
+check('I the last app is remembered only once it really opened; one that did not open (noApp / Android fallback) is forgotten; no reorder at the tap',
+    substr_count($html, "localStorage.setItem('shg:upiApp', app)") === 1 && str_contains($html, "away = function () { gone = true; remember(app); }")
+    && str_contains($html, 'unremember(app); PaySheet.noApp(') && str_contains($html, 'var missed = function (name, app) { unremember(app);'));
+check('I a QR fetch that fails while the sheet waits is a note (warn) - never "did not go through" over money on its way', str_contains($html, 'PaySheet.warn(errText(e)')
+    && !str_contains($html, 'PaySheet.fail({ sub: errText(e)'));
+check('I a QR the bank closed (declined / expired / paid) is dropped from this tab, never launched again; held on the sheet shows held',
+    str_contains($html, "onIntent = function (it) { if (it && it.state !== 'open' && fresh() && it.ref === upi.ref) forget(); };") && str_contains($html, "else if (it.state === 'held') { PaySheet.stop(); held(d); }"));
+check('I the page\'s hold clock follows the server (a tap keeps the hold longer), the poll carries the sheet\'s QR ref', str_contains($html, 'holdTo(d.expiresIn);') && str_contains($html, 'fast: fast, ref: sheetRef'));
+check('I "already paid" is said in the page language', str_contains($html, "errPaid: 'यो बुकिङको भुक्तानी आइसकेको छ") && str_contains($html, "'errPaid'"));
+$js = PaySheet::js();
+check('I the sheet: money wins (success / held replace a fail, a fail never replaces them), warn() keeps asking',
+    str_contains($js, "if (done && doneKind !== 'fail') return;") && str_contains($js, "if (doneKind === 'ok' || doneKind === 'held') return; /* never") && str_contains($js, 'warn: function (msg, retry)'));
+check('I the sheet: a timed-out QR stays away (Show QR / did-not-open / coming back from the app / retime)', str_contains($js, "o.expired = true; clearTimeout(moreTimer)")
+    && str_contains($js, 'if (cur.qr && !cur.expired)') && str_contains($js, "if (done || mode !== 'wait' || cur.expired) return;\n      if (cur.qr)") && str_contains($js, "cur.expired ? t('qrOver')")
+    && str_contains($js, "retime: function (sec) { if (done || mode !== 'wait' || cur.expired) return;"));
+check('I the sheet\'s poll sends the QR ref', str_contains($js, "ref: c.ref || ''"));
+{
+    $html = $page('smartpay.php', ['pnr' => (string) $n['pnr'], 'k' => Ticket::downloadToken((string) $n['pnr'])]);
+    $src = preg_match('~<div class="pane" id="p-esewa"[^>]*>\s*<img class="qr" src="([^"]+)"~', $html, $mm) === 1 ? $mm[1] : '';
+    check('I Nepal QR: the picture is in the page ONCE (Save takes it from the <img> at the tap)', $src !== '' && substr_count($html, $src) === 1
+        && str_contains($html, 'id="npSave" href="#"') && str_contains($html, 'npSave.href = npImg.src'), strlen($src) . ' / ' . substr_count($html, $src));
+    check('I Share with no share sheet and no clipboard: the old copy command, else "long-press the QR to save"', str_contains($html, "document.execCommand('copy')") && str_contains($html, "tr('holdQr')"));
+}
+
+/* the cron sweep: oldest first, a last question before closing */
+$sa = $mk(); $sq = $txn($sa, 'Q'); $intent($sa, $sq, 'upi_qr');
+Database::run('UPDATE pay_intents SET created_at = NOW() - INTERVAL 50 MINUTE, expires_at = NOW() - INTERVAL 40 MINUTE WHERE ref = :r', ['r' => $sq]);
+$sb = $mk();
+for ($i = 0; $i < 6; $i++) {
+    $rf = 'PG2T' . random_int(100000, 999999) . $i; $intent($sb, $rf, 'upi_qr');
+    Database::run('UPDATE pay_intents SET created_at = NOW() - INTERVAL 2 MINUTE WHERE ref = :r', ['r' => $rf]);
+}
+$s = $child('production', 'sweep', ['limit' => 3, 'env' => ['SHG_PG2_ST' => 'PENDING']]);
+$row = Database::fetch('SELECT state, checks, last_code FROM pay_intents WHERE ref = :r', ['r' => $sq]) ?? [];
+check('I cron sweep asks the attempt waiting longest first (new QRs never starve it) and closes a past-window attempt only AFTER that last question',
+    ($row['state'] ?? '') === 'expired' && (int) ($row['checks'] ?? 0) >= 1 && ($row['last_code'] ?? '') === 'P0030', json_encode($row) . ' ' . json_encode($s));
+$sc = $mk(); $scq = $txn($sc, 'Q'); $intent($sc, $scq, 'upi_qr');
+Database::run('UPDATE pay_intents SET created_at = NOW() - INTERVAL 50 MINUTE, expires_at = NOW() - INTERVAL 40 MINUTE WHERE ref = :r', ['r' => $scq]);
+$s = $child('production', 'sweep', ['env' => ['SHG_PG2_ST' => 'NONE']]);
+@unlink(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'shg-icici-rest');
+check('I ... a past-window attempt the bank did not answer about stays open (asked again next run, never closed unasked)', ($iState($scq)['state'] ?? '') === 'open', json_encode($iState($scq)));
+setKeep('payment_gateway', '', 'string');
 
 echo "\n  $pass passed, $fail failed\n";
 exit($fail === 0 ? 0 : 1);
