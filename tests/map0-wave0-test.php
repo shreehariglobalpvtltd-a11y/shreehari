@@ -17,7 +17,9 @@
  *    6. retention: driver_events / gps_trackers places, booked_geo_keep_days
  *    7. GPS forward key: rotation with a grace for the old key
  *    8. duty window: driver_duty_max_h
- *    9. the old satellite pictures are not linked (locmap_pictures_on)
+ *    9. satellite imagery behind ONE switch, map_satellite_on - owner
+ *       decision pending (30 Nov crew1 merge): BOTH states tested (1 = the
+ *       pictures / navigator Satellite + Hybrid as before, 0 = none at all)
  *   10. part 2 (front end): #34 one plain route colour, #96 lighter
  *       navigator, the navigator / small maps / search / weather /
  *       where-am-I on our own services only (node harnesses run the real
@@ -28,7 +30,9 @@
  *   public-feed switch, positions in POST bodies, stable off-snapshot time.
  *
  *  Section 1 covers html + js as well: after part 2 the only third-party geo
- *  host left in deployable code is navigate.html's opt-in terrain source.
+ *  hosts left in deployable code are navigate.html's opt-in terrain source
+ *  and the Esri imagery host on the three allow-listed lines behind
+ *  map_satellite_on (owner decision pending).
  *
  *  Every setting and row it touches is put back (shari_test is shared).
  *
@@ -133,9 +137,26 @@ const BANNED = [
 const PENDING_PART2 = [
     'navigate.html'           => ['s3.amazonaws.com/elevation-tiles-prod'],
 ];
+/* owner decision pending - map_satellite_on.
+   The owner asked for the satellite pictures on 21 Nov, 22 Nov and again on 30 Nov
+   (crew1: office / pickup pictures), so the Esri imagery stays - but ONLY on these
+   exact lines, each reached only while the ONE switch map_satellite_on is 1 (no row
+   = 1 = as before; 0 = no imagery anywhere - section 9 tests both states):
+     includes/locationmaps.php  the tile URL, asked by canvas() only (refuses at 0)
+     navigate.html              the Satellite / Hybrid map types (styleFor, SAT.on)
+     sw.js                      the tile host kept offline (asked only by the above)
+   Any other line or file with the host fails at once; an entry whose line is gone
+   fails too, so the list cannot rot. */
+const ESRI_HOST = 'Esri (arcgisonline.com / *.arcgis.com)';
+const SATELLITE_ALLOW = [
+    'includes/locationmaps.php' => "public const TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d';",
+    'navigate.html'             => "tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] } },",
+    'sw.js'                     => "'server.arcgisonline.com',          // owner decision pending - map_satellite_on:",
+];
 $skipDirs = ['tests', 'docs', '.github', '_archive', '.claude', 'node_modules', '.git', 'deploy/navdata', 'assets/vendor', 'uploads', 'logs'];
 $exts = ['php', 'phtml', 'js', 'mjs', 'html', 'htm', 'json', 'css', 'webmanifest', 'xml', 'txt'];
 $hits = [];      // rel => [host => [line, ...]]
+$hitText = [];   // rel => [host => [the line's text, ...]]
 $scanned = 0;
 $it = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
     new RecursiveDirectoryIterator($ROOT, FilesystemIterator::SKIP_DOTS),
@@ -161,35 +182,54 @@ foreach ($it as $f) {
         foreach (preg_split('/\R/', $txt) as $n => $line) {
             if (preg_match($re, $line) === 1) {
                 $hits[$rel][$host][] = $n + 1;
+                $hitText[$rel][$host][] = trim($line);
             }
         }
     }
 }
 check('deployable files scanned', $scanned > 300, (string) $scanned);
+/* the Esri host on exactly its one allow-listed line in an allow-listed file (map_satellite_on) */
+$satAllowed = static function (string $rel, string $host) use ($hitText): bool {
+    $want = SATELLITE_ALLOW[$rel] ?? null;
+    $got = $hitText[$rel][$host] ?? [];
+    return $host === ESRI_HOST && $want !== null && count($got) === 1 && str_starts_with($got[0], $want);
+};
 $bad = [];
 foreach ($hits as $rel => $hosts) {
     foreach ($hosts as $host => $lines) {
-        if (!in_array($host, PENDING_PART2[$rel] ?? [], true)) {
+        if (!in_array($host, PENDING_PART2[$rel] ?? [], true) && !$satAllowed($rel, $host)) {
             $bad[] = $rel . ':' . implode(',', array_slice($lines, 0, 5)) . ' ' . $host;
         }
     }
 }
-check('no third-party geo host anywhere in deployable php / js / html / json / css (one known exception)', $bad === [], implode(' | ', $bad));
+check('no third-party geo host anywhere in deployable php / js / html / json / css (terrain + the map_satellite_on lines only)', $bad === [], implode(' | ', $bad));
+foreach (SATELLITE_ALLOW as $rel => $line) {
+    check("owner decision pending - map_satellite_on: $rel carries the imagery host on its one gated line", $satAllowed($rel, ESRI_HOST),
+        (string) json_encode($hitText[$rel][ESRI_HOST] ?? [], JSON_UNESCAPED_SLASHES));
+}
 foreach (PENDING_PART2 as $rel => $allowed) {
-    $left = array_keys($hits[$rel] ?? []);
+    $left = array_values(array_diff(array_keys($hits[$rel] ?? []), [ESRI_HOST]));   // the satellite line is checked above
     if ($left === []) {
         check("known exception still needed: $rel", false, 'the file is clean now - remove its entry');
     } else {
         info("known exception: $rel -> " . implode(', ', $left) . ' (opt-in, off by default)');
     }
 }
-check('the exception is the terrain source line only (one line in navigate.html)', count($hits['navigate.html']['s3.amazonaws.com/elevation-tiles-prod'] ?? []) === 1
-    && count($hits['navigate.html'] ?? []) === 1);
+check('the exception is the terrain source line only (one line in navigate.html, besides the satellite line)', count($hits['navigate.html']['s3.amazonaws.com/elevation-tiles-prod'] ?? []) === 1
+    && count(array_diff_key($hits['navigate.html'] ?? [], [ESRI_HOST => 1])) === 1);
 $serverSide = ['api/nav-route.php', 'api/nav-limits.php', 'api/nav-elevation.php', 'api/nav-attrs.php', 'api/nav-weather.php', 'api/nav-search.php',
                'includes/routegeo.php', 'includes/locationmaps.php', 'includes/navengine.php', 'includes/boarding.php', 'includes/security.php',
                'cron/health-heartbeat.php', 'sw.js', 'navigate-beta.html', 'tools/content-research.json'];
-$dirty = array_values(array_filter($serverSide, static fn (string $r): bool => isset($hits[$r])));
-check('server side, CSP, service worker, beta page, research file: clean', $dirty === [], implode(', ', $dirty));
+$dirty = array_values(array_filter($serverSide, static function (string $r) use ($hits, $satAllowed): bool {
+    foreach (array_keys($hits[$r] ?? []) as $host) {
+        if (!$satAllowed($r, $host)) {
+            return true;
+        }
+    }
+    return false;
+}));
+check('server side, CSP, service worker, beta page, research file: clean (but the map_satellite_on lines)', $dirty === [], implode(', ', $dirty));
+check('CSP never lets the imagery host in (the navigator is a static page; no PHP page draws satellite)', !isset($hits['includes/security.php']));
 
 /* =====================================================================
  *  2. Our own engine
@@ -244,8 +284,9 @@ try {
         'maneuvers' => [['type' => 2, 'length' => 4.0, 'street_names' => ['Bus Park Road'], 'begin_shape_index' => 0], ['type' => 5, 'length' => 0, 'begin_shape_index' => 2]]]],
         'summary' => ['length' => 8.1, 'time' => 900]]])];
     LocationMaps::$router = null;
+    setS('map_satellite_on', false, 'bool');   // the text road only: no imagery tile in this test (switch 1 = section 9)
     $road = LocationMaps::road(['lat' => 28.07, 'lng' => 81.63], ['lat' => 28.0, 'lng' => 81.59], ['ne' => 'क', 'en' => 'A'], ['ne' => 'ख', 'en' => 'B']);
-    check('LocationMaps::road asks our engine; text only (km, min, guide)', $calls === ['POST http://127.0.0.1:8003/route'] && $road['km'] === 8.1
+    check('LocationMaps::road asks our engine; text only with map_satellite_on = 0 (km, min, guide)', $calls === ['POST http://127.0.0.1:8003/route'] && $road['km'] === 8.1
         && $road['min'] === 15 && $road['guide'] !== [] && !isset($road['route']) && !isset($road['approach']), json_encode(array_keys($road)));
 } catch (Throwable $e) {
     check('engine section: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), false);
@@ -375,6 +416,17 @@ if ($pE === null || $pA === null) {
         check('nav-elevation: our engine', $c === 200 && ($h['x-shg-nav'] ?? '') === 'own' && str_contains($b, '"h":[10,25]'), $b);
         check('the fake engine saw exactly route, trace_attributes, height', count($calls()) === 3
             && str_starts_with($calls()[1], 'POST /trace_attributes') && str_starts_with($calls()[2], 'POST /height'), implode(' | ', $calls()));
+
+        /* map_satellite_on reaches the navigator through /api/nav-offices.php (both states) */
+        dropS('map_satellite_on');
+        [$c, $b] = $http('GET', $A . '/api/nav-offices.php');
+        $j = json_decode($b, true);
+        check('nav-offices: satellite = true with no switch row (owner decision pending: as before)', $c === 200 && ($j['satellite'] ?? null) === true && is_array($j['offices'] ?? null), $c . ' ' . substr($b, 0, 120));
+        setS('map_satellite_on', false, 'bool');
+        [$c, $b] = $http('GET', $A . '/api/nav-offices.php');
+        $j = json_decode($b, true);
+        check('nav-offices: satellite = false with map_satellite_on = 0', $c === 200 && ($j['satellite'] ?? null) === false, $c . ' ' . substr($b, 0, 120));
+        dropS('map_satellite_on');
 
         touch($tmp . '/fail.flag');
         @unlink($tmp . '/calls.log');
@@ -746,7 +798,9 @@ try {
     $t = LiveTrips::find($m8Trip);
     check('the hourly sweep ends a trip past its window, ended at its last fix', $n >= 1 && $t['status'] === 'completed' && $t['ended_at'] === '2016-05-29 08:00:00', json_encode([$n, $t['status'] ?? null, $t['ended_at'] ?? null]));
     $drv = (string) file_get_contents($ROOT . '/api/driver.php');
-    check('driver app: ping and "me" end an off-duty trip (ended:true stops the phone\'s GPS)', substr_count($drv, 'LiveTrips::offDuty($trip)') === 2);
+    check('driver app: ping and the running-trip lookup of "me" / "busping" (crew1) end an off-duty trip (ended:true stops the phone\'s GPS)',
+        substr_count($drv, 'LiveTrips::offDuty($trip)') === 2 && str_contains($drv, '$runningTrip = static function')
+        && strpos($drv, 'LiveTrips::offDuty($trip)') < strpos($drv, 'LiveTrips::autoTripFor('));
     $gt = (string) file_get_contents($ROOT . '/includes/gpstrackers.php');
     check('a bus tracker never feeds a trip past its window', str_contains($gt, 'LiveTrips::offDuty($trip, $now)'));
     $nl = (string) file_get_contents($ROOT . '/cron/nav-live.php');
@@ -759,28 +813,54 @@ try {
 }
 
 /* =====================================================================
- *  9. The old satellite pictures are not linked; the rest of the clean-up
+ *  9. Satellite imagery: ONE switch, map_satellite_on (owner decision
+ *     pending) - both states; the rest of the clean-up
  * ===================================================================== */
-echo "\n-- 9. old pictures, beta navigator, CSP, service worker --\n";
+echo "\n-- 9. map_satellite_on (both states), beta navigator, CSP, service worker --\n";
+require_once INCLUDE_PATH . '/counterdesk.php';
 $picRel = 'uploads/locations/sat-00000000000a0b0c.jpg';
+$made = false;
 try {
-    dropS('locmap_pictures_on');
     @mkdir($ROOT . '/uploads/locations', 0775, true);
     $made = !is_file($ROOT . '/' . $picRel) && file_put_contents($ROOT . '/' . $picRel, 'x') !== false;
     $lm = ['sat' => $picRel, 'guide' => [['ne' => 'सिधा', 'en' => 'Straight']], 'km' => 7.5, 'min' => 18];
+    $tiles = 0;
+    LocationMaps::$fetch = static function (string $u) use (&$tiles): ?string { $tiles++; return null; };
+
+    // switch 1 = no row (the default): the pictures as before
+    dropS('map_satellite_on');
     $h = LocationMaps::html($lm, 'en');
-    check('default: no picture, no /uploads/locations link - only the guide', LocationMaps::pic($lm, 'sat') === '' && !str_contains($h, '/uploads/locations/')
+    check('switch 1 (no row, the default): a picture on disk is linked with its Save link', LocationMaps::satelliteOn() && $made && LocationMaps::pic($lm, 'sat') === $picRel
+        && str_contains($h, '<img src="/' . $picRel . '"') && str_contains($h, 'Straight'), substr($h, 0, 160));
+    Settings::set('locmap_desk_ZZQ', (string) json_encode(['sat' => $picRel]), 'string', 'locations');
+    Settings::flush();
+    check('switch 1: crew1\'s office-card / pickup fallback (CounterDesk::savedSatellite) shows it', CounterDesk::savedSatellite('locmap_desk_ZZQ') === $picRel);
+
+    // switch 0: Map Wave 0, no imagery at all
+    setS('map_satellite_on', false, 'bool');
+    $h = LocationMaps::html($lm, 'en');
+    check('switch 0: no picture, no /uploads/locations link - only the guide with km', !LocationMaps::satelliteOn() && LocationMaps::pic($lm, 'sat') === '' && !str_contains($h, '/uploads/locations/')
         && !str_contains($h, '<img') && str_contains($h, 'सिधा') && str_contains($h, '7.5 km'), $h);
-    setS('locmap_pictures_on', true, 'bool');
-    check('rollback: locmap_pictures_on = 1 shows a picture that is still on disk', $made && LocationMaps::pic($lm, 'sat') === $picRel);
-    check('storedPictures() lists only the old picture names', $made && in_array($picRel, LocationMaps::storedPictures(), true)
+    check('switch 0: the office-card / pickup fallback shows none', CounterDesk::savedSatellite('locmap_desk_ZZQ') === '');
+    $err = '';
+    try { LocationMaps::closeView(['lat' => 21.17, 'lng' => 72.83], ['ne' => '', 'en' => 'x']); } catch (RuntimeException $e) { $err = $e->getMessage(); }
+    check('switch 0: a picture call refuses before any tile is asked for', str_contains($err, 'map_satellite_on = 0') && $tiles === 0, $err);
+    check('switch 0: ticket desks / boarding stops make nothing, ask for nothing', str_contains(implode('', LocationMaps::buildDesks()), 'switched off')
+        && str_contains(implode('', LocationMaps::buildStops()), 'switched off') && $tiles === 0);
+    check('storedPictures() lists only picture names (for the deployer)', $made && in_array($picRel, LocationMaps::storedPictures(), true)
         && array_filter(LocationMaps::storedPictures(), static fn ($f): bool => preg_match(LocationMaps::PICTURE_RE, $f) !== 1) === []);
-    if ($made) { @unlink($ROOT . '/' . $picRel); }
     $lmSrc = (string) file_get_contents($ROOT . '/includes/locationmaps.php');
-    check('LocationMaps fetches no imagery any more (no tile download code)', !str_contains($lmSrc, 'curl_multi_init') && !str_contains($lmSrc, 'imagecreatefromstring'));
+    check('the tile download is reached only through canvas(), which checks the switch first', substr_count($lmSrc, 'self::fetchMany(') === 1
+        && preg_match('/function canvas\([^)]*\): array\s*\{\s*if \(!self::satelliteOn\(\)\)/', $lmSrc) === 1
+        && substr_count($lmSrc, 'sprintf(self::TILE_URL') === 1);
+    $tool = (string) file_get_contents($ROOT . '/tools/build-location-maps.php');
+    check('tools/build-location-maps.php: --list-old-pictures for the deployer', str_contains($tool, "'--list-old-pictures' => LocationMaps::storedPictures()"));
 } catch (Throwable $e) {
-    check('pictures section: ' . $e->getMessage(), false);
+    check('satellite switch section: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), false);
 } finally {
+    LocationMaps::$fetch = null;
+    if ($made) { @unlink($ROOT . '/' . $picRel); }
+    Database::run("DELETE FROM settings WHERE skey = 'locmap_desk_ZZQ'");
     restoreSettings();
 }
 $beta = (string) file_get_contents($ROOT . '/navigate-beta.html');
@@ -790,8 +870,8 @@ $sec = (string) file_get_contents($ROOT . '/includes/security.php');
 check('CSP connect-src keeps self + the zoomed-out tiles host only for maps', str_contains($sec, "connect-src 'self' https://tiles.openfreemap.org")
     && !preg_match('/connect-src[^;]*(s3\.amazonaws|met\.no|komoot|overpass)/s', $sec));
 $sw = (string) file_get_contents($ROOT . '/sw.js');
-check('service worker: no satellite / topo tile host, places cache renamed (old pictures purged on phones)', !str_contains($sw, 'arcgisonline')
-    && !str_contains($sw, 'opentopomap') && str_contains($sw, "PLACES_CACHE = 'shg-places-v2'"));
+check('service worker: no topo host; the imagery host only on its map_satellite_on line; the places cache keeps its name while the pictures are linked (switch 1)',
+    substr_count($sw, 'arcgisonline') === 1 && !str_contains($sw, 'opentopomap') && str_contains($sw, "PLACES_CACHE = 'shg-places-v1'"));
 
 /* =====================================================================
  *  10. Part 2 (front end): what the rider and the office now see
@@ -851,8 +931,38 @@ check('#96 backup MapLibre copy is 4.7.1 (JS and CSS)', str_contains($nav, 'mapl
     && !str_contains($nav, '4.5.0'));
 
 /* #93 navigator: own services only, clear Nepali message when one is down */
-check('#93 no satellite / hybrid map type (Esri imagery); a saved choice falls back to Day; the AI says it is gone',
-    !preg_match("/\\['(sat|hyb)', '/", $nav) && str_contains($nav, "p === 'sat' || p === 'hyb' ? 'light' : p") && str_contains($nav, "k: 'noSat'"));
+/* owner decision pending - map_satellite_on: Satellite / Hybrid exactly as before with 1, gone with 0 */
+check('#93 map_satellite_on: the map types, the voice command and the help follow SAT.on; the switch comes from nav-offices',
+    str_contains($nav, "var SAT = { on: LS.get('shg:nm:satOn', true) !== false };")
+    && str_contains($nav, ".concat(SAT.on ? [['sat', 'Satellite', 't-sat'], ['hyb', 'Hybrid', 't-hyb']] : [])")
+    && str_contains($nav, ".concat(SAT.on ? [['sat', 'Satellite'], ['hyb', 'Hybrid']] : [])")
+    && str_contains($nav, "case 'sat': case 'hyb': if (!SAT.on) return say('noSat'); setStyle(k); return say(k, see);")
+    && str_contains($nav, "noSat: aiL3(") && str_contains($nav, "{ k: 'sat', re: /satell?ite")
+    && str_contains($nav, "if (j && typeof j.satellite === 'boolean') satApply(j.satellite);")
+    && str_contains($nav, "return !SAT.on && satType(p) ? 'light' : p;"));
+$satJs = $grab($nav, 'var SAT = {', "\nvar S = {");
+$effJs = $grab($nav, 'function effStyle(', "\nS.styleKey = effStyle");
+$sfJs = $grab($nav, 'function styleFor(', "\n/* one short line");
+$helpJs = $grab($nav, 'function satHelp(', "\nfunction aiT(");
+check('#93 map_satellite_on harness parts found', $satJs !== '' && $effJs !== '' && $sfJs !== '' && $helpJs !== '');
+$r = ($satJs !== '' && $effJs !== '' && $sfJs !== '' && $helpJs !== '') ? $js('satellite-switch', "var store={};var LS={get:function(k,d){return k in store?store[k]:d;},set:function(k,v){store[k]=v;}};\n"
+    . $satJs . "\nvar S={own:{day:{name:'day',layers:[]},night:{name:'night',sources:{openmaptiles:{}},layers:[{id:'road',type:'line','source-layer':'transportation',paint:{}}]}},me:null,map:null};\n"
+    . "function navdUrl(p){return 'https://own'+p;} function blankStyle(k){return {name:'blank-'+k};} function sunUp(){return true;}\n"
+    . $effJs . "\n" . $sfJs . "\n" . $helpJs . "\n"
+    . "var o={};var esri=function(st){return JSON.stringify(st).indexOf('server.arcgisonline.com')>=0;};\n"
+    . "o.dflt=SAT.on; o.onEff=[effStyle('sat'),effStyle('hyb'),effStyle('light')]; o.onSat=esri(styleFor('sat')); o.onHyb=esri(styleFor('hyb'))&&styleFor('hyb').layers.length===2;\n"
+    . "o.onHelp=satHelp('\"night map\",\"zoom in\"');\n"
+    . "SAT.on=false; o.offEff=[effStyle('sat'),effStyle('hyb'),effStyle('dark')]; o.offSat=styleFor('sat').name; o.offHyb=styleFor('hyb').name; o.offAny=esri(styleFor('sat'))||esri(styleFor('hyb'));\n"
+    . "o.offHelp=satHelp('\"night map\",\"zoom in\"');\n"
+    . "store['shg:nm:satOn']=false; eval(" . $q($satJs) . "); o.remembered=SAT.on;\n"
+    . "console.log(JSON.stringify(o));") : null;
+if ($r !== null) {
+    check('#93 switch 1 (never read = ON): Satellite = Esri imagery, Hybrid = imagery + our roads, as before', $r['dflt'] === true && $r['onEff'] === ['sat', 'hyb', 'light']
+        && $r['onSat'] === true && $r['onHyb'] === true && $r['onHelp'] === '"satellite map", "zoom in"', json_encode($r));
+    check('#93 switch 0: a saved Satellite / Hybrid shows Day (our map), never the imagery; the help names the night map', $r['offEff'] === ['light', 'light', 'dark']
+        && $r['offSat'] === 'day' && $r['offHyb'] === 'day' && $r['offAny'] === false && $r['offHelp'] === '"night map","zoom in"', json_encode($r));
+    check('#93 the last switch answer is remembered on the phone (no imagery at boot once it said 0)', $r['remembered'] === false);
+}
 check('#93 navigator: no CARTO backup - our style or a plain built-in map + Nepali note', str_contains($nav, 'function blankStyle(') && str_contains($nav, 'function mapDownNote(')
     && str_contains($nav, 'नक्सा अहिले खुलेन') && str_contains($nav, 'function retryOwnStyle('));
 $navCredit = preg_match("/^var MAP_CREDIT = '([^']+)';/m", $nav, $mm) === 1 ? $mm[1] : '';
@@ -936,7 +1046,7 @@ if ($r !== null) {
 
 /* navigate.html: the same rules in its own copy (registerTiles / loadOwnStyles), run in node */
 $navCfg = $grab($nav, 'var MAP_CREDIT = ', "/* a reverse lookup carries a position");
-$navTiles = $grab($nav, 'function tileBox(z, x, y) {', "/* Map Wave 0 (#93, 30 Nov 2026): our own /navdata style only.");
+$navTiles = $grab($nav, 'function tileBox(z, x, y) {', "/* Map Wave 0 (#93, 30 Nov 2026): our own /navdata style");
 $navLoad = $grab($nav, 'function prepOwn(st, meta) {', "\nfunction tileBox(z, x, y) {");
 $navCfg = str_replace("\r\n", "\n", $navCfg); $navTiles = str_replace("\r\n", "\n", $navTiles); $navLoad = str_replace("\r\n", "\n", $navLoad);
 check('navigate.html: credit / navdata base, tile protocol and style loader found', $navCfg !== '' && $navTiles !== '' && $navLoad !== '');

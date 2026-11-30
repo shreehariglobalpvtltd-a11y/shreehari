@@ -652,6 +652,9 @@ body:not([data-lvl=home]) #chips,body:not([data-lvl=home]) #nearChips{display:no
 .t-dark{background:linear-gradient(135deg,#0B1426 30%,#1C2D4F 31%,#1C2D4F 36%,#0B1426 37%),#0B1426}
 .t-light{background:linear-gradient(135deg,#eef0f3 30%,#fff 31%,#fff 36%,#eef0f3 37%),#eef0f3}
 .t-auto{background:linear-gradient(135deg,#eef0f3 49.5%,#0B1426 50.5%)}
+.t-sat{background:radial-gradient(circle at 30% 40%,#4c6b3a,#24361f 60%,#1a2617)}
+.t-hyb{background:linear-gradient(118deg,transparent 46%,rgba(255,214,120,.95) 47%,rgba(255,214,120,.95) 50%,transparent 51%),linear-gradient(28deg,transparent 58%,rgba(255,255,255,.75) 59%,rgba(255,255,255,.75) 61%,transparent 62%),radial-gradient(circle at 30% 40%,#4c6b3a,#24361f 60%,#1a2617)}
+.types.five{grid-template-columns:repeat(5,minmax(0,1fr))}
 .types.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 /* 22 Oct 2026: S Hari offices on the map (logo pin) */
 .ofc-pin{width:38px;height:38px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:#fff;border:2px solid var(--gold);box-shadow:0 6px 16px rgba(0,0,0,.45);display:grid;place-items:center;cursor:pointer}
@@ -1503,12 +1506,21 @@ function tIcon(type, mod, faint) {
 /* =====================================================================
    STATE
 ===================================================================== */
+/* 30 Nov 2026 - owner decision pending - map_satellite_on (settings, no row = 1): the
+   Satellite / Hybrid map types (Esri imagery) and the voice "satellite map" stay exactly as
+   before while it is 1; 0 = Map Wave 0: Auto / Night / Day only, a saved Satellite choice
+   shows Day (kept on the phone for when it is 1 again), the AI says satellite is gone.
+   Read from /api/nav-offices.php (satellite: true|false), which the map loads anyway; the
+   last answer is kept on the phone (no imagery asked at boot once it said 0), ON when it
+   was never read. */
+var SAT = { on: LS.get('shg:nm:satOn', true) !== false };
+function satType(p) { return p === 'sat' || p === 'hyb'; }
 var S = {
-  /* stylePref = what the rider picked (auto | dark | light); styleKey = the map shown now.
-     Map Wave 0 (30 Nov 2026): satellite / hybrid are gone (third-party imagery) - a saved
-     choice falls back to Day. Terrain is OFF by default (new key, so a 3D tap made before
+  /* stylePref = what the rider picked (auto | dark | light | sat | hyb); styleKey = the map shown now.
+     Map Wave 0 (30 Nov 2026): with map_satellite_on = 0 a saved satellite / hybrid choice
+     falls back to Day. Terrain is OFF by default (new key, so a 3D tap made before
      today no longer keeps it on); the rider can still switch it on in Map type. */
-  map: null, own: null, stylePref: (function (p) { return p === 'sat' || p === 'hyb' ? 'light' : p; })(LS.get('shg:nm:style', 'light')), styleKey: 'dark', b3d: LS.get('shg:nm:3d', true), terrain: LS.get('shg:nm:terrain2', false) === true,
+  map: null, own: null, stylePref: (function (p) { return !SAT.on && satType(p) ? 'light' : p; })(LS.get('shg:nm:style', 'light')), styleKey: 'dark', b3d: LS.get('shg:nm:3d', true), terrain: LS.get('shg:nm:terrain2', false) === true,
   me: null, watchId: null, follow: 'none', devHead: null, fixWait: [],
   from: { me: true, name: 'Your location' }, to: null, a: null,
   mode: MODES[LS.get('shg:nm:mode', 'car')] ? LS.get('shg:nm:mode', 'car') : 'car',
@@ -1542,7 +1554,8 @@ function sunUp(lat, lng, t) {
   return (now >= rise && now <= set) || (now >= rise + 1 && now <= set + 1) || (now >= rise - 1 && now <= set - 1);
 }
 function effStyle(pref) {
-  if (pref !== 'auto') return pref === 'light' ? 'light' : 'dark';
+  if (satType(pref) && !SAT.on) pref = 'light';                 /* map_satellite_on = 0 */
+  if (pref !== 'auto') return pref === 'light' || satType(pref) ? pref : 'dark';
   var c = S.me ? [S.me.lng, S.me.lat] : S.map ? S.map.getCenter().toArray() : [80.2, 24.8];
   return sunUp(c[1], c[0], Date.now()) ? 'light' : 'dark';
 }
@@ -1692,15 +1705,52 @@ function registerTiles(meta) {
       .then(function (d) { if (ac && ac.signal && ac.signal.aborted) { var e = new Error('aborted'); e.name = 'AbortError'; throw e; } return d ? { data: d } : empty; });
   });
 }
-/* Map Wave 0 (#93, 30 Nov 2026): our own /navdata style only. Satellite / hybrid
-   (Esri imagery) and the CartoCDN backup are gone. When our style cannot load, the
-   map is a plain background (land colour only) - routes, the blue dot, stops and
-   search still work - and the rider is told in Nepali (mapDownNote). */
+/* Map Wave 0 (#93, 30 Nov 2026): our own /navdata style; the CartoCDN backup is gone.
+   Satellite / hybrid (Esri imagery) only while map_satellite_on is 1 (owner decision
+   pending). When our style cannot load, the map is a plain background (land colour
+   only) - routes, the blue dot, stops and search still work - and the rider is told in
+   Nepali (mapDownNote). */
 function blankStyle(key) {
   return { version: 8, name: 'shg-blank', glyphs: navdUrl('/navdata/fonts/{fontstack}/{range}.pbf'),
     sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': key === 'light' ? DAY_LAND : '#0B1426' } }] };
 }
 function styleFor(key) {
+  /* owner decision pending - map_satellite_on: the two imagery map types, only while the switch is 1 */
+  if (key === 'sat' && SAT.on) {
+    return { version: 8, glyphs: navdUrl('/navdata/fonts/{fontstack}/{range}.pbf'),
+      sources: { esri: { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] } },
+      layers: [{ id: 'esri', type: 'raster', source: 'esri' }] };
+  }
+  /* 22 Oct 2026 · Hybrid (Apple Maps "Satellite" with labels): the imagery
+     under our own roads, names and borders - the night style's lines and
+     labels only, roads thinned and lifted so they read on photos */
+  if (key === 'hyb' && SAT.on) {
+    var sat = styleFor('sat');
+    if (!S.own) return sat;
+    var ov = JSON.parse(JSON.stringify(S.own.night)), keep = ['transportation', 'transportation_name', 'place', 'boundary', 'water_name'];
+    /* roads at about half width so the photo shows between them (a zoom curve
+       can only be scaled at its stops, never wrapped in a '*') */
+    var thin = function (w, k) {
+      if (typeof w === 'number') return w * k;
+      if (Array.isArray(w) && w[0] === 'interpolate') return w.map(function (v, i) { return i > 3 && i % 2 === 0 && typeof v === 'number' ? v * k : v; });
+      return w;
+    };
+    ov.sources.esri = sat.sources.esri;
+    ov.layers = [sat.layers[0]].concat(ov.layers.filter(function (l) { return keep.indexOf(l['source-layer']) >= 0; }).map(function (l) {
+      l.paint = l.paint || {};
+      if (l.type === 'line' && l['source-layer'] === 'transportation') {
+        if (/casing/.test(l.id)) { l.paint['line-color'] = 'rgba(0,0,0,.25)'; }
+        else { l.paint['line-color'] = /motorway/.test(l.id) ? 'rgba(255,200,90,.85)' : /major/.test(l.id) ? 'rgba(255,226,150,.7)' : 'rgba(255,255,255,.45)'; }
+        if (l.paint['line-width'] != null) l.paint['line-width'] = thin(l.paint['line-width'], /motorway/.test(l.id) ? 0.6 : 0.5);
+        if (/path|minor_dash|dashline/.test(l.id)) l.paint['line-opacity'] = 0.5;
+      }
+      if (l.type === 'symbol') { l.paint['text-color'] = '#FFFFFF'; l.paint['text-halo-color'] = 'rgba(0,0,0,.85)'; l.paint['text-halo-width'] = 1.6; }
+      return l;
+    }));
+    return ov;
+  }
+  if (satType(key)) key = 'light';                              /* switch 0: never the imagery */
   if (S.own) return JSON.parse(JSON.stringify(key === 'light' ? S.own.day : S.own.night));
   return blankStyle(key);
 }
@@ -1767,7 +1817,7 @@ function addOverlays() {
 function add3d() {
   var m = S.map;
   if (m.getLayer('b3d')) m.removeLayer('b3d');
-  if (!S.b3d || S.saver) return;
+  if (!S.b3d || S.styleKey === 'sat' || S.styleKey === 'hyb' || S.saver) return;
   var src = m.getSource('openmaptiles') ? 'openmaptiles' : null;
   if (!src) return;
   try {
@@ -1876,7 +1926,7 @@ function initMap() {
      in, which on slow 3G is normal, not a failure. */
   var styleOk = false;
   var styleTimer = setTimeout(function () {
-    if (!styleOk && S.own) { S.own = null; map.setStyle(styleFor(S.styleKey), { diff: false }); mapDownNote(); retryOwnStyle(1); }
+    if (!styleOk && S.own && S.styleKey !== 'sat') { S.own = null; map.setStyle(styleFor(S.styleKey), { diff: false }); mapDownNote(); retryOwnStyle(1); }
   }, 12000);
   if (!S.own) { mapDownNote(); retryOwnStyle(1); }
   map.on('style.load', function () { styleOk = true; clearTimeout(styleTimer); addOverlays(); addTerrain(); fire('styleLoad'); });
@@ -4238,7 +4288,7 @@ function navMore() {
   var N = S.nav; if (!N) return;
   function render() {
     if (S.nav !== N) { closeModal(); return; }
-    var map = [['auto', 'Auto'], ['dark', 'Night'], ['light', 'Day']];
+    var map = [['auto', 'Auto'], ['dark', 'Night'], ['light', 'Day']].concat(SAT.on ? [['sat', 'Satellite'], ['hyb', 'Hybrid']] : []);
     openModal('<h3>Drive options</h3>' + voiceHtml() +
       (N.preview ? '' : '<h3 style="margin-top:20px">Find on your route</h3><div class="chips" id="alongCats" style="margin:0;padding:2px 0 8px">' +
         ALONG.map(function (c, i) { return '<button class="chip" type="button" data-along="' + i + '"><span class="em">' + c.e + '</span>' + esc(c.l) + '</button>'; }).join('') +
@@ -4420,8 +4470,9 @@ function openModal(html) { $('#modalCard').innerHTML = '<div class="grab" style=
 function closeModal() { $('#modal').hidden = true; }
 function openLayers() {
   var off = LS.get('shg:nm:off', null);
-  openModal('<h3>Map type</h3><div class="types three">' +
-    [['auto', 'Auto', 't-auto'], ['dark', 'Night', 't-dark'], ['light', 'Day', 't-light']].map(function (t) {
+  openModal('<h3>Map type</h3><div class="types ' + (SAT.on ? 'five' : 'three') + '">' +
+    [['auto', 'Auto', 't-auto'], ['dark', 'Night', 't-dark'], ['light', 'Day', 't-light']]
+      .concat(SAT.on ? [['sat', 'Satellite', 't-sat'], ['hyb', 'Hybrid', 't-hyb']] : []).map(function (t) {
       return '<button class="type' + (S.stylePref === t[0] ? ' on' : '') + '" type="button" data-style="' + t[0] + '"><i class="' + t[2] + '"></i>' + t[1] + '</button>';
     }).join('') + '</div>' +
     '<h3 style="margin-top:22px">Map details</h3>' +
@@ -5315,6 +5366,11 @@ function aiPick(o, lang) {
   if (typeof o !== 'object') return String(o);
   return o[lang || S.lang] || (lang === 'gu' ? o.hi : '') || o.en || o.ne || '';
 }
+/* map_satellite_on = 1: the help names "satellite map" as a voice example again (as before 30 Nov) */
+function satHelp(t) {
+  return !SAT.on ? t : String(t).replace('"रातको नक्सा","zoom in"', '"स्याटेलाइट नक्सा", "zoom in"')
+    .replace('"रात वाला नक्शा","zoom in"', '"सैटेलाइट नक्शा", "zoom in"').replace('"night map","zoom in"', '"satellite map", "zoom in"');
+}
 function aiT(k, lang) {
   var kb = aiKB(), u = kb && kb.ui ? kb.ui[k] : null;
   var v = u && typeof u === 'object' ? (u[lang || S.lang] || '') : '';
@@ -6028,8 +6084,10 @@ var AI_CMDS = [
   { k: 'where', re: /where am i|my (current )?location|mero (location|lokesan|thau)|ma kaha (chu|xu|chhu)|main kaha?n? (hu|hun|hoon)|म कहाँ छु|म कहां छु|मेरो (लोकेसन|ठाउं)|मैं कहाँ हूँ|मैं कहां हूं|मेरी लोकेशन|હું ક્યાં છું|મારું લોકેશન/ },
   { k: 'zoomIn', re: /zoom ?in|zoom (badha|gara|karo)|ज़ूम इन|जूम इन|ઝૂમ ઇન/ },
   { k: 'zoomOut', re: /zoom ?out|ज़ूम आउट|जूम आउट|ઝૂમ આઉટ/ },
-  /* Map Wave 0: no satellite / hybrid any more (third-party imagery) - the guide says so */
-  { k: 'noSat', re: /satell?ite|सेटेलाइट|सैटेलाइट|स्याटेलाइट|સેટેલાઇટ|hybrid|हाइब्रिड|હાઇબ્રિડ/ },
+  /* map_satellite_on (owner decision pending): 1 = these open Satellite / Hybrid as before;
+     0 = Map Wave 0, the guide says satellite is gone (AI_CMD_S.noSat) */
+  { k: 'sat', re: /satell?ite|सेटेलाइट|सैटेलाइट|स्याटेलाइट|સેટેલાઇટ/ },
+  { k: 'hyb', re: /hybrid|हाइब्रिड|હાઇબ્રિડ/ },
   { k: 'dark', re: /night (mode|map)|dark (mode|map)|रात(को)? (मोड|नक्सा)|डार्क मोड|નાઇટ મોડ/ },
   { k: 'light', re: /day (mode|map)|light (mode|map)|white map|normal map|दिन(को)? (मोड|नक्सा)|लाइट मोड|ડે મોડ/ },
   { k: 'terrain', re: /3 ?d (map|terrain|mode)|terrain|थ्रीडी|3डी/ },
@@ -6046,6 +6104,8 @@ var AI_CMD_S = {
   whereNo: aiL3('📍 तपाईंको location नक्सामा देखाएँ।', '📍 आपकी location नक्शे पर दिखा दी।', '📍 Your location is on the map.'),
   zoomIn: aiL3('🔍 नक्सा नजिक गरेँ।', '🔍 नक्शा पास किया।', '🔍 Zoomed in.'),
   zoomOut: aiL3('🔎 नक्सा टाढा गरेँ।', '🔎 नक्शा दूर किया।', '🔎 Zoomed out.'),
+  sat: aiL3('🛰️ स्याटेलाइट नक्सा खोलेँ।', '🛰️ सैटेलाइट नक्शा खोला।', '🛰️ Satellite map on.'),
+  hyb: aiL3('🛰️ हाइब्रिड नक्सा (स्याटेलाइट + सडकका नाम) खोलेँ।', '🛰️ हाइब्रिड नक्शा (सैटेलाइट + सड़कों के नाम) खोला।', '🛰️ Hybrid map (satellite + road names) on.'),
   noSat: aiL3('🗺️ स्याटेलाइट नक्सा अब छैन — हामी आफ्नै नक्सा मात्र प्रयोग गर्छौं। दिन वा रातको नक्सा भन्नुस्।', '🗺️ सैटेलाइट नक्शा अब नहीं है — हम सिर्फ़ अपना नक्शा इस्तेमाल करते हैं। दिन या रात वाला नक्शा बोलें।', '🗺️ There is no satellite map any more — we use our own map only. Say "day map" or "night map".'),
   dark: aiL3('🌙 रातको नक्सा खोलेँ।', '🌙 रात वाला नक्शा खोला।', '🌙 Night map on.'),
   light: aiL3('☀️ दिनको सेतो नक्सा खोलेँ।', '☀️ दिन वाला सफ़ेद नक्शा खोला।', '☀️ Day map on.'),
@@ -6096,7 +6156,7 @@ function aiCmdRun(k, L) {
       }
       case 'zoomIn': if (map) map.zoomIn({ duration: 300 }); return say('zoomIn', see);
       case 'zoomOut': if (map) map.zoomOut({ duration: 300 }); return say('zoomOut', see);
-      case 'noSat': return say('noSat');
+      case 'sat': case 'hyb': if (!SAT.on) return say('noSat'); setStyle(k); return say(k, see);
       case 'dark': case 'light': setStyle(k); return say(k, see);
       case 'terrain':
         S.terrain = !S.terrain; LS.set('shg:nm:terrain2', S.terrain); addTerrain();
@@ -6243,7 +6303,7 @@ function aiAnswer(text) {
       });
       case 'greet': return { text: aiT('hello', L), actions: [] };
       case 'thanks': return { text: aiT('thanksReply', L), actions: [] };
-      case 'help': return { text: aiT('helpText', L), actions: [] };
+      case 'help': return { text: satHelp(aiT('helpText', L)), actions: [] };
       default: return aiNearAny(I, L).then(function (a) { return a || aiServer(I, L); });
     }
   }).then(function (a) {
@@ -8125,12 +8185,28 @@ function loadScript(src) {
 }
 function webglOk() { try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } }
 function bootFail(msg) { var e = $('#bootErr'); e.innerHTML = msg; e.hidden = false; }
+/* /api/nav-offices.php once per page: the office pins and the map_satellite_on switch */
+var NAV_CFG = null;
+function navCfg() {
+  return NAV_CFG || (NAV_CFG = fetchT('/api/nav-offices.php', { credentials: 'same-origin' }, 8000)
+    .then(function (r) { return r.json(); }).catch(function () { return null; }));
+}
+/* the switch arrived (true / false): remember it; a changed answer re-draws the map type */
+function satApply(on) {
+  on = on !== false;
+  LS.set('shg:nm:satOn', on);
+  if (on === SAT.on) return;
+  SAT.on = on;
+  var saved = LS.get('shg:nm:style', 'light');
+  if (!on && satType(S.stylePref)) S.stylePref = 'light';       /* not saved: the rider's choice comes back with 1 */
+  else if (on && satType(saved)) S.stylePref = saved;
+  if (S.map) setStyle(); else { S.styleKey = effStyle(S.stylePref); mapTone(); }
+}
 /* 22 Oct 2026 · S Hari offices (Admin -> Counters: public, with a map pin) as
    logo pins - the old #/nav map showed the head office; now every office
    the desk places on the map shows here. Tap = the place card (directions). */
 function loadOffices() {
-  fetchT('/api/nav-offices.php', { credentials: 'same-origin' }, 8000)
-    .then(function (r) { return r.json(); })
+  navCfg()
     .then(function (j) {
       (j && j.offices || []).forEach(function (o) {
         var nm = (S.lang === 'ne' && o.name_ne) || (S.lang === 'hi' && o.name_hi) || o.name;
@@ -8498,7 +8574,10 @@ async function boot() {
   Object.keys(PACKS).forEach(loadPack);            /* which recorded voices exist (a tiny list each) */
   /* offline maps saved by the first version lived in a cache the service worker deletes on updates */
   try { caches.has('shg-nav-offline-v1').then(function (h) { if (h) { caches.delete('shg-nav-offline-v1'); LS.set('shg:nm:off', null); } }).catch(function () {}); } catch (e) {}
+  var cfgP = navCfg().then(function (j) { if (j && typeof j.satellite === 'boolean') satApply(j.satellite); });
   await loadOwnStyles();
+  /* the switch, when it is already here: no imagery is asked for before it (else it applies when it comes) */
+  await Promise.race([cfgP, new Promise(function (r) { setTimeout(r, 0); })]);
   buildModes(); bindControls(); bindSheet(); bindSearch(); bindPick(); bindHome(); bindDir(); bindNav();
   $('#modal').addEventListener('click', function (e) { if (e.target === $('#modal')) closeModal(); });
   /* older browsers without overflow:clip: undo any scroll of the page itself */

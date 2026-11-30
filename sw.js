@@ -55,10 +55,12 @@ var TICKET_CACHE = 'shg-tickets-v1';
    the picture, so it never changes under one URL). Cache-first and, like
    the ticket, NOT version-scoped: a deploy must not wipe the map a counter
    relies on with no signal. Spared in activate() below.
-   30 Nov 2026 (Map Wave 0, #93): those pictures were made from third-party
-   imagery and are no longer linked; the name moved v1 -> v2 so activate()
-   deletes the copies phones still hold (shg-places-v1 no longer matches). */
-var PLACES_CACHE = 'shg-places-v2';
+   30 Nov 2026 (Map Wave 0 + crew1 merge): owner decision pending -
+   map_satellite_on. While it is 1 (the default) the pictures are linked as
+   before, so the cache keeps its name and phones keep their offline copies.
+   Should the owner switch satellite off for good, move the name v1 -> v2
+   here: activate() then deletes the copies phones still hold. */
+var PLACES_CACHE = 'shg-places-v1';
 var PLACE_PIC = /^\/uploads\/locations\/(sat|area|route|approach)-[0-9a-f]{16}\.jpg$/;
 var TICKET_WAIT_MS = 4000;   // how long a fresh ticket may take before the saved copy answers
 var MAX_TICKETS = 10;
@@ -150,13 +152,16 @@ var PRECACHE = [
 
 /* Cross-origin hosts whose GET responses are safe, static, cacheable map
    assets. Everything else cross-origin is intentionally absent → passthrough.
-   30 Nov 2026 (Map Wave 0, #93): the satellite and topo raster hosts are
-   gone - our maps are our own /navdata tiles (same origin, cached above).
-   Part 2: the navigator's opt-in terrain tiles (AWS) are no longer kept on
-   the phone either; the only outside map host left is the zoomed-out planet
-   tile every map still needs below our zoom 8, until our own world map (#94). */
+   30 Nov 2026 (Map Wave 0, #93): the topo raster host is gone - our maps
+   are our own /navdata tiles (same origin, cached above). Part 2: the
+   navigator's opt-in terrain tiles (AWS) are no longer kept on the phone
+   either. Outside map hosts left: the zoomed-out planet tile every map
+   still needs below our zoom 8 (until our own world map, #94), and the
+   satellite imagery, which only navigate.html's Satellite / Hybrid map
+   types ask for - and only while map_satellite_on is 1. */
 var TILE_HOSTS = [
   'tiles.openfreemap.org',            // OpenFreeMap planet vector tiles, zoomed out below our zoom 8 (until #94)
+  'server.arcgisonline.com',          // owner decision pending - map_satellite_on: Esri imagery (navigator Satellite / Hybrid, switch 1 only)
   'unpkg.com'                         // maplibre-gl.js + maplibre-gl.css (backup copy of our own vendor file)
 ];
 
