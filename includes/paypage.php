@@ -338,7 +338,10 @@ final class PayPage
         return $out . "\n<script>try{if(localStorage.getItem('shg:theme')==='amoled')document.documentElement.setAttribute('data-display','amoled');}catch(e){}</script>\n"
             . '<style>:root[data-theme="dark"][data-display="amoled"]{--bg:#000;--panel:#0b0f16}'
             . '.pb-mark{height:30px;width:auto;max-width:64px;object-fit:contain;flex:none;filter:drop-shadow(0 0 8px rgba(120,170,255,.25))}'
-            . '.top .pb-l{display:flex;align-items:center;gap:10px;min-width:0}.top .flg-pair{flex:none}</style>';
+            . '.top .pb-l{display:flex;align-items:center;gap:10px;min-width:0}.top .flg-pair{flex:none}'
+            . '.top .pb-n{min-width:0}.top .pb-n b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top .pb-n small{white-space:nowrap}'
+            . '.top .pb-n small{overflow:hidden;text-overflow:ellipsis}'
+            . '@media(max-width:420px){.top .pb-sfx,.top .pb-l .flg-pair{display:none}.top .pb-mark{height:24px;max-width:46px}.top .pb-l{gap:7px}.top .pb-n b{font-size:14px;letter-spacing:0}.top .lang button{min-width:36px}.top .pb-n small{font-size:9.5px;letter-spacing:.04em}}</style>';
     }
 
     /** The emblem, the company name and the India / Nepal flags for the top bar. */
@@ -348,10 +351,21 @@ final class PayPage
         try {
             require_once __DIR__ . '/brand.php';
             return '<div class="pb-l"><img class="pb-mark" src="' . $e(Brand::markUrl(30)) . '" alt="" width="58" height="30">'
-                . '<div><b>' . $e(strtoupper($name)) . '</b><small>INDIA ⇄ NEPAL · PAY</small></div>' . Brand::flagPair(12) . '</div>';
+                . '<div class="pb-n">' . self::brandName($name) . '<small>INDIA ⇄ NEPAL · PAY</small></div>' . Brand::flagPair(12) . '</div>';
         } catch (Throwable $e2) {
-            return '<div><b>' . $e(strtoupper($name)) . '</b><small>INDIA ⇄ NEPAL · PAY</small></div>';
+            return '<div class="pb-n">' . self::brandName($name) . '<small>INDIA ⇄ NEPAL · PAY</small></div>';
         }
+    }
+
+    /** Mobile: "S HARI GLOBAL" on one line; the "PVT LTD" part hides on narrow phones (owner 30 Nov: mobile first). */
+    private static function brandName(string $name): string
+    {
+        $e = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $up = strtoupper(trim($name));
+        if (preg_match('/^(.*?)(\s+(?:PVT\.?\s*LTD\.?|PRIVATE\s+LIMITED))$/u', $up, $m) === 1 && $m[1] !== '') {
+            return '<b>' . $e($m[1]) . '<span class="pb-sfx">' . $e($m[2]) . '</span></b>';
+        }
+        return '<b>' . $e($up) . '</b>';
     }
 
     /** The one page's own pieces (360 px first, dark + amoled), on top of smartpay.php's styles. */
