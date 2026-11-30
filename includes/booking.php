@@ -3917,6 +3917,26 @@ final class BookingService
     }
 
     /**
+     * pay1 (30 Nov 2026): an unpaid booking that EXPIRED gives its redeemed loyalty points back -
+     * the same reversible, idempotent refund cancel() uses (reconcileRedeemedPoints to "not spent").
+     * create() spends the points the moment the PENDING booking is written, so an abandoned
+     * checkout / WhatsApp / SmartBook hold used to keep the points for a trip that never happened.
+     * A second call posts nothing (the ledger is already at its target). Call it from the expiry
+     * sweep, in the transaction that moves the booking to 'expired' (as releaseCoupon).
+     */
+    public static function refundPointsOnExpire(int $bookingId): void
+    {
+        $b = Database::fetch('SELECT id, pnr, user_id, points_used, status FROM bookings WHERE id = :i', ['i' => $bookingId]);
+        if ($b === null || (string) $b['status'] !== 'expired') {
+            return;
+        }
+        if (!class_exists('Fare')) {
+            require_once __DIR__ . '/fare.php';   // the tier maths of adjustPoints (cron/expire.php does not load it)
+        }
+        self::reconcileRedeemedPoints($b, false);
+    }
+
+    /**
      * Reconcile a booking's *redeemed* loyalty points to the state its status
      * implies, so the reversible review flow (§4) can't hand out a points-funded
      * discount for free. Confirmed ⇒ points stay spent (ledger net −points_used);
