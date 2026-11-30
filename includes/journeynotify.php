@@ -47,6 +47,22 @@
  *  (master; off before the migration), journey_started_on, journey_late_on,
  *  journey_late_min (30), journey_halt_on, journey_border_on, journey_drop_on,
  *  journey_drop_min (10), journey_wa_fallback_on, journey_night_silent_on.
+ *
+ *  ops1 (owner 30 Nov): JourneyNotify::announce() - an announcement a NAMED
+ *  person sends (driver app api/driver.php action=announce; Bus Control's
+ *  "Tell passengers" via admin/api/trip-announce.php): meal / tea / toilet /
+ *  fuel / late / back to the bus / border / halt over / free text (160 chars,
+ *  no links, no phone numbers). Same delivery as above (one updating push
+ *  that rings, free WhatsApp only in the 24 h window), each passenger claimed
+ *  once (journey_notices event 'ann', ekey = the announcement id), 5-min
+ *  dedupe, 12 per departure per day, the sender's role always shown. Table
+ *  trip_announcements + switch trip_announce_on
+ *  (database/upgrade-2026-11-30-ops1-announce.sql).
+ *  ops1 review: office / counter only on a departure still on the road (today
+ *  .. 2 days back, not arrived); "late" re-times the trip only for the crew
+ *  (driver_delay_to_schedule) or schedules.manage; halt kinds silent at night;
+ *  a family phone hears "late" only; a return ticket on the departure hears it;
+ *  one ring per news both ways (delay tap <-> "late", crew's stop <-> halt_on).
  * =====================================================================
  */
 
@@ -101,6 +117,7 @@ final class JourneyNotify
     public static ?Closure $waFn = null;
 
     private static ?bool $hasTable = null;
+    private static ?bool $hasAnnTable = null;
 
     /* =================================================================
      *  Switches
@@ -163,6 +180,7 @@ final class JourneyNotify
     public static function reset(): void
     {
         self::$hasTable = null;
+        self::$hasAnnTable = null;
         self::$statusFn = self::$pushFn = self::$windowFn = self::$waFn = null;
     }
 
@@ -444,6 +462,19 @@ final class JourneyNotify
         if ($claimed === 0) {
             return;   // already told (another run, or the driver's tap)
         }
+        /* ops1 review: the crew / office said this in person moments ago ("🍛 खाना बिसौनी — 30 मिनेट" as the coach
+           pulls in, then this cron's halt_on 3 min later): claimed - halt_end keeps its clock - but not rung twice */
+        $said = self::saidByAnnouncement($bid, $scheduleId, $event, $now);
+        if ($said !== null) {
+            try {
+                Database::update(self::TABLE, [
+                    'channels' => 'ann', 'ok' => 1, 'detail' => 'said by announcement #' . $said, 'sent_at' => date('Y-m-d H:i:s', $now),
+                ], 'id = :i', ['i' => $claimed]);
+            } catch (Throwable $e) {
+            }
+            $res['said'] = ($res['said'] ?? 0) + 1;
+            return;
+        }
         $r = self::deliver($b, $st, $ev, $now);
         try {
             Database::update(self::TABLE, [
@@ -717,6 +748,630 @@ final class JourneyNotify
     }
 
     /* =================================================================
+     *  ops1 (owner 30 Nov): announcements a PERSON sends - the crew from
+     *  the driver app, the office / a counter from Bus Control
+     * ================================================================= */
+
+    public const ANN_TABLE     = 'trip_announcements';
+    public const ANN_DEDUPE_S  = 300;   // same trip + kind + minutes within 5 min = one announcement
+    public const ANN_DAY_MAX   = 12;    // per departure per day
+    public const ANN_TEXT_MAX  = 160;
+    public const ANN_HOURS     = 6;     // the track page shows the last 6 h
+    public const ANN_VIBRATE   = [600, 200, 600, 200, 600, 200, 1200];   // longer than the GPS notices: a person is calling
+
+    /**
+     * ops1: key => [icon, Nepali, English, Hindi, minute chips, max minutes, push TTL s].
+     * Order = the order of the chips in the driver app and on Bus Control.
+     */
+    public const ANN_KINDS = [
+        'meal'       => ['🍛', 'खाना बिसौनी',        'Meal stop',        'भोजन विराम',       [20, 30, 45, 60],             120, 1800],
+        'tea'        => ['☕', 'चिया बिसौनी',         'Tea stop',         'चाय विराम',        [10, 15, 20],                 120, 1800],
+        'toilet'     => ['🚻', 'शौचालय बिसौनी',      'Toilet stop',      'शौचालय विराम',    [5, 10, 15],                  120, 1800],
+        'fuel'       => ['⛽', 'इन्धन भर्दै',          'Fuel stop',        'ईंधन विराम',       [10, 15, 20],                 120, 1800],
+        'late'       => ['⏰', 'बस ढिला',              'Bus late',         'बस देर से',        [15, 30, 45, 60, 90, 120],    600, 3600],
+        'board_back' => ['🚌', 'बसमा फर्कनुहोस्',     'Back to the bus',  'बस में लौटें',     [2, 5, 10],                   60,  600],
+        'border'     => ['🛂', 'बोर्डर आइपुग्यौं',     'At the border',    'बॉर्डर पहुँचे',    [],                           0,   1800],
+        'halt_over'  => ['✅', 'बिसौनी सकियो',        'Halt over',        'विराम खत्म',       [],                           0,   900],
+        'custom'     => ['📢', 'अरू सूचना',           'Other notice',     'अन्य सूचना',       [],                           0,   3600],
+    ];
+
+    /** ops1: these concern the people ON the coach (with GPS / boarding data; without it everyone - the crew is on the bus). */
+    public const ANN_ONBOARD = ['meal', 'tea', 'toilet', 'fuel', 'board_back', 'halt_over', 'border'];
+
+    /** ops1: who sent it, as the passenger reads it (never the person's name on a public page). */
+    public const ANN_BY = [
+        'crew'    => ['बस स्टाफ', 'Bus crew', 'बस स्टाफ़'],
+        'office'  => ['कार्यालय', 'Office', 'ऑफ़िस'],
+        'counter' => ['कार्यालय (काउन्टर)', 'Office (counter)', 'ऑफ़िस (काउंटर)'],
+    ];
+
+    /** ops1 review: "the bus stops here" kinds - at night (journey_night_silent_on, 23:00-05:00) they arrive SILENT,
+        like journey1's halt_next / halt_on, and never by WhatsApp: a sleeping coach is not rung for a tea stop.
+        late / board_back / border / custom still ring at night - the passenger has to act on those. */
+    public const ANN_QUIET = ['meal', 'tea', 'toilet', 'fuel', 'halt_over'];
+
+    /** ops1 review: the office / a counter announce only on a departure still on the road - travel date today or
+        up to this many days back (r2 leaves 13:00 and reaches 00:39 two days later), never cancelled / arrived. */
+    public const ANN_STAFF_DAYS = 2;
+
+    /** ops1 review: a journey1 GPS notice a person already said moments ago - [announcement kinds, seconds]. The
+        cron still claims it (halt_end keeps its clock) but does not ring the phone a second time for the same stop.
+        (Not halt_next: "the next meal halt in ~15 min" after the crew's roadside tea stop is new news.) */
+    public const ANN_COVERS = [
+        'halt_on'     => [['meal', 'tea', 'toilet', 'fuel'], 900],
+        'halt_end'    => [['board_back', 'halt_over'], 600],
+        'border_near' => [['border'], 1800],
+    ];
+
+    /** ops1: trip_announce_on (default ON; the migration also seeds it). */
+    public static function announceOn(): bool
+    {
+        return Settings::getBool('trip_announce_on', true);
+    }
+
+    /** ops1: trip_announcements exists (database/upgrade-2026-11-30-ops1-announce.sql). Cached; false on any error. */
+    public static function annAvailable(): bool
+    {
+        if (self::$hasAnnTable === null) {
+            try {
+                self::$hasAnnTable = (int) Database::scalar(
+                    "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trip_announcements'",
+                    [], 0
+                ) === 1;
+            } catch (Throwable $e) {
+                self::$hasAnnTable = false;
+            }
+        }
+        return self::$hasAnnTable && self::available();
+    }
+
+    /**
+     * ops1: the chips for the driver app (api/driver.php me.crew.announceKinds) and Bus Control.
+     *
+     * @return list<array{key:string, ne:string, en:string, hi:string, icon:string, minutes:list<int>}>
+     */
+    public static function announceKinds(): array
+    {
+        $out = [];
+        foreach (self::ANN_KINDS as $k => $v) {
+            $out[] = ['key' => $k, 'ne' => $v[1], 'en' => $v[2], 'hi' => $v[3], 'icon' => $v[0], 'minutes' => $v[4]];
+        }
+        return $out;
+    }
+
+    /**
+     * ops1: why this free text may not go to passengers, or null when it may.
+     * 'long' (> 160 chars), 'link' (a web / WhatsApp / Telegram link, a domain, an e-mail),
+     * 'phone' (8+ digits in a row, Devanagari digits too, spaces / dashes / dots between).
+     * Passengers must never get a number or a link they could be cheated with.
+     */
+    public static function textProblem(string $text): ?string
+    {
+        if (mb_strlen($text) > self::ANN_TEXT_MAX) {
+            return 'long';
+        }
+        $flat = strtr($text, ['०' => '0', '१' => '1', '२' => '2', '३' => '3', '४' => '4', '५' => '5', '६' => '6', '७' => '7', '८' => '8', '९' => '9']);
+        if (preg_match('~(?:https?:|ftp:|www\.|wa\.me|t\.me|bit\.ly|://|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[a-z]{2,}|\b[a-z0-9][a-z0-9-]*\.(?:com|in|net|org|np|io|me|ly|co|app|link|xyz|info|biz|site|online|shop|store|live|page|gl|to|cc|tk|ml|ga|cf)\b)~iu', $flat) === 1) {
+            return 'link';
+        }
+        if (preg_match('/(?:\+?\d[\s\-.()\/]*){8,}/u', $flat) === 1) {
+            return 'phone';
+        }
+        return null;
+    }
+
+    /** ops1: control characters out, spaces collapsed, then the textProblem() rules (AnnounceRefused 422). */
+    public static function cleanText(string $text): string
+    {
+        $t = preg_replace('/[\x00-\x1F\x7F\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', ' ', $text) ?? '';
+        $t = trim(preg_replace('/\s+/u', ' ', $t) ?? '');
+        $why = self::textProblem($t);
+        if ($why === 'long') {
+            throw new AnnounceRefused('सूचना छोटो लेख्नुहोस् (१६० अक्षर) · Keep it short: 160 characters at most.', 422);
+        }
+        if ($why === 'link') {
+            throw new AnnounceRefused('सूचनामा लिङ्क राख्न मिल्दैन · No links in a passenger notice.', 422);
+        }
+        if ($why === 'phone') {
+            throw new AnnounceRefused('सूचनामा फोन नम्बर राख्न मिल्दैन · No phone numbers in a passenger notice.', 422);
+        }
+        return $t;
+    }
+
+    /**
+     * ops1: whose trips may this staff login announce on?
+     *   office  - superadmin / manager / operations / support / official, or a role with schedules.manage: every trip
+     *   agent   - only departures carrying a confirmed ticket they sold (Auth::bookingScopeAdminId rule)
+     *   desk    - a counter: only departures carrying a confirmed ticket of their desk (CounterDesk::forAdmin,
+     *             CounterDesk::scopeClause); a counter with no desk = none
+     *   none    - viewer / scanner / accountant / anyone else
+     *
+     * @param array<string,mixed> $admin  an admins row (Auth::admin())
+     * @return array{kind:string, id:int, desk:string}
+     */
+    public static function staffScope(array $admin): array
+    {
+        $id   = (int) ($admin['id'] ?? 0);
+        $role = (string) ($admin['role'] ?? '');
+        if ($id <= 0 || $role === '') {
+            return ['kind' => 'none', 'id' => $id, 'desk' => ''];
+        }
+        if ($role === 'agent') {
+            return ['kind' => 'agent', 'id' => $id, 'desk' => ''];
+        }
+        if ($role === 'counter') {
+            require_once __DIR__ . '/counterdesk.php';
+            $d = strtoupper(trim((string) CounterDesk::forAdmin($id)['code']));
+            return ['kind' => $d !== '' ? 'desk' : 'none', 'id' => $id, 'desk' => $d];
+        }
+        $perms = is_array($admin['permissions'] ?? null) ? $admin['permissions'] : [];
+        if (in_array($role, ['superadmin', 'manager', 'operations', 'support', 'official'], true)
+            || in_array('schedules.manage', array_merge(Auth::rolePermissions($role), $perms), true)) {
+            return ['kind' => 'office', 'id' => $id, 'desk' => ''];
+        }
+        return ['kind' => 'none', 'id' => $id, 'desk' => ''];
+    }
+
+    /**
+     * ops1: of these departures, the ones this login may announce on (one query for a whole Bus Control day).
+     *
+     * @param list<int> $scheduleIds
+     * @return array<int,true>
+     */
+    public static function staffMayAnnounceOn(array $admin, array $scheduleIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $scheduleIds), static fn(int $i): bool => $i > 0)));
+        if ($ids === []) {
+            return [];
+        }
+        $s = self::staffScope($admin);
+        if ($s['kind'] === 'office') {
+            return array_fill_keys($ids, true);
+        }
+        if ($s['kind'] === 'none') {
+            return [];
+        }
+        $in = implode(',', $ids);
+        if ($s['kind'] === 'agent') {
+            $rows = Database::fetchAll(
+                "SELECT DISTINCT bl.schedule_id FROM booking_legs bl JOIN bookings b ON b.id = bl.booking_id
+                  WHERE bl.schedule_id IN ($in) AND b.status = 'confirmed' AND b.sold_by_admin_id = :a",
+                ['a' => $s['id']]
+            );
+        } else {
+            require_once __DIR__ . '/counterdesk.php';
+            $rows = Database::fetchAll(
+                "SELECT DISTINCT bl.schedule_id FROM booking_legs bl JOIN bookings b ON b.id = bl.booking_id
+                  WHERE bl.schedule_id IN ($in) AND b.status = 'confirmed' AND " . CounterDesk::scopeClause('b'),
+                ['deskScope' => $s['desk']]
+            );
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r['schedule_id']] = true;
+        }
+        return $out;
+    }
+
+    public static function staffMayAnnounce(array $admin, int $scheduleId): bool
+    {
+        return isset(self::staffMayAnnounceOn($admin, [$scheduleId])[$scheduleId]);
+    }
+
+    /**
+     * ops1 review: may this staff login's "late" announcement also re-time the departure
+     * (schedules.delay_minutes)? Only where admin/trips.php set_delay is allowed - a super-admin or
+     * schedules.manage (Auth::can's rule on this admins row). An agent / a counter / support tells the
+     * passengers, but never moves the bus for everyone (their 'late' set the delay before this fix).
+     *
+     * @param array<string,mixed> $admin  an admins row (Auth::admin())
+     */
+    public static function staffMaySetDelay(array $admin): bool
+    {
+        $role = (string) ($admin['role'] ?? '');
+        if ($role === 'superadmin') {
+            return true;
+        }
+        if ($role === '' || (int) ($admin['id'] ?? 0) <= 0) {
+            return false;
+        }
+        $perms = is_array($admin['permissions'] ?? null) ? $admin['permissions'] : [];
+        return in_array('schedules.manage', array_merge(Auth::rolePermissions($role), $perms), true);
+    }
+
+    /**
+     * ops1: does this passenger hear this announcement, and are they still waiting for the coach?
+     * Pure (reads only the WhereIs::status() answer). With a live GPS fix: someone already set down,
+     * or passed by the coach without boarding, hears nothing; the on-board kinds go to the people on
+     * board only. Without GPS / boarding data everyone hears it (the crew is on the bus and knows).
+     *
+     * @return array{go:bool, waiting:bool}
+     */
+    public static function annRecipient(string $kind, array $st): array
+    {
+        $prog = is_array($st['progress'] ?? null) ? $st['progress'] : [];
+        $live = !empty($st['live']) && ($prog['source'] ?? '') === 'gps';
+        $tl   = is_array($st['timeline'] ?? null) ? $st['timeline'] : [];
+        $boardPassed = null;
+        $dropPassed  = false;
+        foreach ($tl as $r) {
+            if (($r['mine'] ?? '') === 'board') { $boardPassed = !empty($r['passed']); }
+            if (($r['mine'] ?? '') === 'drop' && !empty($r['passed'])) { $dropPassed = true; }
+        }
+        if (!$live) {
+            return ['go' => true, 'waiting' => empty($st['pickupPassed']) && empty($st['onBoard'])];
+        }
+        $onBoard = !empty($st['onBoard']);
+        if ($dropPassed && !$onBoard) {
+            return ['go' => false, 'waiting' => false];   // already set down
+        }
+        if (!$onBoard && (!empty($st['passed']) || $boardPassed === true)) {
+            return ['go' => false, 'waiting' => false];   // the coach went past their stop without them: the office calls, not a notice
+        }
+        $waiting = !$onBoard;
+        if (in_array($kind, self::ANN_ONBOARD, true)) {
+            return ['go' => $onBoard, 'waiting' => false];
+        }
+        return ['go' => true, 'waiting' => $waiting];
+    }
+
+    /**
+     * ops1: the announcement's words. Nepali first + English (Hindi + English for 'hi' phones),
+     * the sender's role on its own line, then the tap line.
+     *
+     * @return array{0:string, 1:string} [title, body]
+     */
+    public static function annCopy(string $kind, ?int $minutes, string $text, string $byType, string $lang = 'ne'): array
+    {
+        $hi = $lang === 'hi';
+        $k  = self::ANN_KINDS[$kind] ?? self::ANN_KINDS['custom'];
+        $m  = $minutes !== null && $minutes > 0 ? $minutes : null;
+        $ic = $k[0];
+        $local = $hi ? $k[3] : $k[1];
+        switch ($kind) {
+            case 'meal':
+            case 'tea':
+            case 'toilet':
+            case 'fuel':
+                $title = $m !== null
+                    ? $ic . ' ' . $local . ' — ' . ($hi ? $m . ' मिनट रुकेगी' : $m . ' मिनेट रोकिन्छ') . ' · ' . $k[2] . ' — ' . $m . ' min'
+                    : $ic . ' ' . $local . ' · ' . $k[2];
+                break;
+            case 'late':
+                $mm = $m ?? 0;
+                $title = $hi ? '⏰ बस करीब ' . $mm . ' मिनट देर से · About ' . $mm . ' min late'
+                             : '⏰ बस करिब ' . $mm . ' मिनेट ढिला · About ' . $mm . ' min late';
+                break;
+            case 'board_back':
+                $title = $m !== null
+                    ? ($hi ? '🚌 बस में लौटें — ' . $m . ' मिनट में चलेगी · Back to the bus — leaves in ' . $m . ' min'
+                           : '🚌 बसमा फर्कनुहोस् — ' . $m . ' मिनेटमा हिँड्छ · Back to the bus — leaves in ' . $m . ' min')
+                    : ($hi ? '🚌 बस में लौटें — बस चलने वाली है · Back to the bus now'
+                           : '🚌 बसमा फर्कनुहोस् — बस हिँड्दैछ · Back to the bus now');
+                break;
+            case 'border':
+                $title = $hi ? '🛂 बॉर्डर पहुँच गए — ID तैयार रखें · At the border: keep your ID ready'
+                             : '🛂 बोर्डर आइपुग्यौं — ID तयार राख्नुहोस् · At the border: keep your ID ready';
+                break;
+            case 'halt_over':
+                $title = $hi ? '✅ विराम खत्म — बस चल रही है · Halt over, the bus is moving'
+                             : '✅ बिसौनी सकियो — बस हिँड्दैछ · Halt over, the bus is moving';
+                break;
+            default:
+                $title = $byType === 'crew'
+                    ? ($hi ? '📢 बस से सूचना · Notice from the bus' : '📢 बसबाट सूचना · Notice from the bus')
+                    : ($hi ? '📢 ऑफ़िस की सूचना · Notice from the office' : '📢 कार्यालयको सूचना · Notice from the office');
+        }
+        $by   = self::ANN_BY[$byType] ?? self::ANN_BY['office'];
+        $tap  = $hi ? 'लाइव देखने के लिए दबाएँ · Tap to watch live' : 'लाइभ हेर्न थिच्नुहोस् · Tap to watch live';
+        $body = ($text !== '' ? $text . "\n" : '') . '— ' . ($hi ? $by[2] : $by[0]) . ' · ' . $by[1] . "\n" . $tap;
+        return [$title, $body];
+    }
+
+    /**
+     * ops1 SHARED CONTRACT: one announcement for one departure, sent by a named person.
+     *
+     * ops1 review: office / counter senders only on a departure still on the road (ANN_STAFF_DAYS, not arrived);
+     * 'late' re-times the departure only for the crew (driver_delay_to_schedule) or by.delay = true
+     * (staffMaySetDelay: super-admin / schedules.manage); meal / tea / toilet / fuel / halt over are silent at night.
+     *
+     * @param array{type:string, id:int, name:string, delay?:bool} $by  crew (drivers.id) | office | counter (admins.id)
+     * @return array{sent:int, push:int, wa:int, none:int, id:int, dup?:bool, audience?:int, delaySet?:bool, told?:int}
+     * @throws AnnounceRefused  getCode() = the HTTP status (404 / 409 / 422 / 429 / 503)
+     */
+    public static function announce(int $scheduleId, string $kind, ?int $minutes, string $text, array $by, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        /* ops1 review (1 Dec): every passenger is pushed inside this request (up to ~12 s per phone);
+           a full coach must not be cut off half-way by PHP's time limit or the sender closing the app. */
+        if (PHP_SAPI !== 'cli') {
+            @ignore_user_abort(true);
+            @set_time_limit(180);
+        }
+        if (!self::announceOn()) {
+            throw new AnnounceRefused('यात्रु सूचना अफिसले बन्द गरेको छ · Passenger announcements are switched off by the office.', 503);
+        }
+        if (!self::annAvailable()) {
+            throw new AnnounceRefused('Not set up on this server yet (database/upgrade-2026-11-30-ops1-announce.sql).', 503);
+        }
+        if (!isset(self::ANN_KINDS[$kind])) {
+            throw new AnnounceRefused('कुन सूचना? छान्नुहोस् · Pick what to announce.', 422);
+        }
+        $byType = (string) ($by['type'] ?? '');
+        $byId   = (int) ($by['id'] ?? 0);
+        $byName = trim((string) ($by['name'] ?? ''));
+        if (!isset(self::ANN_BY[$byType]) || $byId <= 0 || $byName === '') {
+            // REALISTIC ONLY: an announcement always has a real, named sender
+            throw new AnnounceRefused('पठाउने को हो थाहा भएन · The sender is not known.', 422);
+        }
+        $max = (int) self::ANN_KINDS[$kind][5];
+        if ($max <= 0) {
+            $minutes = null;   // border / halt over / free text carry no minutes
+        } elseif ($minutes !== null && ($minutes < 1 || $minutes > $max)) {
+            throw new AnnounceRefused('मिनेट मिलेन (१–' . $max . ') · Minutes must be 1-' . $max . '.', 422);
+        }
+        if ($kind === 'late' && $minutes === null) {
+            throw new AnnounceRefused('कति मिनेट ढिला? · How many minutes late?', 422);
+        }
+        $text = self::cleanText($text);
+        if ($kind === 'custom' && $text === '') {
+            throw new AnnounceRefused('सूचना लेख्नुहोस् · Type the notice.', 422);
+        }
+        $s = Database::fetch('SELECT id, status, travel_date, delay_minutes, delay_note FROM schedules WHERE id = :s', ['s' => $scheduleId]);
+        if ($s === null) {
+            throw new AnnounceRefused('ट्रिप भेटिएन · Trip not found.', 404);
+        }
+        if ((string) $s['status'] === 'cancelled') {
+            throw new AnnounceRefused('यो ट्रिप रद्द छ · This trip is cancelled.', 409);
+        }
+        if ($byType !== 'crew') {
+            /* ops1 review: the office / a counter only on a departure still on the road (the Bus Control panel's
+               days) - the API took ANY schedule id, so an agent could ring next week's or last month's passengers.
+               The crew is held by its own running trip instead (api/driver.php). */
+            $td    = substr((string) $s['travel_date'], 0, 10);
+            $today = date('Y-m-d', $now);
+            if ((string) $s['status'] === 'arrived' || $td > $today || $td < addDaysISO($today, -self::ANN_STAFF_DAYS)) {
+                throw new AnnounceRefused('यो बस अहिले बाटोमा छैन — आज र पछिल्ला ' . self::ANN_STAFF_DAYS . ' दिनका यात्रा मात्र · '
+                    . 'This bus is not on the road now: today\'s and the last ' . self::ANN_STAFF_DAYS . ' days\' departures only.', 409);
+            }
+        }
+
+        /* dedupe + daily cap + the row, under the schedule's row lock (two taps at once = one announcement) */
+        $at  = date('Y-m-d H:i:s', $now);
+        $row = Database::transaction(static function () use ($scheduleId, $kind, $minutes, $text, $byType, $byId, $byName, $now, $at): array {
+            Database::fetchForUpdate('SELECT id FROM schedules WHERE id = :s', ['s' => $scheduleId]);
+            $dup = Database::fetch(
+                'SELECT id, sent, push, wa FROM ' . self::ANN_TABLE . '
+                  WHERE schedule_id = :s AND kind = :k AND minutes <=> :m AND created_at >= :since AND created_at <= :at'
+                  . ($kind === 'custom' ? ' AND text <=> :t' : '') . '
+                  ORDER BY id DESC LIMIT 1',
+                ['s' => $scheduleId, 'k' => $kind, 'm' => $minutes, 'since' => date('Y-m-d H:i:s', $now - self::ANN_DEDUPE_S), 'at' => $at]
+                + ($kind === 'custom' ? ['t' => $text !== '' ? $text : null] : [])
+            );
+            if ($dup !== null) {
+                return ['dup' => true, 'id' => (int) $dup['id'], 'sent' => (int) $dup['sent'], 'push' => (int) $dup['push'], 'wa' => (int) $dup['wa']];
+            }
+            $today = (int) Database::scalar(
+                'SELECT COUNT(*) FROM ' . self::ANN_TABLE . ' WHERE schedule_id = :s AND created_at >= :d0 AND created_at < :d1',
+                ['s' => $scheduleId, 'd0' => date('Y-m-d 00:00:00', $now), 'd1' => date('Y-m-d 00:00:00', $now + 86400)], 0
+            );
+            if ($today >= self::ANN_DAY_MAX) {
+                throw new AnnounceRefused('आजको लागि धेरै सूचना पठाइसकियो (' . self::ANN_DAY_MAX . ') · Enough announcements for this trip today (' . self::ANN_DAY_MAX . ').', 429);
+            }
+            $id = Database::insert(self::ANN_TABLE, [
+                'schedule_id' => $scheduleId, 'kind' => $kind, 'minutes' => $minutes, 'text' => $text !== '' ? $text : null,
+                'by_type' => $byType, 'by_id' => $byId, 'by_name' => mb_substr($byName, 0, 120), 'created_at' => $at,
+            ]);
+            return ['dup' => false, 'id' => $id];
+        });
+        if ($row['dup']) {
+            return ['sent' => $row['sent'], 'push' => $row['push'], 'wa' => $row['wa'], 'none' => 0, 'id' => $row['id'], 'dup' => true];
+        }
+        $annId = (int) $row['id'];
+        $who   = $byType . ' #' . $byId . ' ' . $byName;
+
+        /* late = the trip's delay too (the same fields the driver's "Dhilo" tap and admin/trips.php set_delay write).
+           ops1 review: only where the sender may re-time the bus - the crew under driver_delay_to_schedule (the
+           switch TripEvents::feedDelay obeys), the office with schedules.manage (by.delay = staffMaySetDelay, the
+           set_delay rule). An agent / a counter tells the passengers; the departure itself stays as the office set it. */
+        $setDelay = $kind === 'late'
+            && ($byType === 'crew' ? Settings::getBool('driver_delay_to_schedule', true) : !empty($by['delay']));
+        if ($setDelay) {
+            $noteOut = $text !== '' ? mb_substr($text, 0, 255) : null;
+            Database::update('schedules', ['delay_minutes' => $minutes, 'delay_note' => $noteOut], 'id = :id', ['id' => $scheduleId]);
+            Logger::audit('trip.set_delay', 'schedule', (string) $scheduleId,
+                ['delay_minutes' => (int) $s['delay_minutes'], 'delay_note' => $s['delay_note']],
+                ['delay_minutes' => $minutes, 'delay_note' => $noteOut], 'ops1 announcement #' . $annId . ' · ' . $who);
+        }
+
+        $res = ['sent' => 0, 'push' => 0, 'wa' => 0, 'none' => 0, 'id' => $annId, 'audience' => 0, 'delaySet' => $setDelay];
+        $list = [];
+        foreach (self::annBookingsOn($scheduleId) as [$b, $main]) {
+            /* ops1 review: a return ticket riding this departure is a passenger of it too (bookingsOn() dropped it);
+               its status describes the OTHER leg, so for it no position is known - heard like "no GPS" */
+            $st = [];
+            if ($main) {
+                try {
+                    $st = self::status($b, $now);
+                } catch (Throwable $e) {
+                    $st = [];
+                }
+            }
+            $r = self::annRecipient($kind, $st);
+            if ($r['go']) {
+                $list[] = [$b, $r['waiting']];
+            }
+        }
+        if ($kind === 'late') {
+            usort($list, static fn(array $x, array $y): int => (int) $y[1] <=> (int) $x[1]);   // waiting first (stable)
+        }
+        foreach ($list as [$b, $waiting]) {
+            $bid = (int) $b['id'];
+            $claimed = Database::insertIgnore(self::TABLE, [
+                'booking_id' => $bid, 'schedule_id' => $scheduleId, 'event' => 'ann', 'ekey' => (string) $annId, 'created_at' => $at,
+            ]);
+            if ($claimed === 0) {
+                continue;
+            }
+            if ($kind === 'late') {
+                /* the GPS / delay-tap "late" notice of this 30-min bucket is now said: never a second ring for it */
+                $lk  = 'b' . intdiv((int) $minutes, 30);
+                $pre = Database::insertIgnore(self::TABLE, [
+                    'booking_id' => $bid, 'schedule_id' => $scheduleId, 'event' => 'late', 'ekey' => $lk,
+                    'channels' => 'ann', 'ok' => 1, 'detail' => 'said by announcement #' . $annId, 'created_at' => $at, 'sent_at' => $at,
+                ]);
+                /* ops1 review: ...and the other way round - the driver's "Dhilo" tap (onDelay) or an earlier "late"
+                   rang this same half hour moments ago, then "Tell passengers -> late": one ring, not two. The
+                   words still show on the track page (WhereIs announcements). */
+                if ($pre === 0 && self::toldSince($bid, $scheduleId, 'late', $lk, $now - self::ANN_DEDUPE_S)) {
+                    try {
+                        Database::update(self::TABLE, ['channels' => 'late', 'ok' => 1, 'detail' => 'the late notice of this half hour rang moments ago',
+                            'sent_at' => $at], 'id = :i', ['i' => $claimed]);
+                    } catch (Throwable $e) {
+                    }
+                    $res['audience']++;
+                    $res['sent']++;
+                    $res['told'] = ($res['told'] ?? 0) + 1;
+                    continue;
+                }
+            }
+            $res['audience']++;
+            $d = self::annDeliver($b, $kind, $minutes, $text, $byType, $now);
+            try {
+                Database::update(self::TABLE, [
+                    'channels' => $d['channels'], 'ok' => $d['ok'] ? 1 : 0,
+                    'detail'   => mb_substr($d['detail'], 0, 191), 'sent_at' => $at,
+                ], 'id = :i', ['i' => $claimed]);
+            } catch (Throwable $e) {
+            }
+            $res['sent'] += $d['ok'] ? 1 : 0;
+            $res[$d['channels'] === 'push' ? 'push' : ($d['channels'] === 'wa' ? 'wa' : 'none')]++;
+        }
+        try {
+            Database::update(self::ANN_TABLE, ['sent' => $res['sent'], 'push' => $res['push'], 'wa' => $res['wa']], 'id = :i', ['i' => $annId]);
+        } catch (Throwable $e) {
+        }
+        Logger::audit('trip.announce', 'schedule', (string) $scheduleId, null,
+            ['id' => $annId, 'kind' => $kind, 'minutes' => $minutes, 'text' => $text, 'sent' => $res['sent'], 'audience' => $res['audience']], $who);
+        return $res;
+    }
+
+    /**
+     * ops1: one passenger, one announcement - push that rings (the trip's one updating notice),
+     * else free WhatsApp inside the 24 h window (journey_wa_fallback_on). Never a paid template.
+     *
+     * @return array{channels:string, ok:bool, detail:string}
+     */
+    private static function annDeliver(array $b, string $kind, ?int $minutes, string $text, string $byType, int $now): array
+    {
+        $pnr = (string) ($b['pnr'] ?? '');
+        /* ops1 review: a meal / tea / toilet / fuel stop or "halt over" at night arrives silent (journey1's night rule) */
+        $silent = in_array($kind, self::ANN_QUIET, true) && self::isNight($now);
+        $p   = self::annPayload($kind, $minutes, $text, $byType, $pnr, 'ne', $silent);
+        $hi  = self::annPayload($kind, $minutes, $text, $byType, $pnr, 'hi', $silent);
+        $opt = [
+            'urgency' => $silent ? 'normal' : 'high',
+            'topic'   => 'shg-trip-' . $pnr,
+            /* a family phone hears the delay, not the meal stop. ops1 review: nor the crew's free text ("पानी बोतल
+               सिटमा छ" rang a parent at home at 1 am) - journey1's FAMILY_EVENTS rule: the family hears progress only */
+            'skipVia' => $kind === 'late' ? [] : ['track'],
+            'byLang'  => ['hi' => ['title' => $hi['title'], 'body' => $hi['body'], 'lang' => 'hi', 'actions' => $hi['actions']]],
+        ];
+        $ttl = (int) (self::ANN_KINDS[$kind][6] ?? 1800);
+        try {
+            $push = self::$pushFn !== null
+                ? (self::$pushFn)((int) $b['id'], $p, 'jn_ann_' . $kind, $ttl, $opt)
+                : WebPush::sendToBooking((int) $b['id'], $p, 'jn_ann_' . $kind, $ttl, $opt);
+        } catch (Throwable $e) {
+            $push = ['sent' => 0, 'failed' => 1, 'skipped' => 0];
+        }
+        if ((int) ($push['sent'] ?? 0) > 0) {
+            return ['channels' => 'push', 'ok' => true, 'detail' => 'push ' . (int) $push['sent']];
+        }
+        if (!Settings::getBool('journey_wa_fallback_on', true)) {
+            return ['channels' => 'none', 'ok' => false, 'detail' => 'no push; WhatsApp fallback off'];
+        }
+        if ($silent) {
+            return ['channels' => 'none', 'ok' => false, 'detail' => 'no push; night - no WhatsApp for a halt notice'];
+        }
+        $phone = (string) ($b['contact_phone'] ?? '');
+        if ($phone === '' || isPlaceholderPhone($phone)) {
+            return ['channels' => 'none', 'ok' => false, 'detail' => 'no push; no phone'];
+        }
+        try {
+            $open = self::$windowFn !== null ? (bool) (self::$windowFn)($phone) : self::metaWindowOpen($phone);
+        } catch (Throwable $e) {
+            $open = false;
+        }
+        if (!$open) {
+            return ['channels' => 'none', 'ok' => false, 'detail' => 'no push; WhatsApp 24 h window closed'];
+        }
+        $meta = ['bookingId' => (int) $b['id'], 'event' => 'ann_' . $kind];
+        $msg  = $p['title'] . "\n" . $p['body'] . "\n" . $p['url'];
+        try {
+            $ok = self::$waFn !== null ? (bool) (self::$waFn)($phone, $msg, $meta) : self::waFree($phone, $msg, $meta);
+        } catch (Throwable $e) {
+            $ok = false;
+        }
+        return $ok ? ['channels' => 'wa', 'ok' => true, 'detail' => 'wa free (24 h window)']
+                   : ['channels' => 'none', 'ok' => false, 'detail' => 'no push; WhatsApp free text not sent'];
+    }
+
+    /**
+     * ops1: the push of one announcement - the SAME tag as every journey notice of this ticket
+     * (one notification per trip that replaces itself and rings again), a long buzz, and
+     * "back to the bus" stays on screen until tapped.
+     *
+     * @return array<string,mixed>
+     */
+    public static function annPayload(string $kind, ?int $minutes, string $text, string $byType, string $pnr, string $lang = 'ne', bool $silent = false): array
+    {
+        [$title, $body] = self::annCopy($kind, $minutes, $text, $byType, $lang);
+        $p = [
+            'title'    => mb_substr($title, 0, 120),
+            'body'     => mb_substr(trim($body), 0, 400),
+            'url'      => Ticket::trackUrl($pnr),
+            'tag'      => 'shg-trip-' . strtolower($pnr),
+            'lang'     => $lang === 'hi' ? 'hi' : 'ne',
+            'renotify' => true,
+            'vibrate'  => self::ANN_VIBRATE,
+            'actions'  => [['action' => 'open', 'title' => $lang === 'hi' ? 'देखें · Open' : 'हेर्नुहोस् · Open']],
+        ];
+        if ($silent) {
+            $p['silent'] = true;   // ops1 review: a halt notice at night - on screen, no sound, no buzz (ANN_QUIET)
+            unset($p['vibrate']);
+        } elseif ($kind === 'board_back') {
+            $p['requireInteraction'] = true;   // the passenger must not miss the coach
+        }
+        return $p;
+    }
+
+    /**
+     * ops1: the latest announcements of one departure for Bus Control's history (who / when / reached).
+     *
+     * @return list<array{id:int, kind:string, minutes:?int, text:string, byType:string, byName:string, sent:int, push:int, wa:int, at:string}>
+     */
+    public static function annHistory(int $scheduleId, int $limit = 12): array
+    {
+        if (!self::annAvailable()) {
+            return [];
+        }
+        $out = [];
+        foreach (Database::fetchAll(
+            'SELECT id, kind, minutes, text, by_type, by_name, sent, push, wa, created_at FROM ' . self::ANN_TABLE . '
+              WHERE schedule_id = :s ORDER BY id DESC LIMIT ' . max(1, min(50, $limit)),
+            ['s' => $scheduleId]
+        ) as $r) {
+            $out[] = [
+                'id' => (int) $r['id'], 'kind' => (string) $r['kind'], 'minutes' => $r['minutes'] !== null ? (int) $r['minutes'] : null,
+                'text' => (string) ($r['text'] ?? ''), 'byType' => (string) $r['by_type'], 'byName' => (string) $r['by_name'],
+                'sent' => (int) $r['sent'], 'push' => (int) $r['push'], 'wa' => (int) $r['wa'], 'at' => (string) $r['created_at'],
+            ];
+        }
+        return $out;
+    }
+
+    /* =================================================================
      *  Reads
      * ================================================================= */
 
@@ -737,6 +1392,80 @@ final class JourneyNotify
               ORDER BY b.id",
             ['s' => $scheduleId]
         );
+    }
+
+    /**
+     * ops1 review: EVERY confirmed booking with a seat on this departure - the way back of a return ticket
+     * too (bookingsOn() keeps the main leg only, the one WhereIs::status() describes). [booking, main]:
+     * main = this departure is that leg; for the others no position is known.
+     *
+     * @return list<array{0: array<string,mixed>, 1: bool}>
+     */
+    private static function annBookingsOn(int $scheduleId): array
+    {
+        $out = [];
+        foreach (Database::fetchAll(
+            "SELECT b.*, (bl.id = (SELECT l2.id FROM booking_legs l2 WHERE l2.booking_id = b.id
+                                    ORDER BY (l2.leg_type = 'outbound') DESC, l2.id ASC LIMIT 1)) AS ann_main_leg
+               FROM booking_legs bl JOIN bookings b ON b.id = bl.booking_id
+              WHERE bl.schedule_id = :s AND b.status = 'confirmed'
+              ORDER BY b.id",
+            ['s' => $scheduleId]
+        ) as $r) {
+            $id = (int) $r['id'];
+            $main = (int) ($r['ann_main_leg'] ?? 0) === 1;
+            unset($r['ann_main_leg']);
+            if (!isset($out[$id]) || $main) {
+                $out[$id] = [$r, $main || ($out[$id][1] ?? false)];
+            }
+        }
+        return array_values($out);
+    }
+
+    /** ops1 review: this passenger's notice (event, ekey) was claimed at / after $since and is not known to have failed. */
+    private static function toldSince(int $bookingId, int $scheduleId, string $event, string $ekey, int $since): bool
+    {
+        try {
+            return Database::exists(
+                'SELECT 1 FROM ' . self::TABLE . ' WHERE booking_id = :b AND schedule_id = :s AND event = :e AND ekey = :k
+                   AND created_at >= :t AND (ok IS NULL OR ok = 1) LIMIT 1',
+                ['b' => $bookingId, 's' => $scheduleId, 'e' => $event, 'k' => $ekey, 't' => date('Y-m-d H:i:s', $since)]
+            );
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * ops1 review: the newest announcement of ANN_COVERS[$event]'s kinds, inside its window, that reached
+     * THIS passenger - or null (an uncovered event, no ops1 table, nothing said, it did not reach them).
+     */
+    private static function saidByAnnouncement(int $bookingId, int $scheduleId, string $event, int $now): ?int
+    {
+        $c = self::ANN_COVERS[$event] ?? null;
+        if ($c === null || !self::annAvailable()) {
+            return null;
+        }
+        try {
+            $kinds = implode(',', array_map(static fn(string $k): string => "'" . $k . "'", $c[0]));   // constants only
+            $ids = array_map(static fn(array $r): int => (int) $r['id'], Database::fetchAll(
+                'SELECT id FROM ' . self::ANN_TABLE . " WHERE schedule_id = :s AND kind IN ($kinds)
+                   AND created_at >= :since AND created_at <= :now ORDER BY id DESC LIMIT 10",
+                ['s' => $scheduleId, 'since' => date('Y-m-d H:i:s', $now - (int) $c[1]), 'now' => date('Y-m-d H:i:s', $now)]
+            ));
+            if ($ids === []) {
+                return null;
+            }
+            $in  = implode(',', array_map(static fn(int $i): string => "'" . $i . "'", $ids));   // integers only
+            $hit = Database::scalar(
+                'SELECT ekey FROM ' . self::TABLE . " WHERE booking_id = :b AND schedule_id = :s AND event = 'ann'
+                   AND ekey IN ($in) AND (ok IS NULL OR ok = 1) ORDER BY id DESC LIMIT 1",
+                ['b' => $bookingId, 's' => $scheduleId]
+            );
+            return $hit !== null && (int) $hit > 0 ? (int) $hit : null;
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     /** @return array<string,mixed> */
@@ -761,4 +1490,12 @@ final class JourneyNotify
         }
         return $out;
     }
+}
+
+/**
+ * ops1 (owner 30 Nov): an announcement that may not go out - the message is for the sender
+ * (Nepali first + English), getCode() is the HTTP status (404 / 409 / 422 / 429 / 503).
+ */
+final class AnnounceRefused extends RuntimeException
+{
 }

@@ -404,6 +404,56 @@
     setTimeout(function () { clip(c).then(function () { say(plain(txt)); }); }, 500);
   }
 
+  /* ---------- 8b. ops1 (owner 30 Nov): announcements a PERSON sent (bus crew / office) ----------
+     D.announcements = [{id, kind, minutes, text, by, at}] (WhereIs::announcements, last 6 h, newest first).
+     The card shows the newest + up to 4 earlier; every text goes through esc() / textContent. A NEW id
+     on a fresh answer (never the first paint) = the banner, and with sound on: buzz + a double chime +
+     the words read out. Who sent it is always shown (बस स्टाफ / कार्यालय). */
+  var AK = X.ann || {}, A0 = X.ann0 || {}, AB = X.annBy || {}, annMax = null, annHtml = null;
+  var AI = { meal: '🍛', tea: '☕', toilet: '🚻', fuel: '⛽', late: '⏰', board_back: '🚌', border: '🛂', halt_over: '✅', custom: '📢' };
+  function annLine(a) {
+    var k = String(a.kind || 'custom'), m = +a.minutes || 0, f = AK[k] || '';
+    if (m > 0 && f.indexOf('%s') >= 0) return fill(f, [dur(m)]);
+    return A0[k] || (f.indexOf('%s') >= 0 ? '' : f) || AK.custom || '';
+  }
+  function annBy(a) { return AB[a.by] || AB.office || ''; }
+  function annAt(a) { var t = Date.parse(a.at || ''); return isNaN(t) ? '' : hm(t); }
+  function drawAnn(d) {
+    var box = $('sxAnn'); if (!box) return;
+    var L = Array.isArray(d.announcements) ? d.announcements : [];
+    if (!L.length || d.bookingStatus !== 'confirmed') { box.classList.add('hidden'); if (annHtml !== '') { box.innerHTML = ''; annHtml = ''; } return; }
+    var a = L[0], h = '<div class="sx-hic" aria-hidden="true">' + (AI[a.kind] || '📢') + '</div><div>'
+      + '<small>📢 ' + esc(X.annH || '') + ' · ' + esc(annBy(a)) + (annAt(a) ? ' · ' + esc(annAt(a)) : '') + '</small>'
+      + '<b>' + esc(annLine(a)) + '</b>' + (a.text ? '<span>' + esc(a.text) + '</span>' : '');
+    if (L.length > 1) {
+      h += '<ul aria-label="' + esc(X.annOld || '') + '">';
+      L.slice(1, 5).forEach(function (o) {
+        h += '<li>' + esc(annAt(o)) + ' · ' + (AI[o.kind] || '📢') + ' ' + esc(annLine(o)) + (o.text ? ' — ' + esc(o.text) : '') + ' · ' + esc(annBy(o)) + '</li>';
+      });
+      h += '</ul>';
+    }
+    h += '</div>';
+    /* ops1 review: the card is a live region - rewritten on every 15 s poll, a screen reader read it out again
+       and again; now only when an announcement really changed */
+    if (h !== annHtml) { box.innerHTML = h; annHtml = h; }
+    box.classList.remove('hidden');
+  }
+  function annNews(d) {
+    var L = Array.isArray(d.announcements) ? d.announcements : [], top = 0;
+    L.forEach(function (a) { top = Math.max(top, +a.id || 0); });
+    if (annMax === null || !fresh()) { annMax = Math.max(annMax || 0, top); return; }   // the first paint / an aged copy is not news
+    var nw = L.filter(function (a) { return (+a.id || 0) > annMax; });
+    annMax = Math.max(annMax, top);
+    if (!nw.length || d.bookingStatus !== 'confirmed') return;
+    var a = nw[0], txt = (AI[a.kind] || '📢') + ' ' + annLine(a) + (a.text ? ' — ' + a.text : '') + ' · ' + annBy(a);
+    banner(txt);
+    if (!A.armed) return;                        // sound only after the passenger turned it on
+    buzz();
+    if (!A.unlocked) return;
+    chime(); setTimeout(chime, 450);
+    setTimeout(function () { say(plain(txt)); }, 1200);
+  }
+
   /* ---------- 9. offline (#77): the last answer is kept; a stale screen says "saved HH:MM" ---------- */
   var SK = 'shg:trk:' + PNR;
   if (!S.D) { try { var c0 = JSON.parse(lsGet(SK) || 'null'); if (c0 && c0.d) { S.D = c0.d; S.okAt = c0.at; } } catch (e) {} }
@@ -417,6 +467,7 @@
   function draw(d) {
     if (!d) return;
     drawStatus(d); drawScene(d); drawHalt(d); drawRail(d); drawBorder(d); saved();
+    try { drawAnn(d); annNews(d); } catch (e) {}   // ops1
     if (fam && !navigator.share) fam.href = 'https://wa.me/?text=' + encodeURIComponent(shareMsg(d) + '\n' + P.self);
     if (fresh()) lsSet(SK, JSON.stringify({ at: S.okAt || Date.now(), d: d }));
     announce(d);
