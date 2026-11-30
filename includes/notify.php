@@ -3245,8 +3245,11 @@ final class Notify
             }
             // WhatsApp only auto-links http(s), not upi:// — send the
             // tappable pay.php redirect that turns into upi://pay on tap.
+            /* pay1 (30 Nov 2026): with the one payment page (pay_one_page_on) the link carries the ticket's own
+               key - this message goes to the booking's own number - so it opens the owner's page. */
+            $onePay = Settings::getBool('pay_one_page_on', false);
             $payUrl = ($npPay !== null || ($upiId !== '' && $total > 0))
-                    ? appUrl('pay.php?pnr=' . urlencode($pnr))
+                    ? ($onePay ? shg_pay_url($pnr, true) : appUrl('pay.php?pnr=' . urlencode($pnr)))
                     : '';
             // Ticket-look PNG with the big UPI-pay QR + amount (a Nepal sale: the Nepal QR, रू and
             // the PNR for the remarks), so the customer sees a scannable image the moment the
@@ -3305,7 +3308,7 @@ final class Notify
             }
 
             $text .= "भुक्तानी पछि प्रमाण अपलोड गर्नुहोस्:\n"
-                   . appUrl('') . "\n"
+                   . ($onePay ? shg_pay_url($pnr, true) : appUrl('')) . "\n"   // pay1: the proof goes on the same pay page
                    . "सहयोग: " . Settings::officePhone();
             $facts = self::ticketFacts($booking);
             $bidP  = (int) ($booking['id'] ?? 0);
@@ -3392,14 +3395,21 @@ final class Notify
                 return false;
             }
             $url = '';
-            try {
-                require_once __DIR__ . '/payadapter.php';
-                $url = PaymentAdapters::redirectUrl($booking);
-            } catch (Throwable $e) {
-                $url = '';
-            }
-            if ($url === '' && (trim(Settings::getString('upi_id', '')) !== '' || trim(Settings::getString('esewa_id', '')) !== '')) {
-                $url = appUrl('pay.php?pnr=' . urlencode($pnr));
+            if (Settings::getBool('pay_one_page_on', false)) {
+                /* pay1: the one payment page (keyed: the booking's own number) - it offers the card / bank page
+                   only where that fits (owner, India sale, nothing part-paid), so a Nepal sale is never sent
+                   to the ₹ bank page */
+                $url = shg_pay_url($pnr, true);
+            } else {
+                try {
+                    require_once __DIR__ . '/payadapter.php';
+                    $url = PaymentAdapters::redirectUrl($booking);
+                } catch (Throwable $e) {
+                    $url = '';
+                }
+                if ($url === '' && (trim(Settings::getString('upi_id', '')) !== '' || trim(Settings::getString('esewa_id', '')) !== '')) {
+                    $url = appUrl('pay.php?pnr=' . urlencode($pnr));
+                }
             }
             if ($url === '') {
                 return false;

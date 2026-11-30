@@ -536,6 +536,27 @@ function upiLink(string $vpa, string $name, float $amount, string $note = ''): s
 }
 
 /**
+ * pay1 (30 Nov 2026, owner: "sabai ticketing system .in ra .network eutai payment system page
+ * follow garos"): THE customer link to a booking's payment page - pay.php, the URL the Meta
+ * button, the printed ticket QR, the chalani and every WhatsApp bot line already carry. k (the
+ * ticket's own key) only for the booking's own number / the owner's screens, never for a link
+ * that may be passed on. $rel = '/pay.php?…' for in-app links (myPayBox accepts only "/").
+ * Each caller checks pay_one_page_on itself; this helper decides nothing.
+ */
+function shg_pay_url(string $pnr, bool $key = false, bool $rel = false): string
+{
+    $pnr = strtoupper(trim($pnr));
+    $q   = 'pay.php?pnr=' . rawurlencode($pnr);
+    if ($key) {
+        if (!class_exists('Ticket')) {
+            require_once INCLUDE_PATH . '/ticket.php';
+        }
+        $q .= '&k=' . rawurlencode(Ticket::downloadToken($pnr));
+    }
+    return $rel ? '/' . $q : appUrl($q);
+}
+
+/**
  * Build a "match this text against any of these places" SQL fragment,
  * giving every arm its own bound placeholder.
  *
@@ -868,14 +889,27 @@ function shg_customer_pay_state(array $detail): ?array
         $dueLabel = $nepal ? 'रू ' . number_format(PayQr::nprDue($detail, $due)) : inr($due);
         $key   = class_exists('Ticket') ? Ticket::downloadToken($pnr) : '';
         $pay   = $detail['payment'] ?? [];
+        /* pay1: with the one payment page (pay_one_page_on) every button opens pay.php, and a
+           pay-at-boarding ticket whose online UTR waits on its money row (CodPayClaim) says
+           "being checked" (display only - the row stays cod_pending until the office settles it). */
+        $onePay = Settings::getBool('pay_one_page_on', false);
         if ($status === 'rejected') {
             $state = 'rejected';
         } elseif ($isCod) {
             $state = trim((string) ($pay['utr_number'] ?? '')) !== '' && (string) ($pay['status'] ?? '') === 'pending' ? 'checking' : 'due';
+            if ($onePay && $state === 'due') {
+                if (!class_exists('CodPayClaim') && is_file(INCLUDE_PATH . '/payadapter.php')) {
+                    require_once INCLUDE_PATH . '/payadapter.php';
+                }
+                if (class_exists('CodPayClaim') && CodPayClaim::current($id) !== null) {
+                    $state = 'checking';
+                }
+            }
         } else {
             $state = shg_payment_proof_sent($id) ? 'checking' : 'due';
         }
         $url = match (true) {
+            $onePay                => shg_pay_url($pnr, true, true),   // = the COD link's own shape
             $status === 'rejected' => '#/ticket/' . rawurlencode($pnr),
             $isCod                 => '/pay.php?pnr=' . rawurlencode($pnr) . ($key !== '' ? '&k=' . rawurlencode($key) : ''),
             default                => '/smartpay.php?pnr=' . rawurlencode($pnr) . ($key !== '' ? '&k=' . rawurlencode($key) : ''),

@@ -85,6 +85,8 @@ try {
             'paxIdTypes' => $mode !== 'customer' ? PaxId::choices() : [],
             'prefill'    => $mode === 'customer' ? SmartBook::verifyPrefill() : null,
             'qrSeconds'  => max(30, min(600, Settings::getInt('smartbook_qr_seconds', 60))),
+            // pay1 (30 Nov 2026): Online opens the one payment page (pay.php) instead of the popup
+            'onePay'     => Settings::getBool('pay_one_page_on', false),
             // 6 Nov 2026 (owner: "automatic bhanda seat selection prefer"): the berths are chosen on the map before a sale
             /* 15 Nov 2026 (owner: "QuickSmart Book ma agent / admin / counter: seat automatic
                select gardinu, need pare manually select garxa"): a staff desk sells on the

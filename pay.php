@@ -49,13 +49,28 @@ declare(strict_types=1);
 define('SHG_APP', true);
 require_once __DIR__ . '/includes/bootstrap.php';
 
+/* pay1 (30 Nov 2026, owner: "sabai ticketing system .in ra .network eutai payment system page
+   follow garos, main page jai bhaye ni, bank payment ma asar na paros"): pay_one_page_on = 1 makes
+   this URL THE payment page for every ticketing flow - a GET renders the one page (smartpay.php
+   + PaySheet, includes/paypage.php) in every state instead of the 302 into the UPI app; a POST
+   still goes to the two handlers below (pending proof / pay-at-boarding claim) with their rules
+   unchanged, and a refused one is shown on the same page. Switch off (default): untouched. */
+$onePage = Settings::getBool('pay_one_page_on', false);
+
 $pnr = strtoupper(trim((string) ($_GET['pnr'] ?? '')));
 if ($pnr === '' || !preg_match('/^[A-Z0-9-]{6,40}$/', $pnr)) {
     http_response_code(400);
     exit('Invalid PNR');
 }
 
-if (!Security::rateLimit('pay_open', Security::clientIp(), 30, 300)) {
+if ($onePage) {
+    /* pay1: per IP (wide: Nepal mobile CGNAT, desks) before the lookup, per IP + PNR after it;
+       a staff session is never limited. A trip gets a small card, not raw text. */
+    require_once INCLUDE_PATH . '/paypage.php';
+    if (Auth::admin() === null && !Security::rateLimit('pay_open_ip', Security::clientIp(), 120, 300)) {
+        PayPage::tooMany();
+    }
+} elseif (!Security::rateLimit('pay_open', Security::clientIp(), 30, 300)) {
     http_response_code(429);
     header('Retry-After: 300');
     exit('Too many requests. Please wait a few minutes and try again.');
@@ -70,6 +85,20 @@ $booking = Database::fetch(
 if ($booking === null) {
     http_response_code(404);
     exit('Booking not found');
+}
+
+if ($onePage) {
+    if (Auth::admin() === null && !Security::rateLimit('pay_open_pnr', Security::clientIp() . '|' . $pnr, 30, 300)) {
+        PayPage::tooMany();
+    }
+    if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
+        if (Security::isValidPnr($pnr)) {
+            PayPage::render();   // the one page, every state (pnr, k, sent, mupi, pg pass through untouched)
+        }
+    } elseif ((string) ($_POST['action'] ?? '') === 'keep') {
+        /* the owner tapped a way to pay / the page is on screen: HoldRelease::keepForGateway (capped) */
+        PayPage::keep($booking, Security::clean((string) ($_GET['k'] ?? ''), 64));
+    }
 }
 
 /* What is still owed, and may this booking take money now? */
@@ -145,6 +174,12 @@ $payThemeCss .= ' .pb { display:flex; align-items:center; gap:10px; margin:0 0 1
     . ' .pb .flg-pair { margin-left:auto; flex:none; }'
     . ' :root[data-theme="dark"] .pb img { filter:drop-shadow(0 0 10px rgba(120,170,255,.25)) drop-shadow(0 2px 4px rgba(0,0,0,.5)); }';
 
+if (!$payable && $onePage && strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
+    /* pay1: a POST (an old form) on a booking that cannot take money: 409 on the one page */
+    PayPage::$flash = ['err' => 'यो बुकिङमा भुक्तानी बाँकी छैन — फेरि नतिर्नुहोस् · No payment is due on this booking - please do not pay again.', 'code' => 409, 'sent' => false];
+    http_response_code(409);
+    PayPage::render();
+}
 if (!$payable) {
     /* Nothing to pay: the same card, no amount, no UPI, no redirect and no
        pay_open event (the desk's intent trail must not show a "tap to pay"
@@ -244,7 +279,7 @@ $nepalSale = ($esewaId !== '' || $npLibRow) && $npSaleish;
    chooser on for everyone (pay_app_chooser_on, default off), or - spec gap fix - for a NEPAL
    sale with an eSewa to show (pay_nepal_chooser_on, default on): eSewa in रू comes first there. */
 $pendingNow = in_array($bStatus, ['pending', 'rejected'], true) && !$boardPay;
-$chooser    = $boardPay || ($pendingNow && (Settings::getBool('pay_app_chooser_on', false)
+$chooser    = $boardPay || ($pendingNow && ($onePage || Settings::getBool('pay_app_chooser_on', false)
     || ($nepalSale && Settings::getBool('pay_nepal_chooser_on', true))));
 
 /* 16 Nov 2026 (P1): the pay-at-boarding page - free ways + the UTR box. */
@@ -317,7 +352,7 @@ $storeClaimShot = static function (array $booking, array $file): string {
    the account, the ticket key k, or the booking's mobile typed), the UTR shape rule and a UTR
    already on ANOTHER booking refused. Never a confirmation. pay_pending_proof_on = 0 keeps the
    older "send it on WhatsApp" note. */
-$pendProof = $chooser && $pendingNow && Settings::getBool('pay_pending_proof_on', true);
+$pendProof = $chooser && $pendingNow && ($onePage || Settings::getBool('pay_pending_proof_on', true));   // pay1: the one page always has the proof form
 $proofErr  = '';
 $proofIn   = false;   // proof already waiting for the office on this pending booking
 if ($pendProof) {
@@ -366,12 +401,19 @@ if ($pendProof) {
                 if ($hasShot) {
                     BookingService::attachScreenshot($pnr, $shot);
                 }
-                BookingService::submitPaymentProof($pnr, [
+                $proofData = [
                     'utr'           => $utr,
                     'payerName'     => '',
                     'method'        => $method,
                     'hasScreenshot' => $hasShot,
-                ]);
+                ];
+                if ($onePage) {
+                    /* pay1: the amount the form sent (smartpay's own form auto-fills the due), parsed exactly as
+                       api/payment.php:82-85 - advisory only; null when none came (this page's own form, as today) */
+                    $amountRaw = str_replace([',', '₹', ' ', 'Rs', 'rs', 'INR'], '', trim((string) ($_POST['amount'] ?? '')));
+                    $proofData['claimedAmount'] = (is_numeric($amountRaw) && (float) $amountRaw > 0 && (float) $amountRaw < 1000000) ? round((float) $amountRaw, 2) : null;
+                }
+                BookingService::submitPaymentProof($pnr, $proofData);
                 header('Location: ' . $self . '&sent=1', true, 303);
                 exit;
             } catch (RuntimeException $ex) {
@@ -385,6 +427,11 @@ if ($pendProof) {
             }
         }
         http_response_code($code);
+        if ($onePage) {
+            /* pay1: the refusal on the one page itself (the form keeps what was typed) */
+            PayPage::$flash = ['err' => $proofErr, 'code' => $code, 'sent' => false];
+            PayPage::render();
+        }
     }
     $ownsNow = CodPayClaim::owns($booking, $key);
     if ($bStatus === 'pending') {
@@ -438,6 +485,10 @@ if ($boardPay) {
             }
         }
         http_response_code($code);
+        if ($onePage) {
+            PayPage::$flash = ['err' => $claimErr, 'code' => $code, 'sent' => false];
+            PayPage::render();
+        }
     }
     $claim   = CodPayClaim::current((int) $booking['id']);
     $ownsNow = CodPayClaim::owns($booking, $key);
@@ -496,6 +547,14 @@ if ($chooser && $claim === null && !$proofIn) {
             'qr'   => ManualQrAdapter::qrSrc($npQ['file']),
         ];
     }
+}
+
+if ($onePage && $isPost) {
+    /* pay1: only a POST reaches here with the one page on (a GET rendered above) - one no handler took
+       (e.g. an old form on a ticket that now owes on a settled row): 409 on the one page, nothing stored */
+    PayPage::$flash = ['err' => 'यहाँबाट पठाउन मिल्दैन — अफिसलाई WhatsApp गर्नुहोस् · This cannot be sent here - please WhatsApp the office.', 'code' => 409, 'sent' => false];
+    http_response_code(409);
+    PayPage::render();
 }
 
 /* Intent trail for the desk: this passenger tapped pay. The UPI app itself

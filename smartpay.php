@@ -20,7 +20,7 @@
  */
 
 declare(strict_types=1);
-define('SHG_APP', true);
+defined('SHG_APP') || define('SHG_APP', true);   // pay1: pay.php (the main door) defines it before it includes this page
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/ticket.php';
@@ -41,7 +41,22 @@ if (!Security::isValidPnr($pnr)) {
     http_response_code(400);
     exit('Invalid booking reference.');
 }
-Security::requireRateLimit('smartpay_view', Security::clientIp(), 60, 300);
+/* pay1 (30 Nov 2026, owner: "sabai ticketing system .in ra .network eutai payment system page
+   follow garos"): with pay_one_page_on = 1 the one page lives at /pay.php?pnr= - an old
+   smartpay.php link (no ?pg) moves there with its whole query string BEFORE any rate limit;
+   the bank's way back (payment_return.php, frozen: always with ?pg) renders here in place.
+   pay.php includes this file as the renderer (SHG_PAY_DOOR) and has counted the open already.
+   Switch off: nothing below changes (every pay1 branch is skipped). */
+$one     = Settings::getBool('pay_one_page_on', false);
+$door    = defined('SHG_PAY_DOOR');
+$onePost = $one && strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST';   // a refused POST re-rendered by pay.php
+if ($one && !$door && in_array(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true) && (string) ($_GET['pg'] ?? '') === '') {
+    header('Location: /pay.php?' . (string) ($_SERVER['QUERY_STRING'] ?? ''), true, 302);
+    exit;
+}
+if (!$door) {
+    Security::requireRateLimit('smartpay_view', Security::clientIp(), 60, 300);
+}
 
 $booking = BookingService::findByPnr($pnr);
 $key     = Security::clean((string) ($_GET['k'] ?? ''), 64);
@@ -53,14 +68,32 @@ $owns    = $booking !== null && (
     || ($key !== '' && Ticket::checkDownloadToken($pnr, $key))
     || PayIntents::returnOwns($pnr)      // pg2 review: back from the bank page this browser opened (pay page only)
 );
+$staff = false;
+if ($one) {
+    /* pay1: one owner rule for the page, the poll and Instant UPI (= api/paylive.php paylive_owns) -
+       an unverified name + mobile session is the PUBLIC level here (no OTP proved that phone). */
+    require_once INCLUDE_PATH . '/paypage.php';
+    require_once INCLUDE_PATH . '/payevents.php';
+    if ($booking === null) {
+        http_response_code(404);
+        exit('Booking not found');
+    }
+    $owns  = PayPage::owner($booking, $key);
+    $staff = PayPage::staffMode();
+}
 /* pg1: ?pg=ok|wait|fail - the way back from the bank's page (payment/payment_return.php).
    pg2: + held; and the sheet is decided below from what the SERVER knows, never from ?pg alone */
 $pg = in_array((string) ($_GET['pg'] ?? ''), ['ok', 'wait', 'fail', 'held'], true) ? (string) $_GET['pg'] : '';
+$pgRaw = $pg;   // pay1: before pg2's reconciliation below resets it (a non-owner's ?pg = the "attempt" card)
 $paidDest = '';
-if ($booking !== null && (string) $booking['status'] === 'confirmed' && $owns) {
+if ($booking !== null && (string) $booking['status'] === 'confirmed' && $owns
+    && !($one && (CodPayClaim::eligible($booking) || CodPayClaim::current((int) $booking['id']) !== null || PaymentAdapters::due($booking) > 0))) {
     // the browser that booked opens the ticket on the home page; a keyed link (an agent's customer) gets the ticket itself
     $dest = in_array($pnr, Auth::ownPnrs(), true) ? '/#/?ticket=' . rawurlencode($pnr) : Ticket::imageUrl($pnr) . '&view=1';
-    if ($pg !== 'ok') {
+    if ($one) {
+        $dest = PayPage::ticketDest($pnr);   // staff mode: '' = the "Paid. Back to desk" card, never another domain
+    }
+    if ($pg !== 'ok' && $dest !== '' && !$onePost) {
         header('Location: ' . $dest, true, 302);
         exit;
     }
@@ -74,7 +107,47 @@ $methods = [];
 $leg     = null;
 $left    = 0;
 $holdOk  = true;
-if ($booking === null || !$owns) {
+/* pay1: every variable the one page reads is set before any branch (a warning is a 500 here) */
+$proof   = false;
+$claim   = null;
+$np      = false;
+$bank    = [];
+$hasExp  = false;
+if ($one) {
+    /* pay1: the one state machine (PayPage::state) - both levels, every status; the clock, the
+       route and the bank rows only for the owner. Nothing here decides money. */
+    $due   = PaymentAdapters::due($booking);
+    $proof = SmartPay::hasProof((int) $booking['id']);
+    $claim = (int) ($booking['is_cod'] ?? 0) === 1 ? CodPayClaim::current((int) $booking['id']) : null;
+    $state = PayPage::state($booking, $due, $owns, $pgRaw, $proof, $claim);
+    if ($paidDest !== '') {
+        $state = 'paid';
+        $due   = (float) $booking['total_amount'];
+    }
+    $np = PayPage::nepal($booking);
+    if (in_array($state, ['pay', 'rejected', 'board', 'due_after', 'verifying'], true)) {
+        $methods = PayPage::methods($booking, $due, $owns, $staff);
+    }
+    if ($owns) {
+        $leg = Database::fetch(
+            "SELECT l.travel_date, l.boarding_stop, l.boarding_time, r.from_city, r.to_city FROM booking_legs l
+               JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id
+              WHERE l.booking_id = :b ORDER BY l.id LIMIT 1",
+            ['b' => (int) $booking['id']]
+        );
+        $exp    = strtotime((string) ($booking['expires_at'] ?? ''));
+        $hasExp = $exp !== false;
+        $left   = $exp !== false ? max(0, $exp - time()) : 0;
+        $holdOk = $exp === false || $left > 120;
+        if (in_array($state, ['pay', 'rejected'], true) && !$staff) {
+            $bank = PayPage::bankRows($booking);
+        }
+    }
+    /* the desk's intent trail (pay.php:505's rule): a GET that shows a way to pay, not staff */
+    if (!$onePost && $pgRaw === '' && !$staff && in_array($state, ['pay', 'rejected', 'board', 'due_after'], true)) {
+        PayEvents::log((int) $booking['id'], $pnr, 'pay_open');
+    }
+} elseif ($booking === null || !$owns) {
     $state = 'who';
 } else {
     $st = (string) $booking['status'];
@@ -155,13 +228,24 @@ if ($booking !== null && $owns) {
         }
     }
 }
+if ($one) {
+    /* pay1: the Nepal decision and the रू for BOTH levels (it was worked out for the owner only) */
+    $npFirst = false;
+    foreach ($methods as $m) {
+        if (($m['data']['kind'] ?? '') === 'qr' && ($m['data']['esewa'] ?? null) !== null && $np) {
+            $npFirst = true;
+            $npr     = (float) $m['data']['esewa']['npr'];
+        }
+    }
+}
 /* pg1 (30 Nov 2026): Instant UPI - ICICI's dynamic UPI QR / the UPI apps opened directly, then the
    animated sheet asks the bank until the money is in. Only when the owner switched ICICI on
    (payment_gateway has "icici"), for an India sale, nothing part-paid, not cash-on-boarding. */
 $instant = $state === 'pay' && !$npFirst && $booking !== null && $owns && $holdOk && $money === ''
     && in_array('icici', PaymentAdapters::enabledKeys(), true) && Settings::getBool('icici_upi_qr_on', true)
     && PayIntents::ready() && is_file(ROOT_PATH . '/payment/icici_config.php')
-    && (int) ($booking['is_cod'] ?? 0) === 0 && $due > 0 && abs($due - (float) $booking['total_amount']) < 0.01;
+    && (int) ($booking['is_cod'] ?? 0) === 0 && $due > 0 && abs($due - (float) $booking['total_amount']) < 0.01
+    && (!$one || ($owns && !$staff && (string) $booking['status'] === 'pending'));   // pay1: never public / staff mode (this also stops pg2's prefetch)
 $brand = (string) $F['brand']['name'];
 /* pg2: the trust line names the company the money goes to (its legal name from settings) */
 $merchant = trim((string) ($F['brand']['legal'] ?? '')) !== '' ? (string) $F['brand']['legal'] : $brand;
@@ -191,7 +275,9 @@ $helpT = (string) $F['support']['tel'];
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Pay <?= $e($pnr) ?> — <?= $e($brand) ?></title>
+<?php if ($one): echo PayPage::brandHead(), "\n"; else: ?>
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+<?php endif; ?>
 <script>try{var t=localStorage.getItem('shg:theme');if(t==='dark'||t==='amoled'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
 <style>
 :root{--bg:#edf3fa;--panel:#fff;--text:#122445;--muted:#637491;--line:#e0e8f2;--primary:#185bed;--grad:linear-gradient(120deg,#216af8,#0d47c6);--ok:#0b9e71;--gold:#f0b54a;--err:#cd4154;--chip:#f3f7fc}
@@ -232,11 +318,17 @@ a{color:var(--primary)}
 .qa{display:grid;grid-template-columns:1fr 1fr;gap:8px}.qa .btn{margin-top:8px;text-align:center;padding:6px 10px;line-height:1.25}
 </style>
 <?= PaySheet::css() ?>
+<?php if ($one): echo PayPage::css(); endif; ?>
 </head>
 <body>
+<?php if ($one): ?>
+<div class="top"><?= PayPage::brandBar($brand) ?>
+<?php else: ?>
 <div class="top"><div><b><?= $e(strtoupper($brand)) ?></b><small>INDIA ⇄ NEPAL · SMARTBOOK</small></div>
+<?php endif; ?>
   <div class="lang" role="group" aria-label="Language"><button type="button" data-l="ne">ने</button><button type="button" data-l="hi">हि</button><button type="button" data-l="en">EN</button></div></div>
 <main>
+<?php if ($one): require INCLUDE_PATH . '/paypage-view.php'; else: ?>
 <?php if ($state === 'who'): ?>
   <div class="card state"><div class="big">🔒</div>
     <p data-t="who">Open this page from the phone that made the booking, or find it in My Bookings with your mobile number.</p>
@@ -370,6 +462,7 @@ a{color:var(--primary)}
   <?php endif; ?>
   <p class="note" style="text-align:center"><span data-t="help">Help</span>: <a href="tel:+<?= $e($helpT) ?>"><?= $e($help) ?></a> · <a href="/#/" data-t="home">Home</a></p>
 <?php endif; ?>
+<?php endif; ?>
 </main>
 <?= PaySheet::markup() ?>
 <?= PaySheet::js() ?>
@@ -410,6 +503,7 @@ a{color:var(--primary)}
       shareText: '{brand} बस टिकट {pnr} — रकम {amt}। यो QR वालेट एपमा ग्यालरीबाट स्क्यान गर्नुहोस्, remarks मा {pnr} लेख्नुहोस्।',
       errPaid: 'यो बुकिङको भुक्तानी आइसकेको छ — पक्का हुँदैछ। फेरि नतिर्नुहोस्।', holdQr: 'QR मा लामो थिचेर सेभ गर्नुहोस्' }
   };
+<?php if ($one): echo PayPage::i18nJs(); endif; ?>
   var EN = {}; document.querySelectorAll('[data-t]').forEach(function (el) { EN[el.getAttribute('data-t')] = el.textContent; });
   var lang = 'ne'; try { lang = localStorage.getItem('shg:lang') || 'ne'; } catch (e) {}
   if (!W[lang]) lang = 'en';
@@ -467,7 +561,7 @@ a{color:var(--primary)}
   if (timer) { end = Date.now() + (+timer.getAttribute('data-left') || 0) * 1000; ticking = true; tick(); }
 
   /* pg2: what the server decided for the way back from the bank; the URL forgets it (a reload never replays it) */
-  var PNR = <?= json_encode($pnr) ?>, KEY = <?= json_encode($key) ?>, CSRF = <?= json_encode($csrf) ?>;
+  var PNR = <?= json_encode($pnr) ?>, KEY = <?= json_encode($one && !$owns ? '' : $key) ?>, CSRF = <?= json_encode($csrf) ?>;
   var PG = <?= json_encode($pg) ?>, PGUAT = <?= json_encode($pgUat) ?>, AMT = <?= json_encode((float) $due) ?>;
   var SHOWN = <?= json_encode($showAmt) ?>, CUR = <?= json_encode($showCur) ?>, TEL = <?= json_encode($helpT) ?>, MERCHANT = <?= json_encode($merchant) ?>, BRAND = <?= json_encode($brand) ?>;
   var NPRA = <?= json_encode((float) $npr) ?>, AMTF = <?= json_encode(number_format($due)) ?>;
@@ -504,6 +598,9 @@ a{color:var(--primary)}
   function held(d) { PaySheet.held({ amount: cA, cur: cC, tel: TEL ? '+' + TEL : '', uat: !!(d && d.uat) || PGUAT }); }
   function watch(fast) {
     if (!window.PaySheet) return;
+<?php if ($one && (!$owns || $staff)): ?>
+    return;   /* pay1: the public level and staff mode never poll */
+<?php endif; ?>
     PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: fast, ref: sheetRef,
       onTick: function (d) {
         holdTo(d.expiresIn);
@@ -535,7 +632,11 @@ a{color:var(--primary)}
     PaySheet.open('wait', { amount: SHOWN, cur: CUR, uat: PGUAT, trust: MERCHANT });
     watch(true);
   } else if (PG === 'fail' && window.PaySheet) {
+<?php if ($one && (!$owns || $staff)): /* pay1: no bank page for the public level or staff mode, not even its URL */ ?>
+    PaySheet.fail({ uat: PGUAT });
+<?php else: ?>
     PaySheet.fail({ uat: PGUAT, retry: function () { location.href = '/payment/initiate_payment.php?pnr=' + encodeURIComponent(PNR) + (KEY ? '&k=' + encodeURIComponent(KEY) : ''); } });
+<?php endif; ?>
   } else if (document.getElementById('verifying')) {
     cA = VAMT; cC = VCUR;
     PaySheet.open('verify', { amount: cA, cur: cC });
@@ -684,6 +785,7 @@ a{color:var(--primary)}
       return navigator.share({ files: [f], title: PNR, text: text }).then(null, function (e) { if (!e || e.name !== 'AbortError') plain(); });
     }).catch(plain);
   });
+<?php if ($one): echo PayPage::js(); endif; ?>
 })();
 </script>
 </body>

@@ -212,7 +212,37 @@ try {
         $request['referralCode'] = AgentWallet::agentCodeLabel((int) ($staff['id'] ?? 0));
     }
 
-    $booking = BookingService::create($request, $seller);
+    /* pay1 (30 Nov 2026, E1-b): with the app checkout booking first (pay_checkout_book_first_on under
+       pay_one_page_on), a customer whose seats clash with THIS browser's own unpaid booking (a double
+       tap, a reload after the booking was made) is sent to that booking's pay page, not "seat gone". */
+    require_once INCLUDE_PATH . '/paypage.php';
+    $bookFirst = $seller === null && PayPage::bookFirst();
+    try {
+        $booking = BookingService::create($request, $seller);
+    } catch (RuntimeException $e) {
+        if ($bookFirst && !($e instanceof PDOException) && $request['seats'] !== [] && Auth::ownPnrs() !== []) {
+            $ownIn = [];
+            $seatIn = [];
+            $bind = ['r' => (int) $request['routeId'], 'd' => (string) $request['travelDate']];
+            foreach (array_values(Auth::ownPnrs()) as $i => $p) { $ownIn[] = ':p' . $i; $bind['p' . $i] = $p; }
+            foreach (array_values($request['seats']) as $i => $s) { $seatIn[] = ':s' . $i; $bind['s' . $i] = (string) $s; }
+            $mine = (string) Database::scalar(
+                "SELECT b.pnr FROM bookings b
+                   JOIN booking_seats bs ON bs.booking_id = b.id AND bs.released_at IS NULL
+                   JOIN schedules sc ON sc.id = bs.schedule_id AND sc.route_id = :r
+                   JOIN booking_legs l ON l.booking_id = b.id AND l.schedule_id = bs.schedule_id AND l.travel_date = :d
+                  WHERE b.status = 'pending' AND b.is_cod = 0 AND b.pnr IN (" . implode(',', $ownIn) . ')
+                    AND bs.seat_no IN (' . implode(',', $seatIn) . ') LIMIT 1',
+                $bind,
+                ''
+            );
+            if ($mine !== '') {
+                Response::error('These seats are on your booking ' . $mine . ' - open its pay page. / यी सिट तपाईंको बुकिङ ' . $mine . ' मा छन्।', 409,
+                    ['existingPnr' => $mine, 'payPage' => shg_pay_url($mine, true, true)]);
+            }
+        }
+        throw $e;
+    }
 
     /* 8 Oct 2026: the browser that just booked may open THIS ticket (image,
        verify, My Bookings, undo/cancel) without a code — and nothing else on
@@ -292,7 +322,10 @@ try {
         // Counter mode: the app skips the payment screen and shows the ticket.
         'counter'    => $seller !== null,
         'adminUrl'   => $seller !== null ? '/admin/booking-view.php?pnr=' . rawurlencode((string) $booking['pnr']) : null,
-    ], $seller !== null ? 'Counter sale confirmed.' : 'Booking created. Please complete payment to confirm.');
+    ] + ($bookFirst ? [
+        // pay1 E1-b: the one payment page of this booking (this browser owns it: rememberOwnPnr above)
+        'payPage' => (string) $booking['status'] === 'pending' && empty($booking['is_cod']) ? shg_pay_url((string) $booking['pnr'], true, true) : null,
+    ] : []), $seller !== null ? 'Counter sale confirmed.' : 'Booking created. Please complete payment to confirm.');
 } catch (PDOException $e) {
     // A database failure is a RuntimeException too (6 Sep 2026): it is
     // logged and answered generically, never shown to a passenger as raw SQL.

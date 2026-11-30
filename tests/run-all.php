@@ -224,6 +224,9 @@ const CORE_SUITES = [
     'bank2-merge-test.php'            => 'ONE pay-the-company system: /me/ Pay company + WhatsApp "jama … UTR" write agent_deposits (AGD-<id>), office WhatsApp CONFIRM = one handover + audit, own never, UTR dedupe across paths; ap_deposit_legacy_on = 1 restores the old path; team.php one queue + legacy rows; review fixes: commissions.pay on WhatsApp + core, old no-UTR request vs deposit never counted twice, member told on every decision, office alert per report, Nepal member in रू, AGD-/# routing (bank2, 30 Nov)',
     'pg1-icici-test.php'              => 'ICICI Orange PG kit: merchantTxnNo up to 20 chars, the bank response hash (false = empty), kit Status Check before any auto-confirm, Generate QR for our amount only, pay_intents (one bank question per 4 s), the animated pay sheet, the return page keeps the customer session (pg1, 30 Nov)',
     'pg2-pay-ux-test.php'             => 'ICICI money only from the bank own Status Check (a return / advice is a hint: re-split signatures, R1000 waits, settlement / refund advices, held = paid but not takeable, one alert), cron asks about unwatched attempts, an open attempt keeps the seat, paylive one bank question per poll, smartpay pg=ok only when the server knows, the pay sheet (zero-wait QR, last UPI app, did-not-open, offline chip, modal, रू), Nepal QR save / share, Pay Lab funnel (pg2, 30 Nov)',
+    'pay1-one-page-test.php'          => 'ONE payment page behind pay_one_page_on (off = byte for byte today): every state x owner / public / unverified / staff x .in / .network, no key / card page / poll for the public or staff, Nepal first, the same pa / am / tn / tr as legacy pay.php, native POST + PRG to the own handlers of pay.php (422 screenshot hint, dup / agent-deposit UTR refused, claim on the cod_pending row only), keep-alive, smartpay -> pay.php 302, attempt card, rate limits (pay1, 30 Nov)',
+    'pay1-links-test.php'             => 'every pay link builder off / on: shg_pay_url, My Tickets box, SmartBook payPage + payUrl (.in), booking-received WhatsApp keyed for its own number (a Nepal sale never the ₹ bank page), api/book.php payPage + own-seat clash 409 (pay1, 30 Nov)',
+    'pay1-bank-freeze-test.php'       => 'bank freeze: the payment folder, bankapi, paycredits, bankmail*, agentdeposits, payqr, payadapter, api/payment.php, api/paylive.php, admin/agent-deposits.php pinned to c3a3977c; paysheet.php = base + the optional appLink argument only; the QR adapter link unchanged (pay1, 30 Nov)',
     'social-posts-test.php'           => 'Facebook post queue: drafts, approve, publish only approved + switch ON, permission error marks failed',
     'u8-W6-facebook-pages-test.php'   => 'FB posts page + nav entry, support inbox shows Facebook source',
     // 16 Nov 2026 (mv3, units X1..X5): the last owner-decision items, every one switched OFF / 0.
@@ -348,6 +351,7 @@ const NODE_SUITES = [
     'i18n-check.js'          => 'en/hi/ne key parity',
     'offline-ticket-test.js' => 'the ticket survives a deploy and works offline',
     'lazy-retry-test.js'     => 'failed lazy downloads remain retryable without duplicate actions',
+    'pay1-js-test.js'        => 'the one payment page in the browser: appLink fallback, SmartBook payUrl + desk watcher, shgPayGo / tkGoldPay tap link, verify nudge after the pay page',
 ];
 
 /** Need the dev server on :8899 as well as the database. */
