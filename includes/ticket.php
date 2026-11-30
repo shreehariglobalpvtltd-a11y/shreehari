@@ -5019,7 +5019,8 @@ final class Ticket
            on the clean ticket, the office's own Nepal QR image as a pay slot. */
         $npDueTxt = self::frozenNpr($booking) > 0 ? $money((float) $sumP['due']) : 'NPR ' . indianNumber(self::nprDue($booking, (float) $sumP['due']));
         if ($nprWords && $cleanPdf && (string) ($payPdf['esewaImg'] ?? '') !== '') {
-            $pdfQrs[] = ['payload' => '', 'img' => (string) $payPdf['esewaImg'], 'ne' => 'भुक्तानी QR',
+            /* qa1 (30 Nov 2026): a static merchant QR carries no reference - the caption asks for the PNR in the remarks */
+            $pdfQrs[] = ['payload' => '', 'img' => (string) $payPdf['esewaImg'], 'ne' => 'Remarks मा PNR',
                 'en' => (string) (($payPdf['qrKind'] ?? '') !== '' ? $payPdf['qrKind'] : 'eSewa') . ' ' . $npDueTxt, 'rgb' => self::ORANGE, 'ecc' => QrCode::ECC_L];
             $nprWords = false;   // the slot's own caption carries the amount + id (a 4th slot leaves no room for the words)
         }
@@ -5061,7 +5062,8 @@ final class Ticket
             $npX = 284.0 + count($pdfQrs) * $qStep;
             $npW = max(60.0, $W - 40 - $npX);
             self::devText($pdf, $npX, $footY + 10, 'तिर्न बाँकी · DUE', 7, $F7, self::MUTE);
-            foreach ([[$npDueTxt, 22.0, 10.0], [(string) ($payPdf['esewaKind'] ?? 'eSewa') . ':', 38.0, 7.0], [$payPdf['esewa'] !== '' ? self::latin($payPdf['esewa']) : '-', 48.0, 7.0]] as [$npTx, $npY, $npSz]) {
+            foreach ([[$npDueTxt, 22.0, 10.0], [(string) ($payPdf['esewaKind'] ?? 'eSewa') . ':', 38.0, 7.0], [$payPdf['esewa'] !== '' ? self::latin($payPdf['esewa']) : '-', 48.0, 7.0],
+                      ['Remarks: ' . self::latin((string) ($booking['pnr'] ?? '')), 58.0, 6.5]] as [$npTx, $npY, $npSz]) {   // qa1: the PNR for the remarks
                 while ($npSz > 4.5 && $pdf->textWidth($npTx, $npSz, 'F2') > $npW) { $npSz -= 0.25; }
                 $pdf->text($npX, $footY + $npY, $npTx, $npSz, 'F2', self::ORANGE);
             }

@@ -133,8 +133,19 @@ final class AiSensyAuto
                         ['wa_policy' => WaRoute::META_FIRST, 'aisensy_mode' => 'fallback', 'wa_auto_cheapest_on' => 1], $p['why']);
                     $tpl = self::ticketTemplates();
                     $s['tpl'] = $tpl;
+                    /* qa1 (30 Nov 2026): tickets parked while only Meta was on (131070 / 131042 / 132001)
+                       get ONE more try - the next retry run sends each upcoming one through AiSensy. */
+                    $released = false;
+                    try {
+                        require_once __DIR__ . '/wahealth.php';
+                        WaHealth::markReleased();
+                        $released = true;
+                    } catch (Throwable $e) {
+                        Logger::warning('AiSensyAuto: parked tickets not released: ' . $e->getMessage(), [], 'whatsapp');
+                    }
                     self::bell('✅ AiSensy सक्रिय भयो — दुवै बाटो खुले',
                         'AiSensy plan active: WhatsApp now uses Meta first and AiSensy as the backup; each paid ticket goes on the cheaper working one. '
+                        . ($released ? 'रोकिएका (parked) टिकट अर्को retry (१५ मिनेट) मा AiSensy बाट एकपटक फेरि जान्छन्। ' : '')
                         . ($tpl !== []
                             ? 'AiSensy टिकट template तयार: ' . implode(', ', $tpl) . '।'
                             : '⚠️ AiSensy मा टिकट template (shg_ticket_image / shg_ticket_confirmed) APPROVED देखिएन — AiSensy dashboard → Templates मा sync / approve गर्नुहोस्।'),

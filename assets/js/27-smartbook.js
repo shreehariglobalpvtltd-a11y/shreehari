@@ -2152,7 +2152,9 @@
     } else {
       var tabs = [];
       if (d.upi) tabs.push(['upi', '🇮🇳 UPI']);
-      if (d.esewa) tabs.push(['esewa', '🇳🇵 eSewa']);
+      /* qa1 (30 Nov 2026): the QR row's own wallet word (d.esewa.kind: "Fonepay", "Khalti") - never "eSewa" over another wallet's QR */
+      var wk = (d.esewa && d.esewa.kind) ? String(d.esewa.kind) : 'eSewa';
+      if (d.esewa) tabs.push(['esewa', '🇳🇵 ' + wk]);
       if (d.gateways && d.gateways.length) tabs.push(['gw', '💳 ' + tr('pyBank')]);
       body += tabs.length > 1 ? '<div class="sb-py-tabs" role="tablist">' + tabs.map(function (t) { return '<button type="button" role="tab" data-pytab="' + t[0] + '" class="' + (P.tab === t[0] ? 'on' : '') + '" aria-selected="' + (P.tab === t[0]) + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>' : '';
       if (P.tab === 'upi' && d.upi) {
@@ -2164,10 +2166,12 @@
           + (d.upi.link ? '<a class="sb-py-main sb-py-upi" href="' + esc(d.upi.link) + '">' + esc(tr('pyApp')) + '</a>' : '')
           + '<div class="sb-py-id"><span>UPI ID</span><code>' + esc(d.upi.id) + '</code><button type="button" data-pycopy="' + esc(d.upi.id) + '">' + esc(tr('pyCopy')) + '</button></div>';
       } else if (P.tab === 'esewa' && d.esewa) {
-        body += (d.esewa.qr ? '<div class="sb-py-qrw"><img class="sb-py-qr" src="' + esc(d.esewa.qr) + '" alt="eSewa QR" width="240" height="240"></div>' : '')
-          + '<div class="sb-py-id"><span>eSewa</span><code>' + esc(d.esewa.id) + '</code><button type="button" data-pycopy="' + esc(d.esewa.id) + '">' + esc(tr('pyCopy')) + '</button></div>'
+        /* qa1: a Fonepay merchant "Terminal 22…" is scan-only - no copy button for it; the note names the PNR for the remarks */
+        var typeable = d.esewa.id && wk !== 'Fonepay' && !/terminal/i.test(String(d.esewa.id));
+        body += (d.esewa.qr ? '<div class="sb-py-qrw"><img class="sb-py-qr" src="' + esc(d.esewa.qr) + '" alt="' + esc(wk) + ' QR" width="240" height="240"></div>' : '')
+          + (d.esewa.id ? '<div class="sb-py-id"><span>' + esc(wk) + '</span><code>' + esc(d.esewa.id) + '</code>' + (typeable ? '<button type="button" data-pycopy="' + esc(d.esewa.id) + '">' + esc(tr('pyCopy')) + '</button>' : '') + '</div>' : '')
           + '<div class="sb-py-id"><span>NPR</span><b>' + esc(npr(d.esewa.npr)) + '</b><small>' + esc(d.esewa.name || '') + '</small></div>'
-          + '<p class="sb-py-note">' + esc(tr('pyEsewa')) + '</p>';
+          + '<p class="sb-py-note">' + esc(tr('pyEsewa').split('eSewa').join(wk)) + ' <b>' + esc(r.pnr) + '</b></p>';
       } else if (d.gateways && d.gateways.length) {
         body += d.gateways.map(function (g) { return '<a class="sb-py-main" href="' + esc(g.url) + '">' + esc(L3(g.label)) + '</a>'; }).join('');
       }

@@ -67,6 +67,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
    WhatsApp number can be built per row without a second SELECT. */
 $scopeId  = Auth::bookingScopeAdminId();
 $scopeSql = $scopeId !== null ? ' AND b.sold_by_admin_id = :scope' : '';
+/* qa1 (30 Nov 2026): the "hi" queue's own delivered ticket (AiSensy / the free window) counts too */
+$queueSql = (int) Database::scalar(
+    "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wa_ticket_queue'", [], 0
+) > 0 ? " AND NOT EXISTS (SELECT 1 FROM wa_ticket_queue q WHERE q.booking_id = b.id AND q.role IN ('customer','alt')
+                                 AND q.status IN ('sent','delivered','read'))" : '';
 $rows = Database::fetchAll(
     "SELECT b.*,
             m.error AS last_error, m.created_at AS last_try,
@@ -76,9 +81,18 @@ $rows = Database::fetchAll(
        JOIN message_logs m
          ON m.id = (SELECT m2.id FROM message_logs m2
                      WHERE m2.booking_id = b.id AND m2.channel = 'whatsapp'
+                       AND (m2.purpose IS NULL OR m2.purpose IN ('ticket','ticket_update','ticket_resend','ticket_rescue','aisensy_ticket'))
                      ORDER BY m2.id DESC LIMIT 1)
       WHERE b.status = 'confirmed'
         AND m.status = 'failed'
+        -- qa1 (30 Nov 2026): the newest TICKET row decides (an office / agent copy that failed after
+        -- the ticket is not the passenger's ticket), and a ticket AiSensy / the hi-queue delivered
+        -- is not pending - the retry cron's own rule ($alreadyHasTicket)
+        AND NOT EXISTS (SELECT 1 FROM message_logs a
+                         WHERE a.booking_id = b.id AND a.provider = 'aisensy'
+                           AND (a.purpose IS NULL OR a.purpose <> 'seller_copy')
+                           AND a.status IN ('sent','delivered','read'))"
+    . $queueSql . "
         AND EXISTS (SELECT 1 FROM booking_legs bl WHERE bl.booking_id = b.id AND bl.travel_date >= CURDATE())"
     . $scopeSql . "
       ORDER BY travel_date ASC, b.id DESC

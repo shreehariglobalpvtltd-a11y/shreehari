@@ -481,8 +481,13 @@ if ($chooser && $claim === null && !$proofIn) {
         /* review fix (money, mp4): picture, id and wallet word from ONE resolver - PayQr::resolve,
            the same one the ticket prints from (the issuing desk's QR, else the NP default, else the
            old single QR with this sale's own eSewa id). Never one wallet's QR beside another's id. */
-        $npQ = ManualQrAdapter::nepalQr($booking, $esewaId,
-            $npOwnEsewa ? trim((string) ($co['payEsewaName'] ?? '')) : trim(Settings::getString('esewa_name', '')));
+        /* qa1 (30 Nov 2026, money): the Nepal company's QR (the NP library row - today its Fonepay
+           merchant terminal) only for a NEPAL sale. An India-company sale keeps the India eSewa id,
+           words only (the comment above: "else the India one") - never the Nepal QR / terminal. */
+        $npQ = $npSaleish
+            ? ManualQrAdapter::nepalQr($booking, $esewaId,
+                $npOwnEsewa ? trim((string) ($co['payEsewaName'] ?? '')) : trim(Settings::getString('esewa_name', '')))
+            : ['file' => '', 'payee' => $esewaId, 'name' => trim(Settings::getString('esewa_name', '')), 'kind' => 'eSewa', 'row' => null, 'source' => 'legacy'];
         $esewa = [
             'id'   => $npQ['payee'],
             'name' => $npQ['name'],
@@ -553,6 +558,7 @@ $bizWa = Settings::officeWhatsApp();
   .cap, .note { font-size:13px; color:#555; line-height:1.5; margin:6px 0; }
   .es { margin:16px 0 8px; padding:12px 14px; border:1px solid #e3e8ef; border-radius:12px; }
   .es h2, .claim h2 { font-size:16px; margin:0 0 6px; }
+  .orupi { font-size:14px; margin:14px 0 2px; color:#5b6474; }   /* qa1: "or India UPI" under a Nepal sale's QR */
   .claim { margin:16px 0 8px; padding:14px; border:1px solid #d9e2ef; border-radius:12px; background:#f8fafc; }
   .claim .f { display:block; font-size:13px; font-weight:600; margin:12px 0 4px; color:#333; }
   .claim input[type=text], .claim input[type=tel] { width:100%; box-sizing:border-box; height:46px; border:1px solid #c9d3e1; border-radius:10px;
@@ -588,6 +594,29 @@ $bizWa = Settings::officeWhatsApp();
     <div class="row">बुकिङ नं.: <code><?= htmlspecialchars($pnr, ENT_QUOTES, 'UTF-8') ?></code></div>
 <?php if ($boardPay): ?>
     <div class="bp">🚌 बसमा तिर्ने टिकट · Pay on boarding</div>
+<?php endif; ?>
+<?php
+    /* 19 Nov 2026 (u9): the eSewa box in रू (frozen NPR, else INR due x npr_per_inr) - first on a
+       Nepal sale, after the UPI QR otherwise. Built once, printed in one of the two places.
+       qa1 (30 Nov 2026): on a Nepal sale it now comes before the ₹ amount and the UPI app buttons
+       too (it came only before the UPI QR picture), and "Paid by" starts on it. */
+    $esewaHtml = '';
+    if ($chooser && is_array($esewa) && (($esewa['id'] ?? '') !== '' || ($esewa['qr'] ?? '') !== '')) {   // mp4: a library QR without a payee = the picture only
+        $esKind = (string) ($esewa['kind'] ?? 'eSewa');
+        $esewaHtml = '    <div class="es">' . "\n" . '      <h2>🇳🇵 ' . $e($esKind) . '</h2>' . "\n"
+            . (($esewa['qr'] ?? '') !== '' ? '      <div class="qrbox"><img class="qr" src="' . $e($esewa['qr']) . '" alt="' . $e($esKind) . ' QR" width="300" height="300"></div>' . "\n" : '')
+            . (($esewa['id'] ?? '') !== '' ? '      <div class="row">' . $e($esKind) . ' ID: <code>' . $e($esewa['id']) . '</code>' . (($esewa['name'] ?? '') !== '' ? ' · ' . $e($esewa['name']) : '') . '</div>' . "\n" : '')
+            . '      <div class="row">रकम · Amount: <b class="npr">रू ' . $e(number_format((float) ($esewa['npr'] ?? 0))) . '</b> (₹' . $e(number_format($total, 2)) . ')</div>' . "\n"
+            . '      <div class="note">' . $e($esKind) . ' बाट पठाउँदा remarks मा ' . $e($pnr) . ' लेख्नुहोस्। · Put ' . $e($pnr) . ' in the ' . $e($esKind) . ' remarks.</div>' . "\n"
+            . '    </div>' . "\n";
+    }
+    $npFirst = $nepalSale && $esewaHtml !== '' && (!$boardPay || $claim === null) && !$proofIn;
+    if ($npFirst) {
+        echo $esewaHtml;
+    }
+?>
+<?php if ($npFirst): ?>
+    <h2 class="orupi">वा भारतको UPI · Or India UPI</h2>
 <?php endif; ?>
     <div class="amt">₹<?= number_format($total, 2) ?></div>
 <?php if ((!$boardPay || $claim === null) && !$proofIn): ?>
@@ -628,20 +657,8 @@ $bizWa = Settings::officeWhatsApp();
     </div>
 <?php elseif ($chooser): ?>
 <?php
-    /* 19 Nov 2026 (u9): the eSewa box in रू (frozen NPR, else INR due x npr_per_inr) - first on a
-       Nepal sale, after the UPI QR otherwise. Built once, printed in one of the two places. */
-    $esewaHtml = '';
-    if (is_array($esewa) && (($esewa['id'] ?? '') !== '' || ($esewa['qr'] ?? '') !== '')) {   // mp4: a library QR without a payee = the picture only
-        $esKind = (string) ($esewa['kind'] ?? 'eSewa');
-        $esewaHtml = '    <div class="es">' . "\n" . '      <h2>🇳🇵 ' . $e($esKind) . '</h2>' . "\n"
-            . (($esewa['qr'] ?? '') !== '' ? '      <div class="qrbox"><img class="qr" src="' . $e($esewa['qr']) . '" alt="' . $e($esKind) . ' QR" width="300" height="300"></div>' . "\n" : '')
-            . (($esewa['id'] ?? '') !== '' ? '      <div class="row">' . $e($esKind) . ' ID: <code>' . $e($esewa['id']) . '</code>' . (($esewa['name'] ?? '') !== '' ? ' · ' . $e($esewa['name']) : '') . '</div>' . "\n" : '')
-            . '      <div class="row">रकम · Amount: <b class="npr">रू ' . $e(number_format((float) ($esewa['npr'] ?? 0))) . '</b> (₹' . $e(number_format($total, 2)) . ')</div>' . "\n"
-            . '      <div class="note">' . $e($esKind) . ' बाट पठाउँदा remarks मा ' . $e($pnr) . ' लेख्नुहोस्। · Put ' . $e($pnr) . ' in the ' . $e($esKind) . ' remarks.</div>' . "\n"
-            . '    </div>' . "\n";
-    }
-    if ($nepalSale) {
-        echo $esewaHtml;
+    if ($nepalSale && !$npFirst) {
+        echo $esewaHtml;   // (printed above the ₹ amount already when $npFirst)
     }
 ?>
 <?php if ($upiQr !== ''): ?>
@@ -666,9 +683,10 @@ $bizWa = Settings::officeWhatsApp();
 <?php endif; ?>
       <div class="f" id="paidBy">कसरी तिर्नुभयो · Paid by</div>
       <div class="seg" role="radiogroup" aria-labelledby="paidBy">
-        <label><input type="radio" name="method" value="upi"<?= ($_POST['method'] ?? 'upi') !== 'esewa' ? ' checked' : '' ?>> UPI</label>
+<?php $mDef = $npFirst ? 'esewa' : 'upi';   // qa1: a Nepal sale's "Paid by" starts on its Nepal QR ?>
+        <label><input type="radio" name="method" value="upi"<?= ($_POST['method'] ?? $mDef) !== 'esewa' ? ' checked' : '' ?>> UPI</label>
 <?php if (is_array($esewa) && (($esewa['id'] ?? '') !== '' || ($esewa['qr'] ?? '') !== '')): ?>
-        <label><input type="radio" name="method" value="esewa"<?= ($_POST['method'] ?? '') === 'esewa' ? ' checked' : '' ?>> <?= $e((string) ($esewa['kind'] ?? 'eSewa')) ?></label>
+        <label><input type="radio" name="method" value="esewa"<?= ($_POST['method'] ?? $mDef) === 'esewa' ? ' checked' : '' ?>> <?= $e((string) ($esewa['kind'] ?? 'eSewa')) ?></label>
 <?php endif; ?>
       </div>
       <label class="f" for="utr">UTR / कारोबार नम्बर · Transaction no.</label>

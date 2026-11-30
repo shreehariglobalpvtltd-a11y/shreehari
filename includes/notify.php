@@ -2288,9 +2288,13 @@ final class Notify
                 try {
                     require_once __DIR__ . '/waqueue.php';
                     if (WaQueue::ready()) {
-                        WaQueue::recordSent($bookingId, $pnr, $to, 'customer', 'aisensy ' . (string) ($r['how'] ?? ''), (string) ($r['message_id'] ?? ''));
+                        /* qa1 (30 Nov 2026): 'aisensy image template' was 22 characters for the VARCHAR(20)
+                           column - the strict-mode UPDATE failed silently and the row stayed 'pending'
+                           (no delivery check, a second send on the next "hi"). 'ais …' fits. */
+                        WaQueue::recordSent($bookingId, $pnr, $to, 'customer', 'ais ' . (string) ($r['how'] ?? ''), (string) ($r['message_id'] ?? ''));
                     }
-                } catch (Throwable $ignored) {
+                } catch (Throwable $e) {
+                    Logger::warning('ticket queue row not marked sent: ' . $e->getMessage(), ['pnr' => $pnr], 'whatsapp');
                 }
             }
             Logger::info('ticket sent on AiSensy (cheaper pick)', ['pnr' => $pnr, 'why' => $why], 'whatsapp');
@@ -3225,23 +3229,48 @@ final class Notify
 
         if (Settings::getBool('whatsapp_notify_customer', true) && $phone !== '') {
             $upiId   = Settings::getString('upi_id', '');
+            $hint    = self::countryHint($booking);
+            /* qa1 (30 Nov 2026): a NEPAL sale (NPR frozen, Nepal desk / company) is told to pay the
+               Nepal QR only - never "UPI: … Or scan the QR above" over an India UPI QR a passenger
+               in Nepal cannot use (the bot path, AiTools::nepalPay, already did this since fx4).
+               PayQr::nepalPayFor = the ticket's own QR (desk's, else the NP default), its wallet
+               word, the रू due and the PNR for the remarks (a merchant QR carries no reference).
+               pay-image.php draws that Nepal QR for such a sale. Switch wa_nepal_no_upi_qr_on. */
+            $npPay = null;
+            try {
+                require_once __DIR__ . '/payqr.php';
+                $npPay = $total > 0 ? PayQr::nepalPayFor($booking, $total) : null;
+            } catch (Throwable $e) {
+                $npPay = null;
+            }
             // WhatsApp only auto-links http(s), not upi:// — send the
             // tappable pay.php redirect that turns into upi://pay on tap.
-            $payUrl = ($upiId !== '' && $total > 0)
+            $payUrl = ($npPay !== null || ($upiId !== '' && $total > 0))
                     ? appUrl('pay.php?pnr=' . urlencode($pnr))
                     : '';
-            // Ticket-look PNG with the big UPI-pay QR + amount, so the
-            // customer sees a scannable image the moment the WhatsApp
-            // message opens (no typing, no copy-paste).
-            $payImg = ($upiId !== '' && $total > 0)
+            // Ticket-look PNG with the big UPI-pay QR + amount (a Nepal sale: the Nepal QR, रू and
+            // the PNR for the remarks), so the customer sees a scannable image the moment the
+            // WhatsApp message opens (no typing, no copy-paste).
+            $payImg = ($npPay !== null ? $npPay['file'] !== '' : ($upiId !== '' && $total > 0))
                     ? appUrl('pay-image.php?pnr=' . urlencode($pnr))
                     : null;
 
             $text = "🚌 " . $company . "\n"
                   . "तपाईंको बुकिङ प्राप्त भयो! बुकिङ नं.: " . $pnr . "\n"
-                  . "जम्मा: " . $amount . "\n";
+                  . "जम्मा: " . ($npPay !== null ? 'रू ' . indianNumber((float) $npPay['npr']) . ' (' . $amount . ')' : $amount) . "\n";
 
-            if ($upiId !== '') {
+            if ($npPay !== null) {
+                /* "eSewa: 98… · रू 4,500" when the id can be typed into a wallet, else "Fonepay QR: रू 3,520" */
+                $text .= "\n💰 यहाँ तिर्नुहोस् · Pay Here\n"
+                       . (PayQr::payeeTypeable($npPay['kind'], $npPay['payee'])
+                           ? $npPay['kind'] . ": " . $npPay['payee'] . " · रू " . indianNumber((float) $npPay['npr'])
+                           : $npPay['kind'] . " QR: रू " . indianNumber((float) $npPay['npr'])) . "\n"
+                       . PayQr::remarksNote($pnr) . "\n";
+                if ($payImg !== null) {
+                    $text .= "माथिको QR स्क्यान गर्नुहोस् · Scan the QR above\n";
+                }
+                $text .= "QR / तिर्ने तरिका · Pay page:\n" . $payUrl . "\n\n";
+            } elseif ($upiId !== '') {
                 $text .= "\n💰 यहाँ तिर्नुहोस् · Pay Here\n"
                        . "UPI: " . $upiId . "\n";
                 if ($payUrl !== '') {
@@ -3250,24 +3279,17 @@ final class Notify
                 $text .= "माथिको QR स्क्यान गर्नुहोस् · Or scan the QR above\n\n";
             }
 
-            /* 19 Nov 2026 (blueprint: "eSewa with the NPR amount"): a Nepal
-               booking also sees the eSewa id and the fare in रू at the frozen
-               rate (npr_per_inr). Shown only when eSewa is set up.
-               Same rule as pay.php: the eSewa of the company that issued THIS
-               ticket (companyFor()['payEsewa']: the Nepal company's own once
-               typed, else the India one); रू = the NPR frozen on the sale when
-               the desk froze one, else INR x npr_per_inr; shown for a Nepal
-               sale (sale/desk entity NP or frozen NPR) or a Nepal number. */
-            $hint      = self::countryHint($booking);
+            /* 19 Nov 2026 (blueprint: "eSewa with the NPR amount"): a Nepal-number passenger on an
+               INDIA sale also sees the eSewa id and the fare in रू (INR x npr_per_inr).
+               qa1 (30 Nov 2026): that is the India company's own eSewa (companyFor()['payEsewa']) -
+               the Nepal company's QR / terminal (PayQr) belongs to Nepal sales only, which got the
+               Nepal block above. With wa_nepal_no_upi_qr_on = 0 a Nepal sale keeps the old line
+               (resolver payee + wallet word) under the UPI block, as before. */
             $esewa     = trim((string) ($coSale['payEsewa'] ?? ''));
             $frozenNpr = strtoupper((string) ($booking['fx_currency'] ?? '')) === 'NPR' && (float) ($booking['fx_total'] ?? 0) > 0;
-            $nepalSale = ($coSale['saleEntity'] ?? 'IN') === 'NP' || ($coSale['entity'] ?? 'IN') === 'NP' || $frozenNpr || $hint === 'NP';
-            /* 26 Nov 2026 (mp4 review fix, money): the payee + wallet word come from THE one
-               resolver (PayQr::resolve - the ticket's and pay.php's answer: the issuing desk's QR,
-               else the NP default, else this company's eSewa id), so WhatsApp never says
-               "eSewa: 98…" while the ticket's QR is another wallet's. */
-            $npKind = 'eSewa';
-            if ($nepalSale && $total > 0) {
+            $saleNp    = ($coSale['saleEntity'] ?? 'IN') === 'NP' || ($coSale['entity'] ?? 'IN') === 'NP' || $frozenNpr;
+            $npKind    = 'eSewa';
+            if ($npPay === null && $saleNp && $total > 0) {
                 try {
                     require_once __DIR__ . '/payqr.php';
                     $npR    = PayQr::resolve($booking, 'NP', $esewa);
@@ -3277,7 +3299,7 @@ final class Notify
                     // keep the company's own eSewa id
                 }
             }
-            if ($nepalSale && $esewa !== '' && $total > 0) {
+            if ($npPay === null && ($saleNp || $hint === 'NP') && $esewa !== '' && $total > 0) {
                 $npr = $frozenNpr ? round((float) $booking['fx_total']) : round($total * Settings::getFloat('npr_per_inr', 1.6));
                 $text .= $npKind . ": " . $esewa . " · रू " . indianNumber((float) $npr) . "\n\n";
             }
@@ -3294,7 +3316,8 @@ final class Notify
                on (PaymentAdapters::redirectUrl), else pay.php. Direct UPI only,
                no WhatsApp Payments; the office still verifies every payment.
                Switch: wa_pay_cta_on (default 1). Anything else: the old path. */
-            if (self::payCtaSend($booking, $phone, $hint, $text, $payImg, $total)) {
+            if (self::payCtaSend($booking, $phone, $hint, $text, $payImg, $total,
+                    $npPay !== null ? 'Pay रू ' . indianNumber((float) $npPay['npr']) : '')) {
                 // sent with the button
             } else {
                 $meta = ['template_name' => 'shg_booking_received', 'purpose' => 'booking_received'];
@@ -3344,7 +3367,7 @@ final class Notify
      * Meta accepted it (logged + journalled like any send); false = the
      * caller keeps its old text / template path. Never throws.
      */
-    public static function payCtaSend(array $booking, string $phone, ?string $hint, string $text, ?string $payImg, float $total): bool
+    public static function payCtaSend(array $booking, string $phone, ?string $hint, string $text, ?string $payImg, float $total, string $btnLabel = ''): bool
     {
         try {
             $pnr = (string) ($booking['pnr'] ?? '');
@@ -3381,7 +3404,7 @@ final class Notify
             if ($url === '') {
                 return false;
             }
-            $btn = 'Pay ' . inr($due);
+            $btn = $btnLabel !== '' ? mb_substr($btnLabel, 0, 20) : 'Pay ' . inr($due);   // qa1: a Nepal sale's button says रू
             $img = ($payImg !== null && preg_match('~^https://~i', $payImg) === 1) ? $payImg : null;
             require_once ROOT_PATH . '/whatsapp/api.php';
             $r = sendWhatsAppCtaUrl($number, $text, $btn, $url, $img);

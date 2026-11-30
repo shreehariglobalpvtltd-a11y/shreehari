@@ -156,6 +156,24 @@ final class WaHealth
         }
     }
 
+    /** qa1 (30 Nov 2026): when AiSensy came on (0 = never) - parked tickets get one more try on it. */
+    public static function releasedAt(): int
+    {
+        return self::kvGet('released_at');
+    }
+
+    /**
+     * qa1 (30 Nov 2026): a second way out of parking - AiSensy's plan went active (AiSensyAuto).
+     * Tickets parked on a Meta-side code (131070 / 131042 / 132001) get ONE more try, which now
+     * can go on AiSensy. Meta's own holds (billing hold, number blocks) are NOT cleared: Meta is
+     * still broken; only the parking cut-off moves. The retry cron's own guards still apply
+     * (MAX_TRIES, a ticket already delivered, the trip not departed).
+     */
+    public static function markReleased(): void
+    {
+        self::kvSet('released_at', self::now());
+    }
+
     private static function hours(string $key, int $default): int
     {
         return max(1, min(72, Settings::getInt($key, $default)));
@@ -231,7 +249,7 @@ final class WaHealth
     /** The cut-off: failures after this are "parked" (before it = the owner fixed Meta since). */
     public static function parkedAfter(): string
     {
-        return date('Y-m-d H:i:s', max(0, self::fixedAt()));
+        return date('Y-m-d H:i:s', max(0, self::fixedAt(), self::releasedAt()));   // qa1: or AiSensy came on
     }
 
     /**

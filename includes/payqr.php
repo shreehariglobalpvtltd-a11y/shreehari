@@ -316,6 +316,91 @@ final class PayQr
     }
 
     /**
+     * qa1 (30 Nov 2026): is this booking a NEPAL sale - NPR frozen on the sale, or a Nepal desk /
+     * Nepal company entity? The same test as pay.php ($npSaleish), ManualQrAdapter and
+     * AiTools::nepalPay. Only such a sale is offered the Nepal company's QR (an India-company
+     * ticket never pays into the Nepal account), and only such a sale skips the India UPI QR.
+     * A phone number alone (+977) does not make a sale Nepal: the ticket goes by the sale.
+     */
+    public static function isNepalSale(array $booking): bool
+    {
+        try {
+            if (strtoupper((string) ($booking['fx_currency'] ?? '')) === 'NPR' && (float) ($booking['fx_total'] ?? 0) > 0) {
+                return true;
+            }
+            if (!class_exists('CounterDesk', false) && is_file(__DIR__ . '/counterdesk.php')) {
+                require_once __DIR__ . '/counterdesk.php';   // companyFor reads the desk's own entity
+            }
+            $co = Settings::companyFor((string) ($booking['counter_code'] ?? ''), (string) ($booking['entity'] ?? ''));
+            return ($co['saleEntity'] ?? 'IN') === 'NP' || ($co['entity'] ?? 'IN') === 'NP';
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * qa1: the रू a Nepal sale still owes for $dueInr - the NPR frozen on the sale (scaled to what
+     * is still due), else the INR due x npr_per_inr. The same sum pay.php / ManualQrAdapter show.
+     */
+    public static function nprDue(array $booking, float $dueInr): float
+    {
+        $total = (float) ($booking['total_amount'] ?? 0);
+        if (strtoupper((string) ($booking['fx_currency'] ?? '')) === 'NPR' && (float) ($booking['fx_total'] ?? 0) > 0 && $total > 0) {
+            return round((float) $booking['fx_total'] * $dueInr / $total);
+        }
+        return round($dueInr * Settings::getFloat('npr_per_inr', 1.6));
+    }
+
+    /**
+     * qa1: a merchant QR (Fonepay terminal, eSewa / Khalti merchant) is STATIC - no amount and no
+     * reference inside it. Without the PNR in the remarks the office cannot match the money to the
+     * booking (every r7 fare is the same रू 3,520; PayCredits auto-matches only by the PNR).
+     */
+    public static function remarksNote(string $pnr): string
+    {
+        $pnr = trim($pnr);
+        return $pnr === ''
+            ? 'Remarks मा PNR लेख्नुहोस् · Write the PNR in remarks'
+            : 'Remarks मा ' . $pnr . ' लेख्नुहोस् · Write ' . $pnr . ' in remarks';
+    }
+
+    /**
+     * qa1: the Nepal pay answer for a WhatsApp message / picture, or null when this is not a Nepal
+     * sale (switch wa_nepal_no_upi_qr_on, default 1, the fx4 bot switch) or the Nepal side has
+     * nothing to pay into (no QR picture and no id) - the caller then keeps its old (UPI) path.
+     * @return array{kind: string, payee: string, name: string, file: string, npr: float}|null
+     */
+    public static function nepalPayFor(array $booking, float $dueInr): ?array
+    {
+        try {
+            if ($dueInr <= 0 || !Settings::getBool('wa_nepal_no_upi_qr_on', true) || !self::isNepalSale($booking)) {
+                return null;
+            }
+            $co = Settings::companyFor((string) ($booking['counter_code'] ?? ''), (string) ($booking['entity'] ?? ''));
+            $r  = self::resolve($booking, 'NP', trim((string) ($co['payEsewa'] ?? '')));
+            $payee = trim((string) $r['payee']);
+            $file  = (string) $r['file'];
+            if ($payee === '' && $file === '') {
+                return null;
+            }
+            $kind = trim((string) $r['kind']) !== '' ? trim((string) $r['kind']) : 'eSewa';
+            return ['kind' => $kind, 'payee' => $payee, 'name' => (string) $r['name'], 'file' => $file,
+                    'npr' => self::nprDue($booking, $dueInr)];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * qa1: the payee is worth printing in a chat message only when a person can type it into a
+     * wallet (an eSewa / Khalti id, a bank account). A Fonepay merchant "Terminal 22…" is scan-only.
+     */
+    public static function payeeTypeable(string $kind, string $payee): bool
+    {
+        return trim($payee) !== '' && strcasecmp(trim($kind), 'Fonepay') !== 0 && stripos($payee, 'terminal') === false;
+    }
+
+    /**
      * review fix: resolve() for the app (index.php boot, api/track.php) - the picture as a
      * site URL, with ITS payee and wallet word, so the in-app ticket never pairs one source's
      * picture with another's id. url '' = nothing under the web root to show.

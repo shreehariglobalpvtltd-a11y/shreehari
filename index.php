@@ -335,9 +335,26 @@ if ($staffRow !== null) {
             'from'     => CounterDesk::defaultFrom($deskCode),
             // The account this desk's customer pays into (Company details page).
             'pay'      => (static function () use ($deskCode): array {
-                $co = Settings::companyFor($deskCode, null);
-                return ['upi' => (string) $co['payUpi'], 'esewa' => (string) $co['payEsewa'],
+                $co  = Settings::companyFor($deskCode, null);
+                $out = ['upi' => (string) $co['payUpi'], 'esewa' => (string) $co['payEsewa'], 'esewaKind' => 'eSewa',
                         'esewaName' => (string) $co['payEsewaName'], 'bank' => (string) $co['payBank']];
+                /* qa1 (30 Nov 2026): a Nepal desk's cashier sees the QR the ticket prints (PayQr::resolve:
+                   this desk's own, else the NP default - e.g. "Fonepay: Terminal …"), never the India
+                   esewa_id fallback while the ticket prints the company's Fonepay terminal. */
+                if (($co['saleEntity'] ?? 'IN') === 'NP' && $deskCode !== '') {
+                    try {
+                        require_once INCLUDE_PATH . '/payqr.php';
+                        $npQ = PayQr::resolve(['counter_code' => $deskCode], 'NP', (string) $co['payEsewa']);
+                        if ($npQ['source'] !== '' && ($npQ['payee'] !== '' || $npQ['file'] !== '')) {
+                            $out['esewa']     = $npQ['payee'] !== '' ? (string) $npQ['payee'] : $npQ['kind'] . ' QR';
+                            $out['esewaKind'] = (string) $npQ['kind'];
+                            $out['esewaName'] = (string) $npQ['name'];
+                        }
+                    } catch (Throwable $e) {
+                        // keep the company's own eSewa id
+                    }
+                }
+                return $out;
             })(),
         ],
         'nprRate'        => Settings::getFloat('npr_per_inr', defined('NPR_PER_INR') ? (float) NPR_PER_INR : 1.6),

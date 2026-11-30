@@ -147,7 +147,15 @@ final class ManualQrAdapter implements PaymentAdapter
         /* review fix (money): picture, id and wallet word from ONE resolver (the ticket's own) - a
            library row prints ITS payee and kind, never nepal_esewa_id beside another wallet's QR.
            Only when an eSewa is offered at all (as before). */
-        $npQ = $esewaId !== '' || $nepal ? self::nepalQr($booking, $esewaId, $esewaNm) : null;
+        /* qa1 (30 Nov 2026, money): the Nepal company's QR (the NP library row - today its Fonepay
+           merchant terminal) belongs to a NEPAL sale only. An India-company sale with an eSewa id
+           keeps the India eSewa id (esewa_id / esewa_name), words only - never the Nepal QR picture
+           or terminal, which would pay an India ticket into the Nepal company's account. */
+        if ($nepal) {
+            $npQ = self::nepalQr($booking, $esewaId, $esewaNm);
+        } else {
+            $npQ = $esewaId !== '' ? ['file' => '', 'payee' => $esewaId, 'name' => $esewaNm, 'kind' => 'eSewa', 'row' => null, 'source' => 'legacy'] : null;
+        }
         if ($npQ !== null && $esewaId === '' && $npQ['row'] === null) {
             $npQ = null;   // mp4 review fix: no eSewa id and no library QR for this Nepal sale - nothing offered (as before)
         }
@@ -400,6 +408,21 @@ final class CodPayClaim
         return $realContact && $typed !== '' && $typed === normalisePhone($contact);
     }
 
+    /** qa1: the wallet word of the Nepal QR this booking pays into ("Fonepay"), else "eSewa". */
+    private static function walletWord(array $booking): string
+    {
+        try {
+            require_once __DIR__ . '/payqr.php';
+            if (PayQr::isNepalSale($booking)) {
+                $k = trim((string) (PayQr::resolve($booking, 'NP')['kind'] ?? ''));
+                return $k !== '' ? $k : 'eSewa';
+            }
+        } catch (Throwable $e) {
+            // the old word
+        }
+        return 'eSewa';
+    }
+
     /**
      * Record the passenger's online payment claim on the pay-at-boarding money row.
      * Never confirms anything. Refusals throw RuntimeException with a Nepali · English
@@ -420,6 +443,9 @@ final class CodPayClaim
             throw new RuntimeException('बुकिङ गर्दा दिएको मोबाइल नम्बर हाल्नुहोस् · Enter the mobile number used for this booking.', 403);
         }
         $method = strtolower(trim($method)) === 'esewa' ? 'esewa' : 'upi';
+        /* qa1 (30 Nov 2026): 'esewa' stays the stored key, but the words name the wallet the money
+           went to - the Nepal QR's own kind ("Fonepay") for a Nepal sale, never "eSewa" over it. */
+        $wWord  = $method === 'esewa' ? self::walletWord($booking) : 'UPI';
         $utr    = self::normaliseUtr($utrRaw);
         if ($utr === '') {
             throw new RuntimeException('UTR / कारोबार नम्बर लेख्नुहोस् · Type the UTR / transaction number.', 422);
@@ -429,7 +455,7 @@ final class CodPayClaim
         if ($bad !== null) {
             throw new RuntimeException(($method === 'upi'
                 ? 'UPI को UTR १२ अङ्कको हुन्छ — भुक्तानी एपमा हेरेर फेरि लेख्नुहोस् · '
-                : 'eSewa को कारोबार कोड ६-२० अक्षर/अङ्कको हुन्छ · ') . $bad . '.', 422);
+                : $wWord . ' को कारोबार कोड ६-२० अक्षर/अङ्कको हुन्छ · ') . $bad . '.', 422);
         }
         $payer = Security::clean($payer, 120);
 
@@ -440,7 +466,7 @@ final class CodPayClaim
             throw new RuntimeException('अहिले व्यस्त छ, एकछिनमा फेरि पठाउनुहोस् · Busy right now - please send it again in a moment.', 409);
         }
         try {
-            $saved = Database::transaction(static function () use ($bid, $utr, $method, $payer): array {
+            $saved = Database::transaction(static function () use ($bid, $utr, $method, $payer, $wWord): array {
                 $b = Database::fetchForUpdate('SELECT * FROM bookings WHERE id = :id', ['id' => $bid])[0] ?? null;
                 if ($b === null || (int) $b['is_cod'] !== 1 || (string) $b['status'] !== 'confirmed') {
                     throw new RuntimeException('यो टिकटमा अनलाइन भुक्तानी लिन मिल्दैन · This ticket cannot take an online payment.', 409);
@@ -472,7 +498,8 @@ final class CodPayClaim
                 if ($used !== null) {
                     throw new RuntimeException('यो UTR पहिले नै प्रयोग भइसकेको छ · This UTR has already been used.', 409);
                 }
-                $note = self::TAG . ' · ' . ($method === 'esewa' ? 'eSewa' : 'UPI') . ' · INR ' . number_format($due, 2)
+                // 'eSewa' first: Ticket::paidWay reads "ONLINE CLAIM · eSewa" from this note
+                $note = self::TAG . ' · ' . ($method === 'esewa' ? ($wWord === 'eSewa' ? 'eSewa' : 'eSewa/' . $wWord . ' QR') : 'UPI') . ' · INR ' . number_format($due, 2)
                     . ' · ' . date('j M H:i') . ' (pay link) - check the bank, then settle; nothing changed automatically';
                 $old = trim((string) ($p['admin_note'] ?? ''));
                 $upd = [
@@ -509,7 +536,7 @@ final class CodPayClaim
         }
 
         $due  = (float) $saved['due'];
-        $way  = $method === 'esewa' ? 'eSewa' : 'UPI';
+        $way  = $wWord;
         $tail = substr($utr, -4);
         require_once __DIR__ . '/payevents.php';
         PayEvents::log($bid, $pnr, 'pay_claim');

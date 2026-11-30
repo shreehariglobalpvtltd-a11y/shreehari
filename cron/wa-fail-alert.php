@@ -74,6 +74,27 @@ $hasPurpose = (int) Database::scalar(
 $purposeSql = $hasPurpose
     ? " AND (m.purpose IS NULL OR m.purpose NOT IN ('" . ALERT_PURPOSE . "', 'admin_note'))"
     : '';
+/* qa1 (30 Nov 2026): a ticket the passenger HAS is not "failed" - an AiSensy ticket (message_logs
+   provider aisensy, or the "hi" queue wa_ticket_queue) for this booking that went through, even when
+   a Meta attempt for the same ticket, or the office / seller copy, failed after it. The retry cron's
+   own rule (cron/whatsapp-retry.php $alreadyHasTicket). */
+$hasQueue = (int) Database::scalar(
+    "SELECT COUNT(*) FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wa_ticket_queue'",
+    [], 0
+) > 0;
+$hasTicketSql = " AND NOT EXISTS (SELECT 1 FROM message_logs a
+                                   WHERE a.booking_id = m.booking_id AND a.provider = 'aisensy'"
+    . ($hasPurpose ? " AND (a.purpose IS NULL OR a.purpose <> 'seller_copy')" : '') . "
+                                     AND a.status IN ('sent','delivered','read'))"
+    . ($hasQueue ? " AND NOT EXISTS (SELECT 1 FROM wa_ticket_queue q
+                                      WHERE q.booking_id = m.booking_id AND q.role IN ('customer','alt')
+                                        AND q.status IN ('sent','delivered','read'))" : '');
+/* ... and the office / agent copies are not the passenger's WhatsApp: only the passenger's own
+   messages raise an alert (a NULL purpose = an old row, kept). */
+if ($hasPurpose) {
+    $purposeSql .= " AND (m.purpose IS NULL OR m.purpose NOT LIKE 'booking\_office%' AND m.purpose NOT LIKE 'booking\_agent%' AND m.purpose <> 'seller_copy')";
+}
 
 /* The newest failed WhatsApp row per confirmed booking, from the last
    ALERT_GAP_H hours. Only bookings: a ticket link needs a PNR. */
@@ -85,7 +106,7 @@ $failed = Database::fetchAll(
         AND m.status = 'failed'
         AND m.booking_id IS NOT NULL
         AND m.created_at >= NOW() - INTERVAL " . ALERT_GAP_H . " HOUR
-        AND b.status = 'confirmed'" . $purposeSql . "
+        AND b.status = 'confirmed'" . $purposeSql . $hasTicketSql . "
       GROUP BY m.booking_id
       ORDER BY log_id ASC"
 );

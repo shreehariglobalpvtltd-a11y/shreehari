@@ -604,7 +604,8 @@ check('B an NPR sale: the Nepal eSewa id + name, NPR from the frozen total (825)
     ($st['esewa']['id'] ?? '') === '9800000001' && ($st['esewa']['name'] ?? '') === 'NPJ Branch Test' && (float) ($st['esewa']['npr'] ?? 0) === 825.0
     && str_starts_with((string) ($st['esewa']['qr'] ?? ''), 'data:image/png;base64,'), json_encode(['id' => $st['esewa']['id'] ?? null, 'npr' => $st['esewa']['npr'] ?? null, 'qr' => substr((string) ($st['esewa']['qr'] ?? ''), 0, 30)]));
 $st2 = (new ManualQrAdapter())->start(['pnr' => 'SHG-2026-00002', 'total_amount' => 1000.0, 'counter_code' => '', 'entity' => 'IN'], 1000.0);
-check('B an India sale keeps the India eSewa id (same QR picture as the ticket)', ($st2['esewa']['id'] ?? '') === '9811111111' && str_starts_with((string) ($st2['esewa']['qr'] ?? ''), 'data:image/png'));
+// qa1 (30 Nov 2026): the Nepal company's QR picture is for a Nepal sale only - an India sale gets the India id, words only
+check('B an India sale keeps the India eSewa id and never the Nepal QR picture (qa1)', ($st2['esewa']['id'] ?? '') === '9811111111' && (string) ($st2['esewa']['qr'] ?? 'x') === '' && ($st2['esewa']['kind'] ?? '') === 'eSewa');
 /* mp4: the picture, the id beside it and its wallet word now come from ONE resolver (PayQr::resolve)
    that the ticket (Ticket::esewaQrFile / paymentQr) and ManualQrAdapter read too - pay.php reads it
    through ManualQrAdapter::nepalQr($booking, …) and draws that file (ManualQrAdapter::qrSrc). */

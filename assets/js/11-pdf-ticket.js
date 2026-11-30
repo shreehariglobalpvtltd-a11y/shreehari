@@ -916,7 +916,8 @@ async function downloadTicketPDF(b) {
     var gcap = gpay.kind === 'npr' ? gkind + '  NPR ' + Number(gpay.npr || 0).toLocaleString('en-IN')
       : gpay.kind === 'due' ? 'SCAN & PAY ' + gcur + ' ' + Number(gpay.due).toLocaleString('en-IN')
       : (gpay.kind === 'office' ? 'PAY VIA OFFICE' : 'COMPANY UPI');
-    qrCard(164, gcap, gpay.kind === 'office' ? 'WhatsApp the office' : (gpay.kind === 'npr' ? (gpay.esewa ? (gkind === 'eSewa / Fonepay' ? 'eSewa' : gkind) + ' ' + gpay.esewa : 'Nepal QR') : gpay.upi));
+    /* qa1 (30 Nov 2026): the Nepal QR is a static merchant QR - its line asks for the PNR in the remarks */
+    qrCard(164, gcap, gpay.kind === 'office' ? 'WhatsApp the office' : (gpay.kind === 'npr' ? (b.id ? 'Remarks: ' + b.id : (gpay.esewa ? (gkind === 'eSewa / Fonepay' ? 'eSewa' : gkind) + ' ' + gpay.esewa : 'Nepal QR')) : gpay.upi));
     try {
       /* mp1 tk (25 Nov 2026): the Nepal QR is the office's own image, drawn as it is (never re-encoded) */
       if (gpay.img) {

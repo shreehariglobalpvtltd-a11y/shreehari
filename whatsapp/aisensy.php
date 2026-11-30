@@ -882,6 +882,18 @@ final class AiSensyAPI
             if (class_exists('WaQueue') && WaQueue::ready()) {
                 $full = Database::fetch('SELECT * FROM bookings WHERE id = :b', ['b' => $bid]) ?? $booking;
                 WaQueue::onConfirmed($full, self::normalizePhone($number), $r['success'] ? $how : '', $r['success'] ? (string) $r['message_id'] : '');
+                /* qa1 (30 Nov 2026): a ticket AiSensy took ('image template' / 'template') wrote no
+                   message_logs row on this path, so the booking's newest WhatsApp rows stayed the failed
+                   Meta attempts and wa-pending / wa-fail-alert called a delivered ticket "not sent".
+                   The Meta ways (free / Meta template) log their own row already. */
+                if ($r['success'] && in_array($how, ['image template', 'template'], true) && class_exists('Notify')) {
+                    Notify::logOutbound(self::normalizePhone($number), 'AiSensy ticket ' . $pnr . ' (' . $how . ')', 'sent', [
+                        'provider'  => 'aisensy',
+                        'bookingId' => $bid,
+                        'sid'       => (string) $r['message_id'],
+                        'purpose'   => 'aisensy_ticket',
+                    ]);
+                }
                 return;
             }
 

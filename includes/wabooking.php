@@ -2124,10 +2124,24 @@ final class WaBooking
             }
             $payUrl  = appUrl('pay.php?pnr=' . urlencode($pnr));
             $media   = appUrl('pay-image.php?pnr=' . urlencode($pnr));
-            // Blueprint: eSewa with the NPR amount (frozen rate) for a Nepal sale - never invented when eSewa is not set up.
-            $esewa = self::esewaLine((int) ($res['bookingId'] ?? 0), (float) ($res['total'] ?? 0), $saleCountry);
-            if ($esewa !== '') {
-                $lines[] = $esewa;
+            /* qa1 (30 Nov 2026): a NEPAL sale (NPR frozen, Nepal desk / company) is answered with the
+               Nepal QR only: pay-image.php draws it for such a sale (रू + the PNR for the remarks),
+               the lines say the wallet, the रू and "Remarks मा <PNR>" - never the India UPI QR / words. */
+            $npPay = self::nepalPay((int) ($res['bookingId'] ?? 0), (float) ($res['total'] ?? 0));
+            if ($npPay !== null) {
+                $lines[] = PayQr::payeeTypeable($npPay['kind'], $npPay['payee'])
+                    ? $npPay['kind'] . ': ' . $npPay['payee'] . ' · रू ' . indianNumber((float) $npPay['npr'])
+                    : $npPay['kind'] . ' QR: रू ' . indianNumber((float) $npPay['npr']);
+                $lines[] = PayQr::remarksNote($pnr);
+                if ($npPay['file'] === '') {
+                    $media = null;   // no Nepal picture on the server: the words + the pay page only
+                }
+            } else {
+                // Blueprint: eSewa with the NPR amount (frozen rate) for a Nepal sale - never invented when eSewa is not set up.
+                $esewa = self::esewaLine((int) ($res['bookingId'] ?? 0), (float) ($res['total'] ?? 0), $saleCountry);
+                if ($esewa !== '') {
+                    $lines[] = $esewa;
+                }
             }
             /* 19 Nov 2026 (WA-7 / ON-1 bot part): on the Meta number the unpaid
                answer is ONE message - the exact-amount UPI QR as its picture, the
@@ -2138,7 +2152,7 @@ final class WaBooking
             if ($seller === null && self::differentContact($contact, $phoneDigits)) {
                 $ctaLines[] = self::label('ticketTo', $lang) . ': ' . $contact;
             }
-            $cta = self::payCta($phoneDigits, $senderCountry, $ctaLines, $pnr, (float) ($res['total'] ?? 0), $payUrl, $media, $lang);
+            $cta = self::payCta($phoneDigits, $senderCountry, $ctaLines, $pnr, (float) ($res['total'] ?? 0), $payUrl, (string) ($media ?? ''), $lang, $npPay);
             if ($cta !== null) {
                 return $cta;
             }
@@ -2167,7 +2181,7 @@ final class WaBooking
      *
      * @param list<string> $lines the booking lines already written
      */
-    private static function payCta(string $to, string $country, array $lines, string $pnr, float $total, string $payUrl, string $qr, string $lang): ?array
+    private static function payCta(string $to, string $country, array $lines, string $pnr, float $total, string $payUrl, string $qr, string $lang, ?array $np = null): ?array
     {
         if ($pnr === '' || $total <= 0 || !Settings::getBool('wa_pay_cta_on', true)
             || !class_exists('WaFlow', false) || !WaFlow::$metaChannel || !function_exists(self::$ctaFn)) {
@@ -2179,8 +2193,8 @@ final class WaBooking
         }
         $c    = strtoupper(trim($country));
         $hint = in_array($c, ['NP', '977'], true) ? 'NP' : (in_array($c, ['IN', '91'], true) ? 'IN' : (str_starts_with($digits, '977') ? 'NP' : 'IN'));
-        $body = mb_substr(trim(implode("\n", $lines)) . "\n\n" . self::say('payCtaBody', $lang), 0, 1024);
-        $label = mb_substr('Pay ' . inr($total), 0, 20);
+        $body = mb_substr(trim(implode("\n", $lines)) . "\n\n" . self::say($np !== null ? 'payCtaBodyNp' : 'payCtaBody', $lang), 0, 1024);
+        $label = mb_substr($np !== null ? 'Pay रू ' . indianNumber((float) $np['npr']) : 'Pay ' . inr($total), 0, 20);   // qa1: a Nepal sale pays रू
         try {
             $r = self::callCta($digits, $body, $label, $payUrl, $qr, $hint);
         } catch (Throwable $e) {
@@ -2297,6 +2311,28 @@ final class WaBooking
      * frozen on the sale when one was frozen, else INR x npr_per_inr. '' when
      * the sale is not a Nepal one or no eSewa id is set (nothing invented).
      */
+    /**
+     * qa1 (30 Nov 2026): the Nepal pay answer (PayQr::nepalPayFor) for a chat sale, or null when the
+     * booking is not a Nepal sale / the switch is off / Nepal has nothing to pay into.
+     * @return array{kind: string, payee: string, name: string, file: string, npr: float}|null
+     */
+    private static function nepalPay(int $bookingId, float $total): ?array
+    {
+        if ($bookingId <= 0 || $total <= 0) {
+            return null;
+        }
+        try {
+            $b = Database::fetch('SELECT * FROM bookings WHERE id = :b LIMIT 1', ['b' => $bookingId]);
+            if (!is_array($b)) {
+                return null;
+            }
+            require_once __DIR__ . '/payqr.php';
+            return PayQr::nepalPayFor($b, $total);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     private static function esewaLine(int $bookingId, float $total, string $country): string
     {
         if ($total <= 0) {
@@ -2308,12 +2344,14 @@ final class WaBooking
             $co     = Settings::companyFor((string) ($b['counter_code'] ?? ''), (string) ($b['entity'] ?? ''));
             $esewa  = trim((string) ($co['payEsewa'] ?? ''));
             $frozen = strtoupper((string) ($b['fx_currency'] ?? '')) === 'NPR' && (float) ($b['fx_total'] ?? 0) > 0;
-            $nepal  = ($co['saleEntity'] ?? 'IN') === 'NP' || ($co['entity'] ?? 'IN') === 'NP' || $frozen
-                   || in_array(strtoupper(trim($country)), ['NP', '977'], true);
+            $saleNp = ($co['saleEntity'] ?? 'IN') === 'NP' || ($co['entity'] ?? 'IN') === 'NP' || $frozen;
+            $nepal  = $saleNp || in_array(strtoupper(trim($country)), ['NP', '977'], true);
             /* 26 Nov 2026 (mp4 review fix, money): the payee + wallet word of THE one resolver
-               (PayQr::resolve - the ticket's / pay.php's QR row), never "eSewa" over another wallet. */
+               (PayQr::resolve - the ticket's / pay.php's QR row), never "eSewa" over another wallet.
+               qa1 (30 Nov 2026): only for a Nepal SALE - a +977 number on an India-company sale is
+               shown that company's own eSewa id, never the Nepal company's QR / terminal. */
             $kind = 'eSewa';
-            if ($nepal) {
+            if ($saleNp) {
                 try {
                     require_once __DIR__ . '/payqr.php';
                     $npR   = PayQr::resolve($b !== [] ? $b : null, 'NP', $esewa);
@@ -2694,6 +2732,13 @@ Example: Ram Bahadur 35, Sita Gurung 30",
                 'hi' => 'ऊपर का QR किसी भी UPI ऐप से स्कैन करें, या नीचे Pay दबाएँ - रकम पहले से भरी है। भुगतान जाँचते ही टिकट यहीं आएगा।',
                 'ne' => 'माथिको QR कुनै पनि UPI एपले स्क्यान गर्नुहोस्, वा तल Pay थिच्नुहोस् - रकम भरिएकै छ। भुक्तानी जाँच भएपछि टिकट यहीँ आउँछ।',
                 'gu' => 'ઉપરનો QR કોઈપણ UPI એપથી સ્કેન કરો, અથવા નીચે Pay દબાવો - રકમ ભરેલી છે. ચુકવણી તપાસતાં જ ટિકિટ અહીં આવશે.',
+            ],
+            // qa1 (30 Nov 2026): the same for a Nepal sale - the Nepal QR (Fonepay / eSewa) in रू, PNR in the remarks
+            'payCtaBodyNp' => [
+                'en' => 'Scan the QR above with your Nepal wallet / bank app, pay the रू amount and write the PNR in the remarks - or tap Pay below. The ticket comes here once the office has checked the payment.',
+                'hi' => 'ऊपर का QR नेपाल वॉलेट / बैंक ऐप से स्कैन करें, रू रकम भरें और remarks में PNR लिखें - या नीचे Pay दबाएँ। भुगतान जाँचते ही टिकट यहीं आएगा।',
+                'ne' => 'माथिको QR आफ्नो वालेट / बैंक एपले स्क्यान गर्नुहोस्, रू रकम हालेर remarks मा PNR लेख्नुहोस् - वा तल Pay थिच्नुहोस्। भुक्तानी जाँच भएपछि टिकट यहीँ आउँछ।',
+                'gu' => 'ઉપરનો QR નેપાળ વૉલેટ / બેંક એપથી સ્કેન કરો, રૂ રકમ ભરો અને remarks માં PNR લખો - અથવા નીચે Pay દબાવો. ચુકવણી તપાસતાં જ ટિકિટ અહીં આવશે.',
             ],
             'payCtaAfter' => [
                 'en' => '%s: after paying, send the UTR (12 digits) or a screenshot of the payment here.',

@@ -294,9 +294,16 @@ final class WaQueue
         if ($id > 0) {
             Database::run(
                 "UPDATE wa_ticket_queue SET status = 'sent', via = :v, wamid = :w, sent_at = NOW(), attempts = attempts + 1, last_error = NULL, checked_at = NULL WHERE id = :i",
-                ['v' => $via, 'w' => $wamid !== '' ? $wamid : null, 'i' => $id]
+                ['v' => self::via($via), 'w' => $wamid !== '' ? $wamid : null, 'i' => $id]
             );
         }
+    }
+
+    /** qa1 (30 Nov 2026): via is VARCHAR(20) and live runs STRICT_TRANS_TABLES - a longer value
+        failed the whole UPDATE (the row stayed 'pending'). Every writer goes through this. */
+    public static function via(string $via): string
+    {
+        return mb_substr($via, 0, 20);
     }
 
     /**
@@ -832,7 +839,7 @@ final class WaQueue
         Database::run(
             "UPDATE wa_ticket_queue SET status = :s, via = :v, wamid = :w, attempts = attempts + 1,
                     last_error = :e, sent_at = IF(:ok = 1, NOW(), sent_at), checked_at = NULL WHERE id = :i",
-            ['s' => $r['success'] ? 'sent' : 'failed', 'v' => $via, 'w' => $r['message_id'] !== '' ? $r['message_id'] : null,
+            ['s' => $r['success'] ? 'sent' : 'failed', 'v' => self::via($via), 'w' => $r['message_id'] !== '' ? $r['message_id'] : null,
              'e' => $r['success'] ? null : mb_substr((string) $r['error'], 0, 250), 'ok' => $r['success'] ? 1 : 0, 'i' => (int) $q['id']]
         );
         /* 10 Oct 2026: a free ticket in the passenger's open window is followed

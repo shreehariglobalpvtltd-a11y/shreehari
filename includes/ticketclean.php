@@ -725,21 +725,25 @@ trait TicketClean
             $npHead = $npKind === 'eSewa' ? 'eSewa / Fonepay' : $npKind;
             self::v2Card($im, $qR1, $qy1, $qR2, $qy2, $isNp ? 'भुक्तानी QR · ' . $npHead :($liveNp ? 'भुक्तानी QR · UPI / eSewa' : 'भुक्तानी QR · SCAN & PAY UPI'), self::P_ORG, self::P_ORG_D);
             $qy = $qy1 + 64;
+            /* qa1 (30 Nov 2026): the Nepal QR is a static merchant QR (no amount, no reference) - the
+               card gives a third line, "Remarks मा <PNR> लेख्नुहोस्", so the office (and PayCredits)
+               can match the money; the QR is drawn a little smaller to make the room. */
+            $qMaxP = $isNp ? 178 : $qMax;
             if ($payImg !== '') {
                 $src = @imagecreatefromstring((string) @file_get_contents($payImg));
                 if ($src !== false) {
                     $sw = imagesx($src); $sh2 = imagesy($src);
-                    $sc = min($qMax / max(1, $sw), $qMax / max(1, $sh2));
+                    $sc = min($qMaxP / max(1, $sw), $qMaxP / max(1, $sh2));
                     $dw = (int) round($sw * $sc); $dh = (int) round($sh2 * $sc);
                     $qx = $qR1 + intdiv(($qR2 - $qR1) - $dw, 2);
-                    imagecopyresampled($im, $src, $qx, $qy + intdiv($qMax - $dh, 2), 0, 0, $dw, $dh, $sw, $sh2);
+                    imagecopyresampled($im, $src, $qx, $qy + intdiv($qMaxP - $dh, 2), 0, 0, $dw, $dh, $sw, $sh2);
                     imagedestroy($src);
-                    self::gdScanFrame($im, $qx - 6, $qy - 6, $qx + $dw + 6, $qy + $qMax + 6, 24, 3, $orgD);
+                    self::gdScanFrame($im, $qx - 6, $qy - 6, $qx + $dw + 6, $qy + $qMaxP + 6, 24, 3, $orgD);
                 }
             } else {
-                $side = self::gdQrSide($payQ['qr'], $qMax, QrCode::ECC_L, 2);
+                $side = self::gdQrSide($payQ['qr'], $qMaxP, QrCode::ECC_L, 2);
                 $qx = $qR1 + intdiv(($qR2 - $qR1) - $side, 2);
-                if (self::gdQr($im, $payQ['qr'], $qx, $qy, $qMax, QrCode::ECC_L, 2) > 0) {
+                if (self::gdQr($im, $payQ['qr'], $qx, $qy, $qMaxP, QrCode::ECC_L, 2) > 0) {
                     self::gdScanFrame($im, $qx - 6, $qy - 6, $qx + $side + 6, $qy + $side + 6, 24, 3, $orgD);
                 }
             }
@@ -750,7 +754,13 @@ trait TicketClean
             $l1  = 'तिर्न बाँकी · Due  ' . $amt;
             $l1s = 21;
             while ($l1s > 14 && self::gdWidth($l1s, $l1) > $qR2 - $qR1 - 36) { $l1s--; }
-            self::gdText($im, $l1s, $qR1 + intdiv(($qR2 - $qR1) - self::gdWidth($l1s, $l1), 2), $qy2 - 46, $orgD, $l1, true);
+            self::gdText($im, $l1s, $qR1 + intdiv(($qR2 - $qR1) - self::gdWidth($l1s, $l1), 2), $qy2 - ($isNp ? 74 : 46), $orgD, $l1, true);
+            if ($isNp) {
+                $rmT = 'Remarks मा ' . self::latin($pnr) . ' लेख्नुहोस्';   // Nepali-first; the PNR is the part that matters
+                $rmS = 16;
+                while ($rmS > 11 && self::gdWidth($rmS, $rmT) > $qR2 - $qR1 - 32) { $rmS--; }
+                self::gdText($im, $rmS, $qR1 + intdiv(($qR2 - $qR1) - self::gdWidth($rmS, $rmT), 2), $qy2 - 45, $navy, $rmT, true);
+            }
             $l2 = $isNp ? ($payQ['esewa'] !== '' ? $npKind . ': ' . self::latin((string) $payQ['esewa']) : 'Nepal ' . $npHead . ' QR')
                         : ($liveNp ? 'Scan, pay, send the UTR there' : ($payQ['vpa'] !== '' ? 'UPI: ' . self::latin((string) $payQ['vpa']) : 'UPI'));
             [$l2s, $l2t] = self::v2Fit(17, 12, $l2, $qR2 - $qR1 - 36, 'Medium');

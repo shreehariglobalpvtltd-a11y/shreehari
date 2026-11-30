@@ -44,8 +44,9 @@ if (!Security::rateLimit('pay_image', Security::clientIp(), 30, 300)) {
     exit('Too many requests');
 }
 
+/* qa1 (30 Nov 2026): the whole row - a Nepal sale (fx_currency / entity / desk) gets the Nepal QR picture below. */
 $booking = Database::fetch(
-    'SELECT id, pnr, total_amount, status, is_cod FROM bookings WHERE pnr = :p LIMIT 1',
+    'SELECT * FROM bookings WHERE pnr = :p LIMIT 1',
     ['p' => $pnr]
 );
 if ($booking === null) {
@@ -66,6 +67,25 @@ $payable = $due > 0 && (in_array($bStatus, ['pending', 'rejected'], true)
 
 $upiId   = Settings::getString('upi_id', '');
 $upiName = Settings::getString('upi_name', Settings::getString('company_name', APP_NAME));
+/* qa1 (30 Nov 2026): a NEPAL sale (NPR frozen, Nepal desk / entity) never gets the India UPI QR -
+   a passenger in Nepal cannot pay it. It gets the Nepal QR the ticket prints (PayQr::resolve: the
+   desk's own, else the NP default - today the company's Fonepay terminal), the रू due and the PNR
+   to write in the remarks (a merchant QR carries no amount and no reference). Switch
+   wa_nepal_no_upi_qr_on = 0 -> the old UPI picture. */
+require_once INCLUDE_PATH . '/payqr.php';
+$npPay = $payable ? PayQr::nepalPayFor($booking, $due) : null;
+if ($npPay !== null) {
+    require_once INCLUDE_PATH . '/payimagenp.php';
+    require_once INCLUDE_PATH . '/payevents.php';
+    PayEvents::log((int) ($booking['id'] ?? 0), $pnr, 'qr_view');
+    $png = PayImageNp::render($booking, $npPay, $due, Settings::companyFor((string) ($booking['counter_code'] ?? ''), (string) ($booking['entity'] ?? ''))['name']);
+    if (!headers_sent()) {
+        header('Content-Type: image/png');
+        header('Cache-Control: public, max-age=300');
+    }
+    echo $png;
+    exit;
+}
 if ($payable && $upiId === '') {
     http_response_code(503);
     exit('UPI not configured');

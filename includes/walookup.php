@@ -488,8 +488,28 @@ final class WaLookup
         } elseif ($status === 'pending') {
             $lines[] = self::t($lang, '⏳ भुक्तानी जाँच हुँदैछ — पक्का भएपछि टिकट यहीँ आउँछ।', '⏳ Bhuktani janch hudaichha — pakka bhayepachhi ticket yahi aauchha.',
                 '⏳ भुगतान जाँच हो रहा है — पक्का होते ही टिकट यहीं आएगा।', '⏳ The payment is being checked — the ticket comes here once confirmed.');
+            /* qa1 (30 Nov 2026): a NEPAL sale (NPR frozen, Nepal desk / company) is pointed at the Nepal
+               QR only (pay-image.php draws it for such a sale): the wallet, the रू and the PNR for the
+               remarks - never the India UPI QR. Otherwise the UPI way, as before. */
+            $npPay = null;
+            if ($withMedia && !$paid && !$cod && $total > 0) {
+                try {
+                    require_once INCLUDE_PATH . '/payqr.php';
+                    $bRow  = Database::fetch('SELECT * FROM bookings WHERE pnr = :p LIMIT 1', ['p' => $pnr]);
+                    $npPay = is_array($bRow) ? PayQr::nepalPayFor($bRow, $total) : null;
+                } catch (Throwable $e) {
+                    $npPay = null;
+                }
+            }
+            if ($npPay !== null) {
+                $lines[] = '💰 ' . $npPay['kind'] . ' QR: रू ' . indianNumber((float) $npPay['npr']) . ' — ' . PayQr::remarksNote($pnr);
+                $lines[] = self::t($lang, 'QR / तिर्ने तरिका: ', 'QR / tirne tarika: ', 'QR / भुगतान: ', 'QR / pay page: ') . appUrl('pay.php?pnr=' . urlencode($pnr));
+                if ($npPay['file'] !== '') {
+                    $media = appUrl('pay-image.php?pnr=' . urlencode($pnr));
+                }
+            }
             // not paid yet: the way to pay (the QR carries the exact amount) — as wabot.php's PNR path always sent
-            if ($withMedia && !$paid && !$cod && Settings::getString('upi_id', '') !== '' && $total > 0) {
+            elseif ($withMedia && !$paid && !$cod && Settings::getString('upi_id', '') !== '' && $total > 0) {
                 $lines[] = self::t($lang, '💰 तिर्न बाँकी छ भने QR स्क्यान गर्नुहोस्, वा यहाँ थिच्नुहोस्: ', '💰 Tirna baki chha bhane QR scan garnus, wa yaha thichnus: ',
                     '💰 भुगतान बाकी हो तो QR स्कैन करें, या यहाँ दबाइए: ', '💰 To pay, scan the QR or tap: ') . appUrl('pay.php?pnr=' . urlencode($pnr));
                 $media = appUrl('pay-image.php?pnr=' . urlencode($pnr));

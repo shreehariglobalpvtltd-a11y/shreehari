@@ -72,7 +72,8 @@
     var box = document.getElementById('ctrPayTo'); if (!box) return;
     var pay = (STAFF.desk && STAFF.desk.pay) || {};
     var line = '';
-    if (CTR.pay === 'esewa' && pay.esewa) line = '🇳🇵 eSewa: <b>' + esc(pay.esewa) + '</b>' + (pay.esewaName ? ' · ' + esc(pay.esewaName) : '');
+    /* qa1 (30 Nov 2026): the QR row's own wallet word (pay.esewaKind: "Fonepay") - the one the ticket prints */
+    if (CTR.pay === 'esewa' && pay.esewa) line = '🇳🇵 ' + esc(pay.esewaKind || 'eSewa') + ': <b>' + esc(pay.esewa) + '</b>' + (pay.esewaName ? ' · ' + esc(pay.esewaName) : '');
     else if (CTR.pay === 'upi' && pay.upi) line = '📱 UPI: <b>' + esc(pay.upi) + '</b>';
     else if (CTR.pay === 'bank' && pay.bank) line = '🏦 ' + esc(pay.bank);
     box.innerHTML = line;

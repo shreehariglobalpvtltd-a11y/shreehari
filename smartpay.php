@@ -92,6 +92,20 @@ if ($booking === null || !$owns) {
 }
 $csrf  = Security::csrfToken();
 $npr   = round($due * (float) $F['npr']);
+/* qa1 (30 Nov 2026): a NEPAL sale (NPR frozen, Nepal desk / company) opens on its Nepal QR
+   (Fonepay / eSewa) with the रू big - the India UPI tab stays one tap away, never first. */
+$npFirst = false;
+if ($booking !== null && $owns) {
+    foreach ($methods as $m) {
+        if (($m['data']['kind'] ?? '') === 'qr' && ($m['data']['esewa'] ?? null) !== null) {
+            require_once INCLUDE_PATH . '/payqr.php';
+            $npFirst = PayQr::isNepalSale($booking);
+            if ($npFirst) {
+                $npr = (float) $m['data']['esewa']['npr'];
+            }
+        }
+    }
+}
 $brand = (string) $F['brand']['name'];
 $help  = (string) $F['support']['phone'];
 $helpT = (string) $F['support']['tel'];
@@ -150,7 +164,11 @@ a{color:var(--primary)}
     <a class="btn" href="/#/my" data-t="myB">My Bookings</a></div>
 <?php else: ?>
   <div class="card">
+    <?php if ($npFirst): ?>
+    <div class="amt"><div><small data-t="pay">Amount to pay</small><b>NPR <?= $e(number_format($npr)) ?></b><small>₹<?= $e(number_format($due)) ?></small></div>
+    <?php else: ?>
     <div class="amt"><div><small data-t="pay">Amount to pay</small><b>₹<?= $e(number_format($due)) ?></b><small>≈ NPR <?= $e(number_format($npr)) ?></small></div>
+    <?php endif; ?>
       <div style="text-align:right"><small>PNR</small><div class="pnr"><?= $e($pnr) ?></div></div></div>
     <?php if ($leg !== null): ?>
       <div class="note" style="margin-top:6px"><?= $e($leg['from_city'] . ' → ' . $leg['to_city']) ?> · <?= $e(formatDate((string) $leg['travel_date'])) ?> · <?= $e((string) Boarding::stopDisplay((string) $leg['boarding_stop'])['name']) ?><?= $leg['boarding_time'] ? ' ' . $e(substr((string) $leg['boarding_time'], 0, 5)) : '' ?></div>
@@ -172,12 +190,14 @@ a{color:var(--primary)}
       }
       $npW = $hasEsewa ? (string) ($qr['esewa']['kind'] ?? 'eSewa') : 'eSewa';   // mp4 review fix: the QR row's own wallet word ?>
     <div class="tabs" role="tablist">
-      <?php if ($hasUpi): ?><button type="button" class="on" data-pane="upi" role="tab">🇮🇳 UPI</button><?php endif; ?>
-      <?php if ($hasEsewa): ?><button type="button" class="<?= $hasUpi ? '' : 'on' ?>" data-pane="esewa" role="tab">🇳🇵 <?= $e($npW) ?></button><?php endif; ?>
+      <?php $upiOn = $hasUpi && !($npFirst && $hasEsewa); ?>
+      <?php if ($hasEsewa && $npFirst): ?><button type="button" class="on" data-pane="esewa" role="tab">🇳🇵 <?= $e($npW) ?></button><?php endif; ?>
+      <?php if ($hasUpi): ?><button type="button" class="<?= $upiOn ? 'on' : '' ?>" data-pane="upi" role="tab">🇮🇳 UPI</button><?php endif; ?>
+      <?php if ($hasEsewa && !$npFirst): ?><button type="button" class="<?= $hasUpi ? '' : 'on' ?>" data-pane="esewa" role="tab">🇳🇵 <?= $e($npW) ?></button><?php endif; ?>
       <?php if ($gw !== []): ?><button type="button" data-pane="gw" role="tab" data-t="card">Card / Bank</button><?php endif; ?>
     </div>
     <?php if ($hasUpi): ?>
-    <div class="pane" id="p-upi">
+    <div class="pane" id="p-upi" <?= $upiOn ? '' : 'hidden' ?>>
       <img class="qr" src="<?= $e($qr['upi']['qr']) ?>" alt="UPI QR for ₹<?= $e(number_format($due)) ?>" width="260" height="260">
       <p class="note" style="text-align:center" data-t="scan">Scan with GPay / PhonePe / Paytm / BHIM — amount and PNR are filled in.</p>
       <div class="row"><span>UPI ID</span><code id="upiId"><?= $e($qr['upi']['id']) ?></code></div>
@@ -187,7 +207,7 @@ a{color:var(--primary)}
     </div>
     <?php endif; ?>
     <?php if ($hasEsewa): ?>
-    <div class="pane" id="p-esewa" <?= $hasUpi ? 'hidden' : '' ?>>
+    <div class="pane" id="p-esewa" <?= $upiOn ? 'hidden' : '' ?>>
       <?php if ($qr['esewa']['qr'] !== ''): ?><img class="qr" src="<?= $e($qr['esewa']['qr']) ?>" alt="<?= $e($npW) ?> QR" width="260" height="260"><?php endif; ?>
       <?php if ($qr['esewa']['id'] !== ''): /* mp4: a library QR without a payee shows the picture only */ ?><div class="row"><span><?= $e((string) ($qr['esewa']['kind'] ?? 'eSewa')) ?> ID</span><code id="esewaId"><?= $e($qr['esewa']['id']) ?></code></div><?php endif; ?>
       <?php if ($qr['esewa']['name'] !== ''): ?><div class="row"><span data-t="payee">Payee</span><b><?= $e($qr['esewa']['name']) ?></b></div><?php endif; ?>
@@ -215,7 +235,7 @@ a{color:var(--primary)}
     <input type="hidden" name="pnr" value="<?= $e($pnr) ?>">
     <input type="hidden" name="k" value="<?= $e($key) ?>">
     <input type="hidden" name="amount" value="<?= $e($due) ?>">
-    <input type="hidden" name="method" id="method" value="upi">
+    <input type="hidden" name="method" id="method" value="<?= isset($upiOn) && !$upiOn && $hasEsewa ? 'esewa' : 'upi' ?>">
     <input type="hidden" name="<?= $e(CSRF_TOKEN_NAME) ?>" value="<?= $e($csrf) ?>">
     <p class="err" id="err" role="alert"></p>
     <button type="submit" class="btn ok" data-t="send">Send for verification</button>

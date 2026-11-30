@@ -2806,7 +2806,9 @@ function tkGoldPayFigure(b, gp, money) {
   if (gp.kind === 'npr') {
     return '<figure class="tkg-qr tkg-qr-pay is-due is-npr"><a class="tkg-qr-frame" id="tkPayQrBox" href="' + esc(gp.url) + '" target="_blank" rel="noopener" aria-label="eSewa QR">'
       + '<img src="' + esc(gp.url) + '" width="240" height="240" alt="' + esc(gp.esewaKind || 'eSewa / Fonepay') + ' QR" style="width:100%;height:auto"></a>'
-      + '<figcaption><b>तिर्न बाँकी · NPR ' + esc(Number(gp.npr || 0).toLocaleString('en-IN')) + '</b><small>' + esc(gp.esewaKind || 'eSewa / Fonepay') + (gp.esewa ? ' · ' + esc(gp.esewa) : '') + '</small></figcaption></figure>';
+      + '<figcaption><b>तिर्न बाँकी · NPR ' + esc(Number(gp.npr || 0).toLocaleString('en-IN')) + '</b><small>' + esc(gp.esewaKind || 'eSewa / Fonepay') + (gp.esewa ? ' · ' + esc(gp.esewa) : '') + '</small>'
+      /* qa1 (30 Nov 2026): a static merchant QR carries no reference - ask for the PNR in the remarks */
+      + (b.id ? '<small lang="ne">Remarks मा ' + esc(b.id) + ' लेख्नुहोस् · Write PNR in remarks</small>' : '') + '</figcaption></figure>';
   }
   const cap = gp.kind === 'due' ? tf('tkgPayDue', { a: money(gp.due) })
     : (gp.kind === 'office' ? t('tkgPayOffice') : t('tkgPayUpi'));
