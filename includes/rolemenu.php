@@ -89,7 +89,7 @@ final class RoleMenu
             'money' => ['icon' => 'card', 'ne' => 'पैसा', 'en' => 'Money', 'tabs' => [
                 'verify'   => ['भुक्तानी जाँच', 'Verify payments', ['payments.php', 'payment-center.php']],
                 'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
-                'agents'   => ['एजेन्टको पैसा', "Agents' money", ['settlements.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
+                'agents'   => ['एजेन्टको पैसा', "Agents' money", ['settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
                 'accounts' => ['लेखा', 'Accounts', ['accounting.php', 'ledger-check.php', 'reconcile.php', 'payroll.php']],
                 'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'ops-reports.php']],
             ]],
@@ -150,6 +150,7 @@ final class RoleMenu
             'desk-day.php' => ['काउन्टर दिन सूची', 'Counter day list'], 'counters.php' => ['काउन्टर र सङ्कलन', 'Counters & collection'],
             'settlements.php' => ['कमिसन र सेटलमेन्ट', 'Settlements'], 'agent-statement.php' => ['मासिक स्टेटमेन्ट', 'Monthly statements'], 'agent-360.php' => ['एजेन्ट ३६०', 'Agent 360'],
             'agent-aging.php' => ['नगद बाँकी दिन', 'Cash aging'], 'agent-sales.php' => ['एजेन्ट बिक्री', 'Agent sales'],
+            'agent-deposits.php' => ['बैंक जम्मा', 'Bank deposits'],
             'accounting.php' => ['लेखा र ऋण', 'Accounting & loans'], 'ledger-check.php' => ['खाता मिलान', 'Ledger check'], 'reconcile.php' => ['पैसा मिलान', 'Reconciliation'],
             'payroll.php' => ['तलब', 'Payroll'], 'pnl.php' => ['नाफा-नोक्सान', 'Profit & loss'], 'trip-expenses.php' => ['ट्रिप खर्च', 'Trip expenses'],
             'ops-reports.php' => ['रद्द र बस प्रयोग', 'Cancellations & bus use'],

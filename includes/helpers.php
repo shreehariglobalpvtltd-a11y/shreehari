@@ -814,7 +814,97 @@ function shg_customer_payload(array $detail): array
         'delayMin'    => max(0, (int) ($firstLeg['delay_minutes'] ?? 0)),
         'delayNote'   => (string) ($firstLeg['delay_note'] ?? ''),
         'tripStatus'  => (string) ($firstLeg['schedule_status'] ?? ''),
+        /* 30 Nov 2026 (bank1): what the customer still owes and where to pay it - see shg_customer_pay_state(). */
+        'pay'         => shg_customer_pay_state($detail),
     ];
+}
+
+/**
+ * bank1 (30 Nov 2026): the customer's pay box for My Tickets / the home screen - DISPLAY ONLY,
+ * nothing here marks money paid (the office verifies every payment).
+ *
+ *   null                when nothing is owed and nothing to say (cancelled, expired, ...)
+ *   state 'paid'        a confirmed ticket with nothing due          भुक्तानी भयो · Paid
+ *   state 'due'         money is due, no proof yet                   बाँकी · Due  + the Pay button
+ *   state 'checking'    a UTR / screenshot was sent                  जाँच हुँदैछ · Being checked
+ *   state 'rejected'    the office could not verify it               + "send again"
+ *
+ * The button: a pending online booking -> smartpay.php with the ticket key (amount, UPI QR or -
+ * for a NEPAL sale, PayQr::isNepalSale - the Nepal QR, the UTR / screenshot box, live status);
+ * a confirmed pay-at-boarding ticket with money due -> pay.php with the key (free ways + UTR box);
+ * a rejected one -> the app ticket (#/ticket/<PNR>) where the proof is sent again.
+ * dueLabel = रू for a Nepal sale (the NPR frozen on the sale), ₹ otherwise. bankSeen = a bank
+ * credit (PayCredits) already SUGGESTS this booking: "the bank shows it, the office is confirming".
+ * bank = the company bank account (CompanyBank) of the sale's country, only when one is set up.
+ *
+ * @param array<string,mixed> $detail BookingService::detail() row
+ * @return array<string,mixed>|null
+ */
+function shg_customer_pay_state(array $detail): ?array
+{
+    try {
+        $id     = (int) ($detail['id'] ?? 0);
+        $pnr    = (string) ($detail['pnr'] ?? '');
+        $status = (string) ($detail['status'] ?? '');
+        $isCod  = !empty($detail['is_cod']);
+        if ($id <= 0 || $pnr === '' || !in_array($status, ['pending', 'rejected', 'confirmed'], true)) {
+            return null;
+        }
+        $total = (float) ($detail['total_amount'] ?? 0);
+        $paid  = (float) Database::scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified'", ['b' => $id], 0);
+        $due   = round(max(0.0, $total - $paid), 2);
+        if ($status === 'confirmed' && $due <= 0.009) {
+            return ['state' => 'paid', 'label' => 'भुक्तानी भयो · Paid', 'due' => 0.0, 'dueLabel' => '', 'url' => '', 'btn' => '', 'bankSeen' => false, 'bank' => [], 'nepal' => false, 'remarks' => ''];
+        }
+        if ($due <= 0.009 || ($status === 'confirmed' && !$isCod)) {
+            return null;
+        }
+        foreach (['payqr.php', 'companybank.php', 'paycredits.php'] as $f) {
+            if (is_file(INCLUDE_PATH . '/' . $f)) {
+                require_once INCLUDE_PATH . '/' . $f;
+            }
+        }
+        $nepal = class_exists('PayQr') && PayQr::isNepalSale($detail);
+        $dueLabel = $nepal ? 'रू ' . number_format(PayQr::nprDue($detail, $due)) : inr($due);
+        $key   = class_exists('Ticket') ? Ticket::downloadToken($pnr) : '';
+        $pay   = $detail['payment'] ?? [];
+        if ($status === 'rejected') {
+            $state = 'rejected';
+        } elseif ($isCod) {
+            $state = trim((string) ($pay['utr_number'] ?? '')) !== '' && (string) ($pay['status'] ?? '') === 'pending' ? 'checking' : 'due';
+        } else {
+            $state = shg_payment_proof_sent($id) ? 'checking' : 'due';
+        }
+        $url = match (true) {
+            $status === 'rejected' => '#/ticket/' . rawurlencode($pnr),
+            $isCod                 => '/pay.php?pnr=' . rawurlencode($pnr) . ($key !== '' ? '&k=' . rawurlencode($key) : ''),
+            default                => '/smartpay.php?pnr=' . rawurlencode($pnr) . ($key !== '' ? '&k=' . rawurlencode($key) : ''),
+        };
+        $bankSeen = false;
+        if (class_exists('PayCredits') && PayCredits::ready()) {
+            $bankSeen = Database::exists("SELECT 1 FROM bank_credits WHERE booking_id = :b AND state = 'matched' AND acted_at IS NULL", ['b' => $id]);
+        }
+        $labels = [
+            'due'      => 'बाँकी · Due',
+            'checking' => 'जाँच हुँदैछ · Being checked',
+            'rejected' => 'मिलेन — फेरि पठाउनुहोस् · Not verified, send again',
+        ];
+        return [
+            'state'    => $state,
+            'label'    => $labels[$state],
+            'due'      => $due,
+            'dueLabel' => $dueLabel,
+            'url'      => $url,
+            'btn'      => $state === 'rejected' ? '🔁 फेरि पठाउनुहोस् · Send proof again' : '💳 बैंक / QR बाट तिर्नुहोस् · Pay',
+            'bankSeen' => $bankSeen,
+            'bank'     => class_exists('CompanyBank') && $state !== 'checking' ? CompanyBank::rows($nepal ? 'NP' : 'IN') : [],
+            'nepal'    => $nepal,
+            'remarks'  => $nepal ? 'Remarks मा ' . $pnr . ' लेख्नुहोस् · Write ' . $pnr . ' in remarks' : 'Remarks / Note: ' . $pnr,
+        ];
+    } catch (Throwable $e) {
+        Logger::warning('customer pay state failed', ['err' => $e->getMessage()]);
+        return null;
+    }
 }
 
 /**

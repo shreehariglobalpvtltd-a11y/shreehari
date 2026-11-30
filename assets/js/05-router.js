@@ -2451,18 +2451,25 @@ function renderNextTrip() {
   if (!phone) { box.hidden = true; box.innerHTML = ''; return; }
 
   const today = new Date().toISOString().slice(0, 10);
+  /* bank1 (30 Nov 2026): money still due on one of my bookings = one pay card on top (b.pay from
+     my-bookings, the same box My Tickets shows); display only, the office verifies. */
+  const dueBk = (DB.bookings || []).find(b => b && b.pay && (b.pay.state === 'due' || b.pay.state === 'rejected')
+                 && digits(b.contact && b.contact.phone) === phone && (b.date || '') >= today);
+  const dueHtml = (dueBk && typeof window.myPayBox === 'function')
+    ? '<div class="next-trip" style="display:block"><span class="nt-when">💳 ' + esc(dueBk.id) + '</span>' + window.myPayBox(dueBk) + '</div>'
+    : '';
   const next = (DB.bookings || [])
     .filter(b => b && b.status === 'confirmed' && (b.date || '') >= today
                  && digits(b.contact && b.contact.phone) === phone)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
 
-  if (!next) { box.hidden = true; box.innerHTML = ''; return; }
+  if (!next) { box.innerHTML = dueHtml; box.hidden = !dueHtml; return; }
 
   const r    = routeById(next.routeId) || {};
   const days = Math.round((new Date(next.date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
   const when = days <= 0 ? t('ntToday') : (days === 1 ? t('ntTomorrow') : tf('ntInDays', { n: days }));
 
-  box.innerHTML =
+  box.innerHTML = dueHtml +
     '<a class="next-trip" href="#/trip/' + esc(next.id) + '">'
     + '<span class="nt-when">' + esc(when) + '</span>'
     + '<span class="nt-route"><b>' + esc(r.from || '') + '</b> → <b>' + esc(r.to || '') + '</b></span>'

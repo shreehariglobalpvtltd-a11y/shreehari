@@ -2981,6 +2981,13 @@ final class AgentPro
         if ($utr !== '' && Database::exists("SELECT 1 FROM ap_deposit_requests WHERE utr = :u AND status <> 'declined'", ['u' => $utr])) {
             throw new RuntimeException('That reference was already sent.');
         }
+        /* bank1 (30 Nov 2026): the same UTR reported on "Pay the company" (agent_deposits) is the same money */
+        if ($utr !== '' && is_file(__DIR__ . '/agentdeposits.php')) {
+            require_once __DIR__ . '/agentdeposits.php';
+            if (AgentDeposits::ready() && Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u', ['u' => AgentDeposits::normUtr($utr)])) {
+                throw new RuntimeException('That reference was already sent.');
+            }
+        }
         if (count(self::openDeposits($adminId)) >= 3) {
             throw new RuntimeException('You already have 3 payments waiting for the office. Please wait for them first.');
         }

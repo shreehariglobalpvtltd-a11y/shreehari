@@ -76,7 +76,15 @@ if (isset($_GET['pay'])) {
         $deny(404, 'No UPI ID is set.');
     }
     $m = AgentPro::member($id, false);
-    $link = upiLink($upi, Settings::getString('upi_name', APP_NAME), $amount, 'SHG ' . ($m['idNo'] ?? ''));
+    // bank1 (30 Nov 2026): "AGT0027" - the agent's bank reference PayCredits reads (was "SHG SHG-0027")
+    $payNote = 'SHG ' . ($m['idNo'] ?? '');
+    if (is_file(INCLUDE_PATH . '/agentdeposits.php')) {
+        require_once INCLUDE_PATH . '/agentdeposits.php';
+        if (AgentWallet::isAgentRow($id)) {
+            $payNote = AgentDeposits::refFor($id);
+        }
+    }
+    $link = upiLink($upi, Settings::getString('upi_name', APP_NAME), $amount, $payNote);
     $s = new ApScene(600, 760, 30);
     $s->rect(0, 0, 600, 760, '#FBF9F3');
     $s->rect(0, 0, 600, 120, '#13224F');

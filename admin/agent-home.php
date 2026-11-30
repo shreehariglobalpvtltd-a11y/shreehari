@@ -6,6 +6,11 @@
  * due to the office, the credit limit used, today and this month, the last
  * five tickets and the shortcuts to the pages that already exist.
  *
+ * 30 Nov 2026 (bank1): the agent's own home also carries "🏦 कम्पनीलाई तिर्नुहोस् · Pay the
+ * company" (admin/_agent-pay.php): the company UPI / Nepal QR / bank account with the agent's
+ * AGT reference and an "I paid" button to the report form on admin/agent-deposits.php (this page
+ * still has no POST handler and no POST form). Switch agent_pay_card_on (default 1).
+ *
  * READ-ONLY. There is no POST handler here and no money logic: every figure
  * comes from AgentReport::home(), which only repeats what AgentWallet
  * (headcount, netPosition), AgentStatement (the month's statement) and
@@ -207,6 +212,22 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
       <div class="ah-s" style="margin-top:8px">⏰ नगद बुझाउन <?= (int) $credit['overdueDays'] ?> दिन ढिलो · cash handover <?= (int) $credit['overdueDays'] ?> day(s) late</div>
     <?php endif; ?>
   </div>
+
+  <?php
+  /* bank1 (30 Nov 2026): 🏦 Pay the company - the company UPI / Nepal QR / bank account with the
+     agent's AGT reference, and an "I paid" button to admin/agent-deposits.php (the office confirms). */
+  if ($isOwn && $isAgent && is_file(__DIR__ . '/_agent-pay.php') && Settings::getBool('agent_pay_card_on', true)):
+      require_once __DIR__ . '/_agent-pay.php';
+      if (isset($_SESSION['agd_flash']) && is_array($_SESSION['agd_flash']) && count($_SESSION['agd_flash']) === 2):
+          $ahF = $_SESSION['agd_flash'];
+          unset($_SESSION['agd_flash']); ?>
+    <div class="ah-hold" role="status" style="border-color:<?= (string) $ahF[0] === 'ok' ? '#0a8b4b' : '#c0392b' ?>;margin:0 0 12px"><?= $e((string) $ahF[1]) ?></div>
+  <?php endif;
+      echo agent_pay_css();
+      echo agent_pay_card($selfId, 'home');
+  elseif (!$isOwn && Auth::can('commissions.view') && is_file(__DIR__ . '/agent-deposits.php')): ?>
+    <div class="ah-row"><a class="ah-btn" href="/admin/agent-deposits.php">🏦 एजेन्ट बैंक जम्मा<small>Agent bank deposits</small></a></div>
+  <?php endif; ?>
 
   <!-- today / this month -->
   <div class="ah-tiles">

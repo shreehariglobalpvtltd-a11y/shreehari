@@ -59,6 +59,13 @@
  *  whatever pay_bankmail_autoconfirm_on says; two or more = unmatched "रकम मिल्ने धेरै
  *  टिकट" with up to 5 PNRs in the note for the person to choose.
  *
+ *  AGENT DEPOSITS (30 Nov 2026, bank1): a credit with NO PNR whose remarks carry an agent's
+ *  AGT code (AgentDeposits::agentIn, e.g. "AGT0027"), or whose txn id is a pending agent
+ *  deposit's UTR, is linked to that deposit (agent_deposits.bank_credit_id, at record() time)
+ *  and kept 'unmatched' with an "Agent deposit …" note BEFORE the amount-only customer match -
+ *  agent money is never offered to a customer booking and never confirmed here; the office
+ *  confirms it on admin/agent-deposits.php.
+ *
  *  Never writes bookings.status itself. Quietly off when the table is missing.
  * =====================================================================
  */
@@ -543,6 +550,9 @@ final class PayCredits
             throw $e;
         }
         self::$lastOutcome = $seenOn > 0 ? 'conflict' : 'new';
+        if ($pnr === '' && $state !== 'test') {
+            self::agentHit($id);   // bank1: an agent's deposit (AGT code / its UTR) - linked to it as a suggestion only
+        }
         if ($seenOn > 0) {
             Logger::warning('bank credit: txn id seen before', ['id' => $id, 'earlier' => $seenOn, 'source' => $source], 'payment');
             if ($state !== 'test') {
@@ -551,6 +561,26 @@ final class PayCredits
             }
         }
         return $id;
+    }
+
+    /**
+     * bank1 (30 Nov 2026): is this no-PNR credit an agent's deposit to the company? AgentDeposits
+     * links it to the agent's pending deposit (bank_credit_id) - a SUGGESTION for the office.
+     * null = not an agent's (or the agent_deposits migration has not run). Never throws.
+     *
+     * @return array{agent:int, deposit:int, ref:string}|null
+     */
+    private static function agentHit(int $creditId): ?array
+    {
+        try {
+            if (!class_exists('AgentDeposits') && is_file(__DIR__ . '/agentdeposits.php')) {
+                require_once __DIR__ . '/agentdeposits.php';
+            }
+            return class_exists('AgentDeposits') ? AgentDeposits::linkCredit($creditId) : null;
+        } catch (Throwable $e) {
+            Logger::warning('PayCredits: agent deposit check failed', ['id' => $creditId, 'err' => $e->getMessage()], 'payment');
+            return null;
+        }
     }
 
     private static function byMessageId(string $msgId): int
@@ -654,6 +684,12 @@ final class PayCredits
         $pnrs = self::pnrsIn((string) ($c['ref_text'] ?? ''));
         if (trim((string) ($c['pnr'] ?? '')) !== '') {
             $pnrs = array_values(array_unique(array_merge([strtoupper((string) $c['pnr'])], $pnrs)));
+        }
+        if ($pnrs === [] && ($hit = self::agentHit($id)) !== null) {
+            /* bank1: money an AGENT paid the company (AGT code in the remarks, or a pending deposit's UTR):
+               never offered to a customer booking by its amount, never confirmed here - the office
+               confirms the agent's deposit on admin/agent-deposits.php */
+            return self::unmatched($id, AgentDeposits::creditNote($hit), null);
         }
         if ($pnrs === [] && $source === 'gmail' && self::mailCols()) {
             return self::amountOnly($id, $txn, $amount, $cur, (string) ($c['received_at'] ?? ''));   // mp2: no PNR - exactly one booking owing exactly this = a suggestion, never auto

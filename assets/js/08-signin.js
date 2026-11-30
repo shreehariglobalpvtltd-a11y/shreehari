@@ -900,6 +900,8 @@ async function refreshMyBookingsFromServer(force) {
     }
     (d.bookings || []).forEach(sb => {
       const b = bookingFromServer(sb, d.phone || USER.phone);
+      /* bank1 (30 Nov 2026): the server's pay box (due / being checked / paid, the Pay link, bank account) */
+      if (sb.pay !== undefined) b.pay = sb.pay || null;
       const at = DB.bookings.findIndex(x => x && x.id === b.id);
       if (at < 0) { DB.bookings.push(b); changed = true; return; }
       const cur = DB.bookings[at];
@@ -912,6 +914,7 @@ async function refreshMyBookingsFromServer(force) {
         ticketNumber: b.ticketNumber || cur.ticketNumber || '', payment: pay,
         trackUrl: b.trackUrl || cur.trackUrl || null,
         paidAmount: b.paidAmount,
+        pay: b.pay !== undefined ? b.pay : (cur.pay || null),
         dlKey: b.dlKey || cur.dlKey || '', verifyUrl: b.verifyUrl || cur.verifyUrl || null,
         delayMin: b.delayMin, delayNote: b.delayNote, tripStatus: b.tripStatus, arrived: b.arrived,
         live_status: b.live_status || cur.live_status || null,
@@ -962,6 +965,41 @@ function bookingStatusBadge(status, labels) {
   (document.head || document.documentElement).appendChild(s);
 })();
 
+/* bank1 (30 Nov 2026): the pay box on a My Tickets card - from the server's b.pay
+   (shg_customer_pay_state): a status chip (बाँकी / जाँच हुँदैछ / भुक्तानी भयो), what is due
+   (रू for a Nepal sale), the Pay button (SmartPay / pay.php / the ticket), "seen in bank"
+   and the company bank account when one is set up. Display only - the office verifies. */
+(function ensureMyPayCss() {
+  if (typeof document === 'undefined' || document.getElementById('mypay-css')) return;
+  const s = document.createElement('style');
+  s.id = 'mypay-css';
+  s.textContent =
+      '.mybk-pay{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:8px 0;font-size:13px;min-width:0}'
+    + '.mybk-pay b{font-variant-numeric:tabular-nums}.mybk-pay .btn{min-height:40px}'
+    + '.mybk-pay small{flex:1 1 100%;color:var(--muted,#666)}'
+    + '.mybk-pay details{flex:1 1 100%;min-width:0}.mybk-pay dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 0}'
+    + '.mybk-pay dt{color:var(--muted,#666)}.mybk-pay dd{margin:0;overflow-wrap:anywhere;font-family:var(--f-code,monospace)}';
+  (document.head || document.documentElement).appendChild(s);
+})();
+function myPayBox(b) {
+  const p = b && b.pay;
+  if (!p || !p.state) return '';
+  const cls = p.state === 'paid' ? 'ok' : (p.state === 'checking' ? 'pend' : 'bad');
+  const safeUrl = (u) => (typeof u === 'string' && /^(\/(?!\/)|#\/)/.test(u)) ? u : '';
+  let h = '<div class="mybk-pay" data-mypay="' + esc(p.state) + '"><span class="badge ' + cls + '">' + esc(p.label || '') + '</span>';
+  if (p.state !== 'paid' && p.dueLabel) h += '<b>' + esc(p.dueLabel) + '</b>';
+  const url = safeUrl(p.url);
+  if (url && (p.state === 'due' || p.state === 'rejected')) h += '<a class="btn btn-orange btn-sm" href="' + esc(url) + '">' + esc(p.btn || 'Pay') + '</a>';
+  if (p.bankSeen) h += '<small>🏦 बैंकमा देखियो, अफिसले जाँच्दैछ · the bank shows it, the office is confirming</small>';
+  if (p.state !== 'paid' && Array.isArray(p.bank) && p.bank.length) {
+    h += '<details><summary>🏛️ बैंक ट्रान्सफर · Bank transfer</summary><dl>'
+      + p.bank.map(r => '<dt>' + esc(String((r && r[0]) || '')) + '</dt><dd>' + esc(String((r && r[1]) || '')) + '</dd>').join('')
+      + '</dl><small>' + esc(p.remarks || '') + '</small></details>';
+  }
+  return h + '</div>';
+}
+window.myPayBox = myPayBox;
+
 function myBookingCard(b) {
   const r = routeById(b.routeId) || {};
   /* V5: a COD/offline booking is "pending" until staff phone-confirm it — show
@@ -994,6 +1032,7 @@ function myBookingCard(b) {
       <small>${fmtDate(b.date)}</small>
     </div>
     <div class="mybk-route">${esc(parseBP(b.boarding).name || r.from || '?')} <em>→</em> ${esc(parseBP(b.drop).name || r.to || '?')} · ${seatLabelJoin(b.seats, r.type, b.bookingType)} · <b>${inr(b.total)}</b>${b.agentCode ? ' · <span style="font-family:var(--f-code);font-size:12px;color:var(--orange-800,#7a3d00)">🏷️ ' + esc(b.agentCode) + '</span>' : ''}</div>
+    ${myPayBox(b)}
     <div class="mybk-actions">
       <a class="btn btn-blue btn-sm" href="#/ticket/${esc(b.id)}">🎫 ${t('st5')}</a>
       ${b.status === 'confirmed' ? '<button class="btn btn-ghost btn-sm" type="button" data-mypdf="' + esc(b.id) + '">' + t('btnPdf') + '</button>' : ''}

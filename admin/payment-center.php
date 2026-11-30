@@ -28,6 +28,15 @@
  * themselves). The India tab reads Indian bank alerts the same way until the bank API credentials
  * come; each tab's credits table shows its currency from every source and box.
  *
+ * 30 Nov 2026 (bank1 "banking in both portals"): on both online tabs
+ *   🔐 बैंकलाई दिने HTTPS ठेगाना · Bank URLs - every address a bank / provider must be given
+ *      (bank API webhook, ICICI return + webhook, Google login redirect) as full https:// URLs
+ *      with Copy buttons and a green / red check (BankUrls; http:// or no-www = a 301 = a lost POST);
+ *   🏛️ कम्पनीको बैंक खाता · Company bank account (CompanyBank: India name / number / IFSC / bank,
+ *      Nepal name / number / bank / branch) - shown to agents and customers for a bank transfer,
+ *      never while empty (act=bank_acct_save);
+ *   🏦 एजेन्ट बैंक जम्मा · Agent deposits - how many wait on admin/agent-deposits.php.
+ *
  * Every POST is CSRF-checked and audited; a secret is never shown back (blank keeps it).
  * Money is confirmed ONLY through PayCredits (BookingService gates) - never here directly.
  */
@@ -38,6 +47,9 @@ require_once INCLUDE_PATH . '/counterdesk.php';
 require_once INCLUDE_PATH . '/bankmail.php';   // + BankMailAccounts, GoogleOAuth, SecretBox
 require_once INCLUDE_PATH . '/bankapi.php';
 require_once INCLUDE_PATH . '/payqr.php';      // mp4: the QR library (🔳 QR कोडहरू)
+require_once INCLUDE_PATH . '/companybank.php'; // bank1: the company bank account for a plain bank transfer
+require_once INCLUDE_PATH . '/bankurls.php';    // bank1: every https:// address a bank / provider needs
+require_once INCLUDE_PATH . '/agentdeposits.php'; // bank1: agents' bank deposits waiting for the office
 
 $admin = admin_boot('payments.view');
 $e     = static fn($v): string => Security::e((string) $v);
@@ -110,6 +122,38 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $act = (string) ($_POST['act'] ?? '');
     if (!Security::verifyCsrf()) {
         $flash[] = ['bad', 'Session expired — फेरि खोल्नुहोस्।'];
+    } elseif ($act === 'bank_acct_save') {
+        /* bank1: the company bank account (a plain bank transfer) for one country */
+        $country = CompanyBank::country((string) ($_POST['country'] ?? 'IN'));
+        $tab = $country === 'NP' ? 'np' : 'in';
+        $changed = [];
+        $bad = [];
+        $vals = [];
+        foreach (CompanyBank::KEYS[$country] as $k => [$label]) {
+            try {
+                $vals[$k] = CompanyBank::clean($k, (string) ($_POST[$k] ?? ''));
+            } catch (Throwable $ex) {
+                $bad[] = $label . ': ' . $ex->getMessage();
+            }
+        }
+        if ($bad !== []) {
+            foreach ($bad as $b) { $flash[] = ['bad', $b]; }
+        } else {
+            foreach ($vals as $k => $v) {
+                if ($v !== Settings::getString($k, '')) {
+                    Settings::set($k, $v, 'string', 'company', false);
+                    $changed[] = $k;
+                }
+            }
+            Settings::flush();
+            if ($changed !== []) {
+                Logger::audit('settings.company_bank', 'settings', 'payment-center', null, ['country' => $country, 'changed' => $changed],
+                    'Company bank account (' . $country . ') on Payment Management');
+                $flash[] = ['ok', 'बैंक खाता सेभ भयो · bank account saved: ' . implode(', ', $changed)];
+            } else {
+                $flash[] = ['ok', 'केही बदलिएन · nothing changed'];
+            }
+        }
     } elseif ($act === 'np_save') {
         /* the eSewa / bank id + name (the Gmail boxes have their own card since mp2) */
         $tab = 'np';
@@ -562,6 +606,52 @@ if ($tab !== 'cash' && PayQr::ready()) {
     PayQr::importLegacy($me);            // mp4: the old single Nepal QR becomes the NP default, once
 }
 
+/* ---------------- bank1: 🔐 bank URLs, 🏛️ company bank account, 🏦 agent deposits ---------------- */
+$urlsCard = static function () use ($e): void {
+    $base = BankUrls::baseOk();
+    echo '<div class="pc-card" id="pc-bank-urls"><h2>🔐 बैंकलाई दिने HTTPS ठेगाना · Bank URLs</h2>'
+       . '<p class="hint">बैंक / payment provider लाई <b>ठ्याक्कै यही https:// ठेगाना</b> दिनुहोस्। <code>http://</code> वा www नभएको ठेगानामा server ले 301 redirect गर्छ — बैंकको webhook POST हराउँछ र पैसा आएको खबर आउँदैन। · Give the bank exactly these https:// addresses: http:// (or no www) answers 301 and the bank POST is lost.</p>'
+       . '<p class="' . ($base ? 'pc-ok' : 'pc-no') . '" style="font-weight:700;margin:0 0 8px">' . ($base ? '✓ Site base https छ · the site base is https' : '✗ Site base (APP_URL) https होइन — तलका ठेगाना https मा बदलेर देखाइएको छ; config मिलाउनुहोस् · APP_URL is not https: fix the config') . '</p>';
+    foreach (BankUrls::all() as $u) {
+        echo '<div style="margin:0 0 10px;min-width:0" data-bank-url="' . $e($u['key']) . '">'
+           . '<b style="font-size:13.5px">' . $e($u['label']) . '</b> <span class="pc-chip ' . ($u['ok'] ? 'ok' : 'no') . '">' . ($u['ok'] ? '✓ https' : '✗ http → https') . '</span>'
+           . '<div class="pc-copy"><input class="pc-url" readonly value="' . $e($u['url']) . '" onclick="this.select()" aria-label="' . $e($u['label']) . '"><button class="btn" type="button" onclick="pcCopy(this)">📋 Copy</button></div>'
+           . '<small class="muted" style="display:block;font-size:12px;margin-top:2px">' . $e($u['note']) . '</small></div>';
+    }
+    echo '</div>';
+};
+$bankAcctCard = static function (string $country) use ($e): void {
+    $country = CompanyBank::country($country);
+    $tabKey  = $country === 'NP' ? 'np' : 'in';
+    $rows    = CompanyBank::rows($country);
+    echo '<form method="post" class="pc-card" autocomplete="off" id="pc-bank-acct-' . $e($country) . '">'
+       . Security::csrfField() . '<input type="hidden" name="act" value="bank_acct_save"><input type="hidden" name="tab" value="' . $e($tabKey) . '"><input type="hidden" name="country" value="' . $e($country) . '">'
+       . '<h2>🏛️ कम्पनीको बैंक खाता · Company bank account ' . ($country === 'NP' ? '🇳🇵' : '🇮🇳') . '</h2>'
+       . '<p class="hint">' . ($country === 'NP'
+           ? 'बैंक ट्रान्सफर (Connect IPS / mobile banking) का लागि। एजेन्टको "Pay the company" र ग्राहकको My Tickets मा देखिन्छ; खाली भए कतै देखिँदैन।'
+           : 'NEFT / IMPS / RTGS का लागि (ठूलो group / business booking, एजेन्ट)। एजेन्टको "Pay the company" र ग्राहकको My Tickets मा देखिन्छ; खाली भए कतै देखिँदैन।')
+       . ' · Shown to agents and customers for a bank transfer; nothing shows while empty.</p>'
+       . '<div class="pc-f">';
+    foreach (CompanyBank::KEYS[$country] as $k => [$label, $max]) {
+        echo '<label>' . $e($label) . '<input name="' . $e($k) . '" value="' . $e(Settings::getString($k, '')) . '" maxlength="' . (int) $max . '"' . ($k === 'bank_in_ifsc' ? ' placeholder="ICIC0001234" style="text-transform:uppercase"' : '') . '></label>';
+    }
+    echo '</div>'
+       . '<p class="hint" style="margin-top:6px">' . ($rows !== []
+           ? '✓ अहिले देखिन्छ · showing now: ' . $e(implode(' · ', array_map(static fn(array $r): string => $r[1], $rows)))
+           : '○ अहिले कतै देखिँदैन · not shown anywhere yet') . '</p>'
+       . '<div class="pc-btns"><button class="btn" type="submit">सेभ · Save</button></div></form>';
+};
+$agentDepCard = static function () use ($e): void {
+    $ready = AgentDeposits::ready();
+    $n     = AgentDeposits::pendingCount();
+    echo '<div class="pc-card" id="pc-agent-deposits"><h2>🏦 एजेन्ट बैंक जम्मा · Agent bank deposits</h2>'
+       . '<p class="hint">एजेन्टले "Pay the company" बाट तिरेर UTR पठाउँछ (remarks मा AGT कोड)। बैंक alert / API मा त्यही UTR वा AGT कोड आए "🏦 बैंकमा देखियो" सुझाव मात्र बन्छ — Confirm अफिसले गर्छ, ग्राहकको टिकटमा कहिल्यै जोडिँदैन। · Agents pay with their AGT code in the remarks; a bank credit with it is only a suggestion, the office confirms.</p>'
+       . ($ready
+           ? '<div class="pc-btns"><a class="btn ' . ($n > 0 ? 'btn-orange' : '') . '" href="agent-deposits.php">' . ($n > 0 ? '⏳ ' . $n . ' जाँच्न बाँकी · waiting' : '✓ सबै जाँचिएको · none waiting') . ' →</a></div>'
+           : '<p class="pc-warn">⚠️ Migration <b>database/upgrade-2026-11-30-bank1-agent-deposits.sql</b> बाँकी · run it first.</p>')
+       . '</div>';
+};
+
 /* ---------------- 🔳 the QR library card (mp4) ---------------- */
 $qrCard = static function (string $country) use ($e): void {
     $tabKey = $country === 'IN' ? 'in' : 'np';
@@ -1012,6 +1102,7 @@ function pcCopy(b){var i=b.previousElementSibling;if(!i)return;i.select();try{if
     <div class="pc-btns"><button class="btn" type="submit">सेभ · Save</button></div>
   </form>
 
+  <?php $bankAcctCard('NP'); ?>
   <?php $mailCard('NP'); ?>
   <div class="pc-kv pc-card" style="margin-top:-4px">
     <b>Last run</b><span><?= $lastPoll !== [] ? $e(($lastPoll['at'] ?? '') . ' · ' . (!empty($lastPoll['ok']) ? '✔ ' : '✖ ') . ($lastPoll['msg'] ?? '')) : '—' ?></span>
@@ -1023,6 +1114,7 @@ function pcCopy(b){var i=b.previousElementSibling;if(!i)return;i.select();try{if
     <p class="hint"><b>💡 सुझाव</b>: बैंक app मा पैसा आएको हेरेर "✅ Confirm" थिच्नुहोस् (Payment risk जाँच पनि हुन्छ)। <b>रकम मात्र</b>: alert मा PNR थिएन — नाम / फोन मिलाउनुहोस्। "Link to PNR": रकम ठ्याक्कै मिल्नुपर्छ। Ignore: हाम्रो होइन / refund / बैंक app मा छैन।</p>
     <?php $credits('NPR'); ?>
   </div>
+  <?php $agentDepCard(); $urlsCard(); ?>
 
 <?php elseif ($tab === 'in'): $apiOn = BankApi::on(); $map = BankApi::fieldMap(); ?>
   <div class="pc-card pc-note" role="note">
@@ -1054,8 +1146,8 @@ function pcCopy(b){var i=b.previousElementSibling;if(!i)return;i.select();try{if
         <label style="grid-column:1/-1">Field map (JSON dot-paths)<textarea name="bankapi_field_map" rows="4" spellcheck="false"><?= $e(json_encode($map, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)) ?></textarea></label>
       </div>
     </details>
-    <p class="hint" style="margin-top:10px">Bank लाई दिने webhook address:</p>
-    <input class="pc-url" readonly value="<?= $e(BankApi::webhookUrl()) ?>" onclick="this.select()">
+    <p class="hint" style="margin-top:10px">Bank लाई दिने webhook address (ठ्याक्कै यही https:// — http:// वा www बिना दिए 301 भई POST हराउँछ · exactly this https:// URL):</p>
+    <input class="pc-url" readonly value="<?= $e(BankUrls::https(BankApi::webhookUrl())) ?>" onclick="this.select()">
     <div class="pc-btns">
       <button class="btn" type="submit">सेभ · Save</button>
       <?php if ($apiOn): ?><button class="btn" type="submit" name="enable" value="0">⏸ बन्द · Turn off</button>
@@ -1073,6 +1165,7 @@ function pcCopy(b){var i=b.previousElementSibling;if(!i)return;i.select();try{if
     <h2>🏦 Credits (INR · bank API + Gmail)</h2>
     <?php $credits('INR'); ?>
   </div>
+  <?php $bankAcctCard('IN'); $agentDepCard(); $urlsCard(); ?>
 
 <?php else:
     /* ---------------- 💵 cash, read-only ---------------- */

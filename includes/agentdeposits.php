@@ -1,0 +1,728 @@
+<?php
+/**
+ * =====================================================================
+ *  includes/agentdeposits.php — AgentDeposits: "🏦 कम्पनीलाई तिर्नुहोस् ·
+ *  Pay the company" for an agent, and the office's check of it
+ *  (30 Nov 2026, bank1 - owner: "customer agent dubai portal ma banking
+ *  system jodna").
+ *
+ *  THE AGENT (admin/agent-home.php card + admin/agent-deposits.php):
+ *    - sees what they owe the office (AgentWallet cash held, overdue days),
+ *    - the company's way to pay for THEIR desk's country:
+ *        India  = a UPI QR with the amount and the note "AGT0027" (their
+ *                 reference, refFor()) + the UPI id;
+ *        Nepal  = the Nepal QR of their desk, else the NP default (PayQr),
+ *                 "Remarks मा AGT0027 लेख्नुहोस्" and the रू amount;
+ *        both   = the company bank account (CompanyBank) when one is set up;
+ *    - reports the payment: amount, UTR / transaction id (required, never
+ *      reused anywhere), date, an optional screenshot, a note -> one
+ *      agent_deposits row 'pending' + an office bell. They see their own
+ *      list with its status. NOTHING is written to the agent ledger.
+ *
+ *  THE OFFICE (admin/agent-deposits.php, commissions.pay / super-admin):
+ *    - every pending deposit with what the bank shows: a bank_credits row
+ *      with the same UTR, or the agent's AGT code in the remarks and the
+ *      same amount = "🏦 बैंकमा देखियो · seen in bank" (a SUGGESTION only);
+ *    - Confirm = ONE AgentWallet cash_handover row (ref AGD-<id>, audited),
+ *      under a row lock: a double click or a second tab finds the deposit
+ *      no longer pending and writes nothing ("nothing written twice");
+ *    - Reject = with a reason. The agent can never confirm their own (an
+ *      agent role can never confirm at all).
+ *
+ *  THE BANK LEDGER (PayCredits, includes/paycredits.php): a credit with NO
+ *  PNR whose remarks carry an AGT code, or whose transaction id is a pending
+ *  deposit's UTR, is linked to that deposit (bank_credit_id) and kept
+ *  'unmatched' with a note for a person - it is never offered to a customer
+ *  booking by its amount, and never confirms anything by itself.
+ *
+ *  Quietly off (ready() = false) until database/upgrade-2026-11-30-bank1-agent-deposits.sql runs.
+ * =====================================================================
+ */
+declare(strict_types=1);
+
+if (!defined('SHG_APP')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
+final class AgentDeposits
+{
+    /** Most deposits one agent may have waiting for the office at once. */
+    public const MAX_PENDING = 5;
+    /** The largest single report, per currency (a bigger figure is a typo, or belongs at the office). */
+    public const MAX_AMOUNT = ['INR' => 500000.0, 'NPR' => 800000.0];
+    /** How far back the "paid on" date may be. */
+    public const BACK_DAYS = 60;
+    /** agent_ledger.ref of the handover a Confirm writes: 'AGD-<deposit id>'. */
+    public const LEDGER_PREFIX = 'AGD-';
+
+    private static ?bool $ready = null;
+
+    public static function ready(): bool
+    {
+        if (self::$ready === null) {
+            try {
+                self::$ready = Database::fetch("SHOW TABLES LIKE 'agent_deposits'") !== null;
+            } catch (Throwable $e) {
+                self::$ready = false;
+            }
+        }
+        return self::$ready;
+    }
+
+    public static function flush(): void
+    {
+        self::$ready = null;
+    }
+
+    private static function boot(): void
+    {
+        foreach (['agentwallet.php', 'counterdesk.php', 'payqr.php', 'companybank.php', 'paycredits.php'] as $f) {
+            if (is_file(__DIR__ . '/' . $f)) {
+                require_once __DIR__ . '/' . $f;
+            }
+        }
+    }
+
+    /* =================================================================
+     *  Who, how much, where to pay
+     * ================================================================= */
+
+    /** The agent's bank reference: "AGT0027" (no SHG number yet: "AGTID<admin id>"). */
+    public static function refFor(int $adminId): string
+    {
+        self::boot();
+        $code = AgentWallet::agentCodeFor($adminId);
+        return $code !== null ? 'AGT' . str_pad((string) $code, 4, '0', STR_PAD_LEFT) : 'AGTID' . $adminId;
+    }
+
+    /**
+     * The agent a free text (bank remarks) names, or null: "AGT0027" / "AGT 27" / "agt-0027",
+     * "AGTID15", and the older pay-in QR's "SHG SHG-0027" (only the four-digit SHG-dddd form,
+     * after every PNR is taken out, so SHG-2026-00842 is never read as agent 2026). Only an
+     * agent row counts; the company's own code (company_agent_code) is never an agent deposit.
+     */
+    public static function agentIn(string $text): ?int
+    {
+        self::boot();
+        $t = strtoupper($text);
+        if ($t === '') {
+            return null;
+        }
+        if (preg_match('/AGT[\s\-_:#.]*ID[\s\-_:#.]*(\d{1,9})(?!\d)/', $t, $m) === 1) {
+            $id = (int) $m[1];
+            return AgentWallet::isAgentRow($id) ? $id : null;
+        }
+        $code = null;
+        if (preg_match('/AGT[\s\-_:#.]*0*(\d{1,4})(?!\d)/', $t, $m) === 1) {
+            $code = (int) $m[1];
+        } else {
+            $noPnr = (string) preg_replace('/SHG[\s\-_]*(?:19|20)\d{2}[\s\-_]*\d{4,5}/', ' ', $t);
+            if (preg_match('/SHG-(\d{4})(?![\d]|-\d)/', $noPnr, $m) === 1) {
+                $code = (int) $m[1];
+            }
+        }
+        if ($code === null || $code < 1) {
+            return null;
+        }
+        if (preg_match('/(\d+)$/', Settings::getString('company_agent_code', 'SHG-0001'), $co) === 1 && (int) $co[1] === $code) {
+            return null;
+        }
+        $id = AgentWallet::adminForAgentCode($code);
+        return $id !== null && AgentWallet::isAgentRow($id) ? $id : null;
+    }
+
+    /**
+     * The agent's desk country: India (INR) unless their desk sells in NPR.
+     * @return array{country:string, currency:string, rate:float, desk:string}
+     */
+    public static function countryFor(int $adminId): array
+    {
+        self::boot();
+        $desk = '';
+        $cur  = 'INR';
+        $rate = 1.0;
+        try {
+            if (class_exists('CounterDesk')) {
+                $desk = (string) (CounterDesk::forAdmin($adminId)['code'] ?? '');
+                if ($desk !== '') {
+                    $cur  = CounterDesk::currency($desk) === 'NPR' ? 'NPR' : 'INR';
+                    $rate = $cur === 'NPR' ? CounterDesk::rate($desk) : 1.0;
+                }
+            }
+        } catch (Throwable $e) {
+            $desk = '';
+            $cur  = 'INR';
+            $rate = 1.0;
+        }
+        return ['country' => $cur === 'NPR' ? 'NP' : 'IN', 'currency' => $cur, 'rate' => $rate > 0 ? $rate : 1.6, 'desk' => $desk];
+    }
+
+    /**
+     * What the agent owes the office right now (the cash account; INR) and how late it is.
+     * @return array{cash:float, overdue:int}
+     */
+    public static function owed(int $adminId): array
+    {
+        self::boot();
+        $cash = 0.0;
+        $late = 0;
+        try {
+            $cash = max(0.0, round((float) AgentWallet::balances($adminId)['cash'], 2));
+            $late = AgentWallet::settlementOverdueDays($adminId);
+        } catch (Throwable $e) {
+            // a bare database: nothing owed
+        }
+        return ['cash' => $cash, 'overdue' => $late];
+    }
+
+    /** "₹1,500" / "रू 2,400" */
+    public static function money(string $currency, float $amount): string
+    {
+        return $currency === 'NPR'
+            ? 'रू ' . number_format($amount, abs($amount - round($amount)) < 0.005 ? 0 : 2)
+            : inr($amount);
+    }
+
+    /**
+     * The company's way to pay for this agent: UPI (India) or the Nepal QR, plus the bank account.
+     * $amount is in the agent's own currency (0 = a QR without an amount).
+     *
+     * @return array{country:string, currency:string, ref:string, amount:float,
+     *               upi:?array{id:string,name:string,uri:string,qr:string},
+     *               np:?array{qr:string,kind:string,payee:string,note:string},
+     *               bank:list<array{0:string,1:string}>}
+     */
+    public static function payWays(int $adminId, float $amount = 0.0): array
+    {
+        self::boot();
+        $c   = self::countryFor($adminId);
+        $ref = self::refFor($adminId);
+        $amount = max(0.0, round($amount, 2));
+        $upi = null;
+        $np  = null;
+        if ($c['country'] === 'IN') {
+            $id = trim(Settings::getString('upi_id', ''));
+            if ($id !== '') {
+                $name = Settings::getString('upi_name', Settings::getString('company_name', defined('APP_NAME') ? APP_NAME : 'S Hari'));
+                $uri  = $amount > 0
+                    ? upiLink($id, $name, $amount, $ref)
+                    : 'upi://pay?' . http_build_query(['pa' => $id, 'pn' => $name, 'cu' => 'INR', 'tn' => $ref]);
+                $qr = '';
+                try {
+                    if (!class_exists('QrCode') && is_file(__DIR__ . '/qr.php')) {
+                        require_once __DIR__ . '/qr.php';
+                    }
+                    $qr = class_exists('QrCode') ? QrCode::dataUri($uri, 6, 3) : '';
+                } catch (Throwable $e) {
+                    $qr = '';
+                }
+                $upi = ['id' => $id, 'name' => $name, 'uri' => $uri, 'qr' => $qr];
+            }
+        } elseif (class_exists('PayQr')) {
+            try {
+                $r  = PayQr::resolve(['counter_code' => $c['desk']], 'NP');
+                $qr = $r['row'] !== null ? PayQr::dataUri($r['row']) : '';
+                if ($qr === '' && (string) $r['file'] !== '' && is_file((string) $r['file'])) {
+                    $raw = (string) @file_get_contents((string) $r['file']);
+                    $qr  = $raw !== '' ? 'data:' . ((function_exists('mime_content_type') ? (string) @mime_content_type((string) $r['file']) : '') ?: 'image/png') . ';base64,' . base64_encode($raw) : '';
+                }
+                $kind  = trim((string) $r['kind']) !== '' ? (string) $r['kind'] : 'eSewa';
+                $payee = PayQr::payeeTypeable($kind, (string) $r['payee']) ? (string) $r['payee'] : '';
+                if ($qr !== '' || $payee !== '') {
+                    $np = ['qr' => $qr, 'kind' => $kind, 'payee' => $payee,
+                           'note' => 'Remarks मा ' . $ref . ' लेख्नुहोस् · Write ' . $ref . ' in remarks'];
+                }
+            } catch (Throwable $e) {
+                $np = null;
+            }
+        }
+        $bank = class_exists('CompanyBank') ? CompanyBank::rows($c['country']) : [];
+        return ['country' => $c['country'], 'currency' => $c['currency'], 'ref' => $ref, 'amount' => $amount,
+                'upi' => $upi, 'np' => $np, 'bank' => $bank];
+    }
+
+    /* =================================================================
+     *  The agent reports a payment
+     * ================================================================= */
+
+    /** A UTR / transaction id as stored: upper-case, letters and digits only. */
+    public static function normUtr(string $raw): string
+    {
+        return substr((string) preg_replace('/[^A-Z0-9]/', '', strtoupper($raw)), 0, 40);
+    }
+
+    private static function tableExists(string $t): bool
+    {
+        static $seen = [];
+        if (!array_key_exists($t, $seen)) {
+            try {
+                $seen[$t] = Database::exists('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :t', ['t' => $t]);
+            } catch (Throwable $e) {
+                $seen[$t] = false;
+            }
+        }
+        return $seen[$t];
+    }
+
+    /**
+     * '' when this UTR is new everywhere money is recorded; else why it cannot be used again:
+     * another agent deposit (any status), a member "I paid" request, a ticket payment, a bank
+     * credit that already paid a ticket, or an agent ledger row.
+     */
+    public static function utrUsedElsewhere(string $utr, int $exceptDeposit = 0): string
+    {
+        $u = self::normUtr($utr);
+        if ($u === '') {
+            return '';
+        }
+        if (self::ready() && Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u AND id <> :i', ['u' => $u, 'i' => $exceptDeposit])) {
+            return 'यो UTR पहिले नै पठाइएको छ · this UTR was already reported';
+        }
+        try {
+            if (self::tableExists('ap_deposit_requests')
+                && Database::exists("SELECT 1 FROM ap_deposit_requests WHERE utr = :u AND status <> 'declined'", ['u' => $u])) {
+                return 'यो UTR "मैले तिरेँ" मा पहिले नै छ · this UTR is already on an "I paid" request';
+            }
+            if (Database::exists('SELECT 1 FROM payments WHERE utr_number = :u', ['u' => $u])) {
+                return 'यो UTR टिकटको भुक्तानीमा छ · this UTR is on a ticket payment';
+            }
+            if (self::tableExists('bank_credits')
+                && Database::exists("SELECT 1 FROM bank_credits WHERE txn_id = :u AND booking_id IS NOT NULL AND state IN ('matched','linked') AND acted_at IS NOT NULL", ['u' => $u])) {
+                return 'यो UTR ले टिकट तिरिसकेको छ · this bank transaction already paid a ticket';
+            }
+            if (Database::exists("SELECT 1 FROM agent_ledger WHERE ref = :u AND entry_type IN ('cash_handover','payout')", ['u' => $u])) {
+                return 'यो UTR एजेन्ट खातामा पहिले नै छ · this UTR is already in the agent ledger';
+            }
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits UTR check failed', ['err' => $e->getMessage()], 'agent');
+        }
+        return '';
+    }
+
+    /**
+     * The agent reports a deposit. Never touches the ledger.
+     *
+     * @param array<string,mixed>      $in   amount, utr, paid_on (Y-m-d), note
+     * @param array<string,mixed>|null $file a $_FILES row (optional screenshot)
+     * @return int the new deposit id
+     */
+    public static function create(int $agentId, array $in, ?array $file, int $by): int
+    {
+        if (!self::ready()) {
+            throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी · not set up yet');
+        }
+        self::boot();
+        if ($agentId <= 0 || !AgentWallet::isAgentRow($agentId)) {
+            throw new RuntimeException('एजेन्ट मात्र · agents only');
+        }
+        $c      = self::countryFor($agentId);
+        $cur    = $c['currency'];
+        $amount = round((float) str_replace(',', '', (string) ($in['amount'] ?? '0')), 2);
+        if ($amount < 1) {
+            throw new RuntimeException('तिरेको रकम लेख्नुहोस् · enter the amount you paid');
+        }
+        if ($amount > self::MAX_AMOUNT[$cur]) {
+            throw new RuntimeException('एकपटकमा धेरै ठूलो रकम — अफिसमा भन्नुहोस् · too large for one entry, tell the office');
+        }
+        $utr = self::normUtr((string) ($in['utr'] ?? ''));
+        if (strlen($utr) < 6) {
+            throw new RuntimeException('UTR / Transaction ID लेख्नुहोस् (कम्तीमा ६ अक्षर) · enter the UTR / transaction id (6+ characters)');
+        }
+        $paidOn = trim((string) ($in['paid_on'] ?? ''));
+        $paidOn = $paidOn === '' ? todayISO() : $paidOn;
+        if (!Security::isValidDate($paidOn) || $paidOn > todayISO() || $paidOn < addDaysISO(todayISO(), -self::BACK_DAYS)) {
+            throw new RuntimeException('मिति मिलेन (आज वा ' . self::BACK_DAYS . ' दिनभित्र) · date must be today or within ' . self::BACK_DAYS . ' days');
+        }
+        $why = self::utrUsedElsewhere($utr);
+        if ($why !== '') {
+            throw new RuntimeException($why);
+        }
+        $open = (int) Database::scalar("SELECT COUNT(*) FROM agent_deposits WHERE agent_admin_id = :a AND status = 'pending'", ['a' => $agentId], 0);
+        if ($open >= self::MAX_PENDING) {
+            throw new RuntimeException(self::MAX_PENDING . ' वटा जम्मा अफिसको जाँचमा छन् — पहिले ती सकिनुपर्छ · ' . self::MAX_PENDING . ' deposits are already waiting for the office');
+        }
+        $proof = null;
+        if ($file !== null && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            if (!class_exists('AgentPro') && is_file(__DIR__ . '/agentpro.php')) {
+                require_once __DIR__ . '/agentpro.php';
+            }
+            $proof = AgentPro::storePrivate($file, true)['path'];   // re-encoded JPG, random name, uploads/agents-kyc/ (denied to the web)
+        }
+        $amountInr = $cur === 'INR' ? $amount : round($amount / $c['rate'], 2);
+        try {
+            $id = (int) Database::insert('agent_deposits', [
+                'agent_admin_id' => $agentId,
+                'country'        => $c['country'],
+                'currency'       => $cur,
+                'amount'         => $amount,
+                'amount_inr'     => $amountInr,
+                'utr'            => $utr,
+                'paid_on'        => $paidOn,
+                'proof_file'     => $proof,
+                'note'           => Security::clean((string) ($in['note'] ?? ''), 200) ?: null,
+                'status'         => 'pending',
+                'created_by'     => $by > 0 ? $by : null,
+                'created_at'     => date('Y-m-d H:i:s'),
+            ]);
+        } catch (Throwable $e) {
+            if (Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u', ['u' => $utr])) {
+                throw new RuntimeException('यो UTR पहिले नै पठाइएको छ · this UTR was already reported');
+            }
+            throw $e;
+        }
+        Logger::audit('agent.deposit_reported', 'admin', (string) $agentId, null,
+            ['deposit' => $id, 'currency' => $cur, 'amount' => $amount, 'amount_inr' => $amountInr, 'utr' => $utr, 'paid_on' => $paidOn],
+            'Agent says they paid the company (bank / UPI / QR)');
+        $name = (string) Database::scalar('SELECT COALESCE(NULLIF(full_name, \'\'), username) FROM admins WHERE id = :a', ['a' => $agentId], '');
+        self::bell('🏦 एजेन्ट जम्मा जाँच्नुहोस् · Agent deposit to check: ' . self::money($cur, $amount),
+            $name . ' (' . self::refFor($agentId) . ') · UTR …' . substr($utr, -6) . ' · ' . $paidOn . ' — बैंकमा हेरेर Confirm / Reject.');
+        self::linkBank($id);
+        return $id;
+    }
+
+    /* =================================================================
+     *  Lists
+     * ================================================================= */
+
+    /** @return array<string,mixed>|null */
+    public static function get(int $id): ?array
+    {
+        return self::ready() ? Database::fetch('SELECT * FROM agent_deposits WHERE id = :i', ['i' => $id]) : null;
+    }
+
+    /** One agent's own deposits, newest first. @return list<array<string,mixed>> */
+    public static function listFor(int $agentId, int $limit = 20): array
+    {
+        if (!self::ready() || $agentId <= 0) {
+            return [];
+        }
+        return Database::fetchAll('SELECT * FROM agent_deposits WHERE agent_admin_id = :a ORDER BY id DESC LIMIT ' . max(1, min(200, $limit)),
+            ['a' => $agentId]);
+    }
+
+    /** The office list (pending oldest first; decided newest first), with the agent's name. @return list<array<string,mixed>> */
+    public static function listOffice(string $status = 'pending', int $limit = 100): array
+    {
+        if (!self::ready()) {
+            return [];
+        }
+        $status = in_array($status, ['pending', 'confirmed', 'rejected'], true) ? $status : 'pending';
+        return Database::fetchAll(
+            'SELECT d.*, a.full_name, a.username, b.full_name AS decided_name, b.username AS decided_user
+               FROM agent_deposits d
+               LEFT JOIN admins a ON a.id = d.agent_admin_id
+               LEFT JOIN admins b ON b.id = d.decided_by
+              WHERE d.status = :s
+              ORDER BY d.id ' . ($status === 'pending' ? 'ASC' : 'DESC') . ' LIMIT ' . max(1, min(500, $limit)),
+            ['s' => $status]);
+    }
+
+    public static function pendingCount(): int
+    {
+        try {
+            return self::ready() ? (int) Database::scalar("SELECT COUNT(*) FROM agent_deposits WHERE status = 'pending'", [], 0) : 0;
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    public static function statusLabel(string $s): string
+    {
+        return match ($s) {
+            'confirmed' => '✅ प्राप्त भयो · Received',
+            'rejected'  => '✗ मिलेन · Rejected',
+            default     => '⏳ अफिसको जाँचमा · Office is checking',
+        };
+    }
+
+    /* =================================================================
+     *  The bank ledger (PayCredits) - suggestions only
+     * ================================================================= */
+
+    /**
+     * bank_credits rows that look like this deposit: the same UTR (txn id, or inside the remarks),
+     * or the agent's AGT code in the remarks with the same currency and amount. A SUGGESTION.
+     *
+     * @param array<string,mixed> $dep
+     * @return list<array{credit:array<string,mixed>, utr:bool, ref:bool, amountOk:bool, usedByTicket:bool, otherDeposit:int}>
+     */
+    public static function bankMatches(array $dep): array
+    {
+        self::boot();
+        if (!class_exists('PayCredits') || !PayCredits::ready()) {
+            return [];
+        }
+        $utr = (string) ($dep['utr'] ?? '');
+        $aid = (int) ($dep['agent_admin_id'] ?? 0);
+        $cur = (string) ($dep['currency'] ?? 'INR');
+        $amt = round((float) ($dep['amount'] ?? 0), 2);
+        $since = date('Y-m-d H:i:s', strtotime(((string) ($dep['paid_on'] ?? '') ?: todayISO()) . ' 00:00:00') - 7 * 86400);
+        try {
+            $rows = Database::fetchAll(
+                "SELECT * FROM bank_credits
+                  WHERE state <> 'test'
+                    AND (txn_id = :u OR UPPER(REPLACE(COALESCE(ref_text, ''), ' ', '')) LIKE :ul
+                         OR (currency = :c AND ABS(amount - :a) < 0.005 AND created_at >= :since))
+                  ORDER BY id DESC LIMIT 60",
+                ['u' => $utr, 'ul' => '%' . $utr . '%', 'c' => $cur, 'a' => $amt, 'since' => $since]);
+        } catch (Throwable $e) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            $txn   = self::normUtr((string) ($r['txn_id'] ?? ''));
+            $refT  = self::normUtr((string) ($r['ref_text'] ?? ''));
+            $utrHit = $utr !== '' && ($txn === $utr || ($refT !== '' && str_contains($refT, $utr)));
+            $refHit = $aid > 0 && self::agentIn((string) ($r['ref_text'] ?? '')) === $aid;
+            $amtOk  = (string) $r['currency'] === $cur && abs((float) $r['amount'] - $amt) < 0.005;
+            if (!$utrHit && !($refHit && $amtOk)) {
+                continue;
+            }
+            $used  = $r['booking_id'] !== null && in_array((string) $r['state'], ['matched', 'linked'], true) && $r['acted_at'] !== null;
+            $other = (int) Database::scalar('SELECT id FROM agent_deposits WHERE bank_credit_id = :c AND id <> :i LIMIT 1',
+                ['c' => (int) $r['id'], 'i' => (int) ($dep['id'] ?? 0)], 0);
+            $out[] = ['credit' => $r, 'utr' => $utrHit, 'ref' => $refHit, 'amountOk' => $amtOk, 'usedByTicket' => $used, 'otherDeposit' => $other];
+        }
+        usort($out, static fn(array $a, array $b): int =>
+            [(int) $b['amountOk'], (int) $b['utr'], (int) $b['credit']['id']] <=> [(int) $a['amountOk'], (int) $a['utr'], (int) $a['credit']['id']]);
+        return $out;
+    }
+
+    /** The best clean match (same amount, UTR or AGT code, not a ticket's, not another deposit's), or null. */
+    private static function bestMatch(array $dep): ?array
+    {
+        foreach (self::bankMatches($dep) as $m) {
+            if ($m['amountOk'] && ($m['utr'] || $m['ref']) && !$m['usedByTicket'] && $m['otherDeposit'] === 0
+                && (string) $m['credit']['state'] !== 'ignored') {
+                return $m;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Remember on a pending deposit the bank credit that seems to be it (bank_credit_id) and say so
+     * on the credit's note when it is still waiting for a person. Returns the credit id (0 = none).
+     */
+    public static function linkBank(int $depositId): int
+    {
+        $dep = self::get($depositId);
+        if ($dep === null || (string) $dep['status'] !== 'pending' || $dep['bank_credit_id'] !== null) {
+            return $dep !== null && $dep['bank_credit_id'] !== null ? (int) $dep['bank_credit_id'] : 0;
+        }
+        $m = self::bestMatch($dep);
+        if ($m === null) {
+            return 0;
+        }
+        $cid = (int) $m['credit']['id'];
+        $n = Database::update('agent_deposits', ['bank_credit_id' => $cid], 'id = :i AND bank_credit_id IS NULL', ['i' => $depositId]);
+        if ($n === 1) {
+            self::noteOnCredit($m['credit'], $dep);
+            Logger::info('agent deposit linked to bank credit', ['deposit' => $depositId, 'credit' => $cid], 'agent');
+        }
+        return $cid;
+    }
+
+    /**
+     * PayCredits hook: a credit with no PNR. Names an agent (AGT code) or carries a pending
+     * deposit's UTR? Link it to that deposit (bank_credit_id) - nothing else, never a confirmation.
+     *
+     * @return array{agent:int, deposit:int, ref:string}|null null = not an agent deposit
+     */
+    public static function linkCredit(int $creditId): ?array
+    {
+        self::boot();
+        if (!self::ready() || !class_exists('PayCredits')) {
+            return null;
+        }
+        $c = PayCredits::get($creditId);
+        if ($c === null || (string) $c['state'] === 'test') {
+            return null;
+        }
+        $txn  = self::normUtr((string) ($c['txn_id'] ?? ''));
+        $refT = self::normUtr((string) ($c['ref_text'] ?? ''));
+        $aid  = self::agentIn((string) ($c['ref_text'] ?? '')) ?? 0;
+        $pend = Database::fetchAll(
+            "SELECT * FROM agent_deposits
+              WHERE status = 'pending' AND (bank_credit_id IS NULL OR bank_credit_id = :c)
+                AND (utr = :t" . ($aid > 0 ? ' OR agent_admin_id = :a' : '') . ($refT !== '' ? ' OR LOCATE(utr, :r) > 0' : '') . ')
+              ORDER BY id ASC LIMIT 20',
+            ['c' => $creditId, 't' => $txn !== '' ? $txn : '#none#'] + ($aid > 0 ? ['a' => $aid] : []) + ($refT !== '' ? ['r' => $refT] : []));
+        $hit = null;
+        foreach ($pend as $d) {
+            $utrHit = $txn !== '' && $txn === (string) $d['utr'] || ($refT !== '' && strlen((string) $d['utr']) >= 6 && str_contains($refT, (string) $d['utr']));
+            $amtOk  = (string) $d['currency'] === (string) $c['currency'] && abs((float) $d['amount'] - (float) $c['amount']) < 0.005;
+            if ($amtOk && ($utrHit || ((int) $d['agent_admin_id'] === $aid && $aid > 0))) {
+                $hit = $d;
+                if ($utrHit) {
+                    break;
+                }
+            }
+        }
+        if ($hit === null && $aid === 0) {
+            return null;
+        }
+        $agent = $hit !== null ? (int) $hit['agent_admin_id'] : $aid;
+        if ($hit !== null && $hit['bank_credit_id'] === null) {
+            $n = Database::update('agent_deposits', ['bank_credit_id' => $creditId], 'id = :i AND bank_credit_id IS NULL', ['i' => (int) $hit['id']]);
+            if ($n === 1) {
+                $name = (string) Database::scalar('SELECT COALESCE(NULLIF(full_name, \'\'), username) FROM admins WHERE id = :a', ['a' => $agent], '');
+                self::bell('🏦 बैंकमा देखियो · Seen in bank: ' . $name . ' ' . self::money((string) $hit['currency'], (float) $hit['amount']),
+                    'Agent deposit #' . (int) $hit['id'] . ' (' . self::refFor($agent) . ') — बैंक credit #' . $creditId . ' मिल्यो; जाँचेर Confirm गर्नुहोस् · check and confirm.');
+            }
+        }
+        return ['agent' => $agent, 'deposit' => $hit !== null ? (int) $hit['id'] : 0, 'ref' => self::refFor($agent)];
+    }
+
+    /** The note PayCredits keeps on such a credit ('unmatched', for a person). */
+    public static function creditNote(array $hit): string
+    {
+        return mb_substr('एजेन्ट जम्मा · Agent deposit ' . (string) $hit['ref']
+            . ((int) $hit['deposit'] > 0 ? ' → #' . (int) $hit['deposit'] : ' (एजेन्टले UTR पठाएको छैन · not reported yet)')
+            . ' — Agent deposits मा अफिसले Confirm · the office confirms there, not a ticket', 0, 255);
+    }
+
+    private static function noteOnCredit(array $credit, array $dep): void
+    {
+        if ((string) $credit['state'] !== 'unmatched' || $credit['booking_id'] !== null) {
+            return;
+        }
+        try {
+            Database::update('bank_credits', ['note' => self::creditNote([
+                'ref' => self::refFor((int) $dep['agent_admin_id']), 'deposit' => (int) $dep['id'],
+            ])], "id = :i AND state = 'unmatched' AND booking_id IS NULL", ['i' => (int) $credit['id']]);
+        } catch (Throwable $e) {
+            Logger::warning('agent deposit: credit note not written', ['err' => $e->getMessage()], 'agent');
+        }
+    }
+
+    /* =================================================================
+     *  The office decides
+     * ================================================================= */
+
+    /** May this admin decide deposits? Office with commissions.pay / super-admin - never an agent, never for themself. */
+    private static function assertDecider(int $by, int $agentId): void
+    {
+        if ($by <= 0) {
+            throw new RuntimeException('Sign in first.');
+        }
+        if ($by === $agentId) {
+            throw new RuntimeException('आफ्नै जम्मा आफैं Confirm गर्न मिल्दैन · you cannot decide your own deposit');
+        }
+        if ((string) Database::scalar('SELECT role FROM admins WHERE id = :i', ['i' => $by], '') === 'agent') {
+            throw new RuntimeException('एजेन्टले Confirm गर्न मिल्दैन · an agent cannot confirm deposits');
+        }
+    }
+
+    /**
+     * Confirm: ONE cash_handover on the agent ledger (ref AGD-<id>), the deposit 'confirmed'.
+     * $inr = the INR to credit (null = the deposit's amount_inr); it may be lowered, never raised
+     * above the deposit (an NPR deposit: 5 % over for a rate difference). Repeating = refused,
+     * nothing written twice.
+     *
+     * @return int the agent_ledger id
+     */
+    public static function confirm(int $id, int $by, ?float $inr = null, string $note = ''): int
+    {
+        if (!self::ready()) {
+            throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी');
+        }
+        $pre = self::get($id);
+        if ($pre === null) {
+            throw new RuntimeException('यो जम्मा भेटिएन · deposit not found');
+        }
+        $aid = (int) $pre['agent_admin_id'];
+        self::assertDecider($by, $aid);
+        self::boot();
+        $note = Security::clean($note, 200);
+        $ledgerId = Database::transaction(static function () use ($id, $aid, $by, $inr, $note): int {
+            Database::fetch('SELECT id FROM admins WHERE id = :a FOR UPDATE', ['a' => $aid]);
+            $row = Database::fetch('SELECT * FROM agent_deposits WHERE id = :i FOR UPDATE', ['i' => $id]);
+            if ($row === null) {
+                throw new RuntimeException('यो जम्मा भेटिएन · deposit not found');
+            }
+            if ((string) $row['status'] !== 'pending') {
+                throw new RuntimeException('यो जम्मा पहिले नै ' . $row['status'] . ' भइसक्यो — दोहोर्‍याएर लेखिएन · already ' . $row['status'] . ', nothing written twice');
+            }
+            $ref = self::LEDGER_PREFIX . $id;
+            if (Database::exists("SELECT 1 FROM agent_ledger WHERE ref = :r AND entry_type = 'cash_handover'", ['r' => $ref])) {
+                throw new RuntimeException('यो जम्मा खातामा पहिले नै छ · already in the ledger (' . $ref . ')');
+            }
+            $max = round((float) $row['amount_inr'] * ((string) $row['currency'] === 'NPR' ? 1.05 : 1.0), 2);
+            $amt = round($inr !== null && $inr > 0 ? $inr : (float) $row['amount_inr'], 2);
+            if ($amt <= 0) {
+                throw new RuntimeException('रकम शून्य · amount is zero');
+            }
+            if ($amt > $max + 0.004) {
+                throw new RuntimeException('जम्मा भन्दा बढी लेख्न मिल्दैन (' . inr($max) . ' सम्म) · cannot credit more than the deposit');
+            }
+            $ledgerId = AgentWallet::record($aid, 'cash_handover', $amt, [
+                'note' => mb_substr('बैंक जम्मा · Bank deposit ' . self::money((string) $row['currency'], (float) $row['amount'])
+                    . ' UTR ' . $row['utr'] . ($row['bank_credit_id'] !== null ? ' · bank credit #' . (int) $row['bank_credit_id'] : '')
+                    . ($note !== '' ? ' · ' . $note : ''), 0, 255),
+                'ref'  => $ref,
+                'by'   => $by,
+            ]);
+            $n = Database::update('agent_deposits', [
+                'status' => 'confirmed', 'ledger_id' => $ledgerId, 'amount_inr' => $amt,
+                'decided_by' => $by, 'decided_at' => date('Y-m-d H:i:s'), 'decided_note' => $note !== '' ? $note : null,
+            ], "id = :i AND status = 'pending'", ['i' => $id]);
+            if ($n !== 1) {
+                throw new RuntimeException('अर्को tab मा निर्णय भइसक्यो — दोहोर्‍याएर लेखिएन · decided in another tab, nothing written twice');
+            }
+            Logger::audit('agent.deposit_confirmed', 'admin', (string) $aid, ['status' => 'pending'],
+                ['deposit' => $id, 'ledger' => $ledgerId, 'amount_inr' => $amt, 'utr' => (string) $row['utr'],
+                 'bank_credit' => $row['bank_credit_id'] !== null ? (int) $row['bank_credit_id'] : null],
+                'Agent deposit confirmed by admin #' . $by);
+            return $ledgerId;
+        }, 1);
+        return (int) $ledgerId;
+    }
+
+    /** Reject with a reason (the agent sees it on their list). */
+    public static function reject(int $id, int $by, string $reason): void
+    {
+        if (!self::ready()) {
+            throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी');
+        }
+        $reason = Security::clean($reason, 200);
+        if (mb_strlen($reason) < 3) {
+            throw new RuntimeException('किन मिलेन लेख्नुहोस् (जस्तै: बैंकमा भेटिएन) · write why (e.g. not found in the bank)');
+        }
+        $pre = self::get($id);
+        if ($pre === null) {
+            throw new RuntimeException('यो जम्मा भेटिएन · deposit not found');
+        }
+        $aid = (int) $pre['agent_admin_id'];
+        self::assertDecider($by, $aid);
+        Database::transaction(static function () use ($id, $aid, $by, $reason): void {
+            $row = Database::fetch('SELECT * FROM agent_deposits WHERE id = :i FOR UPDATE', ['i' => $id]);
+            if ($row === null || (string) $row['status'] !== 'pending') {
+                throw new RuntimeException('यो जम्मा पहिले नै ' . ($row['status'] ?? '?') . ' भइसक्यो · already ' . ($row['status'] ?? 'gone'));
+            }
+            Database::update('agent_deposits', [
+                'status' => 'rejected', 'decided_by' => $by, 'decided_at' => date('Y-m-d H:i:s'), 'decided_note' => $reason,
+            ], "id = :i AND status = 'pending'", ['i' => $id]);
+            Logger::audit('agent.deposit_rejected', 'admin', (string) $aid, ['status' => 'pending'],
+                ['deposit' => $id, 'utr' => (string) $row['utr'], 'amount' => (float) $row['amount'], 'currency' => (string) $row['currency']],
+                'Agent deposit rejected by admin #' . $by, $reason);
+        }, 1);
+    }
+
+    /** The office bell (notifications, audience admin) - best effort. */
+    private static function bell(string $title, string $body): void
+    {
+        try {
+            Database::insert('notifications', [
+                'audience' => 'admin',
+                'icon'     => '🏦',
+                'title'    => mb_substr(Security::clean($title, 191), 0, 191),
+                'body'     => mb_substr(Security::clean($body, 500), 0, 500),
+                'link'     => '/admin/agent-deposits.php',
+            ]);
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits bell failed', ['err' => $e->getMessage()], 'agent');
+        }
+    }
+}

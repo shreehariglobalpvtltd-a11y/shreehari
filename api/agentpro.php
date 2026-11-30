@@ -272,6 +272,18 @@ function ap_scan_finish(array $r, string $key, string $ref, int $officeId, int $
     return $out;
 }
 
+/** bank1 (30 Nov 2026): the note on the pay-in UPI link - an agent's bank reference "AGT0027", else the old "SHG <id no>". */
+function ap_pay_note(int $adminId, string $idNo): string
+{
+    if (is_file(INCLUDE_PATH . '/agentdeposits.php')) {
+        require_once INCLUDE_PATH . '/agentdeposits.php';
+        if (AgentWallet::isAgentRow($adminId)) {
+            return AgentDeposits::refFor($adminId);
+        }
+    }
+    return 'SHG ' . $idNo;
+}
+
 /** 19 Nov 2026 (AG-2): commission that can be asked for now = due minus what open requests already hold. */
 function ap_available(int $id): float
 {
@@ -917,7 +929,9 @@ try {
             $m = AgentPro::member((int) $admin['id'], false);
             Response::success([
                 'qr'  => '/api/agentpro-card.php?pay=' . $amtS . '&m=' . (int) $admin['id'] . '&e=' . $exp . '&k=' . ApCard::sig((int) $admin['id'], 'pay' . $amtS, $exp),
-                'upi' => upiLink($upi, Settings::getString('upi_name', APP_NAME), $amt, 'SHG ' . ($m['idNo'] ?? '')),
+                // bank1 (30 Nov 2026): the note is the agent's bank reference "AGT0027" (was "SHG SHG-0027"),
+                // so a bank alert / API credit names the agent and PayCredits links it to their deposit
+                'upi' => upiLink($upi, Settings::getString('upi_name', APP_NAME), $amt, ap_pay_note((int) $admin['id'], (string) ($m['idNo'] ?? ''))),
                 'to'  => $upi,
             ]);
 

@@ -1054,6 +1054,8 @@ if ($isOwn) {
     $hlpJoin = appUrl('join.php');
     echo '<div class="panel" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;margin-bottom:12px">'
         . (Settings::getBool('agent_home_on', true) && Auth::isCounterAgent() ? '<a class="btn sm" href="/admin/agent-home.php">🏠 मेरो हिसाब · Home</a>' : '')
+        // bank1 (30 Nov 2026): the agent pays the company by UPI / Nepal QR / bank and reports the UTR
+        . (Auth::isCounterAgent() && is_file(__DIR__ . '/agent-deposits.php') ? '<a class="btn sm" href="/admin/agent-deposits.php">🏦 कम्पनीलाई तिर्नुहोस् · Pay the company</a>' : '')
         . '<b style="margin-right:4px">🆘 मद्दत · Help</b>'
         . '<a class="btn sm" href="tel:' . Security::e(preg_replace('/[^0-9+]/', '', $hlpCall) ?? '') . '">📞 ' . Security::e($hlpCall) . '</a>'
         . '<a class="btn ok sm" href="https://wa.me/' . Security::e($hlpWa) . '" target="_blank" rel="noopener">💬 WhatsApp office</a>'

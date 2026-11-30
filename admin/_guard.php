@@ -94,6 +94,8 @@ function admin_nav(): array
         ['href' => '/me/',             'icon' => 'wallet',    'label' => 'My ID & Wallet',   'perm' => '', 'section' => 'Agents'],
         // 26 Nov 2026 (fx4): an agent's own wallet-style home - today's sales, commission, due, credit, one big Book button (agent_home_on)
         ...($agentView && is_file(__DIR__ . '/agent-home.php') && admin_flag('agent_home_on') ? [['href' => 'agent-home.php', 'icon' => 'wallet', 'label' => '🏠 मेरो घर · My home', 'perm' => 'bookings.view', 'section' => 'Agents']] : []),
+        // 30 Nov 2026 (bank1): the agent pays the company (UPI / Nepal QR / bank) and reports the UTR; the office confirms
+        ...($agentView && is_file(__DIR__ . '/agent-deposits.php') ? [['href' => 'agent-deposits.php', 'icon' => 'wallet', 'label' => '🏦 कम्पनीलाई तिर्नुहोस् · Pay the company', 'perm' => 'bookings.view', 'section' => 'Agents']] : []),
         ['href' => 'agents.php',       'icon' => 'user-cog',  'label' => 'Agents Register (CRM)', 'perm' => 'customers.view', 'section' => $S1],
         ['href' => 'agent.php',        'icon' => 'ticket-alt', 'label' => $agentView ? 'My Agent Dashboard' : 'Master & Sub-Agent Portal', 'perm' => $agentView ? 'bookings.view' : 'commissions.view', 'section' => $S1],
         ['href' => 'staff.php',        'icon' => 'users',      'label' => 'Staff Logins & Passwords', 'perm' => 'staff.manage',   'section' => $S1],
@@ -170,6 +172,7 @@ function admin_nav(): array
         ['href' => 'settlements.php',  'icon' => 'refund',    'label' => $agentView ? 'My Settlements' : 'Commission & Wallet Settlements', 'perm' => $agentView ? 'bookings.view' : 'commissions.view', 'section' => $S4],
         ['href' => 'agent-statement.php','icon' => 'doc',     'label' => $agentView ? 'My Monthly Statement' : 'Monthly Statements', 'perm' => 'bookings.view', 'also' => $agentView ? '' : 'commissions.view', 'section' => $S4],
         ['href' => 'agent-360.php',    'icon' => 'chart-up',  'label' => 'Agent 360 (per-person money)', 'perm' => 'customers.view', 'section' => $S4],
+        ...(!$agentView && is_file(__DIR__ . '/agent-deposits.php') ? [['href' => 'agent-deposits.php', 'icon' => 'card', 'label' => '🏦 Agent bank deposits · एजेन्ट बैंक जम्मा', 'perm' => 'commissions.view', 'section' => $S4]] : []),   // 30 Nov 2026 (bank1): confirm / reject what agents paid by bank
         ['href' => 'agent-aging.php',  'icon' => 'clock',     'label' => 'Agent Cash Aging · नगद बाँकी दिन', 'perm' => 'reports.view', 'section' => $S4],   // 15 Nov 2026 (P4): 0-7 / 8-15 / 16-30 / 30+ days
         ['href' => 'cash-book.php',    'icon' => 'ledger',    'label' => 'Cash Book',              'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'shift.php',        'icon' => 'clock',     'label' => 'Shift & Cash Handover',  'perm' => 'bookings.view',    'section' => $S4],
