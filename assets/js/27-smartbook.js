@@ -466,6 +466,7 @@
         S.codVerify = !STAFF && !!d.codVerify;
         S.idTypes = d.idTypes || [];
         S.qrSeconds = d.qrSeconds || 60;
+        S.onePay = !!d.onePay;   // pay1: Online opens the one payment page (pay.php), never the popup
         S.seatPickFirst = d.seatPickFirst !== false;
         S.promoOn = !STAFF && !!d.promo;
         buildPromo();
@@ -1901,7 +1902,7 @@
         printNext = false;
         if (STAFF && typeof window.SB_AFTER === 'function') { try { window.SB_AFTER(r); } catch (x) {} }
       }
-      else if (r.pay) { openPay(r); }
+      else if (r.pay && !S.onePay) { openPay(r); }
       else if (r.payPage && STAFF) { showPayLink(r); }
       else if (r.payPage) { say(tr('heldQr')); setTimeout(function () { location.href = r.payPage; }, 400); }
     }).catch(function (er) {
@@ -2299,16 +2300,54 @@
   }
   /* Agent + Online: the customer pays by QR on their own phone - the agent sends the link. */
   function showPayLink(r) {
-    var url = location.origin + r.payPage;
+    /* pay1: with the one payment page the customer gets the .in link (r.payUrl - opens in S Hari Travel), never a .network one */
+    var url = (S.onePay && r.payUrl) || (location.origin + r.payPage);
     var text = 'S Hari Global — pay ' + (r.totalLabel || '') + ' for ' + r.pnr + ' (berths held ' + (r.expiresAt || '') + '): ' + url;
-    var html = '<div class="sb-tk"><div class="sb-tk-h"><span class="sb-tk-ok" aria-hidden="true" style="background:var(--sb-gold)">⏳</span><div><b>' + esc(r.pnr) + '</b><small>' + esc(r.totalLabel || '') + '</small></div>'
+    var html = '<div class="sb-tk"' + (S.onePay ? ' data-held="' + esc(r.pnr) + '"' : '') + '><div class="sb-tk-h"><span class="sb-tk-ok" aria-hidden="true" style="background:var(--sb-gold)">⏳</span><div><b>' + esc(r.pnr) + '</b><small>' + esc(r.totalLabel || '') + '</small></div>'
       + '<button type="button" class="sb-x" data-tk="close" aria-label="Close" style="margin-left:auto">✕</button></div>'
       + '<div class="sb-tk-row">Send the payment link to the customer. The ticket is issued when the payment is verified.</div>'
       + '<div class="sb-tk-acts"><a class="sb-main-act" target="_blank" rel="noopener" href="https://wa.me/' + (r.phone ? (S.cc === 'NP' ? '977' : '91') + digits(r.phone) : '') + '?text=' + encodeURIComponent(text) + '">WhatsApp link</a>'
-      + '<button type="button" data-copylink="' + esc(url) + '">Copy link</button><a href="' + esc(r.payPage) + '" target="_blank" rel="noopener">Open QR</a></div></div>';
+      + '<button type="button" data-copylink="' + esc(url) + '">Copy link</button><a href="' + esc(r.payPage) + '" target="_blank" rel="noopener">' + (S.onePay ? 'तिर्ने पेज (QR) · भुगतान पेज (QR) · Show pay page (QR)' : 'Open QR') + '</a></div></div>';
     lastTicket = null;
     if (wide()) { var tk = $('sbTicket'); tk.innerHTML = html; tk.hidden = false; }
     else { $('sbModalIn').innerHTML = html; $('sbModal').hidden = false; }
+    if (S.onePay) watchHeld(r);
+  }
+  /* pay1: the desk's link card follows the booking while it is on screen (api status, every 5 s): confirmed ->
+     the same hand-off as a confirmed sale (ticket, 80 mm print, SB_AFTER); expired / cancelled / rejected ->
+     "held seats released". The card closed or another sale started = the watch stops. */
+  var HELD = null;
+  function watchHeld(r) {
+    if (HELD) clearTimeout(HELD.t);
+    var me = HELD = { t: 0 };
+    var shown = function () { var c = document.querySelector('[data-held]'); return !!c && c.getAttribute('data-held') === r.pnr; };
+    var next = function () {
+      me.t = setTimeout(function () {
+        if (HELD !== me || !shown()) { if (HELD === me) HELD = null; return; }
+        api({ action: 'status', pnr: r.pnr, k: r.payKey || '' }).then(function (x) {
+          if (HELD !== me || !shown()) return;
+          if (x.status === 'confirmed') {
+            HELD = null;
+            r.status = 'confirmed'; r.ticket = payTicket(r);
+            tkMagic(r, S.name, S.phone, S.cc);
+            showTicket(r, !STAFF);
+            if (STAFF && (printNext || MODE === 'counter' && staffPrint())) window.open('/admin/ticket-80mm.php?pnr=' + encodeURIComponent(r.pnr), '_blank', 'noopener,width=420,height=700');
+            printNext = false;
+            if (STAFF && typeof window.SB_AFTER === 'function') { try { window.SB_AFTER(r); } catch (x2) {} }
+            return;
+          }
+          if (x.status === 'expired' || x.status === 'cancelled' || x.status === 'rejected') {
+            HELD = null;
+            var row = document.querySelector('[data-held] .sb-tk-row');
+            if (row) row.textContent = 'होल्ड गरिएका सिट छुटे · होल्ड की गई सीटें छूट गईं · Held seats released (' + x.status + ')';
+            say('होल्ड गरिएका सिट छुटे · होल्ड की गई सीटें छूट गईं · Held seats released');
+            return;
+          }
+          next();
+        }).catch(function () { next(); });
+      }, 5000);
+    };
+    next();
   }
   root.addEventListener('click', function (e) {
     var b = e.target.closest('[data-copylink]'); if (!b) return;

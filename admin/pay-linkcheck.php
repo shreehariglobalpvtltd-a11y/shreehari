@@ -113,6 +113,17 @@ admin_header('UPI लिंक जाँच · UPI link check', 'payment-center'
 .lc-form label,.lc-cell label{display:grid;gap:4px;font-size:12.5px;font-weight:700;color:var(--mut);min-width:0}
 .lc input[type=text],.lc input[type=number],.lc select,.lc textarea{min-height:44px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);min-width:0;max-width:100%;box-sizing:border-box;width:100%}
 .lc textarea{min-height:90px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px}
+.lc-scan{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}
+.lc-scan button,.lc-file{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 8px;box-sizing:border-box}
+.lc-file input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.lc-cam{position:relative;border-radius:14px;overflow:hidden;background:#000;margin:0 0 8px;aspect-ratio:1/1;max-width:420px}
+.lc-cam video{width:100%;height:100%;object-fit:cover;display:block}
+.lc-cam i{position:absolute;inset:18%;border:3px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35);animation:lcScan 1.6s ease-in-out infinite}
+@keyframes lcScan{0%,100%{border-color:rgba(255,255,255,.9)}50%{border-color:#12b886}}
+.lc-cam button{position:absolute;right:8px;top:8px;min-height:40px;border:0;border-radius:99px;padding:0 12px;background:rgba(0,0,0,.6);color:#fff;font-weight:800}
+.lc-ok{color:#0a8b4b!important;font-weight:800}.lc-no{color:#c0392b!important;font-weight:800}
+@media (prefers-reduced-motion:reduce){.lc-cam i{animation:none}}
+@media (max-width:420px){.lc-scan{grid-template-columns:1fr}}
 .lc button,.lc .lc-btn{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:800;cursor:pointer;padding:0 14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .lc .pri{background:#0054A8;color:#fff;border-color:#0054A8}
 .lc-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
@@ -195,8 +206,15 @@ admin_header('UPI लिंक जाँच · UPI link check', 'payment-center'
     <p class="lc-hint">ICICI ले दिएको eazypay QR कुनै QR reader (Google Lens, phone camera) ले पढ्नुहोस्, आएको <code>upi://pay?…</code> यहाँ टाँस्नुहोस्। खाली सेभ = हटाउने। · Read the eazypay QR with any QR reader and paste the upi://pay?… text. Saving it empty clears it.</p>
     <form method="post">
       <?= Security::csrfField() ?><input type="hidden" name="act" value="template">
-      <textarea name="bankqr" rows="3" maxlength="1000" spellcheck="false" autocapitalize="off" placeholder="upi://pay?pa=…@icici&amp;pn=…&amp;mc=…&amp;tr=…"><?= $e($template) ?></textarea>
-      <div class="lc-row"><button class="pri" type="submit">💾 सेभ · Save</button></div>
+      <div class="lc-row lc-scan">
+        <button type="button" id="lcCam">📷 Camera ले QR scan गर्नुहोस् · Scan with camera</button>
+        <label class="lc-file">🖼️ QR को फोटोबाट पढ्नुहोस् · Read from a photo<input type="file" id="lcPic" accept="image/*" capture="environment"></label>
+      </div>
+      <div class="lc-cam" id="lcCamBox" hidden><video id="lcVideo" playsinline muted></video><i aria-hidden="true"></i>
+        <button type="button" id="lcCamStop">✕ बन्द · Close</button></div>
+      <p class="lc-hint" id="lcScanMsg" role="status" aria-live="polite"></p>
+      <textarea name="bankqr" id="lcBankQr" rows="3" maxlength="1000" spellcheck="false" autocapitalize="off" placeholder="upi://pay?pa=…@icici&amp;pn=…&amp;mc=…&amp;tr=…"><?= $e($template) ?></textarea>
+      <div class="lc-row"><button class="pri" type="submit" id="lcSaveQr">💾 सेभ · Save</button></div>
       <?php if ($switchOn): ?><p class="lc-hint" data-retest="1">⚠️ बैंक फिल्ड लिंक ON छ: text फेर्दा लिंक आफैं OFF हुन्छ, फेरि जाँचेर ON गर्नुपर्छ। · The bank-field link is ON: changing this text turns it OFF until the new text is tested and turned ON again.</p><?php endif; ?>
     </form>
     <?php if ($info['signed']): ?>
@@ -287,5 +305,96 @@ document.querySelectorAll('.lc [data-copy]').forEach(function (b) {
     else { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand('copy'); done(); } catch (x) {} }
   });
 });
+/* Owner 30 Nov: "scanner nikaldeu" - read the ICICI eazypay QR right here: the phone camera
+   (BarcodeDetector where the browser has it, else the vendored jsQR already used by join.php),
+   or a photo of the QR. The text only lands in the box - nothing is saved until "Save". */
+(function () {
+  var box = document.getElementById('lcBankQr'), msg = document.getElementById('lcScanMsg');
+  if (!box) return;
+  var camBox = document.getElementById('lcCamBox'), video = document.getElementById('lcVideo');
+  var stream = null, timer = null, detector = null, jsqr = null;
+  function say(t, ok) { msg.textContent = t; msg.className = 'lc-hint' + (ok === true ? ' lc-ok' : ok === false ? ' lc-no' : ''); }
+  function loadJsQr() {
+    if (window.jsQR) return Promise.resolve(window.jsQR);
+    if (jsqr) return jsqr;
+    jsqr = new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = '/assets/agentpro/vendor/jsQR.js';
+      s.onload = function () { window.jsQR ? res(window.jsQR) : rej(new Error('jsQR')); }; s.onerror = rej; document.head.appendChild(s);
+    });
+    return jsqr;
+  }
+  function got(text) {
+    stop();
+    text = String(text || '').trim();
+    box.value = text;
+    box.focus();
+    if (/^upi:\/\/pay\?/i.test(text)) {
+      say('✓ QR पढियो — तल हेरेर "सेभ" थिच्नुहोस् · QR read: check it and press Save', true);
+      try { navigator.vibrate && navigator.vibrate(30); } catch (e) {}
+      var b = document.getElementById('lcSaveQr'); if (b) { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    } else {
+      say('⚠️ यो UPI QR होइन (upi://pay?… होइन) — ICICI eazypay QR नै scan गर्नुहोस् · This is not a UPI QR', false);
+    }
+  }
+  function fromCanvas(c) {
+    return loadJsQr().then(function (q) {
+      var d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      var r = q(d.data, d.width, d.height, { inversionAttempts: 'attemptBoth' });
+      return r ? r.data : '';
+    });
+  }
+  function stop() {
+    clearTimeout(timer); timer = null;
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    camBox.hidden = true;
+  }
+  function tick() {
+    if (!stream) return;
+    if (video.readyState < 2) { timer = setTimeout(tick, 200); return; }
+    var p;
+    if (detector) {
+      p = detector.detect(video).then(function (codes) { return codes && codes[0] ? codes[0].rawValue : ''; });
+    } else {
+      var c = document.createElement('canvas'), w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 640 / Math.max(w, h));
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      p = fromCanvas(c);
+    }
+    p.then(function (t) { if (t) { got(t); } else { timer = setTimeout(tick, 250); } })
+     .catch(function () { timer = setTimeout(tick, 400); });
+  }
+  document.getElementById('lcCam').addEventListener('click', function () {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say('यो browser मा camera चल्दैन — "फोटोबाट पढ्नुहोस्" प्रयोग गर्नुहोस् · No camera here: use "Read from a photo"', false); return; }
+    say('📷 Camera खुल्दैछ… QR लाई बाकसभित्र राख्नुहोस् · Hold the QR inside the box');
+    try { if ('BarcodeDetector' in window) { detector = new BarcodeDetector({ formats: ['qr_code'] }); } } catch (e) { detector = null; }
+    var ready = detector ? Promise.resolve() : loadJsQr();
+    ready.then(function () { return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); })
+      .then(function (s) { stream = s; video.srcObject = s; camBox.hidden = false; return video.play(); })
+      .then(function () { tick(); })
+      .catch(function () { stop(); say('Camera खुलेन (अनुमति दिनुहोस्) — "फोटोबाट पढ्नुहोस्" पनि चल्छ · Camera did not open: allow it, or read from a photo', false); });
+  });
+  document.getElementById('lcCamStop').addEventListener('click', function () { stop(); say(''); });
+  document.getElementById('lcPic').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    say('🔎 फोटो पढ्दैछ… · Reading the photo…');
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function () {
+      var c = document.createElement('canvas'), k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      var p = ('BarcodeDetector' in window)
+        ? (function () { try { return new BarcodeDetector({ formats: ['qr_code'] }).detect(c).then(function (r) { return r && r[0] ? r[0].rawValue : ''; }); } catch (e) { return Promise.resolve(''); } })()
+        : Promise.resolve('');
+      p.then(function (t) { return t || fromCanvas(c); })
+       .then(function (t) { if (t) { got(t); } else { say('फोटोमा QR भेटिएन — QR मात्र नजिकबाट, उज्यालोमा खिच्नुहोस् · No QR found: take a closer, brighter photo', false); } })
+       .catch(function () { say('फोटो पढ्न सकिएन · Could not read the photo', false); });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); say('यो फोटो खुलेन · This picture did not open', false); };
+    img.src = url;
+  });
+  window.addEventListener('pagehide', stop);
+})();
 </script>
 <?php admin_footer();

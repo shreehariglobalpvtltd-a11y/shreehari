@@ -1,0 +1,144 @@
+<?php
+/**
+ * =====================================================================
+ *  pay1-bank-freeze-test.php — the bank freeze of the one payment page
+ *  (pay1, 30 Nov 2026). Owner: "bank payment ma asar na paros".
+ *
+ *   A  every bank file is byte for byte the base of pay1 (c3a3977c = pg2 +
+ *      live bank2): its git blob id is pinned here, so ANY edit to one of
+ *      them fails this suite loudly (payment/*, bankapi, paycredits,
+ *      bankmail*, agentdeposits, payqr, payadapter, api/payment.php,
+ *      api/paylive.php, admin/agent-deposits.php); no new file in payment/
+ *      (icici_config.php is live-only and ignored)
+ *   B  includes/paysheet.php differs from the base ONLY by the optional
+ *      appLink fallback argument: undoing that one change gives the base
+ *      blob back
+ *   C  ManualQrAdapter::start (the QR / upi link every page shows) gives
+ *      exactly upiLink(upi_id, upi_name, due, PNR) - BankApi::upiUri while
+ *      the bank API is live - and the Nepal box of the sale, as before
+ *   D  (git on PATH) `git diff --quiet c3a3977c -- <bank files>`
+ *
+ *    php -c .claude/php-dev.ini tests/pay1-bank-freeze-test.php
+ *  A later, deliberate bank change (with the owner's OK) updates the pins
+ *  here in the same commit.
+ * =====================================================================
+ */
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
+
+define('SHG_APP', true);
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once INCLUDE_PATH . '/qr.php';
+require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/payqr.php';
+if (is_file(INCLUDE_PATH . '/bankapi.php')) { require_once INCLUDE_PATH . '/bankapi.php'; }
+
+$pass = 0; $fail = 0;
+function check(string $l, bool $ok, string $extra = ''): void {
+    global $pass, $fail;
+    if ($ok) { $pass++; echo "  PASS  $l\n"; } else { $fail++; echo "  FAIL  $l" . ($extra !== '' ? ' — ' . mb_substr($extra, 0, 500) : '') . "\n"; }
+}
+$ROOT = dirname(__DIR__);
+$blob = static fn(string $bytes): string => sha1('blob ' . strlen($bytes) . "\0" . $bytes);
+
+const PAY1_BASE = 'c3a3977c';
+/** git blob ids at the base (git rev-parse c3a3977c:<path>) */
+const PAY1_FROZEN = [
+    'payment/bank-webhook.php'          => '6ea5d036ee4039718dca6aa49b2cff0b7d3dd96b',
+    'payment/check_payment_status.php'  => '495866a1aac451699345185629dfbcaf93092b30',
+    'payment/icici_booking.php'         => 'e3f1432fd06fd714bff937f58f6cd697d2d87998',
+    'payment/initiate_payment.php'      => '8b156375c36efd9e377204dc3cabbc0268ac200e',
+    'payment/payment_return.php'        => '2d2eac85bf29f547adcedc301e7111b0335c8b61',
+    'payment/payment_webhook.php'       => '719fb13d99bf7caf1ac8017ca81d7614f302b840',
+    'payment/test_sandbox.php'          => 'd5d63509c8827935b8be7fddeb2d95ce91accac4',
+    'includes/bankapi.php'              => '858d11a38da4ba0a7af81738025f96146e22840c',
+    'includes/paycredits.php'           => '9d7312584bcd7a76b47d2f42434e2fffb8f074fb',
+    'includes/bankmail.php'             => '6d35d305d016618e8761b7607f32b8b386ff4f25',
+    'includes/bankmailaccounts.php'     => 'c7da09ff870a8ffb529cfe85eed287e074547a21',
+    'includes/agentdeposits.php'        => '099cb029d60ed5549ecf784c0a4adba92bac1a2b',
+    'includes/payqr.php'                => '62bc872d6ac22fb9d5180c9272cb6350cd9fb8ce',
+    'includes/payadapter.php'           => 'e84bb4f8ca7a8c406aa0f23881f854514965ecfd',
+    'api/payment.php'                   => '9fa1287d2d4c4b964590dc2c12d5097644ccbda5',
+    'api/paylive.php'                   => '1ff1826ad16b6dab72b41a912eb302f3ce55ebcd',
+    'admin/agent-deposits.php'          => 'f01883bfec13354578a7681cea8fe802f6ca4f9f',
+];
+const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
+
+echo "\n-- A. the bank files are the base's, byte for byte --\n";
+$bad = [];
+foreach (PAY1_FROZEN as $f => $want) {
+    $p = $ROOT . '/' . $f;
+    if (!is_file($p)) { $bad[] = "$f missing"; continue; }
+    $got = $blob((string) file_get_contents($p));
+    if ($got !== $want) { $bad[] = "$f changed ($got)"; }
+}
+check('A ' . count(PAY1_FROZEN) . ' bank files unchanged since ' . PAY1_BASE, $bad === [], implode(' | ', $bad));
+$bm = array_map(static fn($p) => 'includes/' . basename($p), glob($ROOT . '/includes/bankmail*.php') ?: []);
+check('A no new includes/bankmail*.php beside the pinned two', array_diff($bm, array_keys(PAY1_FROZEN)) === [], implode(', ', array_diff($bm, array_keys(PAY1_FROZEN))));
+$pm = array_map(static fn($p) => 'payment/' . basename($p), glob($ROOT . '/payment/*.php') ?: []);
+$extra = array_values(array_diff($pm, array_keys(PAY1_FROZEN), ['payment/icici_config.php']));
+check('A no new file in payment/ (icici_config.php is live-only)', $extra === [], implode(', ', $extra));
+
+echo "\n-- B. paysheet.php: only the optional appLink argument --\n";
+$ps = (string) file_get_contents($ROOT . '/includes/paysheet.php');
+$undo = str_replace([
+    "  function appLink(upi, app, fb) {\n    var q = upi.slice(upi.indexOf('?') + 1), a = APPS[app];\n    fb = fb || 'upi';   /* pay1: 'mupi' = a manual app button's way back (never starts Instant UPI) */\n",
+    "replace(new RegExp('([?&])' + fb + '=[^&]*(&|$)'), function",
+    "(u.indexOf('?') < 0 ? '?' : '&') + fb + '=' + app) + ';end';",
+], [
+    "  function appLink(upi, app) {\n    var q = upi.slice(upi.indexOf('?') + 1), a = APPS[app];\n",
+    "replace(/([?&])upi=[^&]*(&|$)/, function",
+    "(u.indexOf('?') < 0 ? '?' : '&') + 'upi=' + app) + ';end';",
+], $ps);
+check('B undoing the appLink fallback argument gives the base paysheet.php back', $blob($undo) === PAY1_PAYSHEET_BASE, $blob($undo));
+check('B appLink(u, app) still builds the old ?upi=<app> way back (the default)', str_contains($ps, "fb = fb || 'upi';"));
+
+echo "\n-- C. the QR adapter's output --\n";
+$saved = [];
+$tset = static function (string $k, string $v) use (&$saved): void {
+    Settings::get('__load__');
+    $r = new ReflectionProperty(Settings::class, 'cache');
+    $c = (array) $r->getValue();
+    if (!array_key_exists($k, $saved)) { $saved[$k] = $c[$k] ?? null; }
+    $c[$k] = ['value' => $v, 'type' => 'string', 'public' => false];
+    $r->setValue(null, $c);
+};
+$tset('upi_id', 'freeze@upi');
+$tset('upi_name', 'FREEZE CO');
+$tset('esewa_id', 'freeze-esewa');
+$tset('bankapi_on', '0');
+$b = ['id' => 0, 'pnr' => 'SHG-2099-66199', 'total_amount' => 2200, 'status' => 'pending', 'counter_code' => '', 'entity' => ''];
+$out = (new ManualQrAdapter())->start($b, 2200.0);
+$wantLink = (class_exists('BankApi') && BankApi::upiOn()) ? BankApi::upiUri('freeze@upi', 'FREEZE CO', 2200.0, 'SHG-2099-66199')
+    : 'upi://pay?pa=freeze%40upi&pn=FREEZE+CO&am=2200.00&cu=INR&tn=SHG-2099-66199';
+check('C India sale: the link is exactly ' . $wantLink, ($out['upi']['link'] ?? '') === $wantLink, (string) ($out['upi']['link'] ?? ''));
+check('C …= upiLink() (the same bytes pay.php and the bank matching use)', ($out['upi']['link'] ?? '') === upiLink('freeze@upi', 'FREEZE CO', 2200.0, 'SHG-2099-66199'));
+check('C …the QR picture carries that link (a data: PNG), id and payee as set', str_starts_with((string) ($out['upi']['qr'] ?? ''), 'data:image/png;base64,')
+    && ($out['upi']['id'] ?? '') === 'freeze@upi' && ($out['upi']['name'] ?? '') === 'FREEZE CO');
+check('C India sale: never the Nepal QR picture (words-only India eSewa)', is_array($out['esewa']) && ($out['esewa']['qr'] ?? 'x') === '' && ($out['esewa']['id'] ?? '') === 'freeze-esewa');
+$part = (new ManualQrAdapter())->start($b, 1200.0);
+check('C part-paid: am = the due only (1200.00)', str_contains((string) ($part['upi']['link'] ?? ''), 'am=1200.00'));
+foreach ($saved as $k => $v) {
+    $r = new ReflectionProperty(Settings::class, 'cache');
+    $c = (array) $r->getValue();
+    if ($v === null) { unset($c[$k]); } else { $c[$k] = $v; }
+    $r->setValue(null, $c);
+}
+
+echo "\n-- D. git --\n";
+$git = @shell_exec('git --version 2>&1');
+if (is_string($git) && str_starts_with(trim($git), 'git version') && (is_dir($ROOT . '/.git') || is_file($ROOT . '/.git'))) {
+    $files = implode(' ', array_map('escapeshellarg', array_keys(PAY1_FROZEN)));
+    $known = trim((string) @shell_exec('cd ' . escapeshellarg($ROOT) . ' && git cat-file -t ' . PAY1_BASE . ' 2>&1'));
+    if ($known === 'commit') {
+        exec('cd ' . escapeshellarg($ROOT) . ' && git diff --quiet ' . PAY1_BASE . ' -- ' . $files . ' 2>&1', $o, $code);
+        check('D git diff --quiet ' . PAY1_BASE . ' -- <bank files>', $code === 0, implode(' ', $o));
+    } else {
+        echo "  SKIP  D the base commit is not in this clone\n";
+    }
+} else {
+    echo "  SKIP  D no git here\n";
+}
+
+echo "\n  $pass passed, $fail failed\n";
+exit($fail > 0 ? 1 : 0);

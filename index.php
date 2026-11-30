@@ -454,6 +454,12 @@ try {
 }
 $boot['door'] = $shgStaffDoor ? 'staff' : 'customer';
 
+/* pay1 (30 Nov 2026): the one payment page (pay_one_page_on, default 0) - the ticket's pay link,
+   "Pay now" and the checkout follow it at the next app start; bookFirst = the app checkout books
+   first, then opens the page (pay_checkout_book_first_on, only under the master switch). */
+$shgOnePay   = Settings::getBool('pay_one_page_on', false);
+$boot['pay'] = ['one' => $shgOnePay, 'bookFirst' => $shgOnePay && Settings::getBool('pay_checkout_book_first_on', false)];
+
 /* 16 Nov 2026 (C7): when the office last changed the notice banner text
    (Admin -> Settings, notice_text) - unix seconds of that settings row's
    updated_at, which moves only when the text itself changes (Settings::set

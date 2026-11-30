@@ -197,6 +197,7 @@ final class Auth
             'staffmsg.office',
             // crew1 (owner 30 Nov): field agents on duty on admin/map.php (StaffLocation)
             'staff.location',
+            'pickups.call',      // journey1 (owner 30 Nov): admin/pickup-calls.php, phone the pickup passengers
         ],
         'accountant' => [
             'dashboard.view', 'bookings.view',
@@ -225,6 +226,7 @@ final class Auth
             'staffmsg.office',   // Office chat, office side (9 Oct 2026)
             'chalani.export',    // 25 Nov 2026 (release ch): chalani PNG / PDF / share
             'staff.location',    // crew1 (owner 30 Nov): field agents on duty on admin/map.php
+            'pickups.call',      // journey1 (owner 30 Nov): admin/pickup-calls.php
         ],
         // Viewer (5 Oct 2026): a partner or investor who may LOOK. The dashboard,
         // analytics and the money reports - and nothing that names a passenger
@@ -244,6 +246,7 @@ final class Auth
             'support.view', 'support.reply',
             'waitlist.view', 'tickets.scan',
             'staffmsg.office',   // Office chat, office side (9 Oct 2026)
+            'pickups.call',      // journey1 (owner 30 Nov): admin/pickup-calls.php
         ],
         'scanner' => [
             'tickets.scan',
@@ -272,6 +275,7 @@ final class Auth
             'customers.view', 'tickets.scan',
             'messages.view', 'support.view', 'support.reply',
             'chalani.export',    // 25 Nov 2026 (release ch): chalani PNG / PDF / share
+            'pickups.call',      // journey1 (owner 30 Nov): own desk's pickup call list only (PickupCalls::scope)
         ],
         // Ticketing agent (Part 2): sells seats and transfers passengers from
         // the Seat Map + Trips board, and can look up any booking for support.
@@ -288,6 +292,8 @@ final class Auth
             // 23 Oct 2026 (owner: "agent haru lai scanner ni rakhdeu"): the boarding scanner. admin/scan.php
             // lets an agent check a SIGNED QR, or a ticket they sold themselves - never a typed stranger's PNR.
             'tickets.scan',
+            // journey1 (owner 30 Nov): phone own passengers ~30 min before the bus (PickupCalls::scope = own sales only)
+            'pickups.call',
         ],
     ];
 
@@ -321,6 +327,8 @@ final class Auth
             'waitlist.view'       => 'Waitlist',
             // 25 Nov 2026 (release ch): the whole-bus chalani as PNG / PDF / print + WhatsApp share
             'chalani.export'      => 'Chalani PNG / PDF / WhatsApp share',
+            // journey1 (owner 30 Nov): admin/pickup-calls.php - agent own sales, counter own desk, office all
+            'pickups.call'        => 'Pickup call list: phone passengers before the bus',
         ],
         'Payments & Refunds' => [
             'payments.view'   => 'Payments queue',

@@ -440,7 +440,33 @@ function coGoStep(n) {
   try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { try { window.scrollTo(0, 0); } catch (e2) {} }
 }
 
+/* pay1 (30 Nov 2026): the one payment page. SHG_BOOT.pay.one = pay_one_page_on; bookFirst = the app
+   checkout books first and then opens /pay.php (pay_checkout_book_first_on, only under the master
+   switch) - never a staff / counter sale. Both off: nothing below changes. */
+function coOnePay() { try { return !!(window.SHG_BOOT && SHG_BOOT.pay && SHG_BOOT.pay.one); } catch (e) { return false; } }
+function coBookFirst() { try { return coOnePay() && !!SHG_BOOT.pay.bookFirst && !isCounterSale(); } catch (e) { return false; } }
+/* E1-a: the company's Nepal QR only when this checkout makes a NEPAL sale (रू NPR picked -> fx NPR). An INR
+   checkout is an India-company sale: qa1's money rule (payadapter.php) never shows it the Nepal QR - that
+   would pay an India ticket into the Nepal company's account - so it keeps the India eSewa id, as the pay page does. */
+function coNpQr() { try { const s = (window.SHG_BOOT && SHG_BOOT.settings) || {}; return coOnePay() && !!s.nepal_esewa_qr_url && coCur() === 'NPR'; } catch (e) { return false; } }
+/* E1-b: "Online (UPI / Nepal QR / bank)" + Cash only - the money is paid on the next page, after the booking exists */
+function coBookFirstUi(m) {
+  ['#payMethodEsewa', '#payMethodLink'].forEach(s => { const b = $(s); if (b) b.hidden = true; });
+  const u = $('#payMethodUpi');
+  if (u && !u.dataset.pay1) { u.dataset.pay1 = '1'; u.innerHTML = '<span class="pm-flag">💳</span><b>Online</b><small class="pm-sub">UPI · Nepal QR · बैंक / bank</small>'; }
+  ['#upiPanel', '#esewaPanel', '#linkPayPanel', '#proofSection'].forEach(s => { const el = $(s); if (el) el.classList.add('hide'); });
+  const pp = $('#ppCard'); if (pp) pp.style.display = 'none';
+  let note = $('#coOnlineNote');
+  if (!note) {
+    note = document.createElement('div'); note.id = 'coOnlineNote'; note.className = 'verify-note';
+    note.innerHTML = '💳<span><b>अर्को पेजमा तिर्नुहोस् · अगले पेज पर भुगतान · Pay on the next page</b><br>'
+      + 'बुकिङपछि UPI / नेपाल QR / बैंक — सिट तिर्दासम्म राखिन्छ · बुकिंग के बाद UPI / नेपाल QR / बैंक — भुगतान तक सीटें रुकी रहती हैं · Seats stay held while you pay.</span>';
+    const cp = $('#codPanel'); if (cp && cp.parentNode) cp.parentNode.insertBefore(note, cp);
+  }
+  note.classList.toggle('hide', m === 'cod');
+}
 function setPayMethod(m) {
+  if (coBookFirst() && m !== 'cod') m = 'upi';   // pay1 E1-b: Online (the next page) or Cash
   PAY_METHOD = m;
   ['upi', 'esewa', 'link', 'cod'].forEach(k => {
     const btn = $('#payMethod' + k.charAt(0).toUpperCase() + k.slice(1));
@@ -455,6 +481,7 @@ function setPayMethod(m) {
   if (ppC) ppC.style.display = (m === 'cod' || (tsBtn && !tsBtn.classList.contains('on'))) ? 'none' : '';
   if (m !== 'cod') ppUpdateLinks();
   if (m === 'upi' || m === 'esewa') $('#refLbl').innerHTML = t(m === 'upi' ? 'lblUtr' : 'lblRef');
+  if (coBookFirst()) coBookFirstUi(m);
   if (m === 'link') {
     const upiId = (DB.settings && DB.settings.upiId) || '9104801507.eazypay@icici';
     const lt = Flow.checkoutTotals ? Flow.checkoutTotals() : null;
@@ -1352,11 +1379,26 @@ function renderCheckout() {
 
     /* — eSewa panel — default receiver Dileep Sunar; official QR image
        (esewa-qr.jpg beside the HTML) wins, else an info-QR is generated */
-    $('#esewaIdText').textContent = st.esewaId + ' (' + (st.esewaName || CONFIG.esewaName) + ')';
     const nprAmt = Math.round(x.total * CONFIG.nprPerInr);
     $('#esewaAmt').textContent = 'NPR ' + nprAmt.toLocaleString('en-IN');
-    const esewaPayload = 'eSewa|' + st.esewaId + '|' + st.esewaName + '|NPR ' + nprAmt + '|Bus ' + Flow.draftId;
     const eqi = $('#esewaQrImg');
+    /* pay1 E1-a (pay_one_page_on): the company's own Nepal QR (the NP default of Payment Management - today
+       Fonepay), its payee and wallet word - the same source as the ticket's pay QR (tkGoldPay) - never the
+       personal eSewa id, and no made-up info-QR */
+    const bsNp = (window.SHG_BOOT && SHG_BOOT.settings) || {};
+    if (coNpQr()) {   // a Nepal sale only (रू NPR): see coNpQr
+      const npKindC = String(bsNp.nepal_pay_qr_kind || 'eSewa');
+      $('#esewaIdText').textContent = (bsNp.nepal_esewa_id ? String(bsNp.nepal_esewa_id) + ' · ' : '') + npKindC + ' QR';
+      eqi.onerror = null; eqi.src = String(bsNp.nepal_esewa_qr_url); eqi.alt = npKindC + ' QR';
+      const cpE = $('#copyEsewaBtn'); if (cpE) cpE.hidden = !bsNp.nepal_esewa_id;
+      return;
+    }
+    if (coOnePay()) {   // back to ₹ INR after रू: the India eSewa id below, its copy button shown again
+      const cpE = $('#copyEsewaBtn'); if (cpE) cpE.hidden = false;
+      eqi.alt = 'eSewa payment QR code';
+    }
+    $('#esewaIdText').textContent = st.esewaId + ' (' + (st.esewaName || CONFIG.esewaName) + ')';
+    const esewaPayload = 'eSewa|' + st.esewaId + '|' + st.esewaName + '|NPR ' + nprAmt + '|Bus ' + Flow.draftId;
     if (CONFIG.customEsewaQrImage) {
       eqi.onerror = () => { eqi.onerror = null; makeQR(esewaPayload, 220).then(url => { if (url) eqi.src = url; }); };
       eqi.src = CONFIG.customEsewaQrImage;
@@ -1417,7 +1459,10 @@ function renderCheckout() {
     tmp.remove();
   };
   $('#copyUpiBtn').onclick = () => copyText(st.upiId);
-  $('#copyEsewaBtn').onclick = () => copyText(st.esewaId);
+  $('#copyEsewaBtn').onclick = () => {
+    const bsNp = (window.SHG_BOOT && SHG_BOOT.settings) || {};   // pay1 E1-a: the company Nepal QR's own payee, never the personal id
+    copyText(coNpQr() ? String(bsNp.nepal_esewa_id || '') : st.esewaId);
+  };
 
   /* Proof tabs: screenshot ⇄ transaction reference */
   const showShot = (on) => {
@@ -1615,9 +1660,12 @@ async function submitBooking() {
   const usingShot = $('#tabShot').classList.contains('on');
   const utr = $('#utrInput').value.trim();
   const utrOk = /^[A-Za-z0-9-]{8,22}$/.test(utr);
+  const bookFirst = coBookFirst() && !isCod;   // pay1 E1-b: book now, pay on the one page next (no proof gate here)
   let payMode = '', payUtr = '', payShot = '';
   if (isCod) {
     payMode = 'cod';
+  } else if (bookFirst) {
+    payMode = 'later';
   } else if (usingShot) {
     if (!Flow.shotThumb) { toast(t('tShotNeed')); ok = false; }
     payMode = 'screenshot'; payShot = Flow.shotThumb;
@@ -1777,6 +1825,12 @@ async function submitBooking() {
     });
   } catch (e) {
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = submitBtnLabel; submitBtn.classList.remove('loading'); }
+    /* pay1 E1-b: these seats are on THIS browser's own unpaid booking (a double tap, a reload) - its pay page, not "seat gone" */
+    if (bookFirst && e && e.fields && e.fields.existingPnr && /^\/(?!\/)/.test(String(e.fields.payPage || ''))) {
+      toast(String(e.fields.existingPnr) + ' — तिर्ने पेज खुल्दैछ · भुगतान पेज खुल रहा है · Opening its pay page');
+      location.href = String(e.fields.payPage);
+      return;
+    }
     /* Show the SERVER's per-field reason, not the generic top-level message
        (5 Sep 2026): api/book.php returns e.g. {passengers:"Enter a name..."}
        with the top-level "Please check the highlighted fields." — surfacing
@@ -1871,7 +1925,7 @@ async function submitBooking() {
      toast that the next toast overwrote and a fake "waiting for
      verification" while the booking quietly expired. */
   let proofOk = true;
-  if (!isCod) {
+  if (!isCod && !bookFirst) {   // pay1 E1-b: nothing was paid yet - the proof goes on the pay page
     /* The uploader already produced this exact jpeg as a Blob. Prefer it:
        dataUrlToBlob() decodes ~200 KB of base64 back into the same bytes,
        and it runs here — on the tap that submits the booking — which is
@@ -1909,6 +1963,17 @@ async function submitBooking() {
   Flow.route = null; Flow.seats = []; Flow.legs = []; Flow.legIndex = 0; Flow.draftId = ''; Flow.fareOverride = 0; Flow.shotThumb = ''; Flow.shotBlob = null;
   Flow.sharingTier = null; Flow.tierManual = false; Flow.patient = false;
   Flow.paxIndividual = false;   // the next party starts under one name again
+  /* pay1 E1-b: straight to the one payment page of THIS booking (this browser owns it: api/book.php
+     rememberOwnPnr). The "Verify on WhatsApp" card waits for the ticket screen (08-signin.js shg:nudgeNext). */
+  if (bookFirst && /^\/(?!\/)/.test(String(apiResult.payPage || ''))) {
+    try {
+      if (!staffSale) localStorage.setItem('shg:nudgeNext', JSON.stringify({ pnr: id, phone: phoneVal, name: (passengers[0] && passengers[0].name) || '',
+        country: (typeof contactCountry === 'function' ? contactCountry() : ''), at: Date.now() }));
+    } catch (e) {}
+    SFX.success(); shgHaptic('success');
+    location.href = String(apiResult.payPage);
+    return;
+  }
   location.hash = '#/ticket/' + id;
   /* 19 Nov 2026 (u7, LG-2): an app booking by a passenger whose number is not proven yet gets
      ONE "Verify on WhatsApp" card, prefilled (08-signin.js shgVerifyNudge). Never for a staff sale. */
@@ -1989,7 +2054,9 @@ function coServerExtras(d, out) {
     fxRate: d.fxRate === undefined ? undefined : (Number(d.fxRate) || 0),
     /* 26 Nov 2026 (mp4): this sale's own Nepal pay QR + its payee + wallet word (track.php,
        PayQr::resolve - the issuing desk's QR, else the NP default). undefined = older server. */
-    npPay: (d.npPay && d.npPay.url) ? { url: String(d.npPay.url), payee: String(d.npPay.payee || ''), kind: String(d.npPay.kind || 'eSewa') } : undefined
+    npPay: (d.npPay && d.npPay.url) ? { url: String(d.npPay.url), payee: String(d.npPay.payee || ''), kind: String(d.npPay.kind || 'eSewa') } : undefined,
+    /* pay1: the server's pay box (shg_customer_pay_state: its keyed /pay.php link) - the ticket's tap link; one page only */
+    pay: (coOnePay() && d.pay && d.pay.url) ? d.pay : undefined
   };
 }
 /* Turn a track.php payload into the shape the app renders. Used both to
@@ -2036,7 +2103,7 @@ function bookingFromServer(d, phone) {
   if (d.payment && typeof d.payment.proof === 'boolean') b.payment.proof = d.payment.proof;
   Object.assign(b, coServerExtras(d, out));
   if (b.pickupMap === undefined) delete b.pickupMap;
-  ['fxCurrency', 'fxTotal', 'fxRate', 'npPay'].forEach(k => { if (b[k] === undefined) delete b[k]; });
+  ['fxCurrency', 'fxTotal', 'fxRate', 'npPay', 'pay'].forEach(k => { if (b[k] === undefined) delete b[k]; });
   if (ret) {
     b.ret = {
       routeId: ret.routeCode || '', date: ret.date || '',
@@ -2691,6 +2758,18 @@ if (!window.__shgFamShare) { window.__shgFamShare = true; document.addEventListe
     if (!err || err.name !== 'AbortError') { try { window.open(a.href, '_blank', 'noopener'); } catch (x) {} }
   });
 }); }
+/* pay1 E3: "Pay now" / "Resend proof" / "Send again" open the one payment page (pay_one_page_on) - this
+   booking's own keyed link when the server gave one - else the old in-app proof form, exactly as before. */
+function shgPayGo(id) {
+  if (!coOnePay()) { pvOpenForm(id); return; }
+  const b = (DB.bookings || []).find(x => x && x.id === id);
+  let u = '';
+  try { const gp = b ? tkGoldPay(b) : null; u = (gp && gp.tap) || ''; } catch (e) { u = ''; }
+  if (!u && b && b.pay && /^\/(?!\/)/.test(String(b.pay.url || ''))) u = String(b.pay.url);
+  if (!u) u = '/pay.php?pnr=' + encodeURIComponent(id) + (b && b.dlKey ? '&k=' + encodeURIComponent(b.dlKey) : '');
+  location.href = u;
+}
+window.shgPayGo = shgPayGo;
 function tkGoldPay(b) {
   const st = (typeof S === 'function') ? S() : {};
   const enc = encodeURIComponent;
@@ -2736,19 +2815,28 @@ function tkGoldPay(b) {
      proof waiting. A COD / pending ticket keeps the live pay.php link below (UTR -> COD queue). */
   const pay0 = b.payment || {};
   const staticOk = b.status === 'confirmed' && !isCod && !(pay0.status === 'pending' && !!(pay0.utr || pay0.shotThumb));
+  /* pay1 (one payment page): the pay link a TAP opens - this booking's own keyed /pay.php (the server's pay
+     box, b.pay.url) else the public /pay.php link; the QR content stays without a key while pending */
+  const one = typeof coOnePay === 'function' && coOnePay();
+  const liveQr = (one ? String((window.SHG_BOOT && SHG_BOOT.appUrl) || location.origin).replace(/\/+$/, '') : location.origin)
+    + '/pay.php?pnr=' + enc(b.id) + (isCod && b.dlKey ? '&k=' + enc(b.dlKey) : '');
+  const liveRel = '/pay.php?pnr=' + enc(b.id) + (isCod && b.dlKey ? '&k=' + enc(b.dlKey) : '');   // a tap stays on this site
+  const tapOf = function () { return (b.pay && /^\/(?!\/)/.test(String(b.pay.url || ''))) ? String(b.pay.url) : liveRel; };
   if (due > 0 && open && npQr && (nprSale || (bs0.ticket_pay_qr_by_country !== false && fromNp && staticOk))) {
     const rate = nprSale && Number(b.total) > 0 ? Number(b.fxTotal || b.fx_total) / Number(b.total) : Number((typeof CONFIG !== 'undefined' && CONFIG.nprPerInr) || 1.6);
     return { kind: 'npr', due: due, paid: false, upi: '', name: name, img: true, url: npQr,
-      npr: Math.round(due * rate), esewa: npId, esewaKind: npKind === 'eSewa' ? 'eSewa / Fonepay' : npKind };
+      npr: Math.round(due * rate), esewa: npId, esewaKind: npKind === 'eSewa' ? 'eSewa / Fonepay' : npKind,
+      tap: one && b.status === 'pending' ? tapOf() : undefined };
   }
   if (due > 0 && upi && cur === 'INR' && !nprSale) {
     const bs = bs0;
     const pay = b.payment || {};
     const proofWaiting = pay.status === 'pending' && !!(pay.utr || pay.shotThumb);
     const rawOk = bs.ticket_pay_qr_upi !== false && b.status === 'confirmed' && !isCod && !proofWaiting;
-    const live = location.origin + '/pay.php?pnr=' + enc(b.id) + (isCod && b.dlKey ? '&k=' + enc(b.dlKey) : '');
+    const live = liveQr;
     return { kind: 'due', due: due, paid: false, upi: upi, name: name,
-      url: rawOk ? 'upi://pay?pa=' + enc(upi) + '&pn=' + enc(name) + '&am=' + due.toFixed(2) + '&cu=INR&tn=' + enc(b.id) : live };
+      url: rawOk ? 'upi://pay?pa=' + enc(upi) + '&pn=' + enc(name) + '&am=' + due.toFixed(2) + '&cu=INR&tn=' + enc(b.id) : live,
+      tap: one && !rawOk ? tapOf() : undefined };
   }
   if (due <= 0 && upi) {
     return { kind: 'upi', due: 0, paid: paid, upi: upi, name: name,
@@ -2808,13 +2896,15 @@ function tkGoldPayFigure(b, gp, money) {
       + '<img src="' + esc(gp.url) + '" width="240" height="240" alt="' + esc(gp.esewaKind || 'eSewa / Fonepay') + ' QR" style="width:100%;height:auto"></a>'
       + '<figcaption><b>तिर्न बाँकी · NPR ' + esc(Number(gp.npr || 0).toLocaleString('en-IN')) + '</b><small>' + esc(gp.esewaKind || 'eSewa / Fonepay') + (gp.esewa ? ' · ' + esc(gp.esewa) : '') + '</small>'
       /* qa1 (30 Nov 2026): a static merchant QR carries no reference - ask for the PNR in the remarks */
-      + (b.id ? '<small lang="ne">Remarks मा ' + esc(b.id) + ' लेख्नुहोस् · Write PNR in remarks</small>' : '') + '</figcaption></figure>';
+      + (b.id ? '<small lang="ne">Remarks मा ' + esc(b.id) + ' लेख्नुहोस् · Write PNR in remarks</small>' : '')
+      /* pay1: the pending Nepal ticket's way to the one payment page (pay / send the UTR) */
+      + (gp.tap ? '<a class="tkg-pay-go" href="' + esc(gp.tap) + '" style="display:inline-block;margin-top:6px;font-weight:800">💳 तिर्नुहोस् / UTR पठाउनुहोस् · भुगतान करें / UTR भेजें · Pay / send UTR</a>' : '') + '</figcaption></figure>';
   }
   const cap = gp.kind === 'due' ? tf('tkgPayDue', { a: money(gp.due) })
     : (gp.kind === 'office' ? t('tkgPayOffice') : t('tkgPayUpi'));
   const sub = gp.kind === 'office' ? (gp.due > 0 ? money(gp.due) : '') : gp.upi;
   return '<figure class="tkg-qr tkg-qr-pay is-' + gp.kind + (gp.paid ? ' is-paid' : '') + '">'
-    + '<a class="tkg-qr-frame" id="tkPayQrBox" href="' + esc(gp.url) + '"' + (gp.kind === 'office' ? ' target="_blank" rel="noopener"' : '')
+    + '<a class="tkg-qr-frame" id="tkPayQrBox" href="' + esc(gp.tap || gp.url) + '"' + (gp.kind === 'office' ? ' target="_blank" rel="noopener"' : '')
     + ' aria-label="' + esc(cap) + '"><span class="tkg-qr-ph" aria-hidden="true">QR</span></a>'
     + (gp.paid ? '<span class="tkg-paid">' + esc(t('tkgPaid')) + '</span>' : '')
     + '<figcaption><b>' + esc(cap) + '</b>' + (sub ? '<small>' + esc(sub).replace('@', '@<wbr>') + '</small>' : '') + '</figcaption></figure>';
@@ -2866,11 +2956,11 @@ function renderStatus(id) {
          fx2 #13: the waiting box speaks the customer's language (it was English only). */
       if (payNotSent(b)) extra = '<div class="pp-status show" style="margin-bottom:14px;background:#FFF8E1;border:1.5px solid #FFE082"><div class="pp-st-ico">💳</div><div class="pp-st-title">' + esc(t('stPayNowT')) + '</div>'
         + '<div class="pp-st-sub">' + esc(tf('stPayNowP', { s: seatLabelJoin(b.seats, r.type, b.bookingType) })) + '<br>'
-        + '<button class="btn btn-orange" type="button" style="min-height:44px;margin-top:10px" onclick="pvOpenForm(\'' + esc(b.id) + '\')">' + esc(t('stPayNowBtn')) + '</button></div></div>';
+        + '<button class="btn btn-orange" type="button" style="min-height:44px;margin-top:10px" onclick="shgPayGo(\'' + esc(b.id) + '\')">' + esc(t('stPayNowBtn')) + '</button></div></div>';
       else if (!b.proofPending) extra = '<div class="pp-status show waiting" style="margin-bottom:14px"><div class="pp-st-ico">⏳</div><div class="pp-st-title">' + esc(t('pvPending')) + '</div>'
         /* fx2 review: the office window (CONFIG.verifyTimeText, English) on an English page, its translation otherwise */
         + '<div class="pp-st-sub">' + tf('tkWaitWin', { w: '<b>' + esc((LANG === 'en' && CONFIG.verifyTimeText) || t('tkWaitWinDef')) + '</b>' }) + '<br>' + esc(t('tkWaitRef')) + ': <b>' + verId + '</b><br>'
-        + '<a href="#" onclick="event.preventDefault(); pvOpenForm(\'' + esc(b.id) + '\')" style="font-size:12px;color:var(--muted);text-decoration:underline">' + esc(t('proofResendBtn')) + '</a></div></div>';
+        + '<a href="#" onclick="event.preventDefault(); shgPayGo(\'' + esc(b.id) + '\')" style="font-size:12px;color:var(--muted);text-decoration:underline">' + esc(t('proofResendBtn')) + '</a></div></div>';
     }
   } else if (b.status === 'confirmed') {
     band = '<div class="status-band confirmed"><div class="confetti-burst"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="confirm-checkmark"><svg viewBox="0 0 44 44"><circle class="ck-circle" cx="22" cy="22" r="20"/><polyline class="ck-check" points="13,23 20,30 32,16"/></svg></div><h2>' + t('stConfT') + '</h2><p>' + t('stConfP') + '</p></div>';
@@ -2908,7 +2998,7 @@ function renderStatus(id) {
     /* Rejected payments get a clear re-submit path (§3): no ticket actions,
        but the customer can re-send a clearer proof for review, or call support. */
     extra = '<div class="pp-status show waiting" style="margin-bottom:14px;background:#FDECEC;border-color:#F3C6C6"><div class="pp-st-ico">🔄</div><div class="pp-st-title">' + t('rejResubT') + '</div>'
-      + '<div class="pp-st-sub">' + t('rejResubP') + '<br><a href="#" onclick="event.preventDefault(); pvOpenForm(\'' + esc(b.id) + '\')" style="font-size:13px;color:var(--orange);font-weight:700;text-decoration:underline">' + t('rejResubBtn') + '</a></div></div>';
+      + '<div class="pp-st-sub">' + t('rejResubP') + '<br><a href="#" onclick="event.preventDefault(); shgPayGo(\'' + esc(b.id) + '\')" style="font-size:13px;color:var(--orange);font-weight:700;text-decoration:underline">' + t('rejResubBtn') + '</a></div></div>';
   }
 
   /* Cabin class strip under the status band — gold VIP band for private
@@ -3165,7 +3255,7 @@ function renderStatus(id) {
      waiting and on an NPR sale (money paid twice, nothing recorded). Now: raw UPI only on a
      confirmed, not-COD ticket with no proof waiting; pending / proof waiting -> pay.php
      (records the UTR); COD (switch on), NPR sale, Nepal QR -> no card. */
-  const payUrl2 = (paymentKnown2 && due2 > 0 && gp2 && gp2.kind === 'due') ? gp2.url : '';
+  const payUrl2 = (paymentKnown2 && due2 > 0 && gp2 && gp2.kind === 'due') ? (gp2.tap || gp2.url) : '';   // pay1: the tap link (one page) when there is one
   /* A confirmed cash-on-boarding seat (D6-13): ONE message — cash due on
      boarding — instead of "verification pending" + SCAN & PAY + the cash note
      side by side. Paying now by UPI stays possible, folded away. */
@@ -3195,10 +3285,10 @@ function renderStatus(id) {
     ${tkClean ? '' : '<div class="tkg-mantra" lang="sa"><span aria-hidden="true">❖</span> ' + esc(tkMantraLine()) + ' <span aria-hidden="true">❖</span></div>'}
     <div class="tk2-head premium-ticket-head">
       <div class="tk2-brand">
-        <img src="/assets/img/logo-mark-tm.webp?v=20261130d" width="439" height="228" alt="" loading="lazy" decoding="async">
+        <img src="/assets/img/logo-mark-tm.webp?v=20261130g" width="439" height="228" alt="" loading="lazy" decoding="async">
         <div>${tkBrandHtml(CONFIG.company.name)}<small>${esc(t('tkEticket'))} · ${esc(t('tkServiceLine'))}</small><em>${esc(t('premiumTrust'))}</em></div>
       </div>
-      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261130d" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261130d" width="600" height="312" alt="" decoding="async">'}
+      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261130g" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261130g" width="600" height="312" alt="" decoding="async">'}
     </div>
     <div class="premium-ticket-status">${pill2}${b.ticketNumber ? '<span>' + esc(b.ticketNumber) + '</span>' : ''}${b.agentCode ? '<span style="background:var(--orange-100,#fff2e0);color:var(--orange-800,#7a3d00);padding:2px 10px;border-radius:20px;font-size:12px;font-family:var(--f-code)">🏷️ ' + esc(b.agentCode) + '</span>' : ''}</div>
     ${secBand}

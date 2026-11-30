@@ -182,6 +182,9 @@ $ES_NEW = [
         'eta_learned_on'       => ['⏱ सिकेको समयले ETA · ETA uses learned times', 'bool', 'Customer ETAs use the learned stop times.', ['def' => false]],
     ],
     '💳 Payments / Search' => [
+        /* pay1 (30 Nov 2026): the one payment page - both ship OFF; 0 = today's pages at the next request / app start */
+        'pay_one_page_on'         => ['🧾 एउटै भुक्तानी पेज · One payment page', 'bool', 'Every ticketing flow on .in and .network (WhatsApp link, ticket QR, My Tickets, SmartBook Online, old smartpay links) opens /pay.php - one page for pending, proof sent, refused, pay on boarding, part-paid and paid. Bank payments, ICICI and the office checks do not change. OFF = the old pages.', ['def' => false]],
+        'pay_checkout_book_first_on' => ['🧾 पहिले बुक, अनि तिर्ने · Checkout books first', 'bool', 'Only with the one payment page ON: the app checkout books first (seats held, 30 min kept alive while paying), then opens the payment page - checkout money then carries the PNR. Cash and counter sales do not change.', ['def' => false]],
         'pay_upi_app_buttons'     => ['📱 UPI app बटन · UPI app buttons on the pay page', 'bool', 'GPay / PhonePe / Paytm buttons on pay.php.', ['def' => true]],
         'pay_app_chooser_on'      => ['📱 App छान्ने · Phone app chooser', 'bool', 'Let the phone offer its own app chooser for the UPI link.', ['def' => false]],
         'pay_claim_screenshot_on' => ['🖼 Screenshot सहित claim · Payment claim with a screenshot', 'bool', 'The pay page asks for a screenshot with the UTR. The office still confirms by hand.', ['def' => true]],

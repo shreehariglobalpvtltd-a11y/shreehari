@@ -1840,6 +1840,10 @@ final class SmartBook
         }
         // fx1 (26 Nov 2026): the NPR frozen on THIS sale (the ticket's own figure), staff faces only; no key otherwise
         $fxKey = ($fxRow = self::bookingFx($bid)) !== null ? ['fx' => $fxRow] : [];
+        /* pay1: with the one payment page (pay_one_page_on) the keyed link is pay.php, and payUrl = the same on the
+           customer site (.in, opens in S Hari Travel) for the desk's WhatsApp / Copy - never a .network link */
+        $onePay = Settings::getBool('pay_one_page_on', false);
+        $fxKey += $onePay && !$confirmed ? ['payUrl' => shg_pay_url($pnr, true)] : [];
         return $fxKey + [
             'ok'          => true,
             'pnr'         => $pnr,
@@ -1868,7 +1872,8 @@ final class SmartBook
                 'print' => Ticket::downloadUrl($pnr) . '&print=1',
                 'home'  => '/#/?ticket=' . rawurlencode($pnr),
             ] : null,
-            'payPage'     => !$confirmed ? '/smartpay.php?pnr=' . rawurlencode($pnr) . '&k=' . rawurlencode(Ticket::downloadToken($pnr)) : null,
+            'payPage'     => !$confirmed ? ($onePay ? shg_pay_url($pnr, true, true)
+                : '/smartpay.php?pnr=' . rawurlencode($pnr) . '&k=' . rawurlencode(Ticket::downloadToken($pnr))) : null,
             'expiresAt'   => !$confirmed ? (string) ($booking['expires_at'] ?? '') : null,
             // The Online popup (16 Oct 2026): QR, UPI link, eSewa and the key the proof form and the ticket links need.
             'payKey'      => Ticket::downloadToken($pnr),

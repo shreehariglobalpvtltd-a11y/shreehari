@@ -293,6 +293,27 @@ function shgVerifyNudge(info) {
   window.addEventListener('hashchange', off);
 }
 window.shgVerifyNudge = shgVerifyNudge;
+/* pay1 (30 Nov 2026, E1-b): the app checkout went straight to the one payment page after booking, so the
+   "Verify on WhatsApp" card it would have shown waits (shg:nudgeNext) for THAT booking's ticket screen
+   when the passenger comes back - once, then it is forgotten. Nothing is stored with the switch off. */
+(function () {
+  let raw = null;
+  try { raw = localStorage.getItem('shg:nudgeNext'); } catch (e) { return; }
+  if (!raw) return;
+  let info = null;
+  try { info = JSON.parse(raw); } catch (e) { info = null; }
+  const drop = () => { try { localStorage.removeItem('shg:nudgeNext'); } catch (e) {} };
+  if (!info || !info.pnr || !(Date.now() - (Number(info.at) || 0) < 2 * 86400000)) { drop(); return; }
+  const on = () => {
+    const h = location.hash || '', p = String(info.pnr), q = encodeURIComponent(p);
+    if (!['#/?ticket=' + p, '#/?ticket=' + q, '#/ticket/' + p, '#/ticket/' + q].some(x => h.indexOf(x) === 0)) return;
+    window.removeEventListener('hashchange', on);
+    drop();
+    setTimeout(() => { try { shgVerifyNudge(info); } catch (e) {} }, 1200);
+  };
+  window.addEventListener('hashchange', on);
+  if (document.readyState === 'complete') on(); else window.addEventListener('load', on);
+})();
 
 /* Step 1 → ask the server to send the code on WhatsApp. */
 async function sendOtp() {

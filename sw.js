@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v313';   // 2026-11-30 crew1: 4 bus phones on top (JAE-01..GUJ-04), office/pickup pictures, crew-phone bus location, agent on-duty location, navigate start=1 (on pg3w0 v312)
+var VERSION = 'shg-v316';   // 2026-11-30 pay1: one payment page (pay_one_page_on, ships OFF) on live scan1 (crew1 v313, journey1 v314, map0 v315 reserved by other sessions)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -69,7 +69,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261130d';
+var ASSET_VER = '20261130g';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -618,6 +618,13 @@ self.addEventListener('push', function (event) {
       opts.data.ackToken = data.ackToken;
       opts.data.ackAll = data.ackAll ? 1 : 0;
     }
+    /* journey1 (owner 30 Nov): a big picture under the text - only this site's own /uploads/ or
+       /assets/ files (a real halt / office photo), never another site's address. */
+    if (typeof data.image === 'string' && data.image) {
+      var im = data.image, base = self.location.origin;
+      if (im.indexOf(base + '/') === 0) { im = im.slice(base.length); }
+      if (/^\/(uploads|assets)\/[A-Za-z0-9_\-\/.]+$/.test(im) && im.indexOf('..') === -1) { opts.image = im; }
+    }
   } catch (e) {}
   event.waitUntil(self.registration.showNotification(title, opts));
 });
@@ -640,6 +647,15 @@ self.addEventListener('notificationclick', function (event) {
   }
   if (ack && event.action === 'seen') {
     event.waitUntil(ack());
+    return;
+  }
+  /* journey1 (owner 30 Nov): the big "हेर्नुहोस् · Open" button of a journey notice is a tap -
+     it falls through to the same path below (focus the app on the track page, or open it). */
+  if (event.action === 'open') { /* same as a plain tap */ }
+  /* journey1: a track link on the OTHER public host (.in / .network) cannot be routed by this
+     host's open window - open it directly. */
+  if (!ack && typeof url === 'string' && /^https:\/\//.test(url) && url.indexOf(self.location.origin + '/') !== 0) {
+    event.waitUntil((async function () { try { if (self.clients.openWindow) { await self.clients.openWindow(url); } } catch (e) {} })());
     return;
   }
   /* fx1: a staff link (/admin/...). The old path only focused whatever window was open and posted

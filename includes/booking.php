@@ -3917,6 +3917,28 @@ final class BookingService
     }
 
     /**
+     * pay1 (30 Nov 2026): an unpaid booking that EXPIRED gives its redeemed loyalty points back -
+     * the same reversible, idempotent refund cancel() uses (reconcileRedeemedPoints to "not spent").
+     * create() spends the points the moment the PENDING booking is written, so an abandoned
+     * checkout / WhatsApp / SmartBook hold used to keep the points for a trip that never happened.
+     * A second call posts nothing (the ledger is already at its target). Call it from the expiry
+     * sweep, in the transaction that moves the booking to 'expired' (as releaseCoupon).
+     */
+    public static function refundPointsOnExpire(int $bookingId): void
+    {
+        $b = Database::fetch('SELECT id, pnr, user_id, points_used, status FROM bookings WHERE id = :i', ['i' => $bookingId]);
+        if ($b === null || (string) $b['status'] !== 'expired') {
+            return;
+        }
+        if (!class_exists('Fare')) {
+            require_once __DIR__ . '/fare.php';   // the tier maths of adjustPoints (cron/expire.php does not load it)
+        }
+        /* points GIVEN BACK are not points earned: lifetime (and so the tier discount) stays where it was,
+           or a redeem-then-let-it-expire loop would climb the tiers without a paid trip */
+        self::reconcileRedeemedPoints($b, false, false);
+    }
+
+    /**
      * Reconcile a booking's *redeemed* loyalty points to the state its status
      * implies, so the reversible review flow (§4) can't hand out a points-funded
      * discount for free. Confirmed ⇒ points stay spent (ledger net −points_used);
@@ -3926,7 +3948,7 @@ final class BookingService
      * ledger entries (checkout spend / refund / re-charge) — earned "Trip booked"
      * points are handled separately by awardLoyalty.
      */
-    private static function reconcileRedeemedPoints(array $booking, bool $shouldStaySpent): void
+    private static function reconcileRedeemedPoints(array $booking, bool $shouldStaySpent, bool $growLifetime = true): void
     {
         $used = (int) ($booking['points_used'] ?? 0);
         if ($used <= 0 || empty($booking['user_id'])) {
@@ -3945,14 +3967,15 @@ final class BookingService
         $delta  = $target - $net;
         if ($delta !== 0) {
             $reason = ($delta < 0 ? 'Re-charge of points ' : 'Refund of points ') . $booking['pnr'];
-            self::adjustPoints((int) $booking['user_id'], $delta, $reason, (int) $booking['id']);
+            self::adjustPoints((int) $booking['user_id'], $delta, $reason, (int) $booking['id'], $growLifetime);
         }
     }
 
     /**
      * Apply a points delta and keep the tier + balances in sync.
+     * $growLifetime = false (pay1, the expiry refund): the balance moves, lifetime_points does not.
      */
-    private static function adjustPoints(int $userId, int $delta, string $reason, ?int $bookingId = null): void
+    private static function adjustPoints(int $userId, int $delta, string $reason, ?int $bookingId = null, bool $growLifetime = true): void
     {
         $user = Database::fetch('SELECT loyalty_points, lifetime_points FROM users WHERE id = :id', ['id' => $userId]);
         if ($user === null) {
@@ -3960,7 +3983,7 @@ final class BookingService
         }
 
         $newBalance  = max(0, (int) $user['loyalty_points'] + $delta);
-        $newLifetime = (int) $user['lifetime_points'] + max(0, $delta); // lifetime only grows
+        $newLifetime = (int) $user['lifetime_points'] + ($growLifetime ? max(0, $delta) : 0); // lifetime only grows
 
         $tier = Fare::tierForPoints($newLifetime);
 

@@ -252,6 +252,11 @@ final class HoldRelease
                     }
                     Seats::releaseBooking((int) $b['id']);          // free the seats (counts + cabin locks)
                     BookingService::releaseCoupon((int) $b['id']);  // an unpaid booking gives its offer use back
+                    try {
+                        BookingService::refundPointsOnExpire((int) $b['id']);   // pay1: ...and its redeemed loyalty points
+                    } catch (Throwable $e) {
+                        Logger::error('expire points refund failed', ['pnr' => $b['pnr'], 'err' => $e->getMessage()]);
+                    }
                     return true;
                 });
                 if (!$didExpire) {

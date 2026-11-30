@@ -305,12 +305,13 @@ HTML;
   }
 
   /** Build the open-this-app link from a upi://pay?… string (Android: back to this page with &upi=<app> if the app is missing). */
-  function appLink(upi, app) {
+  function appLink(upi, app, fb) {
     var q = upi.slice(upi.indexOf('?') + 1), a = APPS[app];
+    fb = fb || 'upi';   /* pay1: 'mupi' = a manual app button's way back (never starts Instant UPI) */
     if (!a) return upi;
     if (android) {
-      var u = location.href.split('#')[0].replace(/([?&])upi=[^&]*(&|$)/, function (m, x, y) { return y ? x : ''; });
-      return 'intent://pay?' + q + '#Intent;scheme=upi;package=' + a[3] + ';S.browser_fallback_url=' + encodeURIComponent(u + (u.indexOf('?') < 0 ? '?' : '&') + 'upi=' + app) + ';end';
+      var u = location.href.split('#')[0].replace(new RegExp('([?&])' + fb + '=[^&]*(&|$)'), function (m, x, y) { return y ? x : ''; });
+      return 'intent://pay?' + q + '#Intent;scheme=upi;package=' + a[3] + ';S.browser_fallback_url=' + encodeURIComponent(u + (u.indexOf('?') < 0 ? '?' : '&') + fb + '=' + app) + ';end';
     }
     if (ios) return a[4] + q;
     return upi;
