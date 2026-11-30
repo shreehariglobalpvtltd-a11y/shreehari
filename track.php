@@ -436,7 +436,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
   var mb = $('mapBtn');
   if (mb) mb.onclick = function(){
     mb.disabled = true; mb.textContent = T.mapLoading;
-    S.mapCfg = {url: '/api/track-map.php?pnr=<?= $e(rawurlencode($pnr)) ?>&k=<?= $e(rawurlencode($tok)) ?>', css: '/assets/css/track-map.css?v=<?= (int) @filemtime(__DIR__ . '/assets/css/track-map.css') ?>'};
+    S.mapCfg = {url: '/api/track-map.php?pnr=<?= $e(rawurlencode($pnr)) ?>&k=<?= $e(rawurlencode($tok)) ?>', css: '/assets/css/track-map.css?v=<?= (int) @filemtime(__DIR__ . '/assets/css/track-map.css') ?>',
+      ownStyle: '/assets/nav/own-style.js?v=<?= (int) @filemtime(__DIR__ . '/assets/nav/own-style.js') ?>'};
     var s = document.createElement('script'); s.src = '/assets/js/track-map.js?v=<?= (int) @filemtime(__DIR__ . '/assets/js/track-map.js') ?>';
     s.onerror = function(){ mb.disabled = false; mb.textContent = T.mapFail; };
     document.head.appendChild(s);

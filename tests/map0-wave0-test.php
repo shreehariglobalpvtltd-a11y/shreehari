@@ -18,6 +18,13 @@
  *    7. GPS forward key: rotation with a grace for the old key
  *    8. duty window: driver_duty_max_h
  *    9. the old satellite pictures are not linked (locmap_pictures_on)
+ *   10. part 2 (front end): #34 one plain route colour, #96 lighter
+ *       navigator, the navigator / small maps / search / weather /
+ *       where-am-I on our own services only (node harnesses run the real
+ *       functions), the OSM credit on every map
+ *
+ *  Section 1 covers html + js as well: after part 2 the only third-party geo
+ *  host left in deployable code is navigate.html's opt-in terrain source.
  *
  *  Every setting and row it touches is put back (shari_test is shared).
  *
@@ -109,21 +116,16 @@ const BANNED = [
     'tile.opentopomap.org'                 => '/opentopomap\.org/i',
     's3.amazonaws.com/elevation-tiles-prod' => '/elevation-tiles-prod/i',
 ];
-/* Front-end call sites that Map Wave 0 part 2 removes. ONLY these files and
-   ONLY these hosts may still appear; part 2 deletes each entry as it clears it
-   (an entry whose file is already clean fails, so the list cannot rot).
-   s3 elevation tiles in navigate.html: the opt-in 3D terrain - part 2 decides. */
+/* Part 2 (front end) cleared every entry of the old pending list. The ONE
+   known exception left: navigate.html's opt-in 3D terrain (elevation tiles,
+   OFF by default since part 2, fetched only after the rider switches
+   "3D terrain" on; no self-hosted elevation set exists yet - #94/#95, owner
+   decision). An exception whose file is already clean fails, so the list
+   cannot rot; any other file or host fails at once.
+   tiles.openfreemap.org (the zoomed-out planet tile below our zoom 8) is
+   not in BANNED until #94 gives us our own world map. */
 const PENDING_PART2 = [
-    'navigate.html'           => ['basemaps.cartocdn.com', 'server.arcgisonline.com', 'router.project-osrm.org', 'routing.openstreetmap.de',
-                                  'nominatim.openstreetmap.org', 's3.amazonaws.com/elevation-tiles-prod'],
-    'app.template.html'       => ['nominatim.openstreetmap.org'],
-    'assets/js/02-config.js'  => ['valhalla1.openstreetmap.de', 'nominatim.openstreetmap.org', 'photon.komoot.io', 'maps.googleapis.com/maps/api/js'],
-    'assets/js/03-accounts.js' => ['nominatim.openstreetmap.org'],
-    'assets/js/10-track.js'   => ['api.open-meteo.com'],
-    'assets/js/16-lazy.js'    => ['api.openweathermap.org'],
-    'assets/js/track-map.js'  => ['tile.openstreetmap.org'],
-    'admin/map.php'           => ['tile.openstreetmap.org'],
-    'admin/routes.php'        => ['tile.openstreetmap.org'],
+    'navigate.html'           => ['s3.amazonaws.com/elevation-tiles-prod'],
 ];
 $skipDirs = ['tests', 'docs', '.github', '_archive', '.claude', 'node_modules', '.git', 'deploy/navdata', 'assets/vendor', 'uploads', 'logs'];
 $exts = ['php', 'phtml', 'js', 'mjs', 'html', 'htm', 'json', 'css', 'webmanifest', 'xml', 'txt'];
@@ -166,15 +168,17 @@ foreach ($hits as $rel => $hosts) {
         }
     }
 }
-check('no third-party geo host outside the part-2 list', $bad === [], implode(' | ', $bad));
+check('no third-party geo host anywhere in deployable php / js / html / json / css (one known exception)', $bad === [], implode(' | ', $bad));
 foreach (PENDING_PART2 as $rel => $allowed) {
     $left = array_keys($hits[$rel] ?? []);
     if ($left === []) {
-        check("PENDING_PART2 entry still needed: $rel", false, 'the file is clean now - remove its entry');
+        check("known exception still needed: $rel", false, 'the file is clean now - remove its entry');
     } else {
-        info("part 2 pending: $rel -> " . implode(', ', $left));
+        info("known exception: $rel -> " . implode(', ', $left) . ' (opt-in, off by default)');
     }
 }
+check('the exception is the terrain source line only (one line in navigate.html)', count($hits['navigate.html']['s3.amazonaws.com/elevation-tiles-prod'] ?? []) === 1
+    && count($hits['navigate.html'] ?? []) === 1);
 $serverSide = ['api/nav-route.php', 'api/nav-limits.php', 'api/nav-elevation.php', 'api/nav-attrs.php', 'api/nav-weather.php', 'api/nav-search.php',
                'includes/routegeo.php', 'includes/locationmaps.php', 'includes/navengine.php', 'includes/boarding.php', 'includes/security.php',
                'cron/health-heartbeat.php', 'sw.js', 'navigate-beta.html', 'tools/content-research.json'];
@@ -676,6 +680,195 @@ check('CSP connect-src keeps self + the zoomed-out tiles host only for maps', st
 $sw = (string) file_get_contents($ROOT . '/sw.js');
 check('service worker: no satellite / topo tile host, places cache renamed (old pictures purged on phones)', !str_contains($sw, 'arcgisonline')
     && !str_contains($sw, 'opentopomap') && str_contains($sw, "PLACES_CACHE = 'shg-places-v2'"));
+
+/* =====================================================================
+ *  10. Part 2 (front end): what the rider and the office now see
+ * ===================================================================== */
+echo "\n-- 10. part 2: navigator, small maps, search, weather, where-am-I --\n";
+$src = static fn (string $rel): string => (string) @file_get_contents($ROOT . '/' . $rel);
+$nav = $src('navigate.html');
+$grab = static function (string $s, string $from, string $to): string {
+    $a = strpos($s, $from);
+    if ($a === false) { return ''; }
+    $b = strpos($s, $to, $a + strlen($from));
+    return $b === false ? '' : substr($s, $a, $b - $a);
+};
+$node = null;
+$nodeV = @shell_exec('node --version 2>' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'));
+if (is_string($nodeV) && preg_match('/^v(\d+)\./', trim($nodeV), $m) === 1 && (int) $m[1] >= 16) { $node = 'node'; }
+$tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'shg-map0-' . getmypid();
+@mkdir($tmp, 0700, true);
+/* run a node script; it prints one JSON line */
+$js = static function (string $label, string $code) use ($node, $tmp): ?array {
+    if ($node === null) { info("$label: skipped (node is not installed)"); return null; }
+    $f = $tmp . DIRECTORY_SEPARATOR . preg_replace('/[^a-z0-9]+/i', '-', $label) . '.js';
+    file_put_contents($f, $code);
+    $p = proc_open([$node, $f], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($p)) { check("$label: node started", false); return null; }
+    fclose($pipes[0]);
+    $o = (string) stream_get_contents($pipes[1]); $e = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]); fclose($pipes[2]); $rc = proc_close($p);
+    $j = json_decode(trim((string) strrchr("\n" . trim($o), "\n")), true);
+    if ($rc !== 0 || !is_array($j)) { check("$label: harness ran", false, substr(trim($e . ' ' . $o), 0, 300)); return null; }
+    return $j;
+};
+$q = static fn (string $s): string => json_encode($s, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+/* #34 fake traffic */
+$grad = $grab($nav, 'function gradExpr(', "\nfunction addOverlays(");
+check('#34 gradExpr found', $grad !== '');
+check('#34 no invented traffic colours or "live traffic" words in the navigator', !preg_match('/#F59E0B|#EF4444/i', $grad)
+    && stripos($nav, 'live traffic') === false && str_contains($grad, "'step', ['line-progress']"));
+$r = $grad !== '' ? $js('gradExpr', "var DONE_COLOR='#7D879A',S={mode:'car'},MODES={car:{color:'#4A9EFF'}};function clamp(v,a,b){return Math.max(a,Math.min(b,v));}\n"
+    . $grad . "\nconsole.log(JSON.stringify({a:gradExpr(0,'#123456'),b:gradExpr(0.5,'#123456'),c:gradExpr(1,'#123456')}));") : null;
+if ($r !== null) {
+    check('#34 route = one plain colour; grey only for the driven part', $r['a'] === ['step', ['line-progress'], '#7D879A', 0.000001, '#123456']
+        && $r['b'][3] === 0.5 && $r['b'][4] === '#123456' && $r['c'][3] < 1, json_encode($r));
+}
+
+/* #96 lighter navigator */
+check('#96 terrain OFF by default (new key, old "on" taps reset once)', str_contains($nav, "terrain: LS.get('shg:nm:terrain2', false) === true")
+    && !str_contains($nav, "'shg:nm:terrain'"));
+$c3d = $grab($nav, "\$('#c3d').onclick = function () {", "\$('#cLayers').onclick");
+check('#96 the 3D button tilts + buildings only; terrain stays the rider\'s own switch', $c3d !== '' && !str_contains($c3d, 'S.terrain = true')
+    && str_contains($nav, "id=\"tgTerrain\""));
+check('#96 one elevation source for hillshade and terrain (no second download)', !str_contains($nav, "'dem-hs'") && str_contains($nav, "type: 'hillshade', source: 'dem'"));
+check('#96 3D buildings only zoomed in (z15) and never from the style\'s own always-on extrusion', str_contains($nav, "'source-layer': 'building', minzoom: 15")
+    && str_contains($nav, "return l.type !== 'fill-extrusion'") && !str_contains($nav, "'building-3d'"));
+check('#96 backup MapLibre copy is 4.7.1 (JS and CSS)', str_contains($nav, 'maplibre-gl/4.7.1/maplibre-gl.min.js') && str_contains($nav, 'maplibre-gl/4.7.1/maplibre-gl.min.css')
+    && !str_contains($nav, '4.5.0'));
+
+/* #93 navigator: own services only, clear Nepali message when one is down */
+check('#93 no satellite / hybrid map type (Esri imagery); a saved choice falls back to Day; the AI says it is gone',
+    !preg_match("/\\['(sat|hyb)', '/", $nav) && str_contains($nav, "p === 'sat' || p === 'hyb' ? 'light' : p") && str_contains($nav, "k: 'noSat'"));
+check('#93 navigator: no CARTO backup - our style or a plain built-in map + Nepali note', str_contains($nav, 'function blankStyle(') && str_contains($nav, 'function mapDownNote(')
+    && str_contains($nav, 'नक्सा अहिले खुलेन') && str_contains($nav, 'function retryOwnStyle('));
+check('#93 navigator: OSM credit always on the map', str_contains($nav, "customAttribution: '© OpenStreetMap contributors'"));
+check('#93 navigator: wide search = our own index (no public geocoder)', str_contains($nav, 'function wideSearch(') && !str_contains($nav, 'function nominatim(')
+    && str_contains($nav, 'खोज सर्भरले अहिले जवाफ दिएन'));
+$rf = $grab($nav, 'async function routeFetch(', "\nfunction normalize(");
+check('#93 routeFetch + engineDownText found', $rf !== '' && str_contains($rf, 'function engineDownText('));
+$r = $rf !== '' ? $js('routeFetch', "var MODES={car:{costing:'auto'}},ROUTE_API='/api/nav-route.php?json=',S={lang:'ne'},calls=[],mode=0;\n"
+    . "function LX(n,h,e){return n;} function busy(){} function costingOpts(){return null;} function normalize(j){return j.routes;}\n"
+    . "function fetchT(u){calls.push(u); if(mode===0) return Promise.reject(new Error('offline'));\n"
+    . " var st=mode===1?503:mode===2?400:200, body=mode===1?{error:'The route engine is not answering.'}:mode===2?{code:'NoRoute',message:'No path could be found'}:{code:'Ok',routes:[1]};\n"
+    . " return Promise.resolve({ok:st===200,status:st,headers:{get:function(){return 'own';}},json:function(){return Promise.resolve(body);}});}\n"
+    . $rf . "\n(async function(){var a={lat:21.17,lng:72.83},b={lat:28.05,lng:81.62},out={};\n"
+    . " for (mode=0;mode<4;mode++){ try{ var r=await routeFetch('car',a,b,{}); out['m'+mode]={ok:r.src}; }catch(e){ out['m'+mode]={engine:!!e.engine,msg:e.message}; } }\n"
+    . " out.calls=calls; out.down=engineDownText(); console.log(JSON.stringify(out));})();") : null;
+if ($r !== null) {
+    check('#93 route engine unreachable or 5xx = "engine down" (no OSRM asked)', $r['m0'] === ['engine' => true, 'msg' => 'engine'] && $r['m1'] === ['engine' => true, 'msg' => 'engine']
+        && count($r['calls']) === 4 && array_filter($r['calls'], static fn ($u) => !str_starts_with($u, '/api/nav-route.php')) === [], json_encode($r));
+    check('#93 a real "no route" stays a no-route answer; Ok routes come back', $r['m2'] === ['engine' => false, 'msg' => 'No route'] && $r['m3'] === ['ok' => 'own']);
+    check('#93 the engine-down words are Nepali first', ($r['down'][0] ?? '') === 'बाटो सर्भरले अहिले जवाफ दिएन');
+}
+
+/* own-style.js: the one style loader of the small maps */
+$own = $src('assets/nav/own-style.js');
+check('own-style.js exists', $own !== '');
+$harness = "global.window=global;global.location={origin:'https://shg.test'};var proto=null,reqs=[],down=false;\n"
+    . "global.maplibregl={addProtocol:function(n,fn){proto={n:n,fn:fn};}};global.AbortController=function(){this.signal={};this.abort=function(){};};\n"
+    . "var META={coverage:[[71,10,88,28]],fallbackTiles:'https://planet.example/{z}/{x}/{y}.pbf'};\n"
+    . "var STYLE={version:8,glyphs:'/navdata/fonts/{fontstack}/{range}.pbf',sprite:'/navdata/sprites/ofm',sources:{openmaptiles:{type:'vector',tiles:['/navdata/tiles/{z}/{x}/{y}.pbf'],maxzoom:14}},\n"
+    . " layers:[{id:'background',type:'background'},{id:'building-3d',type:'fill-extrusion',source:'openmaptiles'}]};\n"
+    . "global.fetch=function(u){reqs.push(String(u)); if(down) return Promise.reject(new Error('down'));\n"
+    . " if(u==='/navdata/meta.json') return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(META);}});\n"
+    . " if(/\\/navdata\\/style\\/(day|night)\\.json$/.test(u)) return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(STYLE);}});\n"
+    . " if(/\\.pbf$/.test(u)) return Promise.resolve({ok:true,status:200,arrayBuffer:function(){return Promise.resolve(new ArrayBuffer(3));}});\n"
+    . " return Promise.resolve({ok:false,status:404});};\n"
+    . "var SRC=require('fs').readFileSync(" . $q($ROOT . '/assets/nav/own-style.js') . ",'utf8'); eval(SRC);\n"
+    . "(async function(){var out={}; var st=await SHGOwnStyle.load(false);\n"
+    . " out.glyphs=st.glyphs; out.sprite=st.sprite; out.tiles=st.sources.openmaptiles.tiles; out.types=st.layers.map(function(l){return l.type;}); out.proto=proto&&proto.n;\n"
+    . " var z=10,n=1<<z,lng=77.5,lat=23*Math.PI/180,x=Math.floor((lng+180)/360*n),y=Math.floor((1-Math.log(Math.tan(lat)+1/Math.cos(lat))/Math.PI)/2*n);\n"
+    . " reqs=[]; var d5=await proto.fn({url:'shgo://5/22/13'},null); out.z5=reqs; reqs=[]; var d10=await proto.fn({url:'shgo://10/'+x+'/'+y},null); out.z10=reqs;\n"
+    . " out.bytes=[d5.data.byteLength,d10.data.byteLength]; out.blank=SHGOwnStyle.blank(true); out.credit=SHGOwnStyle.credit;\n"
+    . " delete global.SHGOwnStyle; down=true; eval(SRC); reqs=[]; out.down=await SHGOwnStyle.load(true); out.downReqs=reqs; out.downText=SHGOwnStyle.downText;\n"
+    . " console.log(JSON.stringify(out));})();";
+$r = $own !== '' ? $js('own-style', $harness) : null;
+if ($r !== null) {
+    check('own style: glyphs, sprite absolute on our origin; tiles through shgo://', $r['glyphs'] === 'https://shg.test/navdata/fonts/{fontstack}/{range}.pbf'
+        && $r['sprite'] === 'https://shg.test/navdata/sprites/ofm' && $r['tiles'] === ['shgo://{z}/{x}/{y}'] && $r['proto'] === 'shgo', json_encode($r));
+    check('own style: the always-on 3D extrusion is dropped (flat small maps)', $r['types'] === ['background']);
+    check('own style: zoomed out (z5) = the planet tile only; inside our coverage (z10) = OUR tile only', $r['z5'] === ['https://planet.example/5/22/13.pbf']
+        && count($r['z10']) === 1 && str_starts_with($r['z10'][0], 'https://shg.test/navdata/tiles/10/') && $r['bytes'] === [3, 3]);
+    check('own style: our map server down = null (the page shows the plain map + Nepali line), nothing else asked',
+        $r['down'] === null && array_filter($r['downReqs'], static fn ($u) => !str_starts_with($u, '/navdata/')) === []
+        && str_contains((string) $r['downText'], 'नक्सा अहिले खुलेन') && $r['credit'] === '© OpenStreetMap contributors'
+        && ($r['blank']['sources'] ?? null) === [] && ($r['blank']['layers'][0]['type'] ?? '') === 'background');
+}
+
+/* the five small maps: our style, the credit visible, no public style */
+$pages = ['assets/js/track-map.js', 'assets/js/16-lazy.js', 'admin/map.php', 'admin/routes.php', 'assets/nav/gps-center.js'];
+foreach ($pages as $p) {
+    $s = $src($p);
+    check("$p: our own style + '© OpenStreetMap contributors' on the map, no public style URL", str_contains($s, 'SHGOwnStyle')
+        && str_contains($s, "customAttribution") && str_contains($s, '© OpenStreetMap contributors') && !str_contains($s, 'tiles.openfreemap.org/styles'));
+}
+check('own-style.js is loaded where those maps live', str_contains($src('track.php'), "ownStyle: '/assets/nav/own-style.js?v=")
+    && str_contains($src('admin/map.php'), '<script src="/assets/nav/own-style.js?v=') && str_contains($src('admin/routes.php'), '<script src="/assets/nav/own-style.js?v=')
+    && str_contains($src('admin/_gps-center-view.php'), '<script src="/assets/nav/own-style.js?v=') && str_contains($src('assets/js/16-lazy.js'), "'/assets/nav/own-style.js'"));
+check('track page: the credit is no longer folded away on load', !str_contains($src('assets/js/track-map.js'), 'maplibregl-compact-show'));
+
+/* place search (02-config.js): our index only */
+$cfg = $src('assets/js/02-config.js');
+$geo = $grab($cfg, '/* [MAP PRO] window.mapGeocode', '/* [MAP PRO] createLocationSearchInput');
+check('02-config: no Photon / Nominatim / Google / public Valhalla code left', $geo !== ''
+    && !preg_match('/googleMapsApiKey|valhallaEndpoint|function (photon|nominatim|publicGeocode|googleGeocode|loadGoogle)\b/', $cfg . $src('assets/js/13-admin-routes.js')));
+$r = $geo !== '' ? $js('mapGeocode', "global.window=global;var calls=[],fail=false;global.localStorage={getItem:function(){return JSON.stringify({lat:21.17,lng:72.83});}};\n"
+    . "global.fetch=function(u){calls.push(u); if(fail) return Promise.reject(new Error('x')); return Promise.resolve({ok:true,json:function(){return Promise.resolve({results:[{shortName:'Surat',lat:21.2,lng:72.8,provider:'S Hari'}]});}});};\n"
+    . $geo . "\n(async function(){var a=await window.mapGeocode('sur',6); fail=true; var b=await window.mapGeocode('sur',6); console.log(JSON.stringify({a:a,b:b,calls:calls}));})();") : null;
+if ($r !== null) {
+    check('mapGeocode asks /api/nav-search.php only; results + the OSM credit line', $r['calls'][0] === '/api/nav-search.php?q=sur&limit=6&lat=21.1700&lng=72.8300'
+        && count($r['calls']) === 2 && ($r['a']['results'][0]['shortName'] ?? '') === 'Surat' && str_contains((string) $r['a']['provider'], 'OpenStreetMap'), json_encode($r));
+    check('mapGeocode: our search down = down:true (the box says so in Nepali), no other server', $r['b']['down'] === true && $r['b']['results'] === []
+        && str_contains($cfg, 'खोज सर्भरले अहिले जवाफ दिएन'));
+}
+
+/* "Where am I?" (03-accounts.js): purpose first, our endpoint, nothing stored */
+$acc = $src('assets/js/03-accounts.js');
+$wa = $grab($acc, 'function getLightLocation()', "\n/* ================================================================\n   [JS] 4h.");
+$wd = $grab($acc, 'function describeWhereAmI(onUpdate)', "\n/* ================================================================\n   [JS] 4g. DARK MODE");
+$wa = str_replace("\r\n", "\n", $wa); $wd = str_replace("\r\n", "\n", $wd);
+$r = $wa !== '' && $wd !== '' ? $js('where-am-i', "global.window=global;var LANG='ne',asked=0,calls=[],stored=0;\n"
+    . "global.navigator={geolocation:{getCurrentPosition:function(ok){asked++;ok({coords:{latitude:21.1702,longitude:72.8311}});}}};\n"
+    . "global.localStorage={setItem:function(){stored++;},getItem:function(){return null;}};global.sessionStorage=global.localStorage;\n"
+    . "function haversineKm(){return 999;}\n"
+    . "global.fetch=function(u){calls.push(u);return Promise.resolve({ok:true,json:function(){return Promise.resolve({name:'Udhana · Surat'});}});};\n"
+    . $wa . "\n" . $wd . "\n(async function(){var ups=[];describeWhereAmI(function(u){ups.push(u);}); var first=ups.slice(), a1=asked;\n"
+    . " describeWhereAmI(function(u){ups.push(u);}); await new Promise(function(r){setTimeout(r,30);});\n"
+    . " console.log(JSON.stringify({first:first,askedAfterFirst:a1,asked:asked,calls:calls,last:ups[ups.length-1],stored:stored}));})();") : null;
+if ($r !== null) {
+    check('where-am-I: the first tap only explains why (Nepali), the phone is not asked yet', ($r['first'][0]['state'] ?? '') === 'ask'
+        && str_contains((string) ($r['first'][0]['text'] ?? ''), 'हाम्रो आफ्नै सर्भरमा') && $r['askedAfterFirst'] === 0, json_encode($r));
+    check('where-am-I: second tap = one fix, our own endpoint at ~1 km, nothing stored', $r['asked'] === 1 && $r['calls'] === ['/api/nav-search.php?city=21.17,72.83']
+        && ($r['last']['text'] ?? '') === 'near Udhana · Surat' && $r['stored'] === 0);
+}
+
+/* booking place (app.template.html geoPlace): our endpoint, rounded */
+$tpl = $src('app.template.html');
+$gp = $grab($tpl, 'function geoPlace(g) {', 'function geoNote()');
+check('booking place name comes from our index (~100 m point), not a public server', $gp !== '' && str_contains($gp, "'/api/nav-search.php?city=' + (+g.lat).toFixed(3)")
+    && !preg_match('/https?:/', $gp));
+
+/* ticket weather (10-track.js) */
+$trk = str_replace("\r\n", "\n", $src('assets/js/10-track.js'));
+$wx = $grab($trk, 'function loadDestinationWeather(b) {', "\n/* Travel checklist");
+$r = $wx !== '' ? $js('ticket-weather', "var calls=[],box={removed:0,innerHTML:'',remove:function(){this.removed++;}},DAYS=3;\n"
+    . "function \$(){return box;} function routeById(){return {to:'Rupaidiha'};} function bpCoords(){return {lat:27.98123,lng:81.66789};}\n"
+    . "function depTimestamp(){return Date.now()+DAYS*86400000;} function parseBP(){return {name:'Rupaidiha'};} function tf(k,v){return k+':'+v.c;} function t(k){return k;}\n"
+    . "function esc(s){return String(s);}\n"
+    . "global.fetch=function(u){calls.push(u);return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({ok:true,day:{date:'2026-12-03',min:9,max:22,sym:'fair_day',label:'🌤 Fair'},credit:'Weather: MET Norway'});}});};\n"
+    . $wx . "\n(async function(){loadDestinationWeather({date:'2026-12-03',drop:'Rupaidiha',routeId:'r2'}); await new Promise(function(r){setTimeout(r,30);}); var a={calls:calls.slice(),html:box.innerHTML,removed:box.removed};\n"
+    . " DAYS=12; calls=[]; box.removed=0; loadDestinationWeather({date:'2026-12-12',drop:'Rupaidiha',routeId:'r2'}); a.farCalls=calls; a.farRemoved=box.removed; console.log(JSON.stringify(a));})();") : null;
+if ($r !== null) {
+    check('ticket weather: our /api/nav-weather.php day mode (MET Norway), rounded point', $r['calls'] === ['/api/nav-weather.php?lat=27.98&lng=81.67&day=2026-12-03']
+        && str_contains($r['html'], '🌤 Fair · 9–22°C') && str_contains($r['html'], 'Weather: MET Norway') && $r['removed'] === 0, json_encode($r));
+    check('ticket weather: beyond MET\'s ~9 days = no box, no request', $r['farCalls'] === [] && $r['farRemoved'] === 1);
+}
+check('trip companion: the key-less OpenWeatherMap card is gone', !str_contains($src('assets/js/16-lazy.js'), 'TC_OWM_KEY'));
+check('service worker: no outside terrain host kept on the phone', !str_contains($sw, 's3.amazonaws.com'));
+foreach ((array) glob($tmp . DIRECTORY_SEPARATOR . '*') as $f) { @unlink((string) $f); }
+@rmdir($tmp);
 
 echo "\n  $PASS passed, $FAIL failed\n\n";
 exit($FAIL === 0 ? 0 : 1);

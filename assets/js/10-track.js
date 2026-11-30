@@ -409,25 +409,29 @@ function downloadICS(b) {
   toast(t('calDone'));
 }
 
-/* Destination weather via Open-Meteo (free, no key). Isolated fetch —
-   if it fails or we're offline the ticket renders exactly the same. */
-const WX_CODES = { 0: '☀️ Clear', 1: '🌤 Mostly clear', 2: '⛅ Partly cloudy', 3: '☁️ Overcast', 45: '🌫 Fog', 48: '🌫 Fog', 51: '🌦 Drizzle', 53: '🌦 Drizzle', 55: '🌧 Drizzle', 61: '🌧 Light rain', 63: '🌧 Rain', 65: '🌧 Heavy rain', 71: '🌨 Snow', 73: '🌨 Snow', 75: '❄️ Heavy snow', 80: '🌦 Showers', 81: '🌧 Showers', 82: '⛈ Heavy showers', 95: '⛈ Thunderstorm', 96: '⛈ Thunderstorm', 99: '⛈ Hailstorm' };
+/* Destination weather - Map Wave 0 (#93, 30 Nov 2026): from OUR server
+   (/api/nav-weather.php?day=, MET Norway, fetched server-side and cached 3 h;
+   was: Open-Meteo straight from the browser, non-commercial terms). MET
+   forecasts about 9 days ahead, so a trip further out shows no box. Isolated
+   fetch - if it fails or we're offline the ticket renders exactly the same.
+   (07-checkout.js calls this by name: name, argument and #wxBox stay.) */
 function loadDestinationWeather(b) {
   const box = $('#wxBox'); if (!box) return;
   const r = routeById(b.routeId) || {};
   const dest = bpCoords(b.drop) || (r.to ? bpCoords(r.to) : null);
   const daysAhead = Math.round((depTimestamp(b) - Date.now()) / 86400000);
-  if (!dest || typeof fetch !== 'function' || daysAhead > 15) { box.remove(); return; }
-  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + dest.lat + '&longitude=' + dest.lng
-    + '&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto'
-    + '&start_date=' + b.date + '&end_date=' + b.date;
-  fetch(url).then(res => res.ok ? res.json() : Promise.reject())
+  if (!dest || typeof fetch !== 'function' || daysAhead > 9 || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) { box.remove(); return; }
+  const url = '/api/nav-weather.php?lat=' + (+dest.lat).toFixed(2) + '&lng=' + (+dest.lng).toFixed(2) + '&day=' + b.date;
+  fetch(url, { credentials: 'same-origin' }).then(res => {
+    if (res.status === 404) return null;                 /* MET has no forecast for that day yet */
+    return res.ok ? res.json() : Promise.reject(new Error('weather ' + res.status));
+  })
     .then(j => {
-      const dly = j && j.daily;
-      if (!dly || !dly.time || !dly.time.length) { box.remove(); return; }
-      const label = WX_CODES[dly.weather_code[0]] || '🌡';
+      const d = j && j.ok && j.day;
+      if (!d || d.min == null || d.max == null) { box.remove(); return; }
       box.innerHTML = '<small>' + tf('wxTitle', { c: esc(parseBP(b.drop).name || r.to || '') }) + '</small>'
-        + '<b>' + label + ' · ' + Math.round(dly.temperature_2m_min[0]) + '–' + Math.round(dly.temperature_2m_max[0]) + '°C</b>';
+        + '<b>' + esc(d.label || '🌡') + ' · ' + Math.round(d.min) + '–' + Math.round(d.max) + '°C</b>'
+        + '<small style="display:block;opacity:.7;margin-top:2px">' + esc(j.credit || 'Weather: MET Norway') + '</small>';
     })
     .catch(() => { box.innerHTML = '<small>' + t('wxNA') + '</small>'; });
 }

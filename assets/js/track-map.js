@@ -15,7 +15,12 @@
  *  · 15 Nov 2026: the coach is the real coach photo (owner rule: realistic
  *    only) with a small arrow badge turned to its heading - the phone's /
  *    tracker's course, else the road's direction under it, else the step
- *    between two fixes. OpenFreeMap down = a plain OpenStreetMap map.
+ *    between two fixes.
+ *  · 30 Nov 2026 (Map Wave 0, #93): the map is OUR /navdata style
+ *    (assets/nav/own-style.js); our map server down = a plain background
+ *    with the route, stops and bus, and a Nepali + English line saying so -
+ *    no public tile server is asked instead. "© OpenStreetMap contributors"
+ *    stays visible.
  *
  *  Updates ride on the page's own 15 s refresh (track.php paint() calls
  *  SHG_TRACK.mapUpdate) — no second poll.
@@ -29,11 +34,8 @@
   var MLG = '4.7.1', OWN = '/assets/vendor/maplibre-gl-' + MLG + '/maplibre-gl', CDN = 'https://unpkg.com/maplibre-gl@' + MLG + '/dist/maplibre-gl';
   var GREY = '#9AA5B8', BLUE = '#2F7BE5';
   var COACH = '/assets/img/bus-shg-sm.webp', HD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 12.8L8 11.2l-5.2 3.1z"/></svg>';
-  var OFM = 'https://tiles.openfreemap.org/styles/';
-  /* Raster tiles load as <img> with refreshExpiredTiles:false (the page CSP allows https images). */
-  var OSM = { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' } },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm' }] };
+  var OWNSTYLE = C.ownStyle || '/assets/nav/own-style.js';
+  var CREDIT = '© OpenStreetMap contributors';
   var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   var map = null, ready = false, box = null, V = null, line = null, cum = [], merc = [], stops = [], stopEls = [];
   var bus = null, busEl = null, busLbl = null, busKm = null, anim = 0, userMoved = false, fitBtn = null, chip = null, lastD = null;
@@ -47,17 +49,31 @@
       + '.tm-hd[hidden],.tm-bus.last .tm-hd{display:none}.tm-hd svg{width:13px;height:13px;display:block}.tm-hd path{fill:#1F4FA3}';
     document.head.appendChild(s);
   }
-  /* The OpenFreeMap style, read first; anything wrong with it (down, slow, blocked) = the plain OSM raster map. */
-  function pickStyle(url) {
+  /* Our own style (assets/nav/own-style.js, loaded on this tap only). Our map server
+     down = a plain background (route, stops and bus still draw) + a line saying so. */
+  var DOWN = 'नक्सा अहिले खुलेन (हाम्रो नक्सा सर्भर ढिलो छ) - बाटो र बस देखिन्छ · Map did not open (our map server is slow) - the route and bus still show';
+  function blankStyle(dark) {
+    return { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': dark ? '#0B1426' : '#EEF0F3' } }] };
+  }
+  function ownStyleLib() {
     return new Promise(function (res) {
-      var done = false, ctl = window.AbortController ? new AbortController() : null, tm = 0;
-      function fin(s) { if (done) return; done = true; clearTimeout(tm); res(s); }
-      tm = setTimeout(function () { if (ctl) ctl.abort(); fin(OSM); }, 8000);
-      fetch(url, { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function (j) { fin(j && j.version === 8 && j.sources && j.layers ? j : OSM); })
-        .catch(function () { fin(OSM); });
+      if (window.SHGOwnStyle) { res(); return; }
+      var s = document.createElement('script'); s.src = OWNSTYLE;
+      s.onload = function () { res(); }; s.onerror = function () { res(); };
+      document.head.appendChild(s);
     });
+  }
+  function pickStyle(dark) {
+    return ownStyleLib().then(function () { return window.SHGOwnStyle ? window.SHGOwnStyle.load(dark) : null; })
+      .then(function (st) {
+        if (st) return st;
+        if (sub) {
+          var had = sub.classList.contains('hidden') ? '' : sub.textContent;
+          sub.textContent = (had ? had + ' · ' : '') + ((window.SHGOwnStyle && window.SHGOwnStyle.downText) || DOWN);
+          sub.classList.remove('hidden');
+        }
+        return window.SHGOwnStyle ? window.SHGOwnStyle.blank(dark) : blankStyle(dark);
+      }, function () { return blankStyle(dark); });
   }
   function fail() {
     if (box) box.remove();
@@ -265,7 +281,7 @@
         bounds: [line.reduce(function (a, p) { return [Math.min(a[0], p[0]), Math.min(a[1], p[1])]; }, [180, 90]),
                  line.reduce(function (a, p) { return [Math.max(a[0], p[0]), Math.max(a[1], p[1])]; }, [-180, -90])],
         fitBoundsOptions: { padding: 30 }, maxBounds: [[61.0, 4.5], [99.5, 38.5]], minZoom: 3.8,
-        dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: true }
+        dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: true, customAttribution: CREDIT }
       });
     } catch (e) { fail(); return; }
     map.touchZoomRotate.disableRotation();
@@ -289,8 +305,7 @@
         new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setDOMContent(pop)).addTo(map);
         return el;
       });
-      var at = box.querySelector('.maplibregl-ctrl-attrib');   // credits behind the (i), not over the bus on a phone
-      if (at) at.classList.remove('maplibregl-compact-show');
+      /* Map Wave 0: the OpenStreetMap credit stays open at first (MapLibre folds it on the first drag) */
       ready = true;
       update(S.D && S.D.updatedAt && info.pos && info.pos.updatedAt && S.D.updatedAt > info.pos.updatedAt ? S.D : (info.pos || S.D));
     });
@@ -316,7 +331,7 @@
       if (info.mineMissing && sub) sub.textContent = T.mapNoPick;
       else if (sub) sub.classList.add('hidden');
       S.mapUpdate = update;
-      return pickStyle(OFM + (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'liberty'))
+      return pickStyle(document.documentElement.getAttribute('data-theme') === 'dark')
         .then(function (st) { draw(info, st); });
     });
   }).catch(fail);

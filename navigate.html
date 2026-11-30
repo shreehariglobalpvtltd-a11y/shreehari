@@ -8,20 +8,21 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>SHARI NAV ULTRA 3D · Apple Maps–Inspired Intelligent Navigation</title>
+<title>SHARI NAV · India and Nepal navigation</title>
 <meta name="description" content="SHARI NAV by Shree Hari Global: free turn-by-turn navigation for India and Nepal. Car, bus, bike and walking routes, voice guidance, speed limits and offline maps.">
 <link rel="manifest" href="/navigate.webmanifest">
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="/assets/vendor/maplibre-gl-4.7.1/maplibre-gl.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.5.0/maplibre-gl.min.css'">
+<link rel="stylesheet" href="/assets/vendor/maplibre-gl-4.7.1/maplibre-gl.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css'">
 <!--
   SHARI NAV · navigate.html (20 Oct 2026)
-  One self-contained navigation page. Everything runs on free / own services:
-    map tiles   /navdata/ (our OpenStreetMap tiles)  -> CartoCDN if unreachable
-    routing     /api/nav-route.php (our Valhalla, OSRM-shaped answer) -> public OSRM
-    search      /api/nav-search.php (our place index) -> Nominatim, on request only
+  One self-contained navigation page. Map Wave 0 (30 Nov 2026): our own services only,
+  no public fallback server - if one of ours is down the page says so in Nepali:
+    map tiles   /navdata/ (our OpenStreetMap tiles) -> plain built-in background if unreachable
+    routing     /api/nav-route.php (our Valhalla, OSRM-shaped answer) only
+    search      /api/nav-search.php (our place index) only
     speed limit /api/nav-limits.php
     elevation   /api/nav-elevation.php (our Valhalla /height, SRTM tiles)  [nv4, bike/walk]
     weather     /api/nav-weather.php (MET Norway, cached 30 min)           [nv4]
@@ -651,9 +652,7 @@ body:not([data-lvl=home]) #chips,body:not([data-lvl=home]) #nearChips{display:no
 .t-dark{background:linear-gradient(135deg,#0B1426 30%,#1C2D4F 31%,#1C2D4F 36%,#0B1426 37%),#0B1426}
 .t-light{background:linear-gradient(135deg,#eef0f3 30%,#fff 31%,#fff 36%,#eef0f3 37%),#eef0f3}
 .t-auto{background:linear-gradient(135deg,#eef0f3 49.5%,#0B1426 50.5%)}
-.t-sat{background:radial-gradient(circle at 30% 40%,#4c6b3a,#24361f 60%,#1a2617)}
-.t-hyb{background:linear-gradient(118deg,transparent 46%,rgba(255,214,120,.95) 47%,rgba(255,214,120,.95) 50%,transparent 51%),linear-gradient(28deg,transparent 58%,rgba(255,255,255,.75) 59%,rgba(255,255,255,.75) 61%,transparent 62%),radial-gradient(circle at 30% 40%,#4c6b3a,#24361f 60%,#1a2617)}
-.types.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+.types.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 /* 22 Oct 2026: S Hari offices on the map (logo pin) */
 .ofc-pin{width:38px;height:38px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:#fff;border:2px solid var(--gold);box-shadow:0 6px 16px rgba(0,0,0,.45);display:grid;place-items:center;cursor:pointer}
 .ofc-pin img{width:30px;height:auto;transform:rotate(45deg)}
@@ -1283,29 +1282,23 @@ body.big .sr-dt{white-space:normal}
    CONFIG
 ===================================================================== */
 var ML_OWN = '/assets/vendor/maplibre-gl-4.7.1/maplibre-gl.js';
-var ML_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.5.0/maplibre-gl.min.js';
-var CARTO = { dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-              light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json' };
+var ML_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js';
 var ROUTE_API = '/api/nav-route.php?json=';
 var SEARCH_API = '/api/nav-search.php';
 var LIMITS_API = '/api/nav-limits.php';
 /* ai1 (21 Oct 2026): AI guide, temple layer, S Hari bus line */
 var AI_API = '/api/nav-ai.php', TEMPLE_API = '/api/nav-temples.php', TT_API = '/api/timetable.php';
-var OSRM = { car: 'https://router.project-osrm.org/route/v1/driving/',
-             bike: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving/',
-             foot: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' };
-var NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 /* not "shg-…": the site's service worker deletes every shg- cache on each new version */
 var OFFLINE_CACHE = 'navoffline-v1', VOICE_CACHE = 'navvoice-v1';
 var VOICE_VER = '20261021a';                       /* assets/navvoice/<pack>/*.mp3 + phrases.json */
 var MODES = {
-  car:  { name: 'Car',  costing: 'auto',       osrm: 'car',  color: '#4A9EFF', casing: '#16427A', verb: 'drive' },
+  car:  { name: 'Car',  costing: 'auto',       color: '#4A9EFF', casing: '#16427A', verb: 'drive' },
   /* 22 Oct 2026 (Phase 3): two-wheeler, like Google India - Valhalla motorcycle costing keeps
      off roads tagged motorcycle=no (the expressways); toll-free in India */
-  moto: { name: 'Scooty', costing: 'motorcycle', osrm: 'car', color: '#BF5AF2', casing: '#4E1F6B', verb: 'ride' },
-  bus:  { name: 'Bus',  costing: 'bus',        osrm: 'car',  color: '#D4A843', casing: '#6E5418', verb: 'go by bus', mult: 1.3 },
-  bike: { name: 'Bike', costing: 'bicycle',    osrm: 'bike', color: '#34C759', casing: '#145C29', verb: 'cycle' },
-  walk: { name: 'Walk', costing: 'pedestrian', osrm: 'foot', color: '#FF9F0A', casing: '#7A4A00', verb: 'walk' }
+  moto: { name: 'Scooty', costing: 'motorcycle', color: '#BF5AF2', casing: '#4E1F6B', verb: 'ride' },
+  bus:  { name: 'Bus',  costing: 'bus',        color: '#D4A843', casing: '#6E5418', verb: 'go by bus', mult: 1.3 },
+  bike: { name: 'Bike', costing: 'bicycle',    color: '#34C759', casing: '#145C29', verb: 'cycle' },
+  walk: { name: 'Walk', costing: 'pedestrian', color: '#FF9F0A', casing: '#7A4A00', verb: 'walk' }
 };
 var ORDER = ['car', 'moto', 'bus', 'bike', 'walk'];
 var DONE_COLOR = '#7D879A';
@@ -1496,8 +1489,11 @@ function tIcon(type, mod, faint) {
    STATE
 ===================================================================== */
 var S = {
-  /* stylePref = what the rider picked (auto | dark | light | sat); styleKey = the map shown now */
-  map: null, own: null, stylePref: LS.get('shg:nm:style', 'light'), styleKey: 'dark', b3d: LS.get('shg:nm:3d', true), terrain: LS.get('shg:nm:terrain', true) !== false,
+  /* stylePref = what the rider picked (auto | dark | light); styleKey = the map shown now.
+     Map Wave 0 (30 Nov 2026): satellite / hybrid are gone (third-party imagery) - a saved
+     choice falls back to Day. Terrain is OFF by default (new key, so a 3D tap made before
+     today no longer keeps it on); the rider can still switch it on in Map type. */
+  map: null, own: null, stylePref: (function (p) { return p === 'sat' || p === 'hyb' ? 'light' : p; })(LS.get('shg:nm:style', 'light')), styleKey: 'dark', b3d: LS.get('shg:nm:3d', true), terrain: LS.get('shg:nm:terrain2', false) === true,
   me: null, watchId: null, follow: 'none', devHead: null, fixWait: [],
   from: { me: true, name: 'Your location' }, to: null, a: null,
   mode: MODES[LS.get('shg:nm:mode', 'car')] ? LS.get('shg:nm:mode', 'car') : 'car',
@@ -1531,7 +1527,7 @@ function sunUp(lat, lng, t) {
   return (now >= rise && now <= set) || (now >= rise + 1 && now <= set + 1) || (now >= rise - 1 && now <= set - 1);
 }
 function effStyle(pref) {
-  if (pref !== 'auto') return pref === 'light' || pref === 'sat' || pref === 'hyb' ? pref : 'dark';
+  if (pref !== 'auto') return pref === 'light' ? 'light' : 'dark';
   var c = S.me ? [S.me.lng, S.me.lat] : S.map ? S.map.getCenter().toArray() : [80.2, 24.8];
   return sunUp(c[1], c[0], Date.now()) ? 'light' : 'dark';
 }
@@ -1591,7 +1587,6 @@ function brandDay(st) {
     if (id === 'aeroway_fill') return set(l, 'fill-color', '#E8EAED');
     if (/^aeroway_(runway|taxiway)/.test(id)) return set(l, 'line-color', '#DADCE0');
     if (id === 'building') { set(l, 'fill-color', '#E8EAED'); set(l, 'fill-outline-color', '#DADCE0'); return; }
-    if (id === 'building-3d') return set(l, 'fill-extrusion-color', '#E3E5E9');
     if (l.type === 'line' && sl === 'transportation') {
       var mw = /motorway/.test(id), big = /trunk_primary/.test(id);
       if (/rail/.test(id)) return set(l, 'line-color', '#C4C7CC');
@@ -1612,6 +1607,10 @@ function brandDay(st) {
 }
 function prepOwn(st) {
   var o = location.origin;
+  /* Map Wave 0 (#96): the style's own 3D extrusion (from z14, always on) is dropped -
+     3D buildings come only from add3d(): when the rider wants 3D, zoomed in (z15+),
+     never in battery saver */
+  st.layers = (st.layers || []).filter(function (l) { return l.type !== 'fill-extrusion'; });
   if (typeof st.glyphs === 'string' && st.glyphs.charAt(0) === '/') st.glyphs = o + st.glyphs;
   if (typeof st.sprite === 'string' && st.sprite.charAt(0) === '/') st.sprite = o + st.sprite;
   Object.keys(st.sources || {}).forEach(function (k) {
@@ -1670,43 +1669,39 @@ function registerTiles(meta) {
       .then(function (d) { if (ac && ac.signal && ac.signal.aborted) { var e = new Error('aborted'); e.name = 'AbortError'; throw e; } return d ? { data: d } : empty; });
   });
 }
+/* Map Wave 0 (#93, 30 Nov 2026): our own /navdata style only. Satellite / hybrid
+   (Esri imagery) and the CartoCDN backup are gone. When our style cannot load, the
+   map is a plain background (land colour only) - routes, the blue dot, stops and
+   search still work - and the rider is told in Nepali (mapDownNote). */
+function blankStyle(key) {
+  return { version: 8, name: 'shg-blank', glyphs: location.origin + '/navdata/fonts/{fontstack}/{range}.pbf',
+    sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': key === 'light' ? DAY_LAND : '#0B1426' } }] };
+}
 function styleFor(key) {
-  if (key === 'sat') {
-    return { version: 8, glyphs: S.own ? location.origin + '/navdata/fonts/{fontstack}/{range}.pbf' : 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: { esri: { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
-        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] } },
-      layers: [{ id: 'esri', type: 'raster', source: 'esri' }] };
-  }
-  /* 22 Oct 2026 · Hybrid (Apple Maps "Satellite" with labels): the imagery
-     under our own roads, names and borders - the night style's lines and
-     labels only, roads thinned and lifted so they read on photos */
-  if (key === 'hyb') {
-    var sat = styleFor('sat');
-    if (!S.own) return sat;
-    var ov = JSON.parse(JSON.stringify(S.own.night)), keep = ['transportation', 'transportation_name', 'place', 'boundary', 'water_name'];
-    /* roads at about half width so the photo shows between them (a zoom curve
-       can only be scaled at its stops, never wrapped in a '*') */
-    var thin = function (w, k) {
-      if (typeof w === 'number') return w * k;
-      if (Array.isArray(w) && w[0] === 'interpolate') return w.map(function (v, i) { return i > 3 && i % 2 === 0 && typeof v === 'number' ? v * k : v; });
-      return w;
-    };
-    ov.sources.esri = sat.sources.esri;
-    ov.layers = [sat.layers[0]].concat(ov.layers.filter(function (l) { return keep.indexOf(l['source-layer']) >= 0; }).map(function (l) {
-      l.paint = l.paint || {};
-      if (l.type === 'line' && l['source-layer'] === 'transportation') {
-        if (/casing/.test(l.id)) { l.paint['line-color'] = 'rgba(0,0,0,.25)'; }
-        else { l.paint['line-color'] = /motorway/.test(l.id) ? 'rgba(255,200,90,.85)' : /major/.test(l.id) ? 'rgba(255,226,150,.7)' : 'rgba(255,255,255,.45)'; }
-        if (l.paint['line-width'] != null) l.paint['line-width'] = thin(l.paint['line-width'], /motorway/.test(l.id) ? 0.6 : 0.5);
-        if (/path|minor_dash|dashline/.test(l.id)) l.paint['line-opacity'] = 0.5;
-      }
-      if (l.type === 'symbol') { l.paint['text-color'] = '#FFFFFF'; l.paint['text-halo-color'] = 'rgba(0,0,0,.85)'; l.paint['text-halo-width'] = 1.6; }
-      return l;
-    }));
-    return ov;
-  }
   if (S.own) return JSON.parse(JSON.stringify(key === 'light' ? S.own.day : S.own.night));
-  return key === 'light' ? CARTO.light : CARTO.dark;
+  return blankStyle(key);
+}
+/* one short line in the rider's language (Nepali first) */
+function LX(ne, hi, en) { return S.lang === 'hi' ? hi : S.lang === 'en' ? en : ne; }
+function mapDownNote() {
+  if (mapDownNote.shown) return;
+  mapDownNote.shown = true;
+  toast(LX('नक्सा अहिले खुलेन (हाम्रो नक्सा सर्भर ढिलो छ) - बाटो, खोज र GPS चलिरहन्छ।',
+           'नक्शा अभी नहीं खुला (हमारा नक्शा सर्वर धीमा है) - रास्ता, खोज और GPS चलते रहेंगे।',
+           'Map did not open (our map server is slow) - route, search and GPS still work.'), 6000);
+}
+/* our style is asked again after 20 s, 40 s and 60 s; when it answers the real map comes back */
+function retryOwnStyle(n) {
+  if (n > 3) return;
+  setTimeout(function () {
+    if (S.own) return;
+    loadOwnStyles().then(function () {
+      if (!S.own) return retryOwnStyle(n + 1);
+      mapDownNote.shown = false;
+      if (S.map) S.map.setStyle(styleFor(S.styleKey), { diff: false });
+      toast(LX('नक्सा फेरि खुल्यो।', 'नक्शा फिर खुल गया।', 'Map is back.'));
+    });
+  }, 20000 * n);
 }
 
 /* =====================================================================
@@ -1718,36 +1713,13 @@ function lineF(c, p) { return { type: 'Feature', properties: p || {}, geometry: 
 function ptF(c, p) { return { type: 'Feature', properties: p || {}, geometry: { type: 'Point', coordinates: c } }; }
 function put(id, data) { S.data[id] = data; var s = S.map && S.map.getSource(id); if (s) s.setData(data); }
 function W(z5, z12, z16) { return ['interpolate', ['linear'], ['zoom'], 5, z5, 12, z12, 16, z16, 20, z16 * 2]; }
+/* Map Wave 0 (#34, owner rule "realistic only"): the route is ONE plain colour.
+   We have no traffic data, so nothing is painted amber or red; grey marks only
+   the part already driven (real progress from GPS). */
 function gradExpr(p, color) {
-  p = clamp(p || 0, 0, 0.999);
+  p = clamp(p || 0, 0, 0.998);
   var col = color || (MODES[S.mode] && MODES[S.mode].color) || '#2563EB';
-  if (!(p > 0.0004)) {
-    /* Google Maps live traffic color distribution along route */
-    return ['interpolate', ['linear'], ['line-progress'],
-      0, col,
-      0.35, col,
-      0.36, '#F59E0B',
-      0.54, '#F59E0B',
-      0.55, '#EF4444',
-      0.72, '#EF4444',
-      0.73, col,
-      1, col
-    ];
-  }
-  var p1 = p, p2 = Math.min(0.999, p + 0.0004);
-  var mid1 = p2 + (1 - p2) * 0.35, mid2 = p2 + (1 - p2) * 0.55, mid3 = p2 + (1 - p2) * 0.72;
-  return ['interpolate', ['linear'], ['line-progress'],
-    0, DONE_COLOR,
-    p1, DONE_COLOR,
-    p2, col,
-    mid1, col,
-    mid1 + 0.001, '#F59E0B',
-    mid2, '#F59E0B',
-    mid2 + 0.001, '#EF4444',
-    mid3, '#EF4444',
-    mid3 + 0.001, col,
-    1, col
-  ];
+  return ['step', ['line-progress'], DONE_COLOR, Math.max(0.000001, p), col];
 }
 function addOverlays() {
   var m = S.map;
@@ -1772,8 +1744,8 @@ function addOverlays() {
 function add3d() {
   var m = S.map;
   if (m.getLayer('b3d')) m.removeLayer('b3d');
-  if (!S.b3d || S.styleKey === 'sat' || S.styleKey === 'hyb' || S.saver) return;
-  var src = m.getSource('openmaptiles') ? 'openmaptiles' : (m.getSource('carto') ? 'carto' : null);
+  if (!S.b3d || S.saver) return;
+  var src = m.getSource('openmaptiles') ? 'openmaptiles' : null;
   if (!src) return;
   try {
     m.addLayer({ id: 'b3d', type: 'fill-extrusion', source: src, 'source-layer': 'building', minzoom: 15,
@@ -1783,9 +1755,13 @@ function add3d() {
   } catch (e) {}
 }
 /* 22 Oct 2026 · 3D terrain (hills and the Himalaya stand up when the map is
-   tilted, like Apple Maps): AWS open elevation tiles (terrarium) as a
-   raster-dem, a hillshade under the roads, map.setTerrain(). Off by
-   default and never on battery saver / low data - it is the heaviest layer. */
+   tilted): open elevation tiles (terrarium) as a raster-dem, a hillshade under
+   the roads, map.setTerrain(). Map Wave 0 (#96, 30 Nov 2026): OFF by default
+   (shg:nm:terrain2), ONE source for both the hillshade and the terrain (each
+   tile was downloaded twice), never on battery saver / low data. The 3D button
+   no longer switches it on - only "3D terrain" in Map type does. These tiles
+   are the one outside host left on this page and are fetched only after the
+   rider opts in; a self-hosted elevation set comes with the base-map work (#94/#95). */
 var DEM_SRC = { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
   encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen / AWS Open Data' };
 function addTerrain() {
@@ -1798,10 +1774,9 @@ function addTerrain() {
       return;
     }
     if (!m.getSource('dem')) m.addSource('dem', DEM_SRC);
-    if (!m.getSource('dem-hs')) m.addSource('dem-hs', DEM_SRC);
     if (!m.getLayer('hills')) {
       var first = (m.getStyle().layers || []).filter(function (l) { return l.type === 'line' || l.type === 'symbol'; })[0];
-      m.addLayer({ id: 'hills', type: 'hillshade', source: 'dem-hs',
+      m.addLayer({ id: 'hills', type: 'hillshade', source: 'dem',
         paint: { 'hillshade-exaggeration': S.styleKey === 'light' ? 0.35 : 0.5, 'hillshade-shadow-color': S.styleKey === 'light' ? '#5A6478' : '#000814',
                  'hillshade-highlight-color': S.styleKey === 'light' ? '#FFFFFF' : '#3A4E78' } }, first ? first.id : undefined);
     }
@@ -1868,15 +1843,19 @@ function initMap() {
     maxPitch: 70, attributionControl: false, fadeDuration: 180, renderWorldCopies: false,
     dragRotate: true, pitchWithRotate: true, clickTolerance: 4
   });
-  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+  /* Map Wave 0: the OpenStreetMap credit is always there, also on the plain fallback map
+     (MapLibre drops it next to our style's longer "© OpenStreetMap contributors · SHARI NAV") */
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© OpenStreetMap contributors' }), 'bottom-left');
   map.touchZoomRotate.enableRotation();
-  /* our style never got going (sprites / fonts unreachable): switch to CartoCDN.
+  /* our style never got going: show the plain built-in map (no outside server) and
+     say so in Nepali; our style is asked again in the background (retryOwnStyle).
      Not map.isStyleLoaded() - that stays false while tiles are still coming
      in, which on slow 3G is normal, not a failure. */
   var styleOk = false;
   var styleTimer = setTimeout(function () {
-    if (!styleOk && S.own && S.styleKey !== 'sat') { S.own = null; map.setStyle(styleFor(S.styleKey), { diff: false }); }
+    if (!styleOk && S.own) { S.own = null; map.setStyle(styleFor(S.styleKey), { diff: false }); mapDownNote(); retryOwnStyle(1); }
   }, 12000);
+  if (!S.own) { mapDownNote(); retryOwnStyle(1); }
   map.on('style.load', function () { styleOk = true; clearTimeout(styleTimer); addOverlays(); addTerrain(); fire('styleLoad'); });
   /* the UI opens as soon as the style is ready, not after every first tile
      ('load'): on border-town 3G that wait was the whole splash screen */
@@ -1959,11 +1938,11 @@ function bindControls() {
       S.map.easeTo({ pitch: 0, duration: 600 });
       $('#c3d').classList.remove('on');
     } else {
-      S.terrain = true; LS.set('shg:nm:terrain', true); addTerrain();
+      /* Map Wave 0 (#96): tilt + 3D buildings (shown from zoom 15) only; terrain stays the rider's own choice in Map type */
       S.b3d = true; LS.set('shg:nm:3d', true); add3d();
       S.map.easeTo({ pitch: 60, duration: 750 });
       $('#c3d').classList.add('on');
-      toast('Apple Maps 3D View Enabled');
+      toast(LX('3D दृश्य - नजिक जुम गर्दा भवन देखिन्छ', '3D दृश्य - पास ज़ूम करने पर इमारतें दिखेंगी', '3D view - buildings show when you zoom in'));
     }
   };
   $('#cLayers').onclick = openLayers;
@@ -2332,7 +2311,7 @@ function bindSheet() {
 }
 
 /* =====================================================================
-   SEARCH  (own index first, Nominatim on request, recents, voice)
+   SEARCH  (own index only: near the rider first, all India + Nepal on request, recents, voice)
 ===================================================================== */
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 var sSeq = 0, sTimer = 0, sAbort = null, sLast = [];
@@ -2399,44 +2378,51 @@ function doSearch(q) {
   var r = nearRef(), u = SEARCH_API + '?limit=10&q=' + encodeURIComponent(q) + (r ? '&lat=' + r[1].toFixed(4) + '&lng=' + r[0].toFixed(4) : '');
   busy(true);
   fetchT(u, { credentials: 'same-origin', signal: sAbort.signal }, 8000)
-    .then(function (res) { return res.ok ? res.json() : { results: [] }; })
-    .catch(function (e) { if (e.name === 'AbortError' && seq !== sSeq) throw e; return { results: [] }; })
+    .then(function (res) { return res.ok ? res.json() : { results: [], down: true }; })
+    .catch(function (e) { if (e.name === 'AbortError' && seq !== sSeq) throw e; return { results: [], down: true }; })
     .then(function (j) {
       if (seq !== sSeq) return;
-      sLast = (j.results || []).map(function (x) {
-        return { name: x.shortName, sub: x.displayName && x.displayName !== x.shortName ? x.displayName.replace(x.shortName + ' · ', '') : '', local: x.localName || '',
-                 lng: +x.lng, lat: +x.lat, kind: x.kind || 'place', ours: x.provider === 'S Hari' };
-      });
-      renderResults(q, sLast, false);
+      sLast = ownResults(j);
+      renderResults(q, sLast, false, !!j.down);
     }).catch(function () {}).finally(function () { busy(false); });
 }
-function renderResults(q, list, wide) {
+function ownResults(j) {
+  return ((j && j.results) || []).map(function (x) {
+    return { name: x.shortName, sub: x.displayName && x.displayName !== x.shortName ? x.displayName.replace(x.shortName + ' · ', '') : '', local: x.localName || '',
+             lng: +x.lng, lat: +x.lat, kind: x.kind || 'place', ours: x.provider === 'S Hari' };
+  });
+}
+/* our search server did not answer: say so plainly (no public search server is asked instead) */
+function searchDownHtml() {
+  return '<div class="empty">' + esc(LX('खोज सर्भरले अहिले जवाफ दिएन। एकछिनपछि फेरि खोज्नुहोस्।',
+    'खोज सर्वर ने अभी जवाब नहीं दिया। थोड़ी देर बाद फिर खोजें।', 'Our search server did not answer. Please try again in a moment.')) + '</div>';
+}
+function renderResults(q, list, wide, down) {
   var h = '';
-  if (!list.length) h += '<div class="empty">' + (wide ? 'Nothing found on OpenStreetMap either.' : 'No match in SHARI NAV places.') + '</div>';
+  if (!list.length) h += down ? searchDownHtml() : '<div class="empty">' + (wide ? 'No match anywhere in India or Nepal.' : 'No match in SHARI NAV places.') + '</div>';
   list.forEach(function (p, i) {
     var ic = p.ours ? '<b style="color:var(--gold);font:700 11px Poppins">SHG</b>' : (KIND_IC[p.kind] || IC.pin);
     h += rowHtml(ic, p.ours ? 'gold' : '', hl(p.name, q), esc([p.local, p.sub].filter(Boolean).join(' · ')), distLabel(p), 'data-res="' + i + '"', i);
   });
-  if (!wide) h += rowHtml(IC.globe, 'gold', '<span class="wide">Search more places for “' + esc(q) + '”</span>', 'OpenStreetMap · Nominatim', '', 'data-wide="1"', list.length);
+  if (!wide && !down) h += rowHtml(IC.globe, 'gold', '<span class="wide">Search all of India and Nepal for “' + esc(q) + '”</span>', 'SHARI NAV places · OpenStreetMap data', '', 'data-wide="1"', list.length);
   $('#sBody').innerHTML = h;
 }
-var nomLast = 0;
-function nominatim(q) {
-  var wait = Math.max(0, 1100 - (Date.now() - nomLast));          // public server: max 1 request a second
+/* Map Wave 0 (#93): the wide search is our own place index without the "near me" bias
+   (was: the public Nominatim server, which bans this kind of use) */
+function wideSearch(q) {
+  q = String(q || '').trim(); if (q.length < 2) return;
+  var seq = ++sSeq;
+  if (sAbort) sAbort.abort();
+  sAbort = new AbortController();
   busy(true);
-  setTimeout(function () {
-    nomLast = Date.now();
-    var r = nearRef();
-    var u = NOMINATIM + '?format=jsonv2&limit=8&addressdetails=0&countrycodes=in,np&accept-language=en&q=' + encodeURIComponent(q) +
-      (r ? '&viewbox=' + (r[0] - 3) + ',' + (r[1] + 3) + ',' + (r[0] + 3) + ',' + (r[1] - 3) : '');
-    fetchT(u, {}, 10000).then(function (res) { return res.json(); }).then(function (j) {
-      sLast = (j || []).map(function (x) {
-        var parts = String(x.display_name || '').split(', ');
-        return { name: x.name || parts[0], sub: parts.slice(1, 4).join(', '), lng: +x.lon, lat: +x.lat, kind: x.type || 'place' };
-      });
-      renderResults(q, sLast, true);
-    }).catch(function () { toast('OpenStreetMap search is not answering'); }).finally(function () { busy(false); });
-  }, wait);
+  fetchT(SEARCH_API + '?limit=12&q=' + encodeURIComponent(q), { credentials: 'same-origin', signal: sAbort.signal }, 10000)
+    .then(function (res) { return res.ok ? res.json() : { results: [], down: true }; })
+    .catch(function (e) { if (e.name === 'AbortError' && seq !== sSeq) throw e; return { results: [], down: true }; })
+    .then(function (j) {
+      if (seq !== sSeq) return;
+      sLast = ownResults(j);
+      renderResults(q, sLast, true, !!j.down);
+    }).catch(function () {}).finally(function () { busy(false); });
 }
 function addRecent(p) {
   if (p.dropped) return;
@@ -2456,7 +2442,7 @@ function bindSearch() {
     if (e.key === 'Enter') {
       e.preventDefault();
       var q = inp.value.trim(); if (q.length < 2) return;
-      if (sLast.length) pickResult(sLast[0]); else nominatim(q);
+      if (sLast.length) pickResult(sLast[0]); else wideSearch(q);
     }
   });
   $('#sClear').onclick = function () { inp.value = ''; $('#sClear').hidden = true; searchEmpty(); inp.focus(); };
@@ -2464,7 +2450,7 @@ function bindSearch() {
     var b = e.target.closest('button'); if (!b) return;
     var ds = b.dataset;
     if (ds.res != null) pickResult(sLast[+ds.res]);
-    else if (ds.wide) nominatim(inp.value);
+    else if (ds.wide) wideSearch(inp.value);
     else if (ds.recent != null) pickResult(LS.get('shg:nm:recent', [])[+ds.recent]);
     else if (ds.saved != null) pickResult(LS.get('shg:nm:saved', [])[+ds.saved]);
     else if (ds.unrecent != null) { var r = LS.get('shg:nm:recent', []); r.splice(+ds.unrecent, 1); LS.set('shg:nm:recent', r); searchEmpty(); }
@@ -2708,7 +2694,8 @@ function bindHome() {
 }
 
 /* =====================================================================
-   ROUTING  (own Valhalla in OSRM shape -> public OSRM)
+   ROUTING  (own Valhalla in OSRM shape only - Map Wave 0: no public OSRM backup;
+             when our engine is down the rider is told so, in Nepali first)
 ===================================================================== */
 function avoidKey() { return (S.avoid.tolls ? 't' : '') + (S.avoid.highways ? 'h' : '') + (S.avoid.ferries ? 'f' : '') + (S.hike ? 'k' : ''); }
 function costingOpts(mode) {
@@ -2724,11 +2711,6 @@ function costingOpts(mode) {
   if (mode === 'walk' && S.hike) o.max_hiking_difficulty = 4;
   if (!Object.keys(o).length) return null;
   var r = {}; r[c] = o; return r;
-}
-function osrmExclude(mode) {
-  if (mode === 'moto') return [S.avoid.highways && 'motorway', S.avoid.ferries && 'ferry'].filter(Boolean).join(',');
-  if (mode !== 'car' && mode !== 'bus') return '';
-  return [S.avoid.tolls && 'toll', S.avoid.highways && 'motorway', S.avoid.ferries && 'ferry'].filter(Boolean).join(',');
 }
 /* the origin rounded to ~10 m: a route warmed up while the place card was
    open is still the one used a few GPS fixes later */
@@ -2766,27 +2748,25 @@ async function routeFetch(mode, a, b, o) {
   var body = { locations: locs, costing: M.costing, directions_options: { units: 'kilometers', language: 'en-US' }, format: 'osrm', shape_format: 'geojson' };
   if (o.alts) body.alternates = 2;
   var co = costingOpts(mode); if (co) body.costing_options = co;
-  var far = false, q = !!o.quiet;
+  var far = false, down = false, why = 'No route', q = !!o.quiet;
   if (!q) busy(true);
   try {
     var r = await fetchT(ROUTE_API + encodeURIComponent(JSON.stringify(body)), { credentials: 'same-origin' }, 15000);
     var j = null; try { j = await r.json(); } catch (e) {}
     if (r.ok && j && j.code === 'Ok' && j.routes && j.routes.length) return { routes: normalize(j, 'own', mode), src: r.headers.get('X-SHG-Nav') || 'own' };
     if (j && (j.code === 'DistanceExceeded' || /exceeds the max distance/i.test(j.message || j.error || ''))) far = true;
-  } catch (e) { /* engine unreachable: fall through to OSRM */ } finally { if (!q) busy(false); }
+    else if (!j || r.status >= 500 || r.status === 429) down = true;               /* our engine is down or busy */
+    else why = j.code === 'NoSegment' ? 'NoSegment' : j.code === 'NoRoute' ? 'No route' : String(j.message || j.error || 'No route');
+  } catch (e) { down = true; /* no answer at all (signal, timeout) */ } finally { if (!q) busy(false); }
   if (far) { var fe = new Error('too far'); fe.far = true; throw fe; }
-  var pts = [a].concat(via, [b]).map(function (p) { return p.lng.toFixed(6) + ',' + p.lat.toFixed(6); }).join(';');
-  var url = OSRM[M.osrm] + pts + '?overview=full&geometries=geojson&steps=true' + (o.alts ? '&alternatives=true' : '');
-  if (l0.heading != null) url += '&bearings=' + l0.heading + ',60' + new Array(locs.length).join(';');
-  var ex = osrmExclude(mode);
-  if (!q) busy(true);
-  try {
-    var r2 = await fetchT(url + (ex ? '&exclude=' + ex : ''), {}, 16000);
-    if (!r2.ok && ex) r2 = await fetchT(url, {}, 16000);
-    var j2 = await r2.json();
-    if (j2.code !== 'Ok' || !j2.routes || !j2.routes.length) throw new Error(j2.message || 'No route');
-    return { routes: normalize(j2, 'osrm', mode), src: 'osrm' };
-  } finally { if (!q) busy(false); }
+  var err = new Error(down ? 'engine' : why);
+  if (down) err.engine = true;
+  throw err;
+}
+/* the rider's words when our route engine does not answer (no public server is asked instead) */
+function engineDownText() {
+  return [LX('बाटो सर्भरले अहिले जवाफ दिएन', 'रास्ता सर्वर ने अभी जवाब नहीं दिया', 'Our route server is not answering'),
+          LX('इन्टरनेट जाँच्नुहोस् र एकछिनपछि फेरि प्रयास गर्नुहोस्।', 'इंटरनेट जाँचें और थोड़ी देर बाद फिर कोशिश करें।', 'Check your internet and try again in a moment.')];
 }
 function normalize(j, src, mode) {
   var mult = MODES[mode].mult || 1;          /* a coach: road time x1.3 (the engines' bus costing drives at car speed) */
@@ -3011,6 +2991,7 @@ async function computeRoutes() {
   } catch (e) {
     if (id !== S.req) return;
     setModeTime(act, null); clearRoute();
+    if (e && e.engine) { dirError.apply(null, engineDownText()); return; }
     dirError(e.far ? 'Too far to ' + MODES[act].verb : 'No ' + MODES[act].name.toLowerCase() + ' route found',
       e.far ? 'Try Car or Bus for a trip this long.' : 'Try another travel mode, or check your connection.');
   }
@@ -3031,6 +3012,7 @@ function selectMode(m) {
   }).catch(function (e) {
     if (id !== S.req || S.mode !== m || quick) return;
     setModeTime(m, null); clearRoute();
+    if (e && e.engine) { dirError.apply(null, engineDownText()); return; }
     dirError(e.far ? 'Too far to ' + MODES[m].verb : 'No ' + MODES[m].name.toLowerCase() + ' route found', e.far ? 'Try Car or Bus for a trip this long.' : 'Try another travel mode.');
   });
 }
@@ -3131,7 +3113,6 @@ function renderDirSheet() {
   if (r.motor && (S.mode === 'car' || S.mode === 'bus' || S.mode === 'moto')) badges += '<span class="badge b">Expressway</span>';
   if (r.ferry) badges += '<span class="badge r">Ferry</span>';
   if (avoidKey()) badges += '<span class="badge">Avoiding ' + [S.avoid.tolls && 'tolls', S.avoid.highways && 'highways', S.avoid.ferries && 'ferries'].filter(Boolean).join(', ') + '</span>';
-  if (r.src === 'osrm') badges += '<span class="badge">Backup route engine</span>';
   var me = S.a && S.a.me;
   var h = '<div class="rs"><span class="rs-time' + (fastest ? '' : ' slow') + '">' + esc(fmtDur(r.dur)) + '</span><span class="rs-dist">(' + fmtDist(r.dist) + ')</span></div>' +
     '<div class="rs-via">' + (r.via ? 'via ' + esc(r.via) + ' · ' : '') + 'Arrive ' + fmtClock(Date.now() + r.dur * 1000) + '</div>' +
@@ -4234,7 +4215,7 @@ function navMore() {
   var N = S.nav; if (!N) return;
   function render() {
     if (S.nav !== N) { closeModal(); return; }
-    var map = [['auto', 'Auto'], ['dark', 'Night'], ['light', 'Day'], ['sat', 'Satellite'], ['hyb', 'Hybrid']];
+    var map = [['auto', 'Auto'], ['dark', 'Night'], ['light', 'Day']];
     openModal('<h3>Drive options</h3>' + voiceHtml() +
       (N.preview ? '' : '<h3 style="margin-top:20px">Find on your route</h3><div class="chips" id="alongCats" style="margin:0;padding:2px 0 8px">' +
         ALONG.map(function (c, i) { return '<button class="chip" type="button" data-along="' + i + '"><span class="em">' + c.e + '</span>' + esc(c.l) + '</button>'; }).join('') +
@@ -4416,13 +4397,13 @@ function openModal(html) { $('#modalCard').innerHTML = '<div class="grab" style=
 function closeModal() { $('#modal').hidden = true; }
 function openLayers() {
   var off = LS.get('shg:nm:off', null);
-  openModal('<h3>Map type</h3><div class="types five">' +
-    [['auto', 'Auto', 't-auto'], ['dark', 'Night', 't-dark'], ['light', 'Day', 't-light'], ['sat', 'Satellite', 't-sat'], ['hyb', 'Hybrid', 't-hyb']].map(function (t) {
+  openModal('<h3>Map type</h3><div class="types three">' +
+    [['auto', 'Auto', 't-auto'], ['dark', 'Night', 't-dark'], ['light', 'Day', 't-light']].map(function (t) {
       return '<button class="type' + (S.stylePref === t[0] ? ' on' : '') + '" type="button" data-style="' + t[0] + '"><i class="' + t[2] + '"></i>' + t[1] + '</button>';
     }).join('') + '</div>' +
     '<h3 style="margin-top:22px">Map details</h3>' +
     '<button class="tg" type="button" id="tg3d" style="width:100%;text-align:left"><span>3D buildings<small>Shown when the map is tilted</small></span><i class="sw' + (S.b3d ? ' on' : '') + '"></i></button>' +
-    '<button class="tg" type="button" id="tgTerrain" style="width:100%;text-align:left"><span>3D terrain · पहाड<small>Hills and mountains rise when you tilt the map (two fingers up). Uses more data.</small></span><i class="sw' + (S.terrain ? ' on' : '') + '"></i></button>' +
+    '<button class="tg" type="button" id="tgTerrain" style="width:100%;text-align:left"><span>3D terrain · पहाड<small>Off by default. Hills and mountains rise when you tilt the map (two fingers up). Uses more data; height tiles come from AWS Open Data.</small></span><i class="sw' + (S.terrain ? ' on' : '') + '"></i></button>' +
     '<h3 style="margin-top:22px">Battery saver</h3>' + saverHtml() +
     '<h3 style="margin-top:22px">Voice</h3>' + voiceHtml() +
     '<h3 style="margin-top:22px">Offline maps</h3>' +
@@ -4432,11 +4413,11 @@ function openLayers() {
       '<div class="prog" id="offProg" hidden><i></i></div><div class="row-s" id="offTxt"></div></div>'
       : '<div class="note" style="margin-top:0">Offline maps need the SHARI NAV map server, which is not reachable right now.</div>') +
     fire('layersHtml').join('') +
-    '<div class="row-s" style="margin-top:18px;text-align:center">Map data © OpenStreetMap contributors · Routing: SHARI NAV (Valhalla) / OSRM</div>');
+    '<div class="row-s" style="margin-top:18px;text-align:center">Map data © OpenStreetMap contributors · Routing: SHARI NAV (Valhalla)</div>');
   $$('#modalCard [data-style]').forEach(function (b) { b.onclick = function () { setStyle(b.dataset.style); openLayers(); }; });
   $('#tg3d').onclick = function () { S.b3d = !S.b3d; LS.set('shg:nm:3d', S.b3d); add3d(); if (S.map.getLayer('b3d') && S.map.getLayer('acc-fill')) S.map.moveLayer('b3d', 'acc-fill'); openLayers(); };
   $('#tgTerrain').onclick = function () {
-    S.terrain = !S.terrain; LS.set('shg:nm:terrain', S.terrain); addTerrain();
+    S.terrain = !S.terrain; LS.set('shg:nm:terrain2', S.terrain); addTerrain();
     if (S.terrain && S.map && S.map.getPitch() < 30 && S.level !== 'nav') S.map.easeTo({ pitch: 60, duration: 900 });
     openLayers();
   };
@@ -4928,7 +4909,7 @@ var KB = (function () {
       title: L('S Hari AI गाइड', 0, 'S Hari AI Guide'),
       placeholder: L('मन्दिर, बोर्डर, खाना, बस… सोध्नुस्', 'मंदिर, बॉर्डर, खाना, बस… पूछें', 'Ask about temples, border, food, bus…'),
       hello: L('नमस्ते 🙏 म S Hari AI गाइड। मन्दिर, बोर्डर, खाना, पेट्रोल, आपतकालीन नम्बर र S Hari Global बसबारे सोध्नुस्।', 'नमस्ते 🙏 मैं S Hari AI गाइड हूँ। मंदिर, बॉर्डर, खाना, पेट्रोल, आपातकालीन नंबर और S Hari Global बस के बारे में पूछें।', 'Namaste 🙏 I am the S Hari AI Guide. Ask me about temples, the border, food, fuel, emergency numbers and the S Hari Global bus.'),
-      helpText: L('म यी गर्न सक्छु:\n😋 "भोक लाग्यो" → नजिकको खाना · 🌿 "मुड अफ छ" → घुम्ने ठाउँ, पार्क · 🛏️ "थाकेँ" → होटल\n🏨 होटल, 🛕 मन्दिर, 🌳 पार्क, ⛽ पेट्रोल, 🏧 ATM — नजिकका नाम, दूरी, नक्सामा\n🧭 "पोखरा लैजाउ" → सिधै बाटो\n💬 जुनसुकै प्रश्न सोध्नुस् — थाहा नभए "थाहा छैन" भन्छु\n🎙️ बोलेर: "स्याटेलाइट नक्सा", "zoom in", "म कहाँ छु", "आवाज बन्द", "यात्रा रोक", "पढेर सुनाउ"\n🛂 बोर्डर · 🚨 आपतकालीन नम्बर · 🚌 S Hari Global बस, भाडा, ट्र्याक', 'मैं ये कर सकता हूँ:\n😋 "भूख लगी है" → पास का खाना · 🌿 "मूड ऑफ़ है" → घूमने की जगह, पार्क · 🛏️ "थक गया" → होटल\n🏨 होटल, 🛕 मंदिर, 🌳 पार्क, ⛽ पेट्रोल, 🏧 ATM — पास के नाम, दूरी, नक्शे पर\n🧭 "पोखरा ले चलो" → सीधा रास्ता\n💬 कोई भी सवाल पूछें — पता न हो तो "पता नहीं" कहूँगा\n🎙️ बोलकर: "सैटेलाइट नक्शा", "zoom in", "मैं कहाँ हूँ", "आवाज़ बंद", "यात्रा रोको", "पढ़कर सुनाओ"\n🛂 बॉर्डर · 🚨 आपातकालीन नंबर · 🚌 S Hari Global बस, किराया, ट्रैक', 'I can help with:\n😋 "I am hungry" → food nearby · 🌿 "mood off" → places to go out, parks · 🛏️ "tired" → hotels\n🏨 Hotels, 🛕 temples, 🌳 parks, ⛽ fuel, 🏧 ATMs — real names, distance, on the map\n🧭 "Take me to Pokhara" → the route at once\n💬 Ask me anything — if I do not know, I will say so\n🎙️ By voice: "satellite map", "zoom in", "where am I", "mute", "stop navigation", "read aloud"\n🛂 Border · 🚨 Emergency numbers · 🚌 S Hari Global bus, fare, tracking'),
+      helpText: L('म यी गर्न सक्छु:\n😋 "भोक लाग्यो" → नजिकको खाना · 🌿 "मुड अफ छ" → घुम्ने ठाउँ, पार्क · 🛏️ "थाकेँ" → होटल\n🏨 होटल, 🛕 मन्दिर, 🌳 पार्क, ⛽ पेट्रोल, 🏧 ATM — नजिकका नाम, दूरी, नक्सामा\n🧭 "पोखरा लैजाउ" → सिधै बाटो\n💬 जुनसुकै प्रश्न सोध्नुस् — थाहा नभए "थाहा छैन" भन्छु\n🎙️ बोलेर: "रातको नक्सा","zoom in", "म कहाँ छु", "आवाज बन्द", "यात्रा रोक", "पढेर सुनाउ"\n🛂 बोर्डर · 🚨 आपतकालीन नम्बर · 🚌 S Hari Global बस, भाडा, ट्र्याक', 'मैं ये कर सकता हूँ:\n😋 "भूख लगी है" → पास का खाना · 🌿 "मूड ऑफ़ है" → घूमने की जगह, पार्क · 🛏️ "थक गया" → होटल\n🏨 होटल, 🛕 मंदिर, 🌳 पार्क, ⛽ पेट्रोल, 🏧 ATM — पास के नाम, दूरी, नक्शे पर\n🧭 "पोखरा ले चलो" → सीधा रास्ता\n💬 कोई भी सवाल पूछें — पता न हो तो "पता नहीं" कहूँगा\n🎙️ बोलकर: "रात वाला नक्शा","zoom in", "मैं कहाँ हूँ", "आवाज़ बंद", "यात्रा रोको", "पढ़कर सुनाओ"\n🛂 बॉर्डर · 🚨 आपातकालीन नंबर · 🚌 S Hari Global बस, किराया, ट्रैक', 'I can help with:\n😋 "I am hungry" → food nearby · 🌿 "mood off" → places to go out, parks · 🛏️ "tired" → hotels\n🏨 Hotels, 🛕 temples, 🌳 parks, ⛽ fuel, 🏧 ATMs — real names, distance, on the map\n🧭 "Take me to Pokhara" → the route at once\n💬 Ask me anything — if I do not know, I will say so\n🎙️ By voice: "night map","zoom in", "where am I", "mute", "stop navigation", "read aloud"\n🛂 Border · 🚨 Emergency numbers · 🚌 S Hari Global bus, fare, tracking'),
       thanksReply: L('धन्यवाद! शुभ यात्रा 🙏', 0, 'You are welcome! Safe journey 🙏'),
       thinking: L('सोच्दैछु…', 'सोच रहा हूँ…', 'Thinking…'),
       offline: L('अफलाइन – गाइडबाट जवाफ', 'ऑफ़लाइन – गाइड से जवाब', 'Offline – answering from the guide'),
@@ -6024,8 +6005,8 @@ var AI_CMDS = [
   { k: 'where', re: /where am i|my (current )?location|mero (location|lokesan|thau)|ma kaha (chu|xu|chhu)|main kaha?n? (hu|hun|hoon)|म कहाँ छु|म कहां छु|मेरो (लोकेसन|ठाउं)|मैं कहाँ हूँ|मैं कहां हूं|मेरी लोकेशन|હું ક્યાં છું|મારું લોકેશન/ },
   { k: 'zoomIn', re: /zoom ?in|zoom (badha|gara|karo)|ज़ूम इन|जूम इन|ઝૂમ ઇન/ },
   { k: 'zoomOut', re: /zoom ?out|ज़ूम आउट|जूम आउट|ઝૂમ આઉટ/ },
-  { k: 'sat', re: /satell?ite|सेटेलाइट|सैटेलाइट|स्याटेलाइट|સેટેલાઇટ/ },
-  { k: 'hyb', re: /hybrid|हाइब्रिड|હાઇબ્રિડ/ },
+  /* Map Wave 0: no satellite / hybrid any more (third-party imagery) - the guide says so */
+  { k: 'noSat', re: /satell?ite|सेटेलाइट|सैटेलाइट|स्याटेलाइट|સેટેલાઇટ|hybrid|हाइब्रिड|હાઇબ્રિડ/ },
   { k: 'dark', re: /night (mode|map)|dark (mode|map)|रात(को)? (मोड|नक्सा)|डार्क मोड|નાઇટ મોડ/ },
   { k: 'light', re: /day (mode|map)|light (mode|map)|white map|normal map|दिन(को)? (मोड|नक्सा)|लाइट मोड|ડે મોડ/ },
   { k: 'terrain', re: /3 ?d (map|terrain|mode)|terrain|थ्रीडी|3डी/ },
@@ -6042,8 +6023,7 @@ var AI_CMD_S = {
   whereNo: aiL3('📍 तपाईंको location नक्सामा देखाएँ।', '📍 आपकी location नक्शे पर दिखा दी।', '📍 Your location is on the map.'),
   zoomIn: aiL3('🔍 नक्सा नजिक गरेँ।', '🔍 नक्शा पास किया।', '🔍 Zoomed in.'),
   zoomOut: aiL3('🔎 नक्सा टाढा गरेँ।', '🔎 नक्शा दूर किया।', '🔎 Zoomed out.'),
-  sat: aiL3('🛰️ स्याटेलाइट नक्सा खोलेँ।', '🛰️ सैटेलाइट नक्शा खोला।', '🛰️ Satellite map on.'),
-  hyb: aiL3('🛰️ हाइब्रिड नक्सा (स्याटेलाइट + सडकका नाम) खोलेँ।', '🛰️ हाइब्रिड नक्शा (सैटेलाइट + सड़कों के नाम) खोला।', '🛰️ Hybrid map (satellite + road names) on.'),
+  noSat: aiL3('🗺️ स्याटेलाइट नक्सा अब छैन — हामी आफ्नै नक्सा मात्र प्रयोग गर्छौं। दिन वा रातको नक्सा भन्नुस्।', '🗺️ सैटेलाइट नक्शा अब नहीं है — हम सिर्फ़ अपना नक्शा इस्तेमाल करते हैं। दिन या रात वाला नक्शा बोलें।', '🗺️ There is no satellite map any more — we use our own map only. Say "day map" or "night map".'),
   dark: aiL3('🌙 रातको नक्सा खोलेँ।', '🌙 रात वाला नक्शा खोला।', '🌙 Night map on.'),
   light: aiL3('☀️ दिनको सेतो नक्सा खोलेँ।', '☀️ दिन वाला सफ़ेद नक्शा खोला।', '☀️ Day map on.'),
   terrainOn: aiL3('⛰️ 3D पहाड देखाएँ — दुई औंलाले नक्सा ढल्काउनुस्।', '⛰️ 3D पहाड़ दिखाए — दो उंगलियों से नक्शा झुकाएँ।', '⛰️ 3D terrain on — tilt the map with two fingers.'),
@@ -6093,9 +6073,10 @@ function aiCmdRun(k, L) {
       }
       case 'zoomIn': if (map) map.zoomIn({ duration: 300 }); return say('zoomIn', see);
       case 'zoomOut': if (map) map.zoomOut({ duration: 300 }); return say('zoomOut', see);
-      case 'sat': case 'hyb': case 'dark': case 'light': setStyle(k); return say(k, see);
+      case 'noSat': return say('noSat');
+      case 'dark': case 'light': setStyle(k); return say(k, see);
       case 'terrain':
-        S.terrain = !S.terrain; LS.set('shg:nm:terrain', S.terrain); addTerrain();
+        S.terrain = !S.terrain; LS.set('shg:nm:terrain2', S.terrain); addTerrain();
         if (S.terrain && map && map.getPitch() < 30 && !aiDriving()) map.easeTo({ pitch: 60, duration: 900 });
         return say(S.terrain ? 'terrainOn' : 'terrainOff', see);
       case 'stopNav':

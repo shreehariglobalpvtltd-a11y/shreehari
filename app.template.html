@@ -552,13 +552,10 @@ html,body{margin:0;background:#F4F6FB}
 
 <!-- MAP PRO README ============================================================
   The navigator + full-map location search is ONE reusable component
-  (createLocationSearchInput) backed by a dual geocoder (window.mapGeocode):
-    • Paste a Google Maps JS+Places key into MAP_CONFIG.googleMapsApiKey
-      (search this file for "MAP PRO CONFIG") to use Google Places Autocomplete.
-    • Leave it EMPTY to use the free fallback — Photon (primary) + Nominatim
-      (secondary, for the Hindi/Nepali alias), merged & de-duplicated, results
-      restricted to India+Nepal via MAP_CONFIG.indiaNepalBounds / restrictCountries.
-  Other MAP_CONFIG keys: valhallaEndpoint (turn-by-turn), defaultCenter/defaultZoom.
+  (createLocationSearchInput) backed by window.mapGeocode, which asks OUR place
+  index only (/api/nav-search.php: our pickups + OpenStreetMap places of India
+  and Nepal). Map Wave 0 (30 Nov 2026): no public or Google geocoder any more.
+  Other MAP_CONFIG keys: defaultCenter/defaultZoom.
   All new map styling lives in the "=== MAP PRO UPGRADE ===" blocks (CSS + JS).
 ============================================================================= -->
 
@@ -4616,11 +4613,14 @@ s.addEventListener('click',function(e){e.preventDefault();
   /* ---- BookGeo: where the ticket was cut (asked when booking starts, never on load) ---- */
   var GEO_KEY = 'shg:geo', geoBusy = false;
   function geoGet() { try { var g = JSON.parse(sessionStorage.getItem(GEO_KEY) || 'null'); return g && g.at && Date.now() - g.at < 2 * 3600e3 ? g : null; } catch (e) { return null; } }
+  /* Map Wave 0 (#93/#99, 30 Nov 2026): the area name comes from OUR place index
+     (/api/nav-search.php?city=, reads nav_places, stores nothing), asked with a
+     ~100 m rounded point - the customer's position is never sent to a public
+     server any more (was: the public Nominatim reverse lookup) */
   function geoPlace(g) {
-    var u = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=en&lat=' + g.lat + '&lon=' + g.lng;
-    fetch(u, { headers: { Accept: 'application/json' } }).then(function (r) { return r.json(); }).then(function (j) {
-      var a = (j && j.address) || {}, p = [a.suburb || a.village || a.town || a.neighbourhood || a.hamlet || '', a.city || a.county || a.state_district || '', a.country_code ? String(a.country_code).toUpperCase() : ''];
-      var seen = {}, out = p.filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).join(', ');
+    var u = '/api/nav-search.php?city=' + (+g.lat).toFixed(3) + ',' + (+g.lng).toFixed(3);
+    fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var out = j && j.name ? String(j.name) : '';
       if (out) { g.place = out.slice(0, 110); try { sessionStorage.setItem(GEO_KEY, JSON.stringify(g)); } catch (e) {} }
     }).catch(function () {});
   }

@@ -1308,10 +1308,8 @@ async function init() {
   void bootRest;   // fire-and-forget by design — never block first paint
 
   Splash.tick('Preparing routes…');
-  /* V7 — apply the operator's saved Google Maps key (Admin → Settings) over
-     the empty source default, so enabling Google search/traffic needs no code
-     deploy. Left blank, the free Photon + Nominatim search stays in use. */
-  try { if (DB.settings && DB.settings.googleMapsApiKey) MAP_CONFIG.googleMapsApiKey = DB.settings.googleMapsApiKey; } catch (e) {}
+  /* Map Wave 0 (30 Nov 2026): the old Google Maps key hook is gone - place search
+     uses our own index only (02-config.js mapGeocode); a saved key is ignored. */
   /* ── Route-store reseed guard (27 Aug 2026 · one-daily-bus) ──────────
      The catalogue is EXACTLY two runs now: r2 Surat → Rupaidiha and r7
      Rupaidiha → Surat (ids = MySQL route_code; checkout joins on them).

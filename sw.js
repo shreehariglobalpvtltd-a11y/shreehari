@@ -151,11 +151,13 @@ var PRECACHE = [
 /* Cross-origin hosts whose GET responses are safe, static, cacheable map
    assets. Everything else cross-origin is intentionally absent → passthrough.
    30 Nov 2026 (Map Wave 0, #93): the satellite and topo raster hosts are
-   gone - our maps are our own /navdata tiles (same origin). */
+   gone - our maps are our own /navdata tiles (same origin, cached above).
+   Part 2: the navigator's opt-in terrain tiles (AWS) are no longer kept on
+   the phone either; the only outside map host left is the zoomed-out planet
+   tile every map still needs below our zoom 8, until our own world map (#94). */
 var TILE_HOSTS = [
-  'tiles.openfreemap.org',            // OpenFreeMap vector tiles + glyphs + sprite, zoomed out below our zoom 8 (until #94)
-  's3.amazonaws.com',                 // Terrarium elevation tiles (navigator 3D terrain, opt-in; decided in Wave 0 part 2)
-  'unpkg.com'                         // maplibre-gl.js + maplibre-gl.css
+  'tiles.openfreemap.org',            // OpenFreeMap planet vector tiles, zoomed out below our zoom 8 (until #94)
+  'unpkg.com'                         // maplibre-gl.js + maplibre-gl.css (backup copy of our own vendor file)
 ];
 
 self.addEventListener('install', function (event) {

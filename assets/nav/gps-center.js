@@ -91,9 +91,18 @@ function wire(){
  var sel=$('#gcBus'),kind=$('#gcKind');if(sel)sel.onchange=function(){var fresh=sel.value==='0';$('#gcNewBus').hidden=!fresh;document.querySelector('[name="bus_number"]').required=fresh;var pub=$('#gcPublic');if(pub)pub.checked=sel.selectedOptions[0].dataset.public==='1';};
  if(kind)kind.onchange=function(){$('#gcHardware').hidden=kind.value!=='hardware';$('#gcImei').required=kind.value==='hardware';};
  var coach=$('#gcCoach');if(coach)coach.onchange=function(){$('#gcSeats').value=coach.value==='sleeper'?72:45;};
- try{map=new maplibregl.Map({container:'gcMap',style:'https://tiles.openfreemap.org/styles/liberty',center:[76.5,25.5],zoom:5,attributionControl:{compact:true}});
-  map.addControl(new maplibregl.NavigationControl(),'top-right');map.on('load',function(){var load=$('#gcMapLoad');if(load)load.remove();drawLine();draw();});map.on('dragstart',function(){$('#gcFollow').checked=false;});
- }catch(e){var load=$('#gcMapLoad');if(load)load.textContent='Map unavailable on this browser; GPS status remains available below.';}
+ /* 30 Nov 2026 (Map Wave 0, #93): OUR /navdata style (assets/nav/own-style.js, loaded before this file); our map
+    server down = a plain background (the buses still draw) and a line saying so - no public tile server instead */
+ var mkMap=function(st){
+  try{map=new maplibregl.Map({container:'gcMap',style:st,center:[76.5,25.5],zoom:5,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors'}});
+   map.addControl(new maplibregl.NavigationControl(),'top-right');map.on('load',function(){var load=$('#gcMapLoad');if(load)load.remove();drawLine();draw();});map.on('dragstart',function(){$('#gcFollow').checked=false;});
+  }catch(e){map=null;var load=$('#gcMapLoad');if(load)load.textContent='Map unavailable on this browser; GPS status remains available below.';}
+ };
+ var OS=window.SHGOwnStyle,plain={version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#EEF0F3'}}]};
+ var downNote=function(t){var h=$('#gcMapHint');if(h)h.textContent=t+(h.textContent?' · '+h.textContent:'');};
+ if(!window.maplibregl){var ld=$('#gcMapLoad');if(ld)ld.textContent='Map unavailable on this browser; GPS status remains available below.';}
+ else if(OS)OS.load(false).then(function(st){if(!st)downNote(OS.downText);mkMap(st||OS.blank(false));});
+ else{downNote('नक्सा अहिले खुलेन · Map did not open');mkMap(plain);}
  if(mode==='sim')$('#gcMapHint').textContent='SIMULATION · private demo · no real GPS/booking data is changed.';
  poll();document.addEventListener('visibilitychange',function(){if(document.hidden){clearTimeout(timer);Object.keys(markers).forEach(function(k){if(markers[k].anim)cancelAnimationFrame(markers[k].anim);});}else poll();});window.addEventListener('online',poll);
 }
