@@ -166,6 +166,8 @@ try {
     check('broken JSON for the sales clock is refused', $val('sales_close_clock') === ($was['sales_close_clock']['svalue'] ?? null));
     page(['admin' => $super, 'post' => ['act' => 'nset', 'key' => 'sales_close_clock', 'value' => '["17:00"]']]);
     check('a JSON list (not an object) is refused', $val('sales_close_clock') === ($was['sales_close_clock']['svalue'] ?? null));
+    // 29/30 Nov 2026 (fx7): the shared DB may already hold {} (clock off) - then '{}' is "Nothing changed" with no audit row; start from a clock that is ON (cleanup restores the row)
+    Settings::set('sales_close_clock', '{"r7":{"all":"17:00","tz":"Asia/Kathmandu"}}', 'json', 'booking', false);
     $h = page(['admin' => $super, 'post' => ['act' => 'nset', 'key' => 'sales_close_clock', 'value' => '{}']]);
     require_once INCLUDE_PATH . '/boarding.php';
     Settings::flush();
