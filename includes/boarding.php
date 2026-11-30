@@ -1767,7 +1767,8 @@ final class Boarding
     /** The default engine for measureRoadKm(): our own Valhalla, bus costing, leg lengths only. */
     private static function valhallaLegEngine(): callable
     {
-        $base = rtrim(Settings::getString('nav_engine_url', 'http://127.0.0.1:8002'), '/');
+        require_once __DIR__ . '/navengine.php';
+        $base = NavEngine::base();   // our own Valhalla (nav_valhalla_url, 30 Nov 2026)
 
         return static function (array $locs) use ($base): ?array {
             if (!function_exists('curl_init') || preg_match('#^https?://#', $base) !== 1) {

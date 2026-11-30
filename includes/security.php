@@ -42,8 +42,11 @@ final class Security
         }
 
         if (!$isApi) {
-            // The booking UI loads map tiles and routing from open providers,
-            // so those hosts are allowed explicitly rather than via a wildcard.
+            // 30 Nov 2026 (Map Wave 0, MAP-100 #93): maps, routing, place
+            // search, reverse lookups and weather all come from our own server
+            // (/navdata tiles, our Valhalla behind /api/nav-*.php, nav_places,
+            // MET Norway via /api/nav-weather.php). The public geo services
+            // are no longer allowed here; tests/map0-wave0-test.php keeps them out.
             $csp = "default-src 'self'; "
                  // 5 Oct 2026: googletagmanager = the Google Ads conversion tag,
                  // loaded only when Admin -> Settings has a conversion id.
@@ -52,16 +55,9 @@ final class Security
                  . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "
                  . "font-src 'self' data: https://fonts.gstatic.com; "
                  . "img-src 'self' data: blob: https:; "
-                 // 4 Sep 2026: photon (primary geocoder), overpass (nearby
-                 // temples / POI chips), Esri imagery and OpenTopoMap (the
-                 // Satellite / Terrain map styles) were missing, so those four
-                 // features failed silently in production. All keyless.
-                 . "connect-src 'self' https://tiles.openfreemap.org https://valhalla1.openstreetmap.de "
-                 . "https://nominatim.openstreetmap.org https://photon.komoot.io https://overpass-api.de "
-                 . "https://server.arcgisonline.com https://tile.opentopomap.org "
-                 // 5 Sep 2026: Terrarium elevation tiles (3D terrain) — keyless.
-                 . "https://s3.amazonaws.com "
-                 . "https://api.open-meteo.com https://router.project-osrm.org "
+                 // tiles.openfreemap.org: the zoomed-out world map below our own
+                 // tiles' zoom 8 (until MAP-100 #94 self-hosts it).
+                 . "connect-src 'self' https://tiles.openfreemap.org "
                  // 13 Sep 2026: live INR→NPR check on the Border Crossing Prep card — keyless.
                  . "https://open.er-api.com "
                  // 5 Oct 2026: Google Ads conversion pings (see script-src).

@@ -10,13 +10,15 @@
  *        listed, and the navigator hides the sign there: never a guessed
  *        number on a speed sign.
  *
- * Valhalla /trace_attributes on our own engine (nav_engine_url), the public
- * server as fallback, exactly as api/nav-route.php does for routes. Only the
- * point list and the costing are forwarded.
+ * Valhalla /trace_attributes on our own engine only (includes/navengine.php;
+ * 30 Nov 2026, Map Wave 0 #93: no public server, and an engine "400" - a
+ * shape it cannot match - is an answer, not a reason to ask anyone else).
+ * Only the point list and the costing are forwarded.
  */
 declare(strict_types=1);
 define('SHG_APP', true);
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once dirname(__DIR__) . '/includes/navengine.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -68,24 +70,7 @@ $body = (string) json_encode([
     'filters'     => ['attributes' => ['edge.speed_limit', 'edge.length'], 'action' => 'include'],
 ]);
 
-$call = static function (string $base, int $timeout) use ($body): array {
-    $ch = curl_init(rtrim($base, '/') . '/trace_attributes');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 3,
-        CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
-        CURLOPT_USERAGENT => 'SHARI-NAV/1.0 (+https://www.shreehariglobal.in)']);
-    $res  = curl_exec($ch);
-    $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
-    return [$http, is_string($res) ? $res : ''];
-};
-
-[$http, $res] = $call(Settings::getString('nav_engine_url', 'http://127.0.0.1:8002'), 8);
-$engine = 'own';
-if ($http !== 200 && ($http === 0 || $http >= 500 || $http === 400) && Settings::getBool('nav_fallback_public', true)) {
-    [$http, $res] = $call('https://valhalla1.openstreetmap.de', 12);
-    $engine = 'public';
-}
+[$http, $res, $engine] = NavEngine::request('/trace_attributes', $body, 8);
 header('X-SHG-Nav: ' . $engine);
 $j = $http === 200 ? json_decode($res, true) : null;
 if (!is_array($j) || !is_array($j['edges'] ?? null)) {

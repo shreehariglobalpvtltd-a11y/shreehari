@@ -151,10 +151,17 @@ try {
     /* ---------------- who am I, what can I start ---------------- */
     if ($action === 'me') {
         $trip = Database::fetch(
-            "SELECT id, schedule_id, status, last_seq, last_ping_at, started_at FROM live_trips
+            "SELECT id, schedule_id, status, last_seq, last_ping_at, started_at, departure_at FROM live_trips
               WHERE device_id = :dev AND status = 'running' ORDER BY id DESC LIMIT 1",
             ['dev' => $driver['deviceId']]
         );
+        /* 30 Nov 2026 (Map Wave 0, #99): a trip past its duty window (driver_duty_max_h) ends here */
+        if ($trip !== null && LiveTrips::offDuty($trip)) {
+            LiveTrips::end((int) $trip['id']);
+            Logger::audit('trip.live_end', 'schedule', (string) $trip['schedule_id'], null,
+                ['trip' => (int) $trip['id'], 'driver' => $driver['driverId'], 'reason' => 'off duty'], 'driver app');
+            $trip = null;
+        }
         Response::success([
             'driver'  => ['name' => $driver['name'], 'phone' => $driver['phone'], 'role' => $driver['role']],
             'trip'    => $trip === null ? null : [
@@ -231,6 +238,14 @@ try {
         $points = Response::field('points', []);
         if (!is_array($points)) {
             Response::invalid(['points' => 'Expected a list of positions.']);
+        }
+        /* 30 Nov 2026 (Map Wave 0, #99): past the duty window = the trip ends now and the phone
+           gets ended:true, which stops its GPS (driver app + web app). driver_duty_max_h 0 = never. */
+        if ((string) $trip['status'] === 'running' && LiveTrips::offDuty($trip)) {
+            LiveTrips::end($tripId);
+            Logger::audit('trip.live_end', 'schedule', (string) $trip['schedule_id'], null,
+                ['trip' => $tripId, 'driver' => $driver['driverId'], 'reason' => 'off duty'], 'driver app');
+            $trip['status'] = 'completed';
         }
         if ((string) $trip['status'] !== 'running') {
             // Ended trip: keep nothing new, but acknowledge so the phone empties its queue.

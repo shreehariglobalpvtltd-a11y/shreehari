@@ -308,45 +308,27 @@ final class RouteGeo
      * ------------------------------------------------------------- */
 
     /**
-     * Ask Valhalla for the road through these points (in order). Our own
-     * engine first (setting nav_engine_url, as api/nav-route.php); the public
-     * server only when ours does not answer and nav_fallback_public is on.
+     * Ask Valhalla for the road through these points (in order): our own
+     * engine only (includes/navengine.php, setting nav_valhalla_url; 30 Nov
+     * 2026, Map Wave 0 #93 - the public server is never asked; rollback:
+     * nav_fallback_url). The source column says which engine drew the line.
      *
      * @param list<array{lat:float,lng:float}> $stops
      * @return array{ok:bool, pts:list<array{0:float,1:float}>, source:string, error:string, routerKm:?float}
      */
     public static function valhalla(array $stops): array
     {
-        $body = json_encode([
+        require_once __DIR__ . '/navengine.php';
+        $body = (string) json_encode([
             'locations'          => array_map(static fn(array $s): array => ['lat' => round((float) $s['lat'], 6), 'lon' => round((float) $s['lng'], 6), 'type' => 'break'], $stops),
             'costing'            => 'bus',
             'directions_options' => ['units' => 'kilometers'],
             'directions_type'    => 'none',
         ], JSON_UNESCAPED_SLASHES);
-        $call = static function (string $base, int $timeout) use ($body): array {
-            $ch = curl_init(rtrim($base, '/') . '/route');
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
-                CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 4,
-                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
-                CURLOPT_USERAGENT => 'SHARI-NAV/1.0 (+https://www.shreehariglobal.in)']);
-            $raw  = curl_exec($ch);
-            $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            $cerr = curl_error($ch);
-            curl_close($ch);
-            return [$http, is_string($raw) && $raw !== '' ? $raw : (string) json_encode(['error' => $cerr !== '' ? $cerr : 'no answer'])];
-        };
-        $own = Settings::getString('nav_engine_url', 'http://127.0.0.1:8002');
-        [$http, $raw] = $call($own, 30);
-        $source = 'valhalla:own';
-        if ($http !== 200) {
-            $err = json_decode($raw, true);
-            $outside = $http === 0 || $http >= 500 || in_array((int) ($err['error_code'] ?? 0), [170, 171, 442, 443], true);
-            if (!$outside || !Settings::getBool('nav_fallback_public', true)) {
-                return ['ok' => false, 'pts' => [], 'source' => $source, 'routerKm' => null,
-                        'error' => 'the route engine said: ' . (string) ($err['error'] ?? ('HTTP ' . $http))];
-            }
-            [$http, $raw] = $call('https://valhalla1.openstreetmap.de', 45);
-            $source = 'valhalla:public';
+        [$http, $raw, $engine] = NavEngine::request('/route', $body, 30, [NavEngine::class, 'outsideMap']);
+        $source = 'valhalla:' . $engine;
+        if ($raw === '') {
+            $raw = (string) json_encode(['error' => 'no answer']);
         }
         $j = json_decode($raw, true);
         $legs = $j['trip']['legs'] ?? null;

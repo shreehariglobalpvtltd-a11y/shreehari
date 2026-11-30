@@ -7,13 +7,14 @@
  *        drawn route by the page)
  * Answer: {ok, h: [metres|null, …]} one height per point, same order.
  *
- * Valhalla /height on our own engine (SRTM tiles in
- * /srv/shg-nav/valhalla-full/elevation_data), the public server as fallback,
- * exactly as api/nav-limits.php does. Only the point list is forwarded.
+ * Valhalla /height on our own engine only (SRTM tiles in
+ * /srv/shg-nav/valhalla-full/elevation_data; includes/navengine.php - 30 Nov
+ * 2026, Map Wave 0 #93: no public server). Only the point list is forwarded.
  */
 declare(strict_types=1);
 define('SHG_APP', true);
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once dirname(__DIR__) . '/includes/navengine.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -57,17 +58,6 @@ if (count($pts) < 2) {
 }
 $body = (string) json_encode(['shape' => $pts]);
 
-$call = static function (string $base, int $timeout) use ($body): array {
-    $ch = curl_init(rtrim($base, '/') . '/height');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 3,
-        CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
-        CURLOPT_USERAGENT => 'SHARI-NAV/1.0 (+https://www.shreehariglobal.in)']);
-    $res  = curl_exec($ch);
-    $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
-    return [$http, is_string($res) ? $res : ''];
-};
 $heights = static function (array $j): ?array {
     $h = $j['height'] ?? null;
     if (!is_array($h)) {
@@ -86,14 +76,8 @@ $heights = static function (array $j): ?array {
     return $known ? $out : null;                   // all nulls = engine has no terrain data there
 };
 
-[$http, $res] = $call(Settings::getString('nav_engine_url', 'http://127.0.0.1:8002'), 6);
-$engine = 'own';
+[$http, $res, $engine] = NavEngine::request('/height', $body, 6);
 $h = $http === 200 ? $heights((array) json_decode($res, true)) : null;
-if ($h === null && Settings::getBool('nav_fallback_public', true)) {
-    [$http, $res] = $call('https://valhalla1.openstreetmap.de', 10);
-    $engine = 'public';
-    $h = $http === 200 ? $heights((array) json_decode($res, true)) : null;
-}
 header('X-SHG-Nav: ' . $engine);
 if ($h === null) {
     $fail(502, 'No height data for this route.');

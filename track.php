@@ -34,6 +34,9 @@ $lang  = in_array($_GET['lang'] ?? '', ['en', 'hi', 'ne'], true) ? (string) $_GE
 $booking = $pnr !== '' ? BookingService::findByPnr($pnr) : null;
 $authed  = $booking !== null && WhereIs::authorised($booking, $token);
 $status  = $authed ? WhereIs::status($booking) : null;
+/* 30 Nov 2026 (Map Wave 0, #99): with the kill switch map_track_links_on off, a REAL key says
+   "tracking is paused" (not "this link is broken"); a wrong key still gets the usual answer. */
+$paused  = !$authed && $booking !== null && !WhereIs::linksOn() && WhereIs::keyMatches($booking, $token);
 
 if ($lang === '') {
     // A +977 number reads Nepali first; everyone else Hindi first. English is one tap away.
@@ -49,6 +52,9 @@ if ($lang === '') {
         || ($ccDigits === '' && (strlen($phDigits) === 13 && str_starts_with($phDigits, '977')
             || str_contains(strtolower((string) ($booking['id_type'] ?? '')), 'nepal')));
     $lang = $authed && $nepal ? 'ne' : 'hi';
+    if ($paused && $nepal) {
+        $lang = 'ne';   // a real key with tracking paused: the ticket's own language too
+    }
 }
 /* 26 Nov 2026 (fx1): after this many seconds without a fresh answer from the server the page stops
    saying LIVE (the passenger's own phone lost its network, or the server is not answering) and shows
@@ -58,6 +64,7 @@ $staleSec = $staleSec > 0 ? max(30, min(600, $staleSec)) : 0;
 
 $T = [
     'en' => ['title' => 'Where is my bus?', 'sub' => 'Live position for your ticket', 'notFound' => 'This link is not valid. Open the page from the message we sent you.',
+             'paused' => 'Live tracking is paused right now. Please call the office for your bus.',
              'stop' => 'Your boarding stop', 'date' => 'Travel date', 'bus' => 'Bus', 'pnr' => 'Ticket', 'route' => 'Route',
              'notLive' => 'The bus is not live yet', 'notLiveSub' => 'We show the position only when the driver\'s phone is sending it. Check again closer to departure.',
              'live' => 'The bus is on the road', 'eta' => 'about %1$d min to %2$s', 'km' => '%s km away', 'passed' => 'The bus has passed your stop — call the office if you missed it.',
@@ -76,6 +83,7 @@ $T = [
              'ttTitle' => 'As per timetable the bus is on its way — not live on GPS right now', 'showMap' => 'Show the bus on the map', 'mapSub' => 'The real road route · opens only when you tap (uses some data)', 'mapLoading' => 'Opening the map…', 'mapFail' => 'The map could not open. The times above are still right.', 'mapNoPick' => 'Your pickup is not marked on the map yet.', 'mapLast' => 'Last seen %s', 'mapNotLive' => 'Bus not live', 'mapFit' => 'Bus + my stop',
              'hk' => ['breakfast' => 'Breakfast', 'lunch' => 'Lunch', 'dinner' => 'Dinner', 'meal' => 'Meal', 'tea' => 'Tea break', 'fuel' => 'Fuel', 'rest' => 'Rest', 'border' => 'Border']],
     'hi' => ['title' => 'मेरी बस कहाँ है?', 'sub' => 'आपके टिकट की लाइव स्थिति', 'notFound' => 'यह लिंक सही नहीं है। हमारे भेजे संदेश से पेज खोलें।',
+             'paused' => 'लाइव ट्रैकिंग अभी बंद है। अपनी बस के लिए ऑफ़िस को कॉल करें।',
              'stop' => 'आपका बोर्डिंग स्टॉप', 'date' => 'यात्रा की तारीख', 'bus' => 'बस', 'pnr' => 'टिकट', 'route' => 'रूट',
              'notLive' => 'बस अभी लाइव नहीं है', 'notLiveSub' => 'ड्राइवर का फ़ोन स्थिति भेजेगा तभी दिखेगी। रवानगी के समय के पास फिर देखें।',
              'live' => 'बस रास्ते में है', 'eta' => '%2$s तक लगभग %1$d मिनट', 'km' => '%s किमी दूर', 'passed' => 'बस आपके स्टॉप से निकल चुकी है — छूट गई हो तो ऑफ़िस को कॉल करें।',
@@ -94,6 +102,7 @@ $T = [
              'ttTitle' => 'समय-सारणी के अनुसार बस रास्ते में है — अभी लाइव नहीं', 'showMap' => 'बस को नक्शे पर देखें', 'mapSub' => 'सड़क का असली रास्ता · टैप करने पर ही खुलता है (थोड़ा डेटा लगता है)', 'mapLoading' => 'नक्शा खुल रहा है…', 'mapFail' => 'नक्शा नहीं खुला। ऊपर के समय सही हैं।', 'mapNoPick' => 'आपका पिकअप अभी नक्शे पर अंकित नहीं है।', 'mapLast' => 'आखिरी बार %s बजे', 'mapNotLive' => 'बस लाइव नहीं', 'mapFit' => 'बस + मेरा स्टॉप',
              'hk' => ['breakfast' => 'नाश्ता', 'lunch' => 'दोपहर का खाना', 'dinner' => 'रात का खाना', 'meal' => 'खाना', 'tea' => 'चाय ब्रेक', 'fuel' => 'ईंधन', 'rest' => 'आराम', 'border' => 'सीमा']],
     'ne' => ['title' => 'मेरो बस कहाँ छ?', 'sub' => 'तपाईंको टिकटको लाइभ स्थिति', 'notFound' => 'यो लिङ्क मिलेन। हामीले पठाएको सन्देशबाट पेज खोल्नुहोस्।',
+             'paused' => 'लाइभ ट्र्याकिङ अहिले बन्द छ। आफ्नो बसका लागि कार्यालयलाई फोन गर्नुहोस्।',
              'stop' => 'तपाईं चढ्ने ठाउँ', 'date' => 'यात्राको मिति', 'bus' => 'बस', 'pnr' => 'टिकट', 'route' => 'रुट',
              'notLive' => 'बस अहिले लाइभ छैन', 'notLiveSub' => 'ड्राइभरको फोनले स्थिति पठाएपछि मात्र देखिन्छ। छुट्ने समय नजिक फेरि हेर्नुहोस्।',
              'live' => 'बस बाटोमा छ', 'eta' => '%2$s सम्म करिब %1$d मिनेट', 'km' => '%s किमी टाढा', 'passed' => 'बस तपाईंको स्टपबाट अगाडि गइसक्यो — छुटेको भए कार्यालयलाई फोन गर्नुहोस्।',
@@ -200,7 +209,7 @@ $routeEnds = explode(' → ', (string) ($status['route'] ?? ''));
 $mapLeg = $authed ? WhereIs::leg($booking) : null;
 $mapV   = $mapLeg !== null ? (RouteGeo::info($mapLeg['route_id'])['version'] ?? null) : null;
 
-http_response_code($authed ? 200 : 404);
+http_response_code($authed ? 200 : ($paused ? 503 : 404));
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
@@ -271,7 +280,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
   <p class="sub"><?= $e($T['sub']) ?></p>
 
 <?php if (!$authed): ?>
-  <div class="card hero tone-bad"><div class="hrow"><div class="ic">🔒</div><div><h2><?= $e($T['notFound']) ?></h2></div></div></div>
+  <div class="card hero tone-bad"><div class="hrow"><div class="ic"><?= $paused ? '⏸️' : '🔒' ?></div><div><h2><?= $e($paused ? $T['paused'] : $T['notFound']) ?></h2></div></div></div>
   <a class="btn" href="tel:<?= $e(preg_replace('/[^0-9+]/', '', $phone)) ?>">📞 <?= $e($T['call']) ?> · <?= $e($phone) ?></a>
 <?php else: ?>
   <section class="card hero tone-<?= $e($head['tone']) ?>" id="headCard" data-lang="<?= $e($lang) ?>" aria-live="polite">
@@ -327,7 +336,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
 
 <script>
 (function(){
-  var T = <?= json_encode(array_diff_key($T, array_flip(['title', 'sub', 'notFound', 'stop', 'date', 'bus', 'pnr', 'route', 'share', 'shareText', 'call', 'toStop', 'journey', 'approxNote', 'ttNote', 'across', 'showMap', 'mapSub', 'istNote'])), JSON_UNESCAPED_UNICODE) ?>;
+  var T = <?= json_encode(array_diff_key($T, array_flip(['title', 'sub', 'notFound', 'paused', 'stop', 'date', 'bus', 'pnr', 'route', 'share', 'shareText', 'call', 'toStop', 'journey', 'approxNote', 'ttNote', 'across', 'showMap', 'mapSub', 'istNote'])), JSON_UNESCAPED_UNICODE) ?>;
   var url = '/api/whereis.php?pnr=<?= $e(rawurlencode($pnr)) ?>&k=<?= $e(rawurlencode($tok)) ?>';
   var $ = function(id){ return document.getElementById(id); };
   /* Positional tokens, like the server's sprintf: %1$d / %2$s / %3$d (and a bare %s / %d). */

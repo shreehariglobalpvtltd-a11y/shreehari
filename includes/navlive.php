@@ -87,6 +87,28 @@ final class NavLive
         @fclose($s);
     }
 
+    /* ---------------------------------------------------------------
+     *  Map Wave 0 switches (30 Nov 2026, MAP-100 #98 / #99)
+     * ------------------------------------------------------------- */
+
+    /** KILL SWITCH: 0 = every public bus answer (nav-buses, long-poll, WebSocket) is empty. Default on. */
+    public static function publicFeedOn(): bool
+    {
+        return Settings::getBool('map_public_feed_on', true);
+    }
+
+    /** #98: a placeholder plate (XXXX-02, no number entered yet) never reaches the public map. 0 = rollback. */
+    public static function hidePlaceholders(): bool
+    {
+        return Settings::getBool('map_hide_placeholder_buses_on', true);
+    }
+
+    /** KILL SWITCH (shared with WhereIs::linksOn): 0 = no follow link of a shared trip opens. Default on. */
+    public static function followLinksOn(): bool
+    {
+        return Settings::getBool('map_track_links_on', true);
+    }
+
     /** Fresh accepted fixes fan out once for all map viewers; no per-viewer polling load. */
     public static function gpsChanged(): void
     {
@@ -234,6 +256,12 @@ final class NavLive
     {
         $snapshotMs = $now === null ? (int) round(microtime(true) * 1000) : $now * 1000;
         $now = $now ?? time();
+        if (!self::publicFeedOn()) {
+            // kill switch: the same shape every page already handles for "no coach on the road"
+            return ['t' => $snapshotMs, 'buses' => [], 'gps' => [], 'fleet' => [], 'off' => true];
+        }
+        $hide = self::hidePlaceholders();
+        require_once __DIR__ . '/fleet.php';
         $file = sys_get_temp_dir() . '/shg-navlive-bus-v3.json';
         if (is_file($file) && $now - (int) filemtime($file) < self::BUS_CACHE) {
             $c = json_decode((string) @file_get_contents($file), true);
@@ -267,7 +295,8 @@ final class NavLive
                 foreach (Database::fetchAll(
                     'SELECT s.id, b.bus_number, b.bus_name FROM schedules s JOIN buses b ON b.id = s.bus_id WHERE s.id IN (' . implode(',', $ids) . ')'
                 ) as $r) {
-                    $plates[(int) $r['id']] = [(string) $r['bus_number'], (string) $r['bus_name']];
+                    // a placeholder plate is never shown: the real trip still is, without a number
+                    $plates[(int) $r['id']] = [$hide ? Fleet::publicNumber((string) $r['bus_number']) : (string) $r['bus_number'], (string) $r['bus_name']];
                 }
             } catch (Throwable $e) {
                 $plates = [];
@@ -315,10 +344,12 @@ final class NavLive
             $live = array_fill_keys(array_column($out, 'bus'), true);
             $devices = GpsFleet::snapshot($now)['devices'];
             foreach (GpsFleet::publicPoints($devices, $now) as $point) {
+                if ($hide && Fleet::isPlaceholder((string) $point['bus'])) { continue; }   // #98: no bus without a real number on the public map
                 if (!isset($live[$point['bus']])) { $gps[] = $point; $live[$point['bus']] = true; }
             }
             foreach ($devices as $device) {
                 $plate = $device['bus'];
+                if ($hide && Fleet::isPlaceholder((string) $plate)) { continue; }
                 $status = isset($live[$plate]) ? 'live' : ($device['state'] === 'live' ? 'ready' : $device['state']);
                 $fleet[$plate] = ['bus' => $plate, 'state' => $status];
             }

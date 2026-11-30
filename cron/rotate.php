@@ -150,10 +150,27 @@ try {
 } catch (Throwable $e) {
     $gpsRetention = ['on' => true, 'error' => $e->getMessage()];
 }
+// 30 Nov 2026 (Map Wave 0, #99): where tickets were booked (booked_geo_keep_days,
+// 0 = keep), and the old GPS forward key once its grace after a rotation ran out.
+$bookedGeo = ['on' => false];
+try {
+    $bookedGeo = GpsRetention::pruneBookedGeo();
+} catch (Throwable $e) {
+    $bookedGeo = ['on' => true, 'error' => $e->getMessage()];
+}
+$fwdGraceCleared = false;
+try {
+    require_once INCLUDE_PATH . '/gpstrackers.php';
+    $fwdGraceCleared = GpsTrackers::expireForwardGrace();
+} catch (Throwable $e) {
+    // no tracker tables on this database
+}
 
 cron_done([
     'retention'        => $retention,
     'gpsRetention'     => $gpsRetention,
+    'bookedGeo'        => $bookedGeo,
+    'fwdGraceCleared'  => $fwdGraceCleared,
     'logFilesRemoved'  => $logsRemoved,
     'waMediaPurged'    => $mediaPurged,
     'chartsPurged'     => $chartsPurged,

@@ -1,7 +1,9 @@
 <?php
 /**
- * location-maps-test.php - satellite / road pictures of our places (21-22 Nov 2026).
- * No network: tiles and the road come from stubs. Rows and settings are put back.
+ * location-maps-test.php - the Nepali road guide of our places (21-22 Nov 2026;
+ * 30 Nov 2026, Map Wave 0: the satellite pictures are gone - text only, from
+ * our own engine). No network: the road comes from a stub. Rows and settings
+ * are put back.
  *
  *   php -c .claude/php-dev.ini tests/location-maps-test.php
  */
@@ -28,12 +30,8 @@ check('a link with no pin = null (never invented)', LocationMaps::coords('https:
 check('latin() keeps ASCII only', LocationMaps::latin('S Hari Parking — नाना चिलोडा') === 'S Hari Parking -');
 check('nd(): Nepali digits', LocationMaps::nd('9.9') === '९.९');
 
-// a noisy tile (a flat one compresses below Esri's "no data" size and would count as missing)
-$tile = (static function (): string { $t = imagecreatetruecolor(256, 256); mt_srand(7); for ($i = 0; $i < 4000; $i++) { imagesetpixel($t, mt_rand(0, 255), mt_rand(0, 255), imagecolorallocate($t, mt_rand(0, 255), mt_rand(0, 255), mt_rand(0, 255))); } ob_start(); imagepng($t); return (string) ob_get_clean(); })();
-$blank = (static function (): string { $t = imagecreatetruecolor(256, 256); imagefill($t, 0, 0, imagecolorallocate($t, 200, 200, 200)); ob_start(); imagejpeg($t); return (string) ob_get_clean(); })();
-check('stub tile is bigger than a "no data" tile', strlen($tile) > 3000 && strlen($blank) < 3000, strlen($tile) . ' / ' . strlen($blank));
-$urls = [];
-LocationMaps::$fetch = static function (string $u) use ($tile, &$urls): ?string { $urls[] = $u; return $tile; };
+// no network in this test: expand() never follows a short link, the road comes from a stub
+LocationMaps::$fetch = static fn (string $u): ?string => null;
 LocationMaps::$router = static fn(array $s): array => ['ok' => true, 'routerKm' => 7.5, 'seconds' => 1080,
     'pts' => [[$s[0]['lat'], $s[0]['lng']], [($s[0]['lat'] + $s[1]['lat']) / 2, $s[0]['lng']], [$s[1]['lat'], $s[1]['lng']]],
     'maneuvers' => [
@@ -41,25 +39,10 @@ LocationMaps::$router = static fn(array $s): array => ['ok' => true, 'routerKm' 
         ['type' => 15, 'length' => 5.2, 'street_names' => ['NH58', 'Ratna Rajmarg'], 'begin_shape_index' => 1],
         ['type' => 10, 'length' => 0.07, 'begin_shape_index' => 2],
         ['type' => 5, 'length' => 0, 'begin_shape_index' => 2]]];
-
-$sat = LocationMaps::satellite($c, 'S Hari Parking - Nana Chiloda');
-check('close picture saved as a hashed jpg', (bool) preg_match('#^uploads/locations/sat-[0-9a-f]{16}\.jpg$#', $sat) && is_file(ROOT_PATH . '/' . $sat), $sat);
-check('close view asks Esri for zoom 19 first', $urls !== [] && str_contains($urls[0], 'World_Imagery/MapServer/tile/19/'), (string) ($urls[0] ?? ''));
-$sz = getimagesize(ROOT_PATH . '/' . $sat);
-check('close picture is 1200x900', $sz !== false && $sz[0] === 1200 && $sz[1] === 900);
-check('same picture = same file (no duplicates)', LocationMaps::satellite($c, 'S Hari Parking - Nana Chiloda') === $sat);
-
-// where Esri has no zoom-19 imagery, the close view falls back to zoom 18 drawn larger
-$urls = [];
-LocationMaps::$fetch = static function (string $u) use ($tile, $blank, &$urls): ?string { $urls[] = $u; return str_contains($u, '/tile/19/') ? $blank : $tile; };
-$sat18 = LocationMaps::closeView($c, ['ne' => '', 'en' => 'Fallback test']);
-check('no zoom-19 imagery -> zoom 18 used', (bool) array_filter($urls, static fn($u) => str_contains($u, '/tile/18/')) && is_file(ROOT_PATH . '/' . $sat18));
-$s18 = getimagesize(ROOT_PATH . '/' . $sat18);
-check('fallback picture still 1200x900', $s18 !== false && $s18[0] === 1200 && $s18[1] === 900);
-LocationMaps::$fetch = static function (string $u) use ($tile, &$urls): ?string { $urls[] = $u; return $tile; };
-
-$area = LocationMaps::areaView($c, ['ne' => 'चिलोडा', 'en' => 'Chiloda']);
-check('area view saved', str_starts_with($area, 'uploads/locations/area-') && is_file(ROOT_PATH . '/' . $area), $area);
+$keepPicSetting = Database::fetch("SELECT skey, svalue, stype, sgroup, is_public FROM settings WHERE skey = 'locmap_pictures_on'");
+Database::run("DELETE FROM settings WHERE skey = 'locmap_pictures_on'");
+Settings::flush();
+$picsBefore = LocationMaps::storedPictures();
 
 $g = LocationMaps::guide([
         ['type' => 2, 'length' => 0.08, 'street_names' => ['Bus Park Road'], 'begin_shape_index' => 0],
@@ -78,12 +61,14 @@ $last = $g[count($g) - 1]['ne'];
 check('guide: arrives on the right', str_contains($last, 'आइपुग्यो') && str_contains($last, 'दायाँ'), $last);
 check('guide: km in Nepali digits', str_contains($gt, '२.५ कि.मि.'));
 
-$r = LocationMaps::route(['lat' => 28.071306, 'lng' => 81.632472], LocationMaps::BORDER, 'Nepalgunj office', 'Rupaidiha border');
-check('road picture saved with km', str_starts_with($r['file'], 'uploads/locations/route-') && $r['km'] === 7.5, (string) json_encode($r));
 $rd = LocationMaps::road(['lat' => 28.071306, 'lng' => 81.632472], ['lat' => 27.9996732, 'lng' => 81.5867382], ['ne' => 'नेपालगञ्ज कार्यालय', 'en' => 'Nepalgunj office'], ['ne' => 'रुपैडिहा पार्किङ', 'en' => 'Rupaidiha parking']);
-check('road: overview + approach + guide + minutes', is_file(ROOT_PATH . '/' . $rd['route']) && str_starts_with($rd['approach'], 'uploads/locations/approach-') && count($rd['guide']) >= 3 && $rd['min'] === 18, (string) json_encode(['min' => $rd['min'], 'n' => count($rd['guide'])]));
-$rs = getimagesize(ROOT_PATH . '/' . $rd['route']);
-check('road picture is 1600x1150 (map + guide panel)', $rs !== false && $rs[0] === 1600 && $rs[1] === 1150);
+check('road: km + minutes + Nepali guide, no picture (30 Nov 2026)', $rd['km'] === 7.5 && $rd['min'] === 18 && count($rd['guide']) >= 3
+    && !isset($rd['route']) && !isset($rd['approach']) && !isset($rd['file']), (string) json_encode(array_keys($rd)));
+check('no satellite / picture method is left', !method_exists(LocationMaps::class, 'satellite') && !method_exists(LocationMaps::class, 'closeView')
+    && !method_exists(LocationMaps::class, 'areaView') && !method_exists(LocationMaps::class, 'route'));
+$h = LocationMaps::html(['sat' => 'uploads/locations/sat-0123456789abcdef.jpg', 'route' => 'uploads/locations/route-0123456789abcdef.jpg', 'km' => 7.5, 'min' => 18, 'guide' => $rd['guide']], 'ne');
+check('the page shows the guide with km and minutes, and no picture link', str_contains($h, 'lm-guide') && str_contains($h, '७.५ कि.मि.') && str_contains($h, '१८ मिनेट')
+    && !str_contains($h, '<img') && !str_contains($h, '/uploads/locations/'), $h);
 
 // buildAll on the real table; rows and settings put back afterwards
 CompanyLocations::ensure();
@@ -100,18 +85,29 @@ try {
     if ($rp !== null) {
         Database::run('UPDATE company_locations SET map_url = NULL WHERE town = :t', ['t' => 'Rupaidiha']);
     }
+    // a row made before 30 Nov may name old pictures: only those names may survive a rebuild, never a new one
+    $oldPics = static function (array $row): array {
+        return array_filter(array_intersect_key($row, array_flip(['sat', 'area', 'route', 'approach'])),
+            static fn ($f): bool => is_string($f) && preg_match(LocationMaps::PICTURE_RE, $f) === 1);
+    };
+    $before = [];
+    foreach (CompanyLocations::all() as $pl) {
+        $before[(int) $pl['id']] = $oldPics(LocationMaps::saved((int) $pl['id']));
+    }
     $lines = LocationMaps::buildAll();
     $all = implode("\n", $lines);
     check('buildAll reports each place', count($lines) >= 3, $all);
+    check('buildAll made no picture file', LocationMaps::storedPictures() === $picsBefore);
     if ($park !== null) {
         $s = LocationMaps::saved((int) $park['id']);
-        check('Chiloda now has close + area pictures', !empty($s['sat']) && !empty($s['area']), (string) json_encode($s));
-        check('Chiloda gets no NPJ road (not in Rupaidiha)', empty($s['route']));
+        check('Chiloda: pin checked and saved, no new picture name', ($s['pin'] ?? null) === [23.109163, 72.677422] && $oldPics($s) === ($before[(int) $park['id']] ?? []), (string) json_encode($s));
+        check('Chiloda gets no NPJ road (not in Rupaidiha)', empty($s['guide']));
     }
-    check('a place with no pin is named, not drawn', str_contains($all, 'no pin'), $all);
+    check('a place with no pin is named, not guessed', str_contains($all, 'no pin'), $all);
     if ($office !== null) {
         $s = LocationMaps::saved((int) $office['id']);
-        check('Nepalgunj office -> Rupaidiha border road while no Rupaidiha pin', !empty($s['route']) && str_contains((string) ($s['to'] ?? ''), 'border'), (string) json_encode($s, JSON_UNESCAPED_UNICODE));
+        check('Nepalgunj office -> Rupaidiha border guide while no Rupaidiha pin', !empty($s['guide']) && str_contains((string) ($s['to'] ?? ''), 'border')
+            && $oldPics($s) === ($before[(int) $office['id']] ?? []), (string) json_encode($s, JSON_UNESCAPED_UNICODE));
         if ($rp !== null) {
             // a Rupaidiha pickup (not only "parking") is the target too
             Database::run("UPDATE company_locations SET map_url = :m, kind = 'pickup' WHERE id = :i", ['m' => 'https://www.google.com/maps?q=27.9996732,81.5867382', 'i' => $rp['id']]);
@@ -119,9 +115,21 @@ try {
             $s = LocationMaps::saved((int) $office['id']);
             check('with our Rupaidiha place pinned, the road goes there', !str_contains((string) ($s['to'] ?? ''), 'checkpost') && !empty($s['guide']), (string) ($s['to'] ?? ''));
             $rs2 = LocationMaps::saved((int) $rp['id']);
-            check('the Rupaidiha place carries the road, approach and Nepali guide too', !empty($rs2['route']) && !empty($rs2['approach']) && !empty($rs2['guide']), (string) json_encode(array_keys($rs2)));
-            check('a rebuild replaces old keys (no stale picture)', !isset($s['old']));
+            check('the Rupaidiha place carries the km and the Nepali guide too', !empty($rs2['guide']) && isset($rs2['km']), (string) json_encode(array_keys($rs2)));
         }
+        // a row made before 30 Nov keeps naming its old picture only while the pin is the same
+        $oid = (int) $office['id'];
+        Settings::set('locmap_' . $oid, (string) json_encode(['sat' => 'uploads/locations/sat-0123456789abcdef.jpg', 'route' => 'not-a-picture.png']), 'string', 'locations');
+        Settings::flush();
+        LocationMaps::buildAll($oid);
+        $s = LocationMaps::saved($oid);
+        check('an old row: its picture name is kept for the rollback switch, a bad name is dropped', ($s['sat'] ?? '') === 'uploads/locations/sat-0123456789abcdef.jpg' && !isset($s['route']), (string) json_encode(array_keys($s)));
+        check('...and still not shown (locmap_pictures_on is off)', LocationMaps::pic($s, 'sat') === '');
+        $s['pin'] = [1.0, 2.0];
+        Settings::set('locmap_' . $oid, (string) json_encode($s), 'string', 'locations');
+        Settings::flush();
+        LocationMaps::buildAll($oid);
+        check('a moved pin drops the old picture name', !isset(LocationMaps::saved($oid)['sat']));
     }
 } finally {
     foreach ($rows as $row) {
@@ -131,10 +139,11 @@ try {
     foreach ($keep as $k) {
         Database::run('INSERT INTO settings (skey, svalue) VALUES (:k, :v)', ['k' => $k['skey'], 'v' => $k['svalue']]);
     }
-    Settings::flush();
-    foreach (glob(ROOT_PATH . '/uploads/locations/{sat,route,area,approach}-*.jpg', GLOB_BRACE) ?: [] as $f) {
-        if (filemtime($f) >= time() - 600) { @unlink($f); }
+    Database::run("DELETE FROM settings WHERE skey = 'locmap_pictures_on'");
+    if (is_array($keepPicSetting)) {
+        Database::insert('settings', $keepPicSetting);
     }
+    Settings::flush();
 }
 
 echo "\n  $PASS passed, $FAIL failed\n\n";

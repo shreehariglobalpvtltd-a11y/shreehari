@@ -1163,8 +1163,8 @@ final class ContentPages
                 }
                 $mp = $pl['map'] !== '' ? $pl['map'] : 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($pl['address']);
                 $btns .= '<a class="btn out sm" href="' . $e($mp) . '" target="_blank" rel="noopener">📍 ' . $e($w['map']) . '</a>';
-                // 21-22 Nov 2026 (owner): close / area satellite, the road from the Nepalgunj
-                // office with a Nepali guide - saved on our server, kept offline by the phone.
+                // 21-22 Nov 2026 (owner): the road from the Nepalgunj office with a Nepali guide.
+                // 30 Nov 2026 (Map Wave 0): text only - the old satellite pictures are not linked.
                 $ph .= LocationMaps::html(LocationMaps::saved((int) $pl['id']), $lang === 'en' ? 'en' : 'ne');
                 $placeCards .= '<article class="card off rv" id="place-' . (int) $pl['id'] . '">' . $ph
                     . '<div class="off-top"><span class="badge">' . $e($kl) . '</span></div>'

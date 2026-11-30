@@ -1175,7 +1175,7 @@ $dirFaresNow  = Fare::dirFares();
 // Route facts + halts (9 Oct 2026): km per stop, en-route halts, measured on press.
 $hasDetails   = Boarding::hasRouteDetails();
 $haltsAll     = $hasDetails ? Boarding::haltsForRoutes(array_map(static fn(array $r): int => (int) $r['id'], $routes), false) : [];
-$navEngine    = Settings::getString('nav_engine_url', 'http://127.0.0.1:8002');
+$navEngine    = (static function (): string { require_once INCLUDE_PATH . '/navengine.php'; return NavEngine::base(); })();
 $haltKindLab  = ['breakfast' => '🍳 Breakfast', 'lunch' => '🍛 Lunch', 'dinner' => '🍽️ Dinner', 'meal' => '🍽️ Meal', 'tea' => '☕ Tea / toilet', 'fuel' => '⛽ Fuel', 'rest' => '🛏️ Rest', 'border' => '🛂 Border'];
 ?>
 <style>

@@ -364,7 +364,7 @@ admin_header('Nepal counter', 'nepal-counter');
     <?php if ($roadLm !== []): ?>
       <?= LocationMaps::css() ?><?= LocationMaps::html($roadLm, 'ne') ?>
     <?php else: ?>
-      <p class="muted">नक्सा अझै बनेको छैन — <a href="/admin/locations.php">📍 Our Locations</a> मा “Make all satellite maps” थिच्नुहोस्।</p>
+      <p class="muted">बाटो अझै बनेको छैन — <a href="/admin/locations.php">📍 Our Locations</a> मा “Make all road guides” थिच्नुहोस्।</p>
     <?php endif; ?>
   </section>
 <?php endif; ?>

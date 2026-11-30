@@ -4,6 +4,7 @@
  *
  *   ?q=station&lat=21.17&lng=72.83&limit=8  -> places, nearest first among equal matches
  *   ?rev=21.1702,72.8311                     -> the nearest named place / road (≤ 400 m)
+ *   ?city=21.17,72.83                        -> {name: "Area · Town"} (the "where am I" line)
  *
  * Our boarding points and offices come first, then nav_places — the named
  * shops, temples, hospitals, stations, bus stops and streets of all of India
@@ -18,7 +19,10 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once dirname(__DIR__) . '/includes/navcats.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: public, max-age=300');
+/* 30 Nov 2026 (Map Wave 0, #99): ?rev= and ?city= carry a position - never kept by a shared cache.
+   This is the reverse lookup the site and the navigator use instead of any public service; it
+   reads nav_places only and stores nothing. */
+header(isset($_GET['rev']) || isset($_GET['city']) ? 'Cache-Control: private, max-age=300' : 'Cache-Control: public, max-age=300');
 header('X-Content-Type-Options: nosniff');
 
 if (!Security::rateLimit('nav_search', Security::clientIp(), 120, 60)) {

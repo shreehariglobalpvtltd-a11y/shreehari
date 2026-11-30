@@ -54,8 +54,11 @@ var TICKET_CACHE = 'shg-tickets-v1';
    (uploads/locations/sat-*.jpg, route-*.jpg - the file name is a hash of
    the picture, so it never changes under one URL). Cache-first and, like
    the ticket, NOT version-scoped: a deploy must not wipe the map a counter
-   relies on with no signal. Spared in activate() below. */
-var PLACES_CACHE = 'shg-places-v1';
+   relies on with no signal. Spared in activate() below.
+   30 Nov 2026 (Map Wave 0, #93): those pictures were made from third-party
+   imagery and are no longer linked; the name moved v1 -> v2 so activate()
+   deletes the copies phones still hold (shg-places-v1 no longer matches). */
+var PLACES_CACHE = 'shg-places-v2';
 var PLACE_PIC = /^\/uploads\/locations\/(sat|area|route|approach)-[0-9a-f]{16}\.jpg$/;
 var TICKET_WAIT_MS = 4000;   // how long a fresh ticket may take before the saved copy answers
 var MAX_TICKETS = 10;
@@ -146,13 +149,12 @@ var PRECACHE = [
 ];
 
 /* Cross-origin hosts whose GET responses are safe, static, cacheable map
-   assets. Everything else cross-origin (Valhalla routing, Nominatim/Photon
-   geocoding, Overpass, Wikipedia) is intentionally absent → passthrough. */
+   assets. Everything else cross-origin is intentionally absent → passthrough.
+   30 Nov 2026 (Map Wave 0, #93): the satellite and topo raster hosts are
+   gone - our maps are our own /navdata tiles (same origin). */
 var TILE_HOSTS = [
-  'tiles.openfreemap.org',            // OpenFreeMap vector tiles + glyphs + sprite (day/night)
-  'server.arcgisonline.com',          // Esri world imagery (satellite)
-  'tile.opentopomap.org',             // OpenTopoMap raster (terrain)
-  's3.amazonaws.com',                 // Terrarium elevation tiles (3D terrain, 5 Sep 2026)
+  'tiles.openfreemap.org',            // OpenFreeMap vector tiles + glyphs + sprite, zoomed out below our zoom 8 (until #94)
+  's3.amazonaws.com',                 // Terrarium elevation tiles (navigator 3D terrain, opt-in; decided in Wave 0 part 2)
   'unpkg.com'                         // maplibre-gl.js + maplibre-gl.css
 ];
 

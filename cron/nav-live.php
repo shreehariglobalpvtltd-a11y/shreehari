@@ -23,9 +23,23 @@ if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
 $out = ['pushed' => 0];
 if ((int) date('i') === 17) {
     $out['purged'] = NavLive::purge();
+    // 30 Nov 2026 (Map Wave 0, #99): trips past their duty window end (driver_duty_max_h; 0 = never)
+    try {
+        require_once INCLUDE_PATH . '/livetrips.php';
+        $out['offDuty'] = LiveTrips::closeOffDuty();
+    } catch (Throwable $e) {
+        $out['offDuty'] = 'error';
+    }
+}
+/* map_public_feed_on = 0 (kill switch): one empty answer a minute replaces the hub's replay copy,
+   and nothing else is pushed. */
+$feedOn = NavLive::publicFeedOn();
+if (!$feedOn) {
+    NavLive::publish('bus', NavLive::buses());
+    $out['feedOff'] = true;
 }
 $t0 = time();
-for ($i = 0; $i < 12; $i++) {
+for ($i = 0; $feedOn && $i < 12; $i++) {
     $st = json_decode((string) @file_get_contents('/run/shg-live/stats.json'), true);
     $fresh = is_array($st) && time() - (int) ($st['t'] ?? 0) < 30;
     if ($fresh && (int) ($st['subs']['bus'] ?? 0) > 0) {

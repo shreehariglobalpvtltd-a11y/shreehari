@@ -34,14 +34,8 @@ try {
                                        'edge.surface', 'edge.width', 'edge.begin_shape_index', 'shape'],
                       'action' => 'include'],
     ]);
-    $base = rtrim(Settings::getString('nav_engine_url', 'http://127.0.0.1:8002'), '/');
-    $ch = curl_init($base . '/trace_attributes');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 3,
-        CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json']]);
-    $raw = curl_exec($ch);
-    $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
+    require_once INCLUDE_PATH . '/navengine.php';
+    [$http, $raw] = NavEngine::call(NavEngine::base(), '/trace_attributes', $body, 20);   // our engine only
     $j = is_string($raw) ? json_decode($raw, true) : null;
     if ($http !== 200 || !is_array($j) || !is_array($j['edges'] ?? null)) {
         Response::error('The road check is not available for this route.', 502);

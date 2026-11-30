@@ -33,10 +33,10 @@ if ($tableOk && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 throw new RuntimeException('That place no longer exists.');
             }
             if ($action === 'maps') {
-                // 21 Nov 2026: satellite + road pictures, saved for offline use
+                // 21 Nov 2026: road guide (Nepali steps) from our own engine; no picture since 30 Nov 2026
                 @set_time_limit(120);
                 $lines = LocationMaps::buildAll($id > 0 ? $id : null);
-                $flash = ['ok', '🛰️ ' . implode(' · ', $lines)];
+                $flash = ['ok', '🧭 ' . implode(' · ', $lines)];
                 if ($id > 0) {
                     $_GET['edit'] = (string) $id;
                 }
@@ -72,11 +72,11 @@ if ($tableOk && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 }
                 $id = CompanyLocations::save($_POST, (int) $admin['id'], $id ?: null, $photos);
                 $flash = ['ok', 'Saved. / सेभ भयो। ' . (!empty($_POST['show_public']) ? 'Customers see it on /offices.' : '(Hidden from customers.)')];
-                // a new or changed map pin: make its satellite / road pictures now
+                // a new or changed map pin: check it and make the road guide now
                 $saved = CompanyLocations::get($id);
                 if ($saved !== null && $saved['map'] !== '' && ($old['map'] ?? '') !== $saved['map']) {
                     @set_time_limit(120);
-                    $flash[1] .= ' 🛰️ ' . implode(' · ', LocationMaps::buildAll($id));
+                    $flash[1] .= ' 🧭 ' . implode(' · ', LocationMaps::buildAll($id));
                 }
                 $_GET['edit'] = (string) $id;
             }
@@ -170,11 +170,11 @@ echo ContentPages::adminCss();
     </section>
     <?php $lm = $cur !== null ? LocationMaps::saved((int) $cur['id']) : []; if ($cur !== null): ?>
     <section class="ct-card ct-wide">
-      <h3>🛰️ Satellite map · स्याटेलाइट नक्सा <small class="muted">(saved on our server - opens offline once seen, ⬇️ save to phone)</small></h3>
-      <?php if (!empty($lm['sat']) || !empty($lm['route'])): ?><?= LocationMaps::css() ?><div class="lc-maps"><?= LocationMaps::html($lm, 'ne') ?></div>
+      <h3>🧭 Road guide · बाटो <small class="muted">(Nepali steps from our own route engine; satellite pictures stopped 30 Nov 2026 - licence)</small></h3>
+      <?php $lmHtml = LocationMaps::html($lm, 'ne'); if ($lmHtml !== ''): ?><?= LocationMaps::css() ?><div class="lc-maps"><?= $lmHtml ?></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Made <?= $e($lm['at'] ?? '') ?></p>
-      <?php else: ?><p class="muted" style="font-size:13px"><?= $cur['map'] === '' ? 'Paste the Google Maps link above and save - the pictures are made by themselves.' : 'Not made yet - press the button.' ?></p><?php endif; ?>
-      <?php if ($canEdit && $cur['map'] !== ''): ?><button class="btn ghost sm" type="submit" form="lcMaps">🛰️ Make / refresh pictures</button><?php endif; ?>
+      <?php else: ?><p class="muted" style="font-size:13px"><?= $cur['map'] === '' ? 'Paste the Google Maps link above and save - the pin is checked by itself.' : (empty($lm['at']) ? 'Not checked yet - press the button.' : 'Pin OK (checked ' . $e($lm['at']) . '). The step-by-step road guide is made for the Nepalgunj office and our Rupaidiha place.') ?></p><?php endif; ?>
+      <?php if ($canEdit && $cur['map'] !== ''): ?><button class="btn ghost sm" type="submit" form="lcMaps">🧭 Check pin / refresh road guide</button><?php endif; ?>
     </section>
     <?php endif; ?>
     <section class="ct-card ct-wide">
@@ -202,12 +202,12 @@ echo ContentPages::adminCss();
   <div class="ct-head">
     <h2 style="margin:0">📍 Our locations · हाम्रा ठाउँ (<?= count($list) ?>)</h2>
     <?php if ($canEdit): ?><a class="btn ok sm" href="/admin/locations.php?new=1">➕ Add place</a>
-      <form method="post" data-no-guard style="display:inline"><?= Security::csrfField() ?><input type="hidden" name="action" value="maps"><button class="btn ghost sm" type="submit">🛰️ Make all satellite maps</button></form><?php endif; ?>
+      <form method="post" data-no-guard style="display:inline"><?= Security::csrfField() ?><input type="hidden" name="action" value="maps"><button class="btn ghost sm" type="submit">🧭 Make all road guides</button></form><?php endif; ?>
     <a class="btn ghost sm" href="/offices" target="_blank" rel="noopener">👁️ Customer page</a>
   </div>
   <p class="muted" style="margin:0 0 14px;font-size:13.5px">Fill map link, photos and phone for each place. A place shows to customers on <a href="/offices" target="_blank" rel="noopener">/offices</a> when “Show on website” is ticked and it has a map or an address. The map link is also used for the pickup QR on tickets from that town.</p>
   <div class="lc-list">
-    <?php foreach ($list as $p): $k = CompanyLocations::KINDS[$p['kind']]; $lm = LocationMaps::saved((int) $p['id']); $thumb = $p['photos'][0] ?? ($lm['sat'] ?? ($lm['route'] ?? '')); ?>
+    <?php foreach ($list as $p): $k = CompanyLocations::KINDS[$p['kind']]; $lm = LocationMaps::saved((int) $p['id']); $thumb = $p['photos'][0] ?? (LocationMaps::pic($lm, 'sat') ?: LocationMaps::pic($lm, 'route')); ?>
       <a class="lc-item" href="/admin/locations.php?edit=<?= (int) $p['id'] ?>">
         <?php if ($thumb !== ''): ?><img src="/<?= $e($thumb) ?>" alt=""><?php else: ?><span class="lc-ph">📍</span><?php endif; ?>
         <span><b><?= $e($p['name']) ?></b><?php if ($p['nameNe'] !== ''): ?><small class="muted"><?= $e($p['nameNe']) ?></small><?php endif; ?><br>

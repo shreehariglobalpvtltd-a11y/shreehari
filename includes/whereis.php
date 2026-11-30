@@ -48,9 +48,7 @@ final class WhereIs
      */
     public static function authorised(array $booking, string $token): bool
     {
-        $pnr = (string) ($booking['pnr'] ?? '');
-        if ($token !== '' && (Ticket::checkTrackToken($pnr, $token) || Ticket::checkDownloadToken($pnr, $token))
-            && !self::linkExpired($booking)) {
+        if (self::linksOn() && self::keyMatches($booking, $token) && !self::linkExpired($booking)) {
             return true;
         }
         if (method_exists('Auth', 'customerMayOpen')) {
@@ -69,6 +67,25 @@ final class WhereIs
             return $scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0);
         }
         return false;
+    }
+
+    /**
+     * KILL SWITCH (30 Nov 2026, Map Wave 0 #99): map_track_links_on = 0 and
+     * no keyed link (k=) opens a booking's tracking - track.php says
+     * "tracking is paused", api/whereis.php and api/track-map.php answer
+     * "not found", a shared trip's follow link closes too (NavLive). The
+     * signed-in customer and the office still see it. Default on.
+     */
+    public static function linksOn(): bool
+    {
+        return Settings::getBool('map_track_links_on', true);
+    }
+
+    /** Is this the booking's own tracking or download key (whatever the switch and the expiry say)? */
+    public static function keyMatches(array $booking, string $token): bool
+    {
+        $pnr = (string) ($booking['pnr'] ?? '');
+        return $token !== '' && $pnr !== '' && (Ticket::checkTrackToken($pnr, $token) || Ticket::checkDownloadToken($pnr, $token));
     }
 
     /**
