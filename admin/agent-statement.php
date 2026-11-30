@@ -28,10 +28,16 @@ $e = static fn($v): string => Security::e((string) $v);
 $isAgent = Auth::isCounterAgent();
 $agentId = $isAgent ? (int) Auth::bookingScopeAdminId() : (int) ($_GET['agent'] ?? 0);
 $agents  = [];
+$notAgentId = 0;
 if (!$isAgent) {
     $agents = Database::fetchAll("SELECT id, full_name, username, is_active FROM admins WHERE role = 'agent' ORDER BY is_active DESC, full_name, username");
     $agentIds = array_map(static fn(array $a): int => (int) $a['id'], $agents);
-    if (!in_array($agentId, $agentIds, true)) { $agentId = $agentIds[0] ?? 0; }   // only real agent accounts
+    if (!in_array($agentId, $agentIds, true)) {
+        /* only real agent accounts. bank2 review (30 Nov 2026): an id ASKED for that is not an agent (a counter /
+           staff member from the deposits page) is said so - never swapped for another agent's statement */
+        $notAgentId = $agentId > 0 ? $agentId : 0;
+        $agentId = $notAgentId > 0 ? 0 : ($agentIds[0] ?? 0);
+    }
 }
 if ($agentId > 0 && !AgentStatement::mayView($agentId)) {
     http_response_code(403);
@@ -186,7 +192,9 @@ admin_header('Agent statement', 'agent-statement');
     </div>
   </form>
 
-<?php if ($d === null): ?>
+<?php if ($d === null && $notAgentId > 0): ?>
+  <div class="sg-card"><div class="sg-empty"><h3 class="sg-empty__title">यो एजेन्ट खाता होइन · #<?= (int) $notAgentId ?> is not an agent account</h3><p class="sg-empty__text">एजेन्टको स्टेटमेन्ट एजेन्टको मात्र खुल्छ — माथिबाट एजेन्ट छान्नुहोस् · choose an agent above. <a href="/admin/team.php?tab=money&amp;m=<?= (int) $notAgentId ?>#hist">खाताको इतिहास · Money history of #<?= (int) $notAgentId ?></a></p></div></div>
+<?php elseif ($d === null): ?>
   <div class="sg-card"><div class="sg-empty"><h3 class="sg-empty__title">No agent selected</h3><p class="sg-empty__text">There are no agent accounts yet.</p></div></div>
 <?php else: ?>
   <?php if (!$d['balanced']): ?>

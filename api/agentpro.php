@@ -24,6 +24,8 @@
  *  ME (signed-in staff session):
  *    me (+ portal: wallet on/off, role tools, bus crew) · bus_link (driver / conductor →
  *    a driver-app token, the "Start bus location" button) · wallet · photo · profile_save · bank_save · withdraw · deposit
+ *    (bank2, 30 Nov 2026: deposit files into agent_deposits - AgentDeposits::create - unless
+ *    ap_deposit_legacy_on = 1; pay_ways = the agent card's pay ways for this member) · pay_ways ·
  *    statement · kyc_upload · pk_reg_options · pk_reg_verify · pk_delete · logout
  *  SIGN-IN (no session yet):
  *    login_otp_start · login_otp_verify · pk_login_options · pk_login_verify
@@ -282,6 +284,58 @@ function ap_pay_note(int $adminId, string $idNo): string
         }
     }
     return 'SHG ' . $idNo;
+}
+
+/** bank2 (30 Nov 2026): is "Pay company" one system with the agent card (agent_deposits)? false = the old queue (ap_deposit_legacy_on = 1, or before the bank1 migration). */
+function ap_deposits_merged(): bool
+{
+    if (!is_file(INCLUDE_PATH . '/agentdeposits.php')) {
+        return false;
+    }
+    require_once INCLUDE_PATH . '/agentdeposits.php';
+    return AgentDeposits::merged();
+}
+
+/** What the /me/ wallet needs to draw the "Pay company" sheet. @return array<string,mixed> */
+function ap_pay_in_info(int $id): array
+{
+    if (!ap_deposits_merged()) {
+        return ['merged' => false];
+    }
+    $c = AgentDeposits::countryFor($id);
+    $owed = AgentDeposits::owed($id);
+    /* bank2 review: the cash owed in the member's own money - a Nepal member pays रू (≈ cash × rate, rounded, as the
+       agent card shows and prefills it); the sheet shows "≈ रू X" beside the ₹ figure and prefills X */
+    $oweLocal = $c['currency'] === 'NPR' ? round($owed['cash'] * $c['rate']) : $owed['cash'];
+    return ['merged' => true, 'may' => AgentDeposits::mayPay($id), 'currency' => $c['currency'], 'country' => $c['country'],
+            'ref' => AgentDeposits::refFor($id), 'owed' => $owed, 'oweLocal' => $oweLocal, 'rate' => $c['rate'],
+            'backDays' => AgentDeposits::BACK_DAYS, 'today' => todayISO()];
+}
+
+/**
+ * The member's own "I paid the company" list for /me/: agent_deposits (bank2) first, then any older
+ * ap_deposit_requests rows - nothing a member sent before disappears from their list.
+ * @return list<array<string,mixed>>
+ */
+function ap_member_deposits(int $id): array
+{
+    $out = [];
+    if (ap_deposits_merged()) {
+        foreach (AgentDeposits::listFor($id, 20) as $r) {
+            $s = (string) $r['status'];
+            $out[] = ['id' => (int) $r['id'], 'ref' => AgentDeposits::refOf((int) $r['id']), 'amount' => (float) $r['amount'],
+                'currency' => (string) $r['currency'], 'shown' => AgentDeposits::money((string) $r['currency'], (float) $r['amount']),
+                'status' => $s === 'pending' ? 'open' : ($s === 'rejected' ? 'declined' : 'confirmed'), 'label' => AgentDeposits::statusLabel($s),
+                'at' => (string) $r['created_at'], 'utr' => AgentDeposits::displayUtr((string) $r['utr']), 'purpose' => 'handover',
+                'note' => (string) ($r['decided_note'] ?? '')];
+        }
+    }
+    foreach (AgentPro::deposits($id, 20) as $r) {
+        $out[] = ['id' => (int) $r['id'], 'ref' => '', 'amount' => (float) $r['amount'], 'currency' => 'INR', 'shown' => inr((float) $r['amount']),
+            'status' => (string) $r['status'], 'label' => '', 'at' => (string) $r['created_at'], 'utr' => (string) ($r['utr'] ?? ''),
+            'purpose' => (string) $r['purpose'], 'note' => (string) ($r['decided_note'] ?? '')];
+    }
+    return array_slice($out, 0, 30);
 }
 
 /** 19 Nov 2026 (AG-2): commission that can be asked for now = due minus what open requests already hold. */
@@ -795,8 +849,9 @@ try {
                 'entries' => $entries,
                 'payouts' => array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'amount' => (float) $r['amount'], 'status' => $r['status'],
                     'at' => $r['created_at'], 'note' => $r['decided_note'] ?? $r['note'] ?? '', 'to' => (string) ($r['pay_to'] ?? '')], AgentWallet::payoutRequests($id, 20)),
-                'deposits' => array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'amount' => (float) $r['amount'], 'status' => $r['status'],
-                    'at' => $r['created_at'], 'utr' => $r['utr'], 'purpose' => $r['purpose'], 'note' => $r['decided_note'] ?? ''], AgentPro::deposits($id, 20)),
+                'deposits' => ap_member_deposits($id),
+                /* bank2 (30 Nov 2026): "Pay company" files into agent_deposits (one system with the agent card) */
+                'payIn' => ap_pay_in_info($id),
                 'payoutTo' => trim((string) (AgentWallet::profile($id)['payout_method'] ?? '') . ' ' . (string) (AgentWallet::profile($id)['payout_account'] ?? '')),
                 'minPayout' => Settings::getFloat('agent_payout_min', 0.0),
                 /* 19 Nov 2026 (u5 AG-1 / AG-2 / AG-3): passengers brought, the per-head price, what can be
@@ -903,9 +958,47 @@ try {
             readfile($abs);
             exit;
 
+        case 'pay_ways':
+            /* bank2: the company's way to pay for THIS member (AgentDeposits::payWays - the agent card's own) */
+            Security::requirePost();
+            $admin = ap_me();
+            $mid = (int) $admin['id'];
+            if (!ap_deposits_merged() || !AgentDeposits::mayPay($mid)) {
+                Response::error('कम्पनीलाई तिर्ने सुविधा तपाईंको खातामा छैन · Pay company is not open for this account', 403);
+            }
+            $w = AgentDeposits::payWays($mid, max(0.0, (float) Response::field('amount', 0)));
+            Response::success([
+                'country' => $w['country'], 'currency' => $w['currency'], 'ref' => $w['ref'], 'amount' => $w['amount'],
+                'upi' => $w['upi'] !== null ? ['id' => $w['upi']['id'], 'name' => $w['upi']['name'], 'uri' => $w['upi']['uri'], 'qr' => $w['upi']['qr']] : null,
+                'np' => $w['np'] !== null ? ['qr' => $w['np']['qr'], 'kind' => $w['np']['kind'], 'payee' => $w['np']['payee'], 'note' => $w['np']['note']] : null,
+                'bank' => array_map(static fn(array $r): array => [(string) $r[0], (string) $r[1]], $w['bank']),
+            ]);
+
         case 'deposit':
             Security::requirePost();
             $admin = ap_me();
+            if (ap_deposits_merged()) {
+                /* bank2 (30 Nov 2026, owner: "Yes, merge them"): one pay-the-company system - the same
+                   AgentDeposits::create the agent card uses (who may pay, UTR checks + dedupe everywhere,
+                   proof re-encoded, amount / date limits); the office confirms on admin/agent-deposits.php */
+                $mid = (int) $admin['id'];
+                if ((string) Response::field('purpose', 'handover') === 'security') {
+                    Response::error('धरौटी (security deposit) अफिसले मात्र लेख्छ · a security deposit is recorded by the office', 422);
+                }
+                if (!Security::rateLimit('agent_deposit_report', (string) $mid, 12, 3600)) {
+                    Response::error('धेरै पटक भयो — एक घण्टापछि · too many tries, wait an hour', 429);
+                }
+                $f = isset($_FILES['proof']) && is_array($_FILES['proof']) ? $_FILES['proof'] : null;
+                $did = AgentDeposits::create($mid, [
+                    'amount'  => (string) Response::field('amount', ''),
+                    'utr'     => (string) Response::field('utr', ''),
+                    'paid_on' => (string) Response::field('paid_on', ''),
+                    'note'    => (string) Response::field('note', ''),
+                ], $f, $mid);
+                Response::success(['id' => $did, 'ref' => AgentDeposits::refOf($did), 'status' => 'pending',
+                    'label' => AgentDeposits::statusLabel('pending')],
+                    '✅ पठाइयो (' . AgentDeposits::refOf($did) . ') — अफिसले बैंकमा हेरेर Confirm गर्छ · sent, the office checks the bank and confirms');
+            }
             $id = AgentPro::requestDeposit((int) $admin['id'], (float) Response::field('amount', 0), (string) Response::field('purpose', 'handover'),
                 (string) Response::field('method', 'upi'), (string) Response::field('utr', ''), $_FILES['proof'] ?? null, (string) Response::field('note', ''));
             try {

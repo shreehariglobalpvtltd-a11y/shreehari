@@ -115,6 +115,19 @@
       register: 'नया एजेंट रजिस्ट्रेशन', shareMsg: 'S Hari Global के एजेंट बनें — यहाँ रजिस्टर करें:' }
   };
   Object.keys(W3).forEach(function (l) { Object.keys(W3[l]).forEach(function (k) { W[l][k] = W3[l][k]; }); });
+  /* bank2 (30 Nov 2026): the merged "Pay company" sheet - in the page's own language (ने / हि / EN) */
+  var W4 = {
+    en: { pmClosed: 'Pay company is not open for this account', pmLead: 'Pay, then send the UTR / transaction id; the office checks the bank and confirms.',
+      pmRef: 'Your reference', pmUtr: 'UTR / transaction id (required)', pmPaidOn: 'Paid on', pmSend: 'Send to the office', pmNote: 'Note',
+      pmRemarks: 'Write in the remarks', pmBank: 'Company bank account', pmNoWay: 'No way to pay is set up yet — ask the office.', pmNeedUtr: 'Enter the UTR / transaction id' },
+    ne: { pmClosed: 'यो खाताबाट कम्पनीलाई तिर्ने सुविधा छैन', pmLead: 'तिरेपछि UTR / Transaction ID पठाउनुहोस्; अफिसले बैंकमा हेरेर पुष्टि गर्छ।',
+      pmRef: 'तपाईंको सन्दर्भ', pmUtr: 'UTR / Transaction ID (अनिवार्य)', pmPaidOn: 'तिरेको मिति', pmSend: 'अफिसलाई पठाउनुहोस्', pmNote: 'नोट',
+      pmRemarks: 'Remarks मा लेख्नुहोस्', pmBank: 'कम्पनीको बैंक खाता', pmNoWay: 'भुक्तानी तरिका सेट भएको छैन — अफिसलाई सोध्नुहोस्।', pmNeedUtr: 'UTR / Transaction ID लेख्नुहोस्' },
+    hi: { pmClosed: 'इस खाते से कंपनी को भुगतान की सुविधा नहीं है', pmLead: 'भुगतान के बाद UTR / Transaction ID भेजें; ऑफिस बैंक में देखकर पुष्टि करेगा।',
+      pmRef: 'आपका संदर्भ', pmUtr: 'UTR / Transaction ID (ज़रूरी)', pmPaidOn: 'भुगतान की तारीख', pmSend: 'ऑफिस को भेजें', pmNote: 'नोट',
+      pmRemarks: 'Remarks में लिखें', pmBank: 'कंपनी का बैंक खाता', pmNoWay: 'भुगतान का तरीका सेट नहीं है — ऑफिस से पूछें।', pmNeedUtr: 'UTR / Transaction ID लिखें' }
+  };
+  Object.keys(W4).forEach(function (l) { Object.keys(W4[l]).forEach(function (k) { W[l][k] = W4[l][k]; }); });
   /* the help card's own label is always bilingual: 'मद्दत · Help' */
   function helpTitle() { return t('help') === 'Help' ? 'मद्दत · Help' : t('help') + ' · Help'; }
   var lang = (function () { try { var s = localStorage.getItem('ap_lang'); if (s && W[s]) return s; } catch (e) {} var n = (navigator.language || 'en').toLowerCase(); return n.indexOf('ne') === 0 ? 'ne' : (n.indexOf('hi') === 0 ? 'hi' : 'en'); })();
@@ -380,7 +393,7 @@
     var b = w.balances, s = w.summary;
     var rows = (w.entries || []).map(entryRow).join('') || '<li><span class="t"><small>' + esc(t('none')) + '</small></span></li>';
     var req = (w.payouts || []).map(function (r) { return reqRow('💸', t('withdraw') + (r.to ? ' · ' + r.to : ''), r.amount, r.status, r.at, r.note); })
-      .concat((w.deposits || []).map(function (r) { return reqRow('💵', t('payIn') + (r.utr ? ' · ' + r.utr : ''), r.amount, r.status, r.at, r.note); })).join('');
+      .concat((w.deposits || []).map(function (r) { return reqRow('💵', t('payIn') + (r.ref ? ' · ' + r.ref : '') + (r.utr ? ' · ' + r.utr : ''), r.shown || r.amount, r.status, r.at, (r.label ? r.label + (r.note ? ' · ' : '') : '') + (r.note || '')); })).join('');
     return '<section class="ap-money"><div class="lbl">' + esc(t('available')) + '</div><div class="amt">' + money(b.commission) + '</div>'
       + '<div class="sub"><span>' + esc(t('holding')) + ' <b>' + money(b.cash) + '</b></span><span>' + esc(t('month')) + ' <b>' + money(s.earnedMonth) + '</b></span></div></section>'
       + '<div class="ap-quick"><button type="button" data-sheet="withdraw"><span class="q blue">↗</span>' + esc(t('withdraw')) + '</button>'
@@ -400,7 +413,7 @@
   }
   function reqRow(ic, label, amt, status, at, note) {
     return '<li><span class="ic q blue">' + ic + '</span><span class="t"><b>' + esc(label) + '</b><small>' + esc(fmtDate(at)) + (note ? ' · ' + esc(note) : '') + '</small></span>'
-      + '<span style="text-align:right"><span class="a">' + money(amt) + '</span><br><span class="ap-pill ' + esc(status) + '">' + esc(t(status + '_s')) + '</span></span></li>';
+      + '<span style="text-align:right"><span class="a">' + (typeof amt === 'string' ? esc(amt) : money(amt)) + '</span><br><span class="ap-pill ' + esc(status) + '">' + esc(t(status + '_s')) + '</span></span></li>';
   }
   /* 19 Nov 2026 (AG-2): withdraw works for every agent — pick how the office pays (UPI ID, bank account
      or an uploaded bank / UPI QR, only what is saved), up to what can be withdrawn now. The office pays
@@ -444,7 +457,67 @@
       api('withdraw', { amount: +$('#wa').value, note: $('#wn').value, method: pm }).then(function (r) { busy(b, false); if (!r.ok) { toast(r.error, true); return; } closeSheet(); toast('✓ ' + (r.message || t('sentOffice'))); load(); });
     });
   }
+  /* bank2 (30 Nov 2026, owner: "Yes, merge them"): ONE pay-the-company system. The sheet shows the agent
+     card's own pay ways (UPI QR with the AGT reference / the Nepal QR + "Remarks मा AGT…" / the company bank
+     account) and files an agent_deposits row (AgentDeposits::create); the office confirms it on
+     admin/agent-deposits.php. The old sheet below runs only with ap_deposit_legacy_on = 1.
+     Review fixes: every word through t() (the page's ने / हि / EN switch); a Nepal member sees the cash owed
+     as "≈ रू X" too (cash × rate, oweLocal from the API) and the amount is prefilled with it, as the agent
+     card does - their report is filed in रू. */
+  function npr(n) { n = +n || 0; return 'रू ' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+  function sheetPayMerged(pi) {
+    var cur = pi.currency === 'NPR' ? 'NPR' : 'INR', sym = cur === 'NPR' ? 'रू' : '₹';
+    var owe = pi.owed && pi.owed.cash > 0 ? pi.owed.cash : 0;
+    var oweLocal = owe > 0 ? (+pi.oweLocal > 0 ? +pi.oweLocal : (cur === 'INR' ? owe : 0)) : 0;
+    if (!pi.may) { sheet('<h2>' + esc(t('payIn')) + '</h2><div class="ap-note warn">' + esc(t('pmClosed')) + '</div>'); return; }
+    sheet('<h2>' + esc(t('payIn')) + '</h2>'
+      + '<p class="lead">' + esc(t('pmLead')) + '</p>'
+      + (owe > 0 ? '<p class="ap-hint">' + esc(t('holding')) + ': <b>' + money(owe) + '</b>' + (cur === 'NPR' && oweLocal > 0 ? ' <b>≈ ' + esc(npr(oweLocal)) + '</b>' : '') + '</p>' : '')
+      + '<p class="ap-hint">' + esc(t('pmRef')) + ': <b class="ap-mono">' + esc(pi.ref) + '</b></p>'
+      + '<label class="ap-field"><span>' + esc(t('amount')) + ' (' + sym + ')</span><input class="ap-in" id="pa" type="number" inputmode="decimal" min="1" step="0.01" value="' + (oweLocal > 0 ? oweLocal : '') + '"></label>'
+      + '<div id="payWays" style="text-align:center"></div>'
+      + '<label class="ap-field"><span>' + esc(t('pmUtr')) + '</span><input class="ap-in ap-mono" id="pu" maxlength="40" autocomplete="off" required></label>'
+      + '<label class="ap-field"><span>' + esc(t('pmPaidOn')) + '</span><input class="ap-in" id="pd" type="date" value="' + esc(pi.today || '') + '" max="' + esc(pi.today || '') + '"></label>'
+      + '<label class="ap-field"><span>' + esc(t('proof')) + '</span><input class="ap-in" id="pf" type="file" accept="image/*"></label>'
+      + '<label class="ap-field"><span>' + esc(t('note')) + '</span><input class="ap-in" id="pn" maxlength="200"></label>'
+      + '<button type="button" class="ap-btn wa block" id="pgo">' + esc(t('pmSend')) + '</button>');
+    var ways = function () {
+      var a = +$('#pa').value || 0;
+      api('pay_ways', { amount: a }).then(function (r) {
+        var box = $('#payWays'); if (!box) return;
+        if (!r.ok) { box.innerHTML = '<div class="ap-note">' + esc(r.error || t('net')) + '</div>'; return; }
+        var d = r.data || {}, h = '';
+        if (d.upi) {
+          h += (d.upi.qr ? '<img alt="UPI QR" src="' + esc(d.upi.qr) + '" style="max-width:240px;width:100%;margin:0 auto 10px;border-radius:16px;box-shadow:var(--sh-2)">' : '')
+            + (a > 0 ? '<a class="ap-btn gold block" href="' + esc(d.upi.uri) + '">₹ ' + esc(t('payUpi')) + '</a>' : '')
+            + '<p class="ap-hint" style="overflow-wrap:anywhere">UPI: <span class="ap-mono">' + esc(d.upi.id) + '</span> · ' + esc(t('pmNote')) + ': <b class="ap-mono">' + esc(d.ref) + '</b></p>';
+        }
+        if (d.np) {
+          h += (d.np.qr ? '<img alt="Nepal QR" src="' + esc(d.np.qr) + '" style="max-width:240px;width:100%;margin:0 auto 10px;border-radius:16px;box-shadow:var(--sh-2)">' : '')
+            + '<p class="ap-hint" style="overflow-wrap:anywhere">' + esc(d.np.kind) + (d.np.payee ? ': <span class="ap-mono">' + esc(d.np.payee) + '</span>' : '') + '</p>'
+            + '<div class="ap-note warn">' + esc(d.np.note) + (a > 0 ? ' · ' + esc(npr(a)) : '') + '</div>';
+        }
+        if (d.bank && d.bank.length) {
+          h += '<div class="ap-note" style="text-align:left;margin-top:8px"><b>' + esc(t('pmBank')) + '</b>'
+            + d.bank.map(function (x) { return '<div style="overflow-wrap:anywhere">' + esc(x[0]) + ': <span class="ap-mono">' + esc(x[1]) + '</span></div>'; }).join('')
+            + '<div>' + esc(t('pmRemarks')) + ': <b class="ap-mono">' + esc(d.ref) + '</b></div></div>';
+        }
+        if (!h) h = '<div class="ap-note">' + esc(t('pmNoWay')) + '</div>';
+        box.innerHTML = h;
+      });
+    };
+    $('#pa').addEventListener('change', ways); ways();
+    $('#pgo').addEventListener('click', function () {
+      var b = this, fd = new FormData();
+      if ($('#pu').value.replace(/[^A-Za-z0-9]/g, '').length < 6) { toast(t('pmNeedUtr'), true); $('#pu').focus(); return; }
+      fd.append('amount', $('#pa').value); fd.append('utr', $('#pu').value); fd.append('paid_on', $('#pd').value); fd.append('note', $('#pn').value);
+      if ($('#pf').files[0]) fd.append('proof', $('#pf').files[0]);
+      busy(b, true);
+      api('deposit', fd, true).then(function (r) { busy(b, false); if (!r.ok) { toast(r.error, true); return; } closeSheet(); toast(r.message || ('✓ ' + t('sentOffice'))); load(); });
+    });
+  }
   function sheetPay() {
+    if (S.wallet && S.wallet.payIn && S.wallet.payIn.merged) { sheetPayMerged(S.wallet.payIn); return; }
     var cash = S.wallet.balances.cash;
     sheet('<h2>' + esc(t('payIn')) + '</h2><p class="lead">' + esc(t('payLead')) + '</p>'
       + '<label class="ap-field"><span>' + esc(t('amount')) + '</span><input class="ap-in" id="pa" type="number" inputmode="decimal" min="1" value="' + (cash > 0 ? cash : '') + '"></label>'
