@@ -99,7 +99,7 @@ final class LiveTrips
     {
         $now  = $now ?? time();
         $rows = Database::fetchAll(
-            "SELECT s.id, s.route_id, s.travel_date, s.slot, s.status, s.delay_minutes,
+            "SELECT s.id, s.route_id, s.travel_date, s.slot, s.status, s.delay_minutes, s.bus_id, s.driver_id,
                     COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
                     r.route_code, r.from_city, r.to_city, b.bus_number,
                     lt.id AS trip_id, lt.status AS trip_status, lt.driver_id AS trip_driver_id, lt.last_ping_at
@@ -128,6 +128,8 @@ final class LiveTrips
                 'dep'        => substr((string) $r['dep_time'], 0, 5),
                 'depTs'      => $dep,
                 'bus'        => (string) ($r['bus_number'] ?? ''),
+                'busId'      => $r['bus_id'] !== null ? (int) $r['bus_id'] : null,        // crew1: the crew's own bus comes first in `me`
+                'driverId'   => $r['driver_id'] !== null ? (int) $r['driver_id'] : null,  // crew1: the office put this crew member on it
                 'tripId'     => $r['trip_id'] !== null ? (int) $r['trip_id'] : null,
                 'tripStatus' => $r['trip_status'] !== null ? (string) $r['trip_status'] : null,
                 'lastPingAt' => $r['last_ping_at'] !== null ? (string) $r['last_ping_at'] : null,
@@ -227,6 +229,271 @@ final class LiveTrips
         Logger::audit('trip.live_start', 'schedule', (string) $scheduleId, null,
             ['trip' => (int) $row['id'], 'bus' => $busId], 'gps tracker');
         return $row;
+    }
+
+    /* ------------------------------------------------------------------
+     *  crew1 (owner 30 Nov 2026): "बसको लाइभ लोकेसन स्टाफको आफ्नै मोबाइलबाट".
+     *  A crew phone knows ITS bus (drivers.bus_id, else buses.default_driver_id)
+     *  and starts that bus's departure by itself - nobody picks from a list.
+     *  Between trips (parked) the same phone keeps the bus's last place in
+     *  bus_crew_fix, so the office sees every coach even when it stands still.
+     * ---------------------------------------------------------------- */
+
+    /** @var array<string,bool> */
+    private static array $cols = [];
+
+    /** Does this table carry this column? (cached; false on any error - before the crew1 migration) */
+    public static function hasCol(string $table, string $col): bool
+    {
+        $k = $table . '.' . $col;
+        if (!array_key_exists($k, self::$cols)) {
+            try {
+                self::$cols[$k] = preg_match('/^[a-z_]+$/', $table . $col) === 1
+                    && Database::fetch('SHOW COLUMNS FROM `' . $table . '` LIKE ' . Database::pdo()->quote($col)) !== null;
+            } catch (Throwable $e) {
+                self::$cols[$k] = false;
+            }
+        }
+        return self::$cols[$k];
+    }
+
+    /** Is the bus_crew_fix table there (crew1 migration)? */
+    public static function crewFixAvailable(): bool
+    {
+        if (!array_key_exists('#bus_crew_fix', self::$cols)) {
+            try {
+                Database::fetch('SELECT bus_id FROM bus_crew_fix LIMIT 1');
+                self::$cols['#bus_crew_fix'] = true;
+            } catch (Throwable $e) {
+                self::$cols['#bus_crew_fix'] = false;
+            }
+        }
+        return self::$cols['#bus_crew_fix'];
+    }
+
+    /** For tests: forget the cached column answers. */
+    public static function resetColumnCache(): void
+    {
+        self::$cols = [];
+    }
+
+    public static function autoTripOn(): bool
+    {
+        return Settings::getBool('driver_auto_trip_on', true);
+    }
+
+    /** A phone that sent a fix (or called the server) this recently keeps its trip. */
+    public static function takeoverSeconds(): int
+    {
+        return max(30, min(3600, Settings::getInt('driver_auto_takeover_sec', 180)));
+    }
+
+    /**
+     * The bus this crew member works on: drivers.bus_id (an active bus), else the
+     * active bus whose default_driver_id is this person. Null = no bus of their own.
+     */
+    public static function crewBus(int $driverId): ?int
+    {
+        if ($driverId <= 0) {
+            return null;
+        }
+        try {
+            if (self::hasCol('drivers', 'bus_id')) {
+                $b = Database::scalar(
+                    'SELECT b.id FROM drivers d JOIN buses b ON b.id = d.bus_id WHERE d.id = :d AND b.is_active = 1',
+                    ['d' => $driverId]);
+                if ($b !== null && (int) $b > 0) {
+                    return (int) $b;
+                }
+            }
+            $b = Database::scalar('SELECT id FROM buses WHERE default_driver_id = :d AND is_active = 1 ORDER BY id LIMIT 1', ['d' => $driverId]);
+            return $b !== null && (int) $b > 0 ? (int) $b : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** @return array{id:int, number:string, name:string}|null */
+    public static function busInfo(?int $busId): ?array
+    {
+        if ($busId === null || $busId <= 0) {
+            return null;
+        }
+        $b = Database::fetch('SELECT id, bus_number, bus_name FROM buses WHERE id = :i', ['i' => $busId]);
+        return $b === null ? null : ['id' => (int) $b['id'], 'number' => (string) $b['bus_number'], 'name' => (string) $b['bus_name']];
+    }
+
+    /**
+     * The departure this crew member should be running now, as a choosable() row,
+     * or null. 1) a departure the office put THIS person on (schedules.driver_id)
+     * that is due (leaves within GpsTrackers::LEAD_SEC, the most recent one);
+     * 2) else the departure their own bus runs now (GpsTrackers::tripForBus).
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function crewRun(int $driverId, ?int $now = null): ?array
+    {
+        $now = $now ?? time();
+        require_once __DIR__ . '/gpstrackers.php';
+        $mine = null;
+        foreach (self::choosable($now) as $c) {
+            if (($c['driverId'] ?? null) === $driverId && $c['depTs'] <= $now + GpsTrackers::LEAD_SEC
+                && ($mine === null || $c['depTs'] > $mine['depTs'])) {
+                $mine = $c;
+            }
+        }
+        /* review: a departure the crew ENDED (yesterday's trip the office put them on) must not hide
+           the next departure of their own bus - fall through to the bus, but never back to a bus
+           departure OLDER than the trip they already finished. */
+        $ended = $mine !== null && in_array((string) ($mine['tripStatus'] ?? ''), ['completed', 'cancelled'], true);
+        if ($mine !== null && !$ended) {
+            return $mine;
+        }
+        $bus = self::crewBus($driverId);
+        $run = $bus === null ? null : GpsTrackers::tripForBus($bus, $now);
+        if ($run !== null && $mine !== null && $run['depTs'] < $mine['depTs']) {
+            return $mine;   // ended: autoTripFor starts nothing
+        }
+        return $run ?? $mine;
+    }
+
+    /**
+     * crew1: the phone of a crew member starts THEIR bus's trip by itself (api/driver.php
+     * `me` when this phone runs nothing, and `busping`). Never:
+     *   - when switch driver_auto_trip_on is off;
+     *   - a trip somebody ENDED (completed / cancelled) - start() would reopen it;
+     *   - a trip another phone holds and was heard from within driver_auto_takeover_sec
+     *     (driver + conductor on one bus would otherwise take it from each other: the
+     *     loser's app stops on the 409). A silent phone's trip is taken over.
+     * Audited as trip.live_autostart.
+     *
+     * @return array<string,mixed>|null the live_trips row now run by this phone
+     */
+    public static function autoTripFor(int $driverId, int $deviceId, ?int $now = null): ?array
+    {
+        $now = $now ?? time();
+        if ($driverId <= 0 || $deviceId <= 0 || !self::autoTripOn() || !self::available()) {
+            return null;
+        }
+        $run = self::crewRun($driverId, $now);
+        if ($run === null) {
+            return null;
+        }
+        $sid = (int) $run['scheduleId'];
+        $row = Database::fetch('SELECT * FROM live_trips WHERE trip_ref = :ref', ['ref' => self::tripRef($sid)]);
+        if ($row !== null) {
+            if (in_array((string) $row['status'], ['completed', 'cancelled'], true)) {
+                return null;
+            }
+            $holder = (int) ($row['device_id'] ?? 0);
+            if ($holder === $deviceId && in_array((string) $row['status'], ['running', 'paused'], true)) {
+                return $row;
+            }
+            if ($holder > 0 && $holder !== $deviceId) {
+                $seen = Database::scalar('SELECT last_seen FROM driver_devices WHERE id = :i AND revoked_at IS NULL', ['i' => $holder]);
+                $last = max(
+                    $row['last_ping_at'] !== null ? (int) strtotime((string) $row['last_ping_at']) : 0,
+                    $seen !== null ? (int) strtotime((string) $seen) : 0
+                );
+                if ($last > 0 && $now - $last < self::takeoverSeconds()) {
+                    return null;   // the other phone is alive: it keeps the trip
+                }
+            }
+        }
+        try {
+            $row = self::start($driverId, $deviceId, $sid, $now);
+        } catch (RuntimeException $e) {
+            return null;
+        }
+        Logger::audit('trip.live_autostart', 'schedule', (string) $sid, null,
+            ['trip' => (int) $row['id'], 'driver' => $driverId, 'device' => $deviceId, 'bus' => $run['busId'] ?? null],
+            'driver app: crew phone started its own bus');
+        return $row;
+    }
+
+    /**
+     * crew1: the latest place of a bus from its crew phone while no trip runs (parked,
+     * between trips). ONE row per bus (bus_crew_fix), the newest usable fix only - no
+     * history, nothing logged. Coarser than FIX_MAX_ACC_M is ignored.
+     *
+     * @param list<mixed> $points [{t (ms), lat, lng, acc?, kmh?}] as for ping
+     * @return array{stored: bool, running?: bool}
+     */
+    public static function storeCrewFix(int $busId, int $driverId, array $points, mixed $battery = null, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        if ($busId <= 0 || !self::crewFixAvailable()) {
+            return ['stored' => false];
+        }
+        $best = null;
+        foreach (array_slice($points, 0, self::MAX_BATCH) as $p) {
+            if (!is_array($p)) { continue; }
+            $pt = self::cleanPoint($p, $now);
+            if ($pt === null || ($pt['acc'] !== null && $pt['acc'] > EtaAlerts::FIX_MAX_ACC_M)) { continue; }
+            if ($best === null || $pt['ts'] > $best['ts']) { $best = $pt; }
+        }
+        if ($best === null) {
+            return ['stored' => false];
+        }
+        /* the bus is on a trip another phone (or a tracker) is feeding right now: that trip is where the
+           coach is shown - a second "parked" dot for the same bus would only confuse the office */
+        if (Database::exists("SELECT 1 FROM live_trips WHERE bus_id = :b AND status = 'running' AND last_ping_at >= :since",
+            ['b' => $busId, 'since' => date('Y-m-d H:i:s', $now - EtaAlerts::FIX_MAX_AGE_SEC)])) {
+            return ['stored' => false, 'running' => true];
+        }
+        $old = Database::scalar('SELECT fix_at FROM bus_crew_fix WHERE bus_id = :b', ['b' => $busId]);
+        if ($old !== null && (int) strtotime((string) $old) >= $best['ts']) {
+            return ['stored' => false];   // a late fix from the queue never moves the bus back in time
+        }
+        $batt = is_array($battery) && is_numeric($battery['pct'] ?? null) ? (int) $battery['pct'] : (is_numeric($battery) ? (int) $battery : null);
+        $batt = $batt !== null && $batt >= 0 && $batt <= 100 ? $batt : null;
+        Database::query(
+            'INSERT INTO bus_crew_fix (bus_id, driver_id, lat, lng, acc, kmh, batt, fix_at)
+                  VALUES (:b, :d, :lat, :lng, :acc, :kmh, :batt, :at)
+             ON DUPLICATE KEY UPDATE driver_id = VALUES(driver_id), lat = VALUES(lat), lng = VALUES(lng), acc = VALUES(acc),
+                  kmh = VALUES(kmh), batt = VALUES(batt), fix_at = VALUES(fix_at)',
+            ['b' => $busId, 'd' => $driverId > 0 ? $driverId : null, 'lat' => $best['lat'], 'lng' => $best['lng'],
+             'acc' => $best['acc'] !== null ? (int) min(65535, round($best['acc'])) : null, 'kmh' => $best['kmh'],
+             'batt' => $batt, 'at' => date('Y-m-d H:i:s', $best['ts'])]
+        );
+        return ['stored' => true];
+    }
+
+    /**
+     * crew1: every active bus's parked place from its crew phone, newest first (for the
+     * office fleet map / GPS center). Older than $maxAgeH hours is left out.
+     *
+     * @return list<array{busId:int, bus:string, busName:string, driver:string, driverPhone:string, lat:float, lng:float, acc:?int, kmh:?int, batt:?int, fixAt:string, ageSec:int}>
+     */
+    public static function crewFixes(?int $now = null, int $maxAgeH = 72): array
+    {
+        $now = $now ?? time();
+        if (!self::crewFixAvailable()) {
+            return [];
+        }
+        $out = [];
+        foreach (Database::fetchAll(
+            'SELECT f.*, b.bus_number, b.bus_name, d.full_name, d.phone
+               FROM bus_crew_fix f JOIN buses b ON b.id = f.bus_id LEFT JOIN drivers d ON d.id = f.driver_id
+              WHERE b.is_active = 1 AND f.fix_at >= :since ORDER BY f.fix_at DESC',
+            ['since' => date('Y-m-d H:i:s', $now - $maxAgeH * 3600)]
+        ) as $r) {
+            $out[] = [
+                'busId'       => (int) $r['bus_id'],
+                'bus'         => (string) $r['bus_number'],
+                'busName'     => (string) $r['bus_name'],
+                'driver'      => (string) ($r['full_name'] ?? ''),
+                'driverPhone' => (string) ($r['phone'] ?? ''),
+                'lat'         => (float) $r['lat'],
+                'lng'         => (float) $r['lng'],
+                'acc'         => $r['acc'] !== null ? (int) $r['acc'] : null,
+                'kmh'         => $r['kmh'] !== null ? (int) round((float) $r['kmh']) : null,
+                'batt'        => $r['batt'] !== null ? (int) $r['batt'] : null,
+                'fixAt'       => (string) $r['fix_at'],
+                'ageSec'      => max(0, $now - (int) strtotime((string) $r['fix_at'])),
+            ];
+        }
+        return $out;
     }
 
     public static function end(int $tripId, ?int $now = null): void

@@ -229,6 +229,182 @@ final class LocationMaps
         return $out;
     }
 
+    /* ------------------------------------------------------------------
+     *  crew1 (owner 30 Nov 2026: "har office / location ko photo Ahmedabad
+     *  jasto"): satellite pictures of the TICKET DESKS (counter_locations)
+     *  and of the boarding stops of the routes, so an office card or a
+     *  pickup row with no uploaded photo still has a real picture - always
+     *  labelled "Satellite view" on the page (CounterDesk::officePicture).
+     *    locmap_desk_<CODE>  {sat, area, ll, at}
+     *    locmap_stop_<id>    {sat, ll, at}
+     *  ll = the "lat,lng" it was built for: an unchanged pin whose files are
+     *  still on disk is skipped (no tile download), unless $force.
+     * ---------------------------------------------------------------- */
+
+    /**
+     * The public desks (show_public = 1) with a pin: their own lat / lng, else
+     * a pin in their map link. Never invents one.
+     *
+     * @return list<array{code:string,key:string,at:array{lat:float,lng:float},names:array{ne:string,en:string},label:string}>
+     */
+    public static function deskTargets(?string $onlyCode = null): array
+    {
+        $out = [];
+        $onlyCode = $onlyCode !== null ? strtoupper(trim($onlyCode)) : null;
+        foreach (CounterDesk::all(true) as $code => $d) {
+            $code = strtoupper((string) $code);
+            if ((int) ($d['show_public'] ?? 0) !== 1 || preg_match('/^[A-Z0-9]{2,8}$/', $code) !== 1) {
+                continue;
+            }
+            if ($onlyCode !== null && $onlyCode !== '' && $onlyCode !== $code) {
+                continue;
+            }
+            $lat = isset($d['lat']) && $d['lat'] !== null && $d['lat'] !== '' ? (float) $d['lat'] : null;
+            $lng = isset($d['lng']) && $d['lng'] !== null && $d['lng'] !== '' ? (float) $d['lng'] : null;
+            $at = $lat !== null && $lng !== null && ($lat != 0.0 || $lng != 0.0) && abs($lat) <= 85 && abs($lng) <= 180
+                ? ['lat' => $lat, 'lng' => $lng] : null;
+            $map = trim((string) ($d['map_url'] ?? ''));
+            if ($at === null && $map !== '') {
+                $at = self::coords(self::expand($map));
+            }
+            $name = (string) ($d['name'] ?? $code);
+            $out[] = [
+                'code'  => $code,
+                'key'   => 'locmap_desk_' . $code,
+                'at'    => $at,
+                'names' => ['ne' => self::short(trim((string) ($d['name_ne'] ?? '')) !== '' ? (string) $d['name_ne'] : $name),
+                            'en' => self::latin(self::short($name))],
+                'label' => $name,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * The boarding stops (route_stops, stop_type boarding, active) of the active
+     * routes that carry a latitude / longitude - one per stop id.
+     *
+     * @return list<array{id:int,key:string,at:array{lat:float,lng:float},names:array{ne:string,en:string},label:string}>
+     */
+    public static function stopTargets(?int $onlyId = null): array
+    {
+        require_once INCLUDE_PATH . '/boarding.php';
+        $rows = Database::fetchAll(
+            "SELECT s.id, s.stop_name, s.latitude, s.longitude, r.from_city, r.to_city FROM route_stops s
+               JOIN routes r ON r.id = s.route_id AND r.is_active = 1
+              WHERE s.stop_type = 'boarding' AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL"
+            . Boarding::activeSql('s') . ' ORDER BY r.sort_order, r.id, s.sort_order, s.id'
+        );
+        $out = [];
+        $seen = [];
+        foreach ($rows as $r) {
+            /* crew1 review: only the Gujarat -> Nepal boarding stops - the only ones the home pickup
+               list (SiteFacts::pickupPlaces) shows; the return routes' stops would be tile downloads for nothing */
+            if (Boarding::routeDirection($r) !== 'toNepal') {
+                continue;
+            }
+            $id = (int) $r['id'];
+            $lat = (float) $r['latitude'];
+            $lng = (float) $r['longitude'];
+            if (isset($seen[$id]) || ($onlyId !== null && $onlyId !== $id) || $lat === 0.0 || $lng === 0.0 || abs($lat) > 85 || abs($lng) > 180) {
+                continue;
+            }
+            $seen[$id] = true;
+            $name = trim((string) $r['stop_name']);
+            $out[] = ['id' => $id, 'key' => 'locmap_stop_' . $id, 'at' => ['lat' => $lat, 'lng' => $lng],
+                      'names' => ['ne' => self::short($name), 'en' => self::latin(self::short($name))], 'label' => $name];
+        }
+        return $out;
+    }
+
+    /**
+     * Is this saved row already built for this pin, with its files on disk?
+     *
+     * @param list<string> $need the picture keys that must exist
+     */
+    public static function freshFor(string $key, array $at, array $need): bool
+    {
+        $j = json_decode(Settings::getString($key, ''), true);
+        if (!is_array($j) || (string) ($j['ll'] ?? '') !== sprintf('%.6f,%.6f', $at['lat'], $at['lng'])) {
+            return false;
+        }
+        foreach ($need as $k) {
+            if (self::pic($j, $k) === '') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Save one desk / stop row under its own settings key. */
+    private static function storeKey(string $key, array $data): void
+    {
+        if (preg_match('/^locmap_(?:desk_[A-Z0-9]{2,8}|stop_\d{1,10})$/', $key) !== 1) {
+            throw new RuntimeException('bad picture key');
+        }
+        Settings::set($key, (string) json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'string', 'locations');
+        Settings::flush();
+    }
+
+    /**
+     * Close + area satellite of every public ticket desk with a pin.
+     *
+     * @return list<string> one line per desk, for the office
+     */
+    public static function buildDesks(?string $onlyCode = null, bool $force = false): array
+    {
+        $out = [];
+        foreach (self::deskTargets($onlyCode) as $t) {
+            if ($t['at'] === null) {
+                $out[] = '✍️ ' . $t['label'] . ': no pin (lat/lng or map link) - Counters मा नक्सा हाल्नुहोस्';
+                continue;
+            }
+            if (!$force && self::freshFor($t['key'], $t['at'], ['sat', 'area'])) {
+                $out[] = '✔️ ' . $t['label'] . ': already made';
+                continue;
+            }
+            try {
+                self::storeKey($t['key'], [
+                    'sat'  => self::closeView($t['at'], $t['names']),
+                    'area' => self::areaView($t['at'], $t['names']),
+                    'll'   => sprintf('%.6f,%.6f', $t['at']['lat'], $t['at']['lng']),
+                    'at'   => date('Y-m-d H:i'),
+                ]);
+                $out[] = '✅ ' . $t['label'] . ': desk close + area satellite';
+            } catch (Throwable $e) {
+                $out[] = '⚠️ ' . $t['label'] . ': ' . $e->getMessage();
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Close satellite of every boarding stop with a latitude / longitude.
+     *
+     * @return list<string> one line per stop, for the office
+     */
+    public static function buildStops(?int $onlyId = null, bool $force = false): array
+    {
+        $out = [];
+        foreach (self::stopTargets($onlyId) as $t) {
+            if (!$force && self::freshFor($t['key'], $t['at'], ['sat'])) {
+                $out[] = '✔️ ' . $t['label'] . ': already made';
+                continue;
+            }
+            try {
+                self::storeKey($t['key'], [
+                    'sat' => self::closeView($t['at'], $t['names']),
+                    'll'  => sprintf('%.6f,%.6f', $t['at']['lat'], $t['at']['lng']),
+                    'at'  => date('Y-m-d H:i'),
+                ]);
+                $out[] = '✅ ' . $t['label'] . ': stop close satellite';
+            } catch (Throwable $e) {
+                $out[] = '⚠️ ' . $t['label'] . ': ' . $e->getMessage();
+            }
+        }
+        return $out;
+    }
+
     /** The Nepali half of a "English / नेपाली" note, or the note when it is all Nepali. */
     private static function noteNe(string $note): string
     {

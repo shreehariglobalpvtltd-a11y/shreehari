@@ -79,12 +79,15 @@ final class CounterDesk
 
     /** @var list<array<string,mixed>>|null publicOffices(), per request */
     private static ?array $publicCache = null;
+    /** @var list<array<string,mixed>>|null crew1: CompanyLocations::all() for the office pictures, per request */
+    private static ?array $placeRows = null;
 
     /** Drop the in-memory list — used after a write and by long cron scripts. */
     public static function flush(): void
     {
         self::$cache = null;
         self::$publicCache = null;
+        self::$placeRows = null;
     }
 
     /**
@@ -833,7 +836,8 @@ final class CounterDesk
      *                    kind:string,status:string,country:string,phone:string,tel:string,wa:string,
      *                    address:string,addressNe:string,hours:string,mapUrl:string,lat:?float,lng:?float,contact:string,
      *                    inchargeName:string,inchargePhone:string,inchargeTel:string,inchargePhoto:string,
-     *                    officePhoto:string}>
+     *                    officePhoto:string,officePhotoKind:string}>
+     *         officePhotoKind: 'photo' (a real photo) | 'satellite' (a saved satellite view) | ''
      */
     public static function publicOffices(): array
     {
@@ -846,6 +850,8 @@ final class CounterDesk
         $v2      = Settings::getBool('home_office_incharge_on', true);
         // 25 Nov 2026 (wx5): the office photo on the cards; OFF = the cards exactly as before
         $photoOn = Settings::getBool('home_office_photo_on', true);
+        // crew1 (30 Nov): no uploaded photo -> town place photo -> satellite (labelled); OFF = uploaded only
+        $fallback = Settings::getBool('home_office_photo_fallback_on', true);
         $co      = Settings::company();
         $byTown  = self::countersByTown((string) ($co['counters'] ?? ''));
 
@@ -918,7 +924,12 @@ final class CounterDesk
             $inPhone = $v2 ? trim((string) ($d['incharge_phone'] ?? '')) : '';
             $inPhoto = $v2 ? self::cleanPhotoPath((string) ($d['incharge_photo'] ?? '')) : '';
             // the office's own photo (wx5): only an open office, switch home_office_photo_on
-            $offPhoto = $status === 'open' && $photoOn ? self::cleanPhotoPath((string) ($d['office_photo'] ?? '')) : '';
+            /* crew1 (owner 30 Nov: "har office ko photo Ahmedabad jasto"): no uploaded photo = the
+               town place's photo, else a saved satellite view (officePhotoKind 'satellite' - the
+               card labels it, never a fake building). Switch home_office_photo_fallback_on. */
+            [$offPhoto, $offKind] = $status === 'open' && $photoOn
+                ? self::officePicture((string) $code, (string) ($d['office_photo'] ?? ''), $city, $fallback)
+                : ['', ''];
 
             $out[] = [
                 'code'      => $code,
@@ -945,6 +956,7 @@ final class CounterDesk
                 'inchargeTel'   => $status === 'open' && $inPhone !== '' ? self::firstDial($inPhone, $country) : '',
                 'inchargePhoto' => $inPhoto !== '' ? '/' . $inPhoto : '',
                 'officePhoto'   => $offPhoto !== '' ? '/' . $offPhoto : '',
+                'officePhotoKind' => $offPhoto !== '' ? $offKind : '',
                 'sort'      => (int) $d['sort_order'],
             ];
         }
@@ -1094,6 +1106,174 @@ final class CounterDesk
             // never fail the office list on the places table
         }
         return '';
+    }
+
+    /**
+     * crew1 (owner 30 Nov 2026: "har office / location ko photo Ahmedabad jasto"):
+     * the picture an office card carries, as [relative path, kind]:
+     *   1. the office's own uploaded photo (Admin -> Counters / My desk)      'photo'
+     *   2. a public company place of the same town (office, pickup, parking):
+     *      its first uploaded photo                                          'photo'
+     *   3. that place's saved satellite view locmap_<id> (sat, then area)    'satellite'
+     *   4. the desk's own saved satellite view locmap_desk_<CODE>            'satellite'
+     * Steps 2-4 only when $fallback (home_office_photo_fallback_on). A fallback
+     * picture must be on disk; nothing is ever downloaded here.
+     *
+     * @return array{0:string,1:string}
+     */
+    public static function officePicture(string $code, string $uploaded, string $city, bool $fallback = true): array
+    {
+        $own = self::cleanPhotoPath($uploaded);
+        if ($own !== '') {
+            return [$own, 'photo'];
+        }
+        if (!$fallback) {
+            return ['', ''];
+        }
+        try {
+            $places = self::townPlaces($city);
+            foreach ($places as $p) {
+                foreach ((array) ($p['photos'] ?? []) as $ph) {
+                    $rel = self::cleanPhotoPath((string) $ph);
+                    if ($rel !== '' && self::onDisk($rel)) {
+                        return [$rel, 'photo'];
+                    }
+                }
+            }
+            foreach ($places as $p) {
+                $sat = self::savedSatellite('locmap_' . (int) $p['id']);
+                if ($sat !== '') {
+                    return [$sat, 'satellite'];
+                }
+            }
+            $code = strtoupper(trim($code));
+            if ($code !== '' && preg_match('/^[A-Z0-9]{2,8}$/', $code) === 1) {
+                $sat = self::savedSatellite('locmap_desk_' . $code);
+                if ($sat !== '') {
+                    return [$sat, 'satellite'];
+                }
+            }
+        } catch (Throwable $e) {
+            // never fail the office list on a picture
+        }
+        return ['', ''];
+    }
+
+    /**
+     * crew1: a company place's picture for the pickup list, as [path, kind]:
+     * its first uploaded photo ('photo'), else its saved satellite view ('satellite').
+     *
+     * @param array<string,mixed> $p a CompanyLocations row (id, photos)
+     * @return array{0:string,1:string}
+     */
+    public static function placePicture(array $p): array
+    {
+        foreach ((array) ($p['photos'] ?? []) as $ph) {
+            $rel = self::cleanPhotoPath((string) $ph);
+            if ($rel !== '' && self::onDisk($rel)) {
+                return [$rel, 'photo'];
+            }
+        }
+        $sat = (int) ($p['id'] ?? 0) > 0 ? self::savedSatellite('locmap_' . (int) $p['id']) : '';
+        return $sat !== '' ? [$sat, 'satellite'] : ['', ''];
+    }
+
+    /**
+     * crew1: the picture of the public office in this town (same chain as the
+     * office card), as ['/uploads/…', kind] - ['', ''] when none.
+     *
+     * @return array{0:string,1:string}
+     */
+    public static function officePictureForTown(string $town): array
+    {
+        $k = self::townKey($town);
+        if ($k === '') {
+            return ['', ''];
+        }
+        foreach (self::publicOffices() as $o) {
+            if (self::townKey((string) $o['city']) === $k && (string) ($o['officePhoto'] ?? '') !== '') {
+                return [(string) $o['officePhoto'], (string) ($o['officePhotoKind'] ?? 'photo')];
+            }
+        }
+        return ['', ''];
+    }
+
+    /**
+     * crew1: the sat (else area) picture of a saved LocationMaps settings row
+     * ({sat, area, at} JSON) that is really ours and on disk - '' otherwise.
+     * Same name rule as LocationMaps::pic(), without loading the map builder.
+     */
+    public static function savedSatellite(string $key): string
+    {
+        if (preg_match('/^locmap_[A-Za-z0-9_]{1,40}$/', $key) !== 1) {
+            return '';
+        }
+        $j = json_decode(Settings::getString($key, ''), true);
+        if (!is_array($j)) {
+            return '';
+        }
+        foreach (['sat', 'area'] as $k) {
+            $f = (string) ($j[$k] ?? '');
+            if ($f !== '' && preg_match('#^uploads/locations/(?:sat|area)-[0-9a-f]{16}\.jpg$#', $f) === 1 && self::onDisk($f)) {
+                return $f;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * crew1 (30 Nov 2026): after a desk's office photo was REPLACED, delete the old
+     * uploads/locations/office-* file - only that exact name pattern, only when it
+     * differs from the new one and no desk still points at it. True = deleted.
+     */
+    public static function dropOldOfficePhoto(string $old, string $new): bool
+    {
+        $old = self::cleanPhotoPath($old);
+        $new = self::cleanPhotoPath($new);
+        if ($old === '' || $old === $new || preg_match('#^uploads/locations/office-[a-z0-9-]+\.(?:webp|jpe?g|png)$#', $old) !== 1) {
+            return false;
+        }
+        self::flush();
+        foreach (self::all() as $d) {
+            if (self::cleanPhotoPath((string) ($d['office_photo'] ?? '')) === $old) {
+                return false;   // still in use
+            }
+        }
+        $abs = rtrim(defined('UPLOAD_PATH') ? (string) UPLOAD_PATH : (defined('ROOT_PATH') ? (string) ROOT_PATH : dirname(__DIR__)) . '/uploads', '/\\')
+            . '/locations/' . basename($old);
+        return is_file($abs) && @unlink($abs);
+    }
+
+    /** crew1: is this relative uploads/ path a real file under the web root? */
+    private static function onDisk(string $rel): bool
+    {
+        $root = defined('ROOT_PATH') ? (string) ROOT_PATH : dirname(__DIR__);
+        return is_file($root . '/' . $rel);
+    }
+
+    /**
+     * crew1: the public company places of exactly this town that a customer may see
+     * (show_public, kind office -> pickup -> parking; a border point never), best first.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function townPlaces(string $town): array
+    {
+        $key = self::townKey($town);
+        if ($key === '' || !self::places()) {
+            return [];
+        }
+        $rank = ['office' => 0, 'pickup' => 1, 'parking' => 2];
+        $out = [];
+        self::$placeRows ??= CompanyLocations::all();
+        foreach (self::$placeRows as $p) {
+            if (empty($p['show_public']) || !isset($rank[$p['kind']]) || self::townKey((string) $p['town']) !== $key) {
+                continue;
+            }
+            $out[] = $p;
+        }
+        usort($out, static fn(array $a, array $b): int => [$rank[$a['kind']], (int) $a['sort'], (int) $a['id']] <=> [$rank[$b['kind']], (int) $b['sort'], (int) $b['id']]);
+        return $out;
     }
 
     /** A latitude / longitude within ±$max, or null. */

@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v311';   // 2026-11-30 bank2: one pay-the-company system (/me/ + WhatsApp jama -> agent_deposits) + pg1 ICICI pay sheet
+var VERSION = 'shg-v312';   // 2026-11-30 crew1: 4 bus phones on top (JAE-01..GUJ-04), office/pickup pictures, crew-phone bus location, agent on-duty location, navigate start=1
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a

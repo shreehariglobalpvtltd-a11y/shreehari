@@ -195,6 +195,8 @@ final class Auth
             // answers every agent / counter thread. Field roles (agent, counter)
             // use bookings.view and only ever see their own threads.
             'staffmsg.office',
+            // crew1 (owner 30 Nov): field agents on duty on admin/map.php (StaffLocation)
+            'staff.location',
         ],
         'accountant' => [
             'dashboard.view', 'bookings.view',
@@ -222,6 +224,7 @@ final class Auth
             'tickets.scan', 'waitlist.view',
             'staffmsg.office',   // Office chat, office side (9 Oct 2026)
             'chalani.export',    // 25 Nov 2026 (release ch): chalani PNG / PDF / share
+            'staff.location',    // crew1 (owner 30 Nov): field agents on duty on admin/map.php
         ],
         // Viewer (5 Oct 2026): a partner or investor who may LOOK. The dashboard,
         // analytics and the money reports - and nothing that names a passenger
@@ -342,6 +345,9 @@ final class Auth
             'drivers.edit'     => 'Edit drivers & crew',
             'liveops.view'     => 'Live operations (read)',
             'liveops.edit'     => 'Live operations (act)',
+            // crew1 (owner 30 Nov): where the field agents on duty are (admin/map.php). Never an
+            // agent / counter - StaffLocation::mayView() refuses field roles even with this tick.
+            'staff.location'   => 'See field agents on the map (live location)',
         ],
         'People & Customers' => [
             'staff.manage'   => 'Staff, agents, logins, team approvals',
@@ -368,6 +374,7 @@ final class Auth
         'bookings.cancel', 'bookings.reassign', 'refunds.process', 'commissions.pay',
         'staff.manage', 'settings.manage', 'reports.export', 'reports.view', 'marketing.send',
         'staff.credentials',
+        'staff.location',   // crew1 (30 Nov): a person's live place
     ];
 
     /** Roles the matrix may change. superadmin is everything, always. */

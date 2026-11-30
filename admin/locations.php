@@ -36,6 +36,12 @@ if ($tableOk && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 // 21 Nov 2026: satellite + road pictures, saved for offline use
                 @set_time_limit(120);
                 $lines = LocationMaps::buildAll($id > 0 ? $id : null);
+                if ($id <= 0) {
+                    /* crew1 (owner 30 Nov 2026): also the ticket desks and the boarding stops, so every
+                       office / pickup card has a picture (a pin already built is skipped - no download) */
+                    @set_time_limit(300);
+                    $lines = array_merge($lines, LocationMaps::buildDesks(), LocationMaps::buildStops());
+                }
                 $flash = ['ok', '🛰️ ' . implode(' · ', $lines)];
                 if ($id > 0) {
                     $_GET['edit'] = (string) $id;

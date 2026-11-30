@@ -333,6 +333,8 @@ final class ContentPages
         if ($src === false) {
             throw new RuntimeException('That image could not be read.');
         }
+        // crew1 (30 Nov 2026): a phone camera photo carries its rotation in EXIF - stand it upright first
+        $src = self::upright($src, (string) $f['tmp_name'], $mime);
         $w = imagesx($src);
         $h = imagesy($src);
         $scale = min(1.0, 1400 / max(1, $w));
@@ -355,6 +357,30 @@ final class ContentPages
             throw new RuntimeException('Could not save the image.');
         }
         return 'uploads/' . $dir . '/' . $name;
+    }
+
+    /**
+     * crew1 (30 Nov 2026): a phone JPEG keeps its rotation in the EXIF
+     * Orientation tag; draw it the right way up (same rule as
+     * CustomerProfile::upright). Mirrored values (2, 4, 5, 7) are turned the
+     * nearest way; anything unreadable leaves the picture as it is.
+     */
+    public static function upright(\GdImage $img, string $file, string $mime): \GdImage
+    {
+        if ($mime !== 'image/jpeg' || !function_exists('exif_read_data')) {
+            return $img;
+        }
+        $exif = @exif_read_data($file);
+        $deg  = match ((int) (is_array($exif) ? ($exif['Orientation'] ?? 1) : 1)) { 3, 4 => 180, 5, 6 => -90, 7, 8 => 90, default => 0 };
+        if ($deg === 0) {
+            return $img;
+        }
+        $r = imagerotate($img, $deg, 0);
+        if ($r === false) {
+            return $img;
+        }
+        imagedestroy($img);
+        return $r;
     }
 
     /** The shared look of admin/tours.php and admin/places.php (phone-first forms). */
@@ -1009,6 +1035,32 @@ final class ContentPages
         return preg_match('/^9[678]\d{8}$/', $digits) === 1 ? 'NP' : 'IN';
     }
 
+    /**
+     * crew1 (owner 30 Nov 2026: "bus ko staff ko number sabai bhanda mathi"): the
+     * bus staff phones (Admin -> Buses "Show on website") above the office
+     * grid on /offices - Call + WhatsApp per bus. '' when none / switched off.
+     */
+    private static function busPhonesHtml(string $lang): string
+    {
+        $buses = PublicLayout::buses();
+        if ($buses === []) {
+            return '';
+        }
+        $e  = Closure::fromCallable([self::class, 'e']);
+        $h  = ['en' => 'Our buses - call the bus staff', 'hi' => 'हमारी बसें - बस स्टाफ़ को कॉल करें', 'ne' => 'हाम्रा बसहरू · Our buses - call the bus staff'][$lang] ?? 'Our buses - call the bus staff';
+        $cl = ['en' => 'Call', 'hi' => 'कॉल', 'ne' => 'कल गर्नुहोस्'][$lang] ?? 'Call';
+        $li = '';
+        foreach ($buses as $b) {
+            $greet = rawurlencode('नमस्ते ' . $b['name'] . ' बस स्टाफ, बस यात्राबारे सोध्न चाहन्छु।');
+            $li .= '<li>' . (($b['code'] ?? '') !== '' ? '<span class="bus-code">' . $e($b['code']) . '</span>' : '') . '<b>🚌 ' . $e($b['name']) . '</b>'
+                . ($b['number'] !== '' ? '<small>' . $e($b['number']) . '</small>' : '')
+                . '<div class="btns"><a class="btn fill sm" href="' . $e($b['tel']) . '">📞 ' . $e($cl) . ' <span class="num">' . $e($b['phone']) . '</span></a>'
+                . ($b['wa'] !== '' ? '<a class="btn wa sm" href="https://wa.me/' . $e($b['wa']) . '?text=' . $e($greet) . '" target="_blank" rel="noopener">💬 WhatsApp</a>' : '')
+                . '</div></li>';
+        }
+        return '<section class="sec" id="bus-phones"><h2 style="margin:0 0 12px">🚌 ' . $e($h) . '</h2><ul class="bus-ph">' . $li . '</ul></section>';
+    }
+
     /* ================================================================
      *  /offices
      * ================================================================ */
@@ -1094,8 +1146,12 @@ final class ContentPages
                     . '</small></span></p>';
             }
             // 25 Nov 2026 (wx5): the office's own photo (building / signboard) on top; none = the card as before
+            /* crew1 (30 Nov 2026): a fallback satellite view says so on the picture - never passed off as the building */
+            $isSat = ($o['officePhotoKind'] ?? 'photo') === 'satellite';
             $offPh = ($o['officePhoto'] ?? '') !== ''
-                ? '<img class="off-ph" src="' . $e($o['officePhoto']) . '" alt="' . $e($nm) . '" width="640" height="360" loading="lazy" decoding="async">'
+                ? ($isSat ? '<div class="off-phw">' : '')
+                  . '<img class="off-ph" src="' . $e($o['officePhoto']) . '" alt="' . $e($nm . ($isSat ? ' - satellite view' : '')) . '" width="640" height="360" loading="lazy" decoding="async">'
+                  . ($isSat ? '<span class="off-sat">🛰️ स्याटेलाइट तस्बिर · Satellite view</span></div>' : '')
                 : '';
             $cards .= '<article class="card off rv' . ($o['kind'] === 'head' ? ' head' : ($o['country'] === 'NP' ? ' np' : '')) . '" id="office-' . $e(strtolower($o['code'] !== '' ? $o['code'] : preg_replace('/\W+/', '-', $o['city']))) . '">'
                 . $offPh
@@ -1197,6 +1253,7 @@ final class ContentPages
             . '<picture><source type="image/webp" srcset="/assets/img/hd/bus-hero-m.webp?v=20261015e 800w, /assets/img/hd/bus-hero.webp?v=20261015e 1600w" sizes="(max-width: 640px) 100vw, 1000px">'
             . '<img class="hero-art art-16x9" src="/assets/img/hd/bus-hero-m.webp?v=20261015e" width="1600" height="900" alt="' . $e($w['render']) . '" loading="lazy" decoding="async"></picture>'
             . '<p class="hero-cap">' . $e($w['render']) . '</p></section>'
+            . self::busPhonesHtml($lang)
             . '<section class="sec"><div class="grid offices">' . $cards . '</div></section>'
             . ($placeCards !== '' ? $placesCss . '<section class="sec" id="places"><h2 style="margin:0 0 12px">📍 ' . $e($placesH) . '</h2><div class="grid offices">' . $placeCards . '</div></section>' : '')
             . '<section class="sec band rv" id="expanding"><span class="band-ic" aria-hidden="true">🚀</span><h2>' . $e($w['expH']) . '</h2>'
@@ -1850,6 +1907,11 @@ html.rv-on .tl-i .tl-dot{transform:scale(.3);transition:transform .5s cubic-bezi
 .offices .off{display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
 .off-top{display:flex;align-items:center;gap:10px}
 .off-ph{display:block;flex:none;width:100%;height:auto;aspect-ratio:16/9;max-height:150px;object-fit:cover;border-radius:14px;background:var(--md-sc-high)}
+.off-phw{position:relative}.off-sat{position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800;line-height:1.4;color:#fff;background:rgba(8,16,30,.78)}
+.bus-ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.bus-ph .bus-code{align-self:flex-start;font:700 11px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;padding:1px 7px;border-radius:6px;background:#c2410c;color:#fff}
+.bus-ph li{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:16px;background:var(--md-sc-low);border:1px solid var(--md-outline-variant)}
+.bus-ph b{font-size:16px}.bus-ph small{opacity:.8}.bus-ph .btns{margin-top:2px}
 .badge{font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;background:var(--md-sc-high);color:var(--md-on-surface-variant)}
 .code{margin-left:auto;font:800 12px ui-monospace,monospace;color:var(--md-on-surface-variant)}
 .off-name{font-size:22px;margin:4px 0 0}

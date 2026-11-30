@@ -11,6 +11,12 @@
  * AGT reference and an "I paid" button to the report form on admin/agent-deposits.php (this page
  * still has no POST handler and no POST form). Switch agent_pay_card_on (default 1).
  *
+ * crew1 (owner 30 Nov 2026): the agent's own home also carries "📍 ड्युटीमा छु · On duty - share my
+ * location": a one-time notice, then the phone's GPS (watchPosition) goes in a small batch every
+ * live_ping_sec seconds to admin/api/agent-location.php (self only, CSRF) and the office sees the agent
+ * on admin/map.php (permission staff.location). Off = the watch stops and the place is emptied.
+ * Switch agent_loc_on (default 1); includes/stafflocation.php. This page still has no POST handler.
+ *
  * READ-ONLY. There is no POST handler here and no money logic: every figure
  * comes from AgentReport::home(), which only repeats what AgentWallet
  * (headcount, netPosition), AgentStatement (the month's statement) and
@@ -37,6 +43,7 @@ require_once INCLUDE_PATH . '/agentreport.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/agentstatement.php';
 require_once INCLUDE_PATH . '/agentcredit.php';
+require_once INCLUDE_PATH . '/stafflocation.php';
 
 $e            = static fn($v): string => Security::e((string) $v);
 $selfId       = (int) ($admin['id'] ?? 0);
@@ -182,6 +189,145 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
     <?php else: ?>
       <div class="ah-kyc" id="ahKyc">🪪 <?= $e($kycText) ?></div>
     <?php endif; ?>
+  <?php endif; ?>
+
+  <?php
+  /* crew1 (owner 30 Nov): 📍 On duty - share my location. Only the agent's own home, only while they
+     choose On duty; the page sends the place, the office map shows it (staff.location). */
+  if ($isOwn && $isAgent && StaffLocation::enabled() && StaffLocation::tableReady()):
+      $alSt   = StaffLocation::state($selfId);
+      $alDays = StaffLocation::keepDays();
+      $alCfg  = ['url' => '/admin/api/agent-location.php', 'on' => $alSt['onDuty'], 'consent' => $alSt['consent'],
+                 'ping' => StaffLocation::pingSeconds(), 'csrf' => Security::csrfToken()]; ?>
+  <style>
+  .al.on{border-color:#0a8b4b}
+  .al-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .al-top b{font-size:15px;color:var(--ink);flex:1 1 180px;min-width:0}
+  .al-top b small{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+  .al-sw{min-height:48px;min-width:120px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--head);color:var(--ink);font:800 15px/1.2 system-ui,sans-serif;cursor:pointer}
+  .al.on .al-sw{background:#0a8b4b;border-color:#0a8b4b;color:#fff}
+  .al-st{margin-top:8px;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+  .al-st.bad{color:#c0392b;font-weight:700}
+  .al-note{margin-top:6px;font-size:12px;color:var(--mut)}
+  .al-ok{margin-top:10px;padding:12px;border-radius:12px;border:1px solid var(--orange);background:var(--head);font-size:13px;color:var(--ink)}
+  .al-ok ul{margin:6px 0 10px;padding-left:18px}
+  .al-ok .ah-row{margin:0}
+  .al-ok button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:700 14px/1.2 system-ui,sans-serif;cursor:pointer}
+  .al-ok button.go{background:var(--navy);border-color:var(--navy);color:#fff}
+  </style>
+  <div class="ah-card al<?= $alSt['onDuty'] ? ' on' : '' ?>" id="ahLoc">
+    <div class="al-top">
+      <b>📍 ड्युटीमा छु — मेरो लोकेसन पठाउने<small>On duty - share my location</small></b>
+      <button type="button" class="al-sw" id="alSw" role="switch" aria-checked="<?= $alSt['onDuty'] ? 'true' : 'false' ?>"><?= $alSt['onDuty'] ? 'ON · चालू' : 'OFF · बन्द' ?></button>
+    </div>
+    <div class="al-st" id="alSt" aria-live="polite"><?= $alSt['onDuty'] ? 'लोकेसन खोज्दै… · Finding your location…' : 'अफ ड्युटी — केही पठाइँदैन · Off duty: nothing is sent.' ?></div>
+    <div class="al-ok" id="alOk" hidden>
+      <b>एक पटकको सूचना · One-time notice</b>
+      <ul>
+        <li>ड्युटीमा हुँदा मात्र लोकेसन जान्छ · Only while you are On duty.</li>
+        <li>अफिसले तपाईंको पछिल्लो ठाउँ नक्सामा देख्छ · The office sees your last place on the map.</li>
+        <li>पुरानो रेकर्ड <?= (int) $alDays ?> दिनपछि मेटिन्छ · Old records are erased after <?= (int) $alDays ?> days.</li>
+        <li>"OFF" थिच्दा तुरुन्तै रोकिन्छ · Tap OFF to stop at once.</li>
+      </ul>
+      <div class="ah-row"><button type="button" class="go" id="alAgree">✅ म सहमत छु · I agree</button><button type="button" id="alNo">रद्द · Cancel</button></div>
+    </div>
+    <div class="al-note">एप वा स्क्रिन बन्द हुँदा लोकेसन जाँदैन — ड्युटीमा एप खुला राख्नुहोस्। · Sharing pauses when the app or screen is closed.</div>
+  </div>
+  <script>
+  (function () {
+    var C = <?= json_encode($alCfg, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    var card = document.getElementById('ahLoc'), sw = document.getElementById('alSw'), st = document.getElementById('alSt'),
+        ok = document.getElementById('alOk'), watch = null, timer = null, q = [], busy = false, lastAcc = null, batt = null, sentAt = 0;
+    var OFF = 'अफ ड्युटी — केही पठाइँदैन · Off duty: nothing is sent.', FIND = '📡 लोकेसन खोज्दै… · Finding your location…';
+    function say(t, bad){ st.textContent = t; st.classList.toggle('bad', !!bad); }
+    function hms(ms){ try { return new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' }); } catch (e) { return ''; } }
+    function paint(){
+      card.classList.toggle('on', C.on); sw.setAttribute('aria-checked', C.on ? 'true' : 'false');
+      sw.textContent = C.on ? 'ON · चालू' : 'OFF · बन्द';
+    }
+    function post(body){
+      return fetch(C.url, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': C.csrf, 'Accept': 'application/json' }, body: JSON.stringify(body) })
+        .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'HTTP ' + r.status }; }); });
+    }
+    /* one small batch every live_ping_sec seconds (and the first fix at once); a failed batch stays queued */
+    function flush(){
+      if (!C.on || busy || !q.length || document.hidden) return;
+      busy = true;
+      var batch = q.slice(0, 60), body = { action: 'ping', points: batch };
+      if (batt != null) body.battery = batt;
+      post(body).then(function(d){
+        if (d && d.ok) {
+          q.splice(0, batch.length); sentAt = Date.now();
+          /* crew1 review: the server keeps only fixes within 100 m taken after "On" - say so when none was kept */
+          if (d.data && d.data.stored === 0) say('📡 GPS ठीक छैन, यो पटक सेभ भएन · Location not accurate enough, not saved this time', true);
+          else say('✅ पठाइयो ' + hms(sentAt) + (lastAcc != null ? ' · ±' + lastAcc + ' m' : '') + ' · Sent');
+        } else if (d && d.why === 'off_duty') {
+          stop(); C.on = false; paint(); say(OFF);
+        } else {
+          say('⚠ पठाउन सकिएन, फेरि प्रयास हुन्छ · Not sent, will retry' + (d && d.error ? ' (' + d.error + ')' : ''), true);
+        }
+      }).catch(function(){ say('⚠ इन्टरनेट छैन, फेरि प्रयास हुन्छ · No internet, will retry', true); })
+        .then(function(){ busy = false; });
+    }
+    function onFix(p){
+      var c = p.coords; lastAcc = c.accuracy != null ? Math.round(c.accuracy) : null;
+      q.push({ lat: c.latitude, lng: c.longitude, acc: c.accuracy, kmh: c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null, t: p.timestamp || Date.now() });
+      if (q.length > 60) q.splice(0, q.length - 60);
+      if (lastAcc != null && lastAcc > 100) say('📡 GPS कमजोर (±' + lastAcc + ' m) — खुला ठाउँमा जानुहोस् · Weak GPS, move to open sky', true);
+      if (!sentAt) flush();
+    }
+    function onErr(e){
+      if (e && e.code === 1) say('⚠ फोनमा यो एपलाई लोकेसन अनुमति दिनुहोस् · Allow location for this app in the phone settings', true);
+      else if (!sentAt) say(FIND);   // a watch timeout while standing still must not hide the last "Sent"
+    }
+    /* crew1 review: a phone that is standing still often gives watchPosition NO new fix, so nothing was
+       sent and the office pin went grey ("40 min ago") while the agent was right there on duty. Each tick
+       with an empty queue asks for one fresh fix and sends it. */
+    function tick(){
+      if (!C.on || document.hidden) return;
+      if (q.length) { flush(); return; }
+      try {
+        navigator.geolocation.getCurrentPosition(function(p){ if (C.on && watch != null) { onFix(p); flush(); } }, function(){},
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+      } catch (e) {}
+    }
+    function start(){
+      if (!('geolocation' in navigator)) { say('⚠ यो फोनबाट लोकेसन पठाउन मिल्दैन · This phone cannot share location', true); return; }
+      if (watch == null) watch = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+      if (timer == null) timer = setInterval(tick, Math.max(10, +C.ping || 15) * 1000);
+      if (navigator.getBattery) navigator.getBattery().then(function(b){ batt = Math.round(b.level * 100); b.addEventListener('levelchange', function(){ batt = Math.round(b.level * 100); }); }).catch(function(){});
+    }
+    function stop(){
+      if (watch != null) { navigator.geolocation.clearWatch(watch); watch = null; }
+      if (timer != null) { clearInterval(timer); timer = null; }
+      q = []; sentAt = 0;
+    }
+    function duty(on, consent){
+      sw.disabled = true;
+      var body = { action: 'duty', on: on }; if (consent) body.consent = true;
+      post(body).then(function(d){
+        if (d && d.ok) {
+          C.on = !!d.data.onDuty; if (consent) C.consent = true;
+          paint();
+          if (C.on) { say(FIND); start(); } else { stop(); say(OFF); }
+        } else if (d && d.why === 'consent') { ok.hidden = false; }
+        else { say('⚠ ' + (d && d.error ? d.error : 'फेरि प्रयास गर्नुहोस् · Try again'), true); }
+      }).catch(function(){ say('⚠ इन्टरनेट छैन · No internet, try again', true); })
+        .then(function(){ sw.disabled = false; });
+    }
+    sw.addEventListener('click', function(){
+      if (C.on) { stop(); duty(false); return; }   // off: the watch stops at once, even before the answer
+      if (!C.consent) { ok.hidden = false; document.getElementById('alAgree').focus(); return; }
+      duty(true);
+    });
+    document.getElementById('alAgree').addEventListener('click', function(){ ok.hidden = true; duty(true, true); });
+    document.getElementById('alNo').addEventListener('click', function(){ ok.hidden = true; });
+    document.addEventListener('visibilitychange', function(){ if (!document.hidden && C.on) flush(); });
+    window.addEventListener('online', flush);
+    if (C.on) start();   // reopened while on duty: carry on
+  })();
+  </script>
   <?php endif; ?>
 
   <!-- wallet: what is due, from the ledger (AgentWallet::netPosition = the statement's closing) -->

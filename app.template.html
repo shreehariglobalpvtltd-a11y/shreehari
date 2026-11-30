@@ -343,7 +343,9 @@ html,body{margin:0;background:#F4F6FB}
        is not shown (no "+ More"). Staff doors (sign-in, forms, business, tours, theme buttons) are
        hidden from the customer page - they stay on S Hari Manage (.network) and keep their URLs. -->
   <style id="cp1Home">
-    html.cp1 body #view-home > :not(#smartBook):not(#sbDesk):not(#search-anchor):not(#quick-ticket):not(#nextTripBox):not(#rtBox):not(#cpOffices):not(#homeLive):not(#cpAgents):not(#cpStaff):not(#cpWaEasy):not(#cpGuide):not(#cpLuggage):not(#hero3d):not(#hyperBus){display:none !important}
+    html.cp1 body #view-home > :not(#smartBook):not(#sbDesk):not(#search-anchor):not(#quick-ticket):not(#nextTripBox):not(#rtBox):not(#cpBuses):not(#cpOffices):not(#homeLive):not(#cpAgents):not(#cpStaff):not(#cpWaEasy):not(#cpGuide):not(#cpLuggage):not(#hero3d):not(#hyperBus){display:none !important}
+    /* crew1 (owner 30 Nov 2026): "Our buses" (bus staff phones) is the FIRST block at the top, the offices follow */
+    html.cp1 body #view-home > #cpBuses{order:-3 !important}
     html.cp1 body #view-home > #cpWaEasy{order:4 !important}
     html.cp1 body #view-home > #cpOffices{order:5 !important}
     html.cp1 body #view-home > #homeLive{order:6 !important}
@@ -352,6 +354,7 @@ html,body{margin:0;background:#F4F6FB}
     html.cp1 body #view-home > #cpGuide{order:9 !important}
     html.cp1 body #view-home > #cpLuggage{order:10 !important}
     html:not(.cp1) #cpOffices,html:not(.cp1) #cpAgents,html:not(.cp1) #cpTrackForm,html:not(.cp1) .bn-item[data-bn="office"]{display:none !important}
+    html:not(.cp1) #cpBuses,#cpBuses[hidden]{display:none !important}
     html:not(.cp1) #cpStaff,html:not(.cp1) #cpWaEasy,html:not(.cp1) #cpGuide,html:not(.cp1) #cpLuggage,#cpStaff[hidden],#cpWaEasy[hidden],#cpGuide[hidden],#cpLuggage[hidden]{display:none !important}
     html.cp1 #homeLive .hx-live-soon,html.cp1 #homeLive .hx-live-art{display:none !important}
     /* staff / partner doors off the customer page */
@@ -384,6 +387,10 @@ html,body{margin:0;background:#F4F6FB}
     :root[data-theme="dark"] .cp-off p.cp-town{color:#eef3ff}
     /* 25 Nov 2026 (wx1-c1): the office in-charge row + the main pickup points with their map links */
     .cp-in{display:flex;align-items:center;gap:10px;min-height:48px}
+    .cp-ophw{position:relative}.cp-sat{position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800;line-height:1.4;color:#fff;background:rgba(8,16,30,.78)}
+    .cp-picks .cp-pkw{position:relative;flex:none;width:56px;height:42px}
+    .cp-picks .cp-pkph{display:block;width:56px;height:42px;border-radius:10px;object-fit:cover;background:var(--line,#e4e9f1)}
+    .cp-picks .cp-pkw i{position:absolute;right:-4px;bottom:-4px;font-style:normal;font-size:12px;line-height:1;padding:2px;border-radius:999px;background:rgba(8,16,30,.78)}
     .cp-off img.cp-oph{display:block;flex:none;width:100%;height:auto;aspect-ratio:16/9;max-height:150px;object-fit:cover;border-radius:12px;background:var(--line,#e4e9f1)}
     .cp-in .av{flex:0 0 44px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-weight:900;color:#fff;background:linear-gradient(135deg,#0a2a8f,#f07a1e)}
     .cp-in .av img{width:100%;height:100%;object-fit:cover}
@@ -408,6 +415,23 @@ html,body{margin:0;background:#F4F6FB}
     .cp-btn.l{color:#0a2a8f;background:transparent;border:1.5px solid rgba(10,42,143,.35)}
     .cp-btn:active{transform:scale(.97)}
     .cp-more{margin-top:12px;text-align:center}
+    /* crew1 (30 Nov 2026): "Our buses" - 2 x 2 on a 360 px phone, 44 px taps; WhatsApp label shows from 420 px */
+    #cpBuses .cp-box{padding:14px 12px 12px}
+    #cpBuses .cp-bcode{display:inline-block;align-self:flex-start;font:700 11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;padding:1px 7px;border-radius:6px;background:#c2410c;color:#fff;margin:0 0 3px}
+    #cpBuses .cp-h{font-size:clamp(17px,4.4vw,22px);margin:0 0 10px}
+    .cp-bus{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+    @media (min-width:760px){.cp-bus{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    .cp-bus li{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px;border-radius:16px;background:color-mix(in srgb,#0a2a8f 5%,var(--surface,#fff));border:1px solid var(--line,#e4e9f1)}
+    .cp-bus li b{display:block;font-size:14.5px;line-height:1.25;color:var(--fg,#0d1b3e);overflow-wrap:anywhere}
+    .cp-bus li small{display:block;font-size:12px;line-height:1.35;color:var(--muted,#5b6b8c);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .cp-bus .acts{display:flex;gap:6px;margin-top:6px}
+    .cp-bus .acts .cp-btn{flex:1 1 auto;min-width:44px;padding:0 8px;font-size:13.5px}
+    .cp-bus .acts .cp-btn.g{flex:0 0 auto}
+    .cp-bus .acts .wl{display:none}
+    @media (min-width:420px){.cp-bus .acts .wl{display:inline}}
+    .cp-bus-next{display:block;width:100%;margin:10px 0 0;min-height:44px;border:0;background:none;font-size:13px;font-weight:800;color:#0a2a8f;cursor:pointer}
+    :root[data-theme="dark"] .cp-bus li b{color:#eef3ff}
+    :root[data-theme="dark"] .cp-bus-next{color:#bcd0ff}
     .cp-ag{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin:0;padding:0;list-style:none}
     .cp-ag li{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 10px;border-radius:16px;background:color-mix(in srgb,#0a2a8f 4%,var(--surface,#fff));border:1px solid var(--line,#e4e9f1)}
     .cp-ag .av{flex:0 0 40px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:900;color:#fff;background:linear-gradient(135deg,#0a2a8f,#f07a1e);overflow:hidden}
@@ -1803,6 +1827,16 @@ s.addEventListener('click',function(e){e.preventDefault();
   <!-- 25 Nov 2026 (cp1, part 2 of the customer home): offices, phone, address and the main fares.
        Filled from window.FACTS (SiteFacts: Admin -> Counters / Company details / Fares) by the
        cp1 script at the end of <body>; the full page stays at /offices. -->
+  <!-- crew1 (owner 30 Nov 2026: "4 ota bus ko staff ko phone number customer app ko sabai bhanda mathi,
+       tespachhi office ko number"): one card per bus the office ticked "Show on website" in Admin -> Buses
+       (F.buses, SiteFacts::busLines) - Call + WhatsApp. Hidden when empty or home_bus_lines_on is off. -->
+  <section class="container cp-sec" id="cpBuses" aria-labelledby="cpBusTitle" hidden>
+    <div class="cp-box">
+      <h2 class="cp-h" id="cpBusTitle">हाम्रा बसहरू · Our buses - call the bus staff</h2>
+      <ul class="cp-bus" id="cpBusList"></ul>
+      <button type="button" class="cp-bus-next" id="cpBusNext">कार्यालय नम्बर तल · Office numbers below ↓</button>
+    </div>
+  </section>
   <section class="container cp-sec" id="cpOffices" aria-labelledby="cpOffTitle">
     <div class="cp-box">
       <p class="cp-eb">🏢 <span data-cp="offEb">कार्यालय · Offices</span></p>
@@ -4364,6 +4398,35 @@ s.addEventListener('click',function(e){e.preventDefault();
     en: { inc: 'Office in-charge', pickH: 'Main pickup points', mapB: 'Map', noNum: '☎️ Number coming soon - ask the head office.' }
   };
   function ow(k) { var x = OW[lang()] || OW.ne; return x[k] || OW.ne[k] || ''; }
+  /* ---- crew1 (owner 30 Nov 2026): "Our buses" - bus staff phones, the first block of the home ---- */
+  var BW = {
+    ne: { h: 'हाम्रा बसहरू · Our buses - call the bus staff', call: 'कल', next: 'कार्यालय नम्बर तल · Office numbers below ↓', sat: '🛰️ स्याटेलाइट तस्बिर · Satellite view', greet: 'नमस्ते {B} बस स्टाफ, बस यात्राबारे सोध्न चाहन्छु।' },
+    hi: { h: 'हमारी बसें · Our buses - call the bus staff', call: 'कॉल', next: 'ऑफ़िस नंबर नीचे · Office numbers below ↓', sat: '🛰️ सैटेलाइट तस्वीर · Satellite view', greet: 'नमस्ते {B} बस स्टाफ़, बस यात्रा के बारे में पूछना है।' },
+    en: { h: 'Our buses - call the bus staff', call: 'Call', next: 'Office numbers below ↓', sat: '🛰️ Satellite view', greet: 'Namaste {B} bus staff, I have a question about my bus trip.' }
+  };
+  function bw(k) { var x = BW[lang()] || BW.ne; return x[k] || BW.ne[k] || ''; }
+  function buses(F) {
+    var sec = D.getElementById('cpBuses'), ul = D.getElementById('cpBusList'); if (!sec || !ul) return;
+    var list = F && Array.isArray(F.buses) ? F.buses.filter(function (b) { return b && b.name && /^[1-9]\d{9,14}$/.test(String(b.tel || '')); }) : [];
+    if (!list.length || !sOn('home_bus_lines_on')) { sec.hidden = true; return; }
+    var h = D.getElementById('cpBusTitle'); if (h) h.textContent = bw('h');
+    var nx = D.getElementById('cpBusNext');
+    if (nx) {
+      nx.textContent = bw('next');
+      if (!nx._w) { nx._w = 1; nx.addEventListener('click', function () { var o = D.getElementById('cpOffices'); if (o && o.scrollIntoView) o.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); }
+    }
+    ul.innerHTML = list.map(function (b) {
+      var tel = String(b.tel).replace(/\D/g, ''), wa = String(b.wa || '').replace(/\D/g, '');
+      if (!/^[1-9]\d{9,14}$/.test(wa)) wa = tel;
+      var greet = bw('greet').replace('{B}', String(b.name));
+      /* the registration and the number on their own lines - a 360 px card is ~130 px wide */
+      var code = /^[A-Z0-9-]{2,12}$/.test(String(b.code || '')) ? String(b.code) : '';
+      return '<li>' + (code ? '<span class="cp-bcode">' + esc(code) + '</span>' : '') + '<b>🚌 ' + esc(b.name) + '</b>' + (b.number ? '<small>' + esc(b.number) + '</small>' : '') + (b.phone ? '<small>' + esc(b.phone) + '</small>' : '')
+        + '<span class="acts"><a class="cp-btn" href="tel:+' + esc(tel) + '" aria-label="' + esc(bw('call') + ' ' + b.name) + '">📞 ' + esc(bw('call')) + '</a>'
+        + '<a class="cp-btn g" href="https://wa.me/' + esc(wa) + '?text=' + esc(encodeURIComponent(greet)) + '" target="_blank" rel="noopener" aria-label="WhatsApp ' + esc(b.name) + '">💬<span class="wl"> WhatsApp</span></a></span></li>';
+    }).join('');
+    sec.hidden = false;
+  }
   function samePhoto(u) { u = String(u || ''); return /^\/uploads\/[A-Za-z0-9\/_.-]+\.(webp|jpe?g|png)$/.test(u) && u.indexOf('..') < 0 ? u : ''; }
   function offices(F) {
     var ul = D.getElementById('cpOffList'); if (!ul || !F || !Array.isArray(F.offices)) return;
@@ -4397,8 +4460,11 @@ s.addEventListener('click',function(e){e.preventDefault();
         : '<h3><i aria-hidden="true">' + flag + '</i>' + esc(nm) + badge + '</h3>' + (town ? '<p>' + esc(town) + '</p>' : '');
       /* wx5 (owner: a photo for each office): the building / signboard on top, only a same-origin
          /uploads/ path (switch home_office_photo_on lives on the server side); none = the card as before */
-      var oph = samePhoto(o.officePhoto);
-      return '<li class="cp-off">' + (oph ? '<img class="cp-oph" src="' + esc(oph) + '" alt="' + esc(nm) + '" loading="lazy" decoding="async" width="640" height="360">' : '') + head
+      var oph = samePhoto(o.officePhoto), osat = o.officePhotoKind === 'satellite';
+      /* crew1 (30 Nov): no uploaded photo = the town place photo or a saved satellite view - a satellite one says so */
+      var ophHtml = oph ? (osat ? '<div class="cp-ophw">' : '') + '<img class="cp-oph" src="' + esc(oph) + '" alt="' + esc(nm) + (osat ? ' - ' + esc(bw('sat')) : '') + '" loading="lazy" decoding="async" width="640" height="360">'
+        + (osat ? '<span class="cp-sat">' + esc(bw('sat')) + '</span></div>' : '') : '';
+      return '<li class="cp-off">' + ophHtml + head
         + inRow
         + (addr ? '<p>' + esc(addr) + '</p>' : '')
         + (o.phone ? '<p><b>' + esc(o.phone) + '</b>' + (!inName && o.contact ? ' · ' + esc(o.contact) : '') + '</p>' : (o.status !== 'coming_soon' ? '<p>' + esc(ow('noNum')) + '</p>' : ''))
@@ -4419,7 +4485,11 @@ s.addEventListener('click',function(e){e.preventDefault();
       var nm = (L !== 'en' && p.nameNe) ? p.nameNe : p.name, town = String(p.town || '');
       var tel = String(p.tel || '').replace(/\D/g, '');
       if (town && String(nm).toLowerCase().indexOf(town.toLowerCase()) >= 0) town = '';
-      return '<li><span class="tx"><b>' + esc(nm) + '</b>' + (town ? '<small>' + esc(town) + '</small>' : '') + '</span>'
+      /* crew1 (30 Nov): the place photo, else its satellite view (🛰️ on the corner + in the alt text) */
+      var pph = samePhoto(p.photo), psat = p.photoKind === 'satellite';
+      var thumb = pph ? '<span class="cp-pkw"><img class="cp-pkph" src="' + esc(pph) + '" alt="' + esc(nm + (psat ? ' - ' + bw('sat') : '')) + '" width="56" height="42" loading="lazy" decoding="async">'
+        + (psat ? '<i title="' + esc(bw('sat')) + '" aria-hidden="true">🛰️</i>' : '') + '</span>' : '';
+      return '<li>' + thumb + '<span class="tx"><b>' + esc(nm) + '</b>' + (town ? '<small>' + esc(town) + '</small>' : '') + '</span>'
         + (tel ? '<a class="cp-btn" href="tel:+' + esc(tel) + '" aria-label="' + esc(t('call') + ' ' + nm) + '">📞</a>' : '')
         + '<a class="cp-btn l" href="' + esc(p.map) + '" target="_blank" rel="noopener">📍 ' + esc(ow('mapB')) + '</a></li>';
     }).join('');
@@ -4773,13 +4843,13 @@ s.addEventListener('click',function(e){e.preventDefault();
     var F = window.FACTS || (window.SHG_BOOT && SHG_BOOT.facts) || null;
     words(); wireTrack();
     if (!CP) return;
-    fares(F); offices(F); loadAgents(); loadStaff(); extras();
+    buses(F); fares(F); offices(F); loadAgents(); loadStaff(); extras();
     var more = D.getElementById('cpAgMore'); if (more) more.addEventListener('click', function () { agAll = true; drawAgents(); });
     var smore = D.getElementById('cpStMore'); if (smore) smore.addEventListener('click', function () { crewAll = true; drawStaff(); });
   }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
   /* the language buttons re-draw the words */
-  D.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lang-btn,[data-lang]')) setTimeout(function () { words(); if (CP) { var F = window.FACTS || (window.SHG_BOOT && SHG_BOOT.facts); fares(F); offices(F); drawAgents(); drawStaff(); extras(); } }, 150); });
+  D.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lang-btn,[data-lang]')) setTimeout(function () { words(); if (CP) { var F = window.FACTS || (window.SHG_BOOT && SHG_BOOT.facts); buses(F); fares(F); offices(F); drawAgents(); drawStaff(); extras(); } }, 150); });
 })();
 </script>
 <!-- 25 Nov 2026 (wx6, owner: "app khulnasaath full permission"): Android asks for each permission itself and

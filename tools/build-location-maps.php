@@ -4,13 +4,36 @@
  * places (LocationMaps::buildAll), same as "Make all satellite maps" on
  * admin/locations.php. Safe to run again: an unchanged picture keeps its file.
  *
- *   php tools/build-location-maps.php [place-id]
+ *   php tools/build-location-maps.php              places + ticket desks + boarding stops
+ *   php tools/build-location-maps.php [place-id]   one place only
+ *   php tools/build-location-maps.php --places     places only
+ *   php tools/build-location-maps.php --desks [CODE]   ticket desks (counter_locations, show_public = 1)
+ *   php tools/build-location-maps.php --stops [stop-id] boarding stops with lat / lng
+ *   add --force to rebuild a desk / stop whose pin has not changed
+ *
+ * crew1 (owner 30 Nov 2026): desks -> settings locmap_desk_<CODE> {sat, area},
+ * stops -> locmap_stop_<id> {sat}; the office cards and the home pickup list
+ * use them when no photo is uploaded (labelled "Satellite view").
  */
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require dirname(__DIR__) . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/locationmaps.php';
-$only = isset($argv[1]) ? (int) $argv[1] : 0;
-foreach (LocationMaps::buildAll($only > 0 ? $only : null) as $line) {
+
+$args  = array_slice($argv, 1);
+$force = in_array('--force', $args, true);
+$args  = array_values(array_filter($args, static fn(string $a): bool => $a !== '--force'));
+$mode  = $args[0] ?? '';
+$arg   = $args[1] ?? null;
+
+$lines = match (true) {
+    $mode === '--places' => LocationMaps::buildAll(),
+    $mode === '--desks'  => LocationMaps::buildDesks($arg !== null ? (string) $arg : null, $force),
+    $mode === '--stops'  => LocationMaps::buildStops($arg !== null && (int) $arg > 0 ? (int) $arg : null, $force),
+    $mode !== '' && ctype_digit($mode) && (int) $mode > 0 => LocationMaps::buildAll((int) $mode),
+    $mode === '' => array_merge(LocationMaps::buildAll(), LocationMaps::buildDesks(null, $force), LocationMaps::buildStops(null, $force)),
+    default => ['usage: php tools/build-location-maps.php [place-id | --places | --desks [CODE] | --stops [id]] [--force]'],
+};
+foreach ($lines as $line) {
     echo $line, "\n";
 }

@@ -8,6 +8,9 @@
  *    passengers by pickup with live ETA minutes.
  * 2. 📍 Boarding & Drop Points: Gujarat-Nepal stops, timings, and fares manager.
  * 3. ⚡ Status Dispatcher: 1-click status broadcaster and WhatsApp radar link dispatcher.
+ * 4. 🧍 crew1 (owner 30 Nov 2026): field agents on duty, from their own phones (includes/stafflocation.php,
+ *    admin/api/agent-locations.php, every 15 s) - only for staff.location (never an agent or a counter,
+ *    who also hold schedules.view and open this page); legend toggle "एजेन्ट · Agents".
  */
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
@@ -17,8 +20,11 @@ require_once INCLUDE_PATH . '/etaalerts.php';
 require_once INCLUDE_PATH . '/gpsfleet.php';
 require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/whereis.php';
+require_once INCLUDE_PATH . '/stafflocation.php';
 
 $admin = admin_boot('schedules.view');
+// crew1 (owner 30 Nov): agent pins only for staff.location, never a field role (StaffLocation::mayView)
+$lmAgentsOn = StaffLocation::enabled() && StaffLocation::tableReady() && StaffLocation::mayView();
 $base  = '';
 $today = todayISO();
 $csrf  = Security::e(Security::csrfToken());
@@ -444,6 +450,19 @@ admin_header('SHARI NAV — Global Map & Live Bus Tracking', 'map');
 .lm-hd{position:absolute;left:-7px;top:-7px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;pointer-events:none}
 .lm-hd[hidden]{display:none}
 .lm-hd svg{width:13px;height:13px;display:block}.lm-hd path{fill:#2E5FA8}
+/* crew1 (owner 30 Nov): a field agent on duty - a round person pin with the name under it */
+.lm-agent{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+.lm-agent i{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#6D28D9;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);font-style:normal;font-size:16px;line-height:1}
+.lm-agent span{max-width:120px;padding:1px 6px;border-radius:6px;background:rgba(17,24,39,.82);color:#fff;font:700 11px/1.3 system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lm-agent.old i{background:#6b7280}
+.lm-agent.pk i{background:#c2410c}
+.lm-agent.old{opacity:.7}
+.lm-agtog{display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer;color:var(--ink);font-weight:700}
+.lm-agtog input{width:18px;height:18px;margin:0}
+.lm-ag{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:3px;font-size:13px;cursor:pointer}
+.lm-ag:last-child{border-bottom:0}
+.lm-ag .meta{font-size:12px;color:var(--mut);display:flex;gap:8px;flex-wrap:wrap}
+.lm-ag a{min-height:32px;display:inline-flex;align-items:center}
 .lm-end{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.45)}
 .rp-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 10px;display:flex;flex-direction:column;gap:8px}
 .rp-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px}
@@ -595,6 +614,7 @@ $fmChips = [
       <span><i style="background:#2E5FA8"></i> <?= Security::e($routes[0]['from_city'] ?? 'Outbound') ?> → <?= Security::e($routes[0]['to_city'] ?? '') ?></span>
       <span><i style="background:#0a6b3b"></i> return</span>
       <span>● stop · coach photo = live bus, arrow = heading · 🏢 head office (Mehsana)</span>
+      <?php if ($lmAgentsOn): ?><label class="lm-agtog"><input type="checkbox" id="lmAgTog" checked> 🧍 एजेन्ट · Agents <b id="lmAgN"></b></label><?php endif; ?>
       <?php if ($replay !== null): ?><span><i style="background:#E8652E"></i> replay trail · <span style="color:#0a6b3b">●</span> start · <span style="color:#8a1f1f">●</span> end</span><?php endif; ?>
     </div>
   </div>
@@ -615,6 +635,20 @@ $fmChips = [
         <div class="muted" style="padding:10px 14px">No driver has started a trip in the driver app. Give a driver a PIN in <a href="<?= $base ?>/admin/drivers.php">Drivers</a>, then they open <b><?= Security::e(appUrl('driver/')) ?></b> on their phone and tap START TRIP.</div>
       </div>
     </div>
+
+    <!-- crew1 (owner 30 Nov): BUSES BETWEEN TRIPS - the last place from each bus's crew phone -->
+    <div class="lm-card">
+      <h3>🅿️ ट्रिप बाहिरका बस · Buses between trips (crew phone) <small id="lmPkAge">…</small></h3>
+      <div id="lmPkList"><div class="muted" style="padding:10px 14px">…</div></div>
+    </div>
+
+    <?php if ($lmAgentsOn): ?>
+    <!-- crew1 (owner 30 Nov): FIELD AGENTS ON DUTY (their own phones) -->
+    <div class="lm-card">
+      <h3>🧍 ड्युटीमा एजेन्ट · Agents on duty <small id="lmAgAge">…</small></h3>
+      <div id="lmAgList"><div class="muted" style="padding:10px 14px">अहिले कोही ड्युटीमा छैन · No agent is sharing right now. An agent taps "📍 ड्युटीमा छु · On duty" on their home (मेरो हिसाब).</div></div>
+    </div>
+    <?php endif; ?>
 
     <!-- CARD 3: SHARED LIVE BUS (NAVIGATOR) -->
     <div class="lm-card">
@@ -734,6 +768,8 @@ window.ADMAP = {
   fleetUrl: <?= json_encode($base . '/admin/api/live-fleet.php') ?>,
   statusUrl: <?= json_encode($base . '/admin/api/fleet-status.php') ?>,
   trailUrl: <?= json_encode($base . '/admin/api/trip-trail.php') ?>,
+  /* crew1 (owner 30 Nov): null = this viewer may not see field agents (staff.location) */
+  agentsUrl: <?= $lmAgentsOn ? json_encode($base . '/admin/api/agent-locations.php') : 'null' ?>,
   replay: <?= $replay !== null ? (int) $replay['id'] : 'null' ?>,
   bar: <?= json_encode($fleetBar, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
   coach: '/assets/img/bus-shg-sm.webp',
@@ -985,6 +1021,7 @@ window.ADMAP = {
       if (!(d && d.ok && d.data)) throw new Error('bad answer');
       fleetList = d.data.trips || []; fleetOk = Date.now();
       showFleet(fleetList);
+      showParked(d.data.parked || []);
     }).catch(function(){}).then(function(){ fleetBusy = false; });
   }
   function staleCheck(){
@@ -1091,6 +1128,106 @@ window.ADMAP = {
   document.getElementById('lmFollow').onclick = function(){ follow = !follow; this.classList.toggle('on', follow); this.textContent = follow ? '🎯 Following bus' : '🎯 Follow bus'; if (follow && busTarget && map) map.easeTo({ center: [busTarget.lng, busTarget.lat], zoom: Math.max(map.getZoom(), 12), duration: 900 }); };
   document.getElementById('lmFit').onclick = function(){ if (!map) return; var b = bounds(); if (b) map.fitBounds(b, { padding: 48, duration: 900 }); };
   document.querySelectorAll('.lm-trip').forEach(function(el){ el.addEventListener('click', function(e){ if (e.target.closest('a')) return; var r = A.routes.find(function(x){ return x.code === el.dataset.code; }); if (!r || !r.stops.length || !map) return; var b = null; r.stops.forEach(function(s){ if (!b) b = new maplibregl.LngLatBounds([s.lng, s.lat], [s.lng, s.lat]); else b.extend([s.lng, s.lat]); }); map.fitBounds(b, { padding: 48, duration: 900 }); }); });
+  /* ---- crew1 (owner 30 Nov): parked buses - the last place each bus's crew phone sent while no trip
+     runs (driver app "Share bus location"). A bus whose trip is running is skipped (its coach is above). ---- */
+  var parked = {}, pkList = [];
+  function pkTel(p){ return String(p.driverPhone || '').replace(/\D/g, ''); }
+  function showParked(list){
+    pkList = (list || []).filter(function(p){ return p && p.lat != null && p.lng != null && !(window.SHG_GPS_RUNNING_PLATES || {})[p.bus]; });
+    var box = document.getElementById('lmPkList'), age = document.getElementById('lmPkAge'), seen = {};
+    if (age) age.textContent = pkList.length ? pkList.length + ' bus' : 'none';
+    if (box) {
+      box.innerHTML = pkList.length ? pkList.map(function(p){
+        var live = p.ageSec != null && p.ageSec <= 300;
+        return '<div class="lm-ag" data-pk="' + (+p.busId) + '"><b>' + (live ? '🟢' : '⏸') + ' 🚌 ' + esc(p.busName || p.bus) + '</b>'
+          + '<div class="meta">' + (p.driver ? '<span>👤 ' + esc(p.driver) + '</span>' : '') + (pkTel(p) ? '<a href="tel:+' + esc(pkTel(p)) + '">📞 ' + esc(p.driverPhone) + '</a>' : '')
+          + '<span>' + esc(ago(p.ageSec)) + '</span>' + (p.acc != null ? '<span>±' + (+p.acc) + ' m</span>' : '') + (p.batt != null ? '<span>🔋 ' + (+p.batt) + '%</span>' : '') + '</div></div>';
+      }).join('') : '<div class="muted" style="padding:10px 14px">कुनै बसले लोकेसन पठाएको छैन · No bus phone is sharing. In the S Hari Driver app the crew taps "📍 बस कहाँ छ पठाउने".</div>';
+      box.querySelectorAll('[data-pk]').forEach(function(el){ el.addEventListener('click', function(e){
+        if (e.target.closest('a') || !map) return;
+        var g = parked[el.getAttribute('data-pk')]; if (!g) return;
+        map.easeTo({ center: g.marker.getLngLat(), zoom: Math.max(map.getZoom(), 14), duration: 900 }); g.marker.togglePopup();
+      }); });
+    }
+    if (!map) return;
+    pkList.forEach(function(p){
+      seen[p.busId] = true;
+      var g = parked[p.busId];
+      if (!g) {
+        var el = agentEl(); el.classList.add('pk'); el.querySelector('i').textContent = '🚌';
+        g = parked[p.busId] = { el: el, marker: new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -15] }).setLngLat([+p.lng, +p.lat])
+          .setPopup(new maplibregl.Popup({ offset: 14, closeButton: true })).addTo(map) };
+      }
+      g.marker.setLngLat([+p.lng, +p.lat]);
+      g.marker.getPopup().setHTML('<div class="lm-pop"><b>🚌 ' + esc(p.busName || p.bus) + '</b>' + (p.driver ? esc(p.driver) + '<br>' : '')
+        + (pkTel(p) ? '<a href="tel:+' + esc(pkTel(p)) + '">📞 ' + esc(p.driverPhone) + '</a><br>' : '') + esc(ago(p.ageSec)) + '</div>');
+      g.el.querySelector('span').textContent = (p.busName || p.bus) + ' · ' + ago(p.ageSec);
+      g.el.classList.toggle('old', !(p.ageSec != null && p.ageSec <= 300));
+    });
+    Object.keys(parked).forEach(function(id){ if (!seen[id]) { parked[id].marker.remove(); delete parked[id]; } });
+  }
+  /* ---- crew1 (owner 30 Nov): field agents on duty, from their own phones (only when A.agentsUrl) ---- */
+  var agents = {}, agList = [], agShow = true, agBusy = false;
+  function agentEl(){
+    var el = document.createElement('div'); el.className = 'lm-agent';
+    el.innerHTML = '<i aria-hidden="true">🧍</i><span></span>';
+    return el;
+  }
+  function agPop(a){
+    return '<div class="lm-pop"><b>🧍 ' + esc(a.name) + (a.code ? ' · ' + esc(a.code) : '') + '</b>'
+      + (a.phone ? '<a href="tel:' + esc(a.phone) + '">📞 ' + esc(a.phone) + '</a><br>' : '')
+      + (a.live ? '🟢 ' : '⏸ ') + esc(ago(a.ageSec)) + (a.acc != null ? ' · ±' + (+a.acc) + ' m' : '')
+      + (a.batt != null ? ' · 🔋 ' + (+a.batt) + '%' : '') + '</div>';
+  }
+  function showAgents(list){
+    agList = list;
+    var n = document.getElementById('lmAgN'), box = document.getElementById('lmAgList'), age = document.getElementById('lmAgAge'), seen = {};
+    if (n) n.textContent = list.length ? '(' + list.length + ')' : '';
+    if (age) age.textContent = list.length ? list.length + ' on duty' : 'none';
+    if (box) {
+      box.innerHTML = list.length ? list.map(function(a){
+        return '<div class="lm-ag" data-ag="' + (+a.adminId) + '"><b>' + (a.live ? '🟢' : '⏸') + ' ' + esc(a.name) + (a.code ? ' <span class="pill">' + esc(a.code) + '</span>' : '') + '</b>'
+          + '<div class="meta">' + (a.phone ? '<a href="tel:' + esc(a.phone) + '">📞 ' + esc(a.phone) + '</a>' : '')
+          + '<span>' + esc(ago(a.ageSec)) + '</span>' + (a.acc != null ? '<span>±' + (+a.acc) + ' m</span>' : '')
+          + (a.batt != null ? '<span>🔋 ' + (+a.batt) + '%</span>' : '') + '</div></div>';
+      }).join('') : '<div class="muted" style="padding:10px 14px">अहिले कोही ड्युटीमा छैन · No agent is sharing right now.</div>';
+      box.querySelectorAll('[data-ag]').forEach(function(el){ el.addEventListener('click', function(e){
+        if (e.target.closest('a') || !map) return;
+        var g = agents[el.getAttribute('data-ag')]; if (!g) return;
+        map.easeTo({ center: g.marker.getLngLat(), zoom: Math.max(map.getZoom(), 14), duration: 900 }); g.marker.togglePopup();
+      }); });
+    }
+    if (!map) return;
+    if (agShow) list.forEach(function(a){
+      if (a.lat == null || a.lng == null) return;
+      seen[a.adminId] = true;
+      var g = agents[a.adminId];
+      if (!g) {
+        var el = agentEl();
+        g = agents[a.adminId] = { el: el, marker: new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -15] }).setLngLat([+a.lng, +a.lat])
+          .setPopup(new maplibregl.Popup({ offset: 14, closeButton: true })).addTo(map) };
+      }
+      g.marker.setLngLat([+a.lng, +a.lat]);
+      g.marker.getPopup().setHTML(agPop(a));
+      g.el.querySelector('span').textContent = a.name;
+      g.el.classList.toggle('old', !a.live);
+      g.el.title = a.name + ' · ' + ago(a.ageSec);
+    });
+    Object.keys(agents).forEach(function(id){ if (!seen[id]) { agents[id].marker.remove(); delete agents[id]; } });
+  }
+  function pollAgents(){
+    if (!A.agentsUrl || document.hidden || agBusy) return;
+    agBusy = true;
+    getJ(A.agentsUrl).then(function(d){
+      if (d && d.ok && d.data) showAgents(d.data.agents || []);
+    }).catch(function(){}).then(function(){ agBusy = false; });
+  }
+  if (A.agentsUrl) {
+    var agTog = document.getElementById('lmAgTog');
+    if (agTog) agTog.addEventListener('change', function(){ agShow = agTog.checked; showAgents(agList); });
+    pollAgents(); setInterval(pollAgents, 15000);
+    document.addEventListener('visibilitychange', function(){ if (!document.hidden) pollAgents(); });
+  }
   paintBar(A.bar);
   pollFleet(); setInterval(pollFleet, 10000);
   setInterval(pollBar, 30000);
@@ -1115,6 +1252,8 @@ window.ADMAP = {
       if (A.replay) loadReplay();
       poll(); setInterval(poll, 15000);
       pollFleet();
+      if (A.agentsUrl) showAgents(agList);   // crew1: the pins of the answer that came before the map
+      showParked(pkList);
     });
   }).catch(function(){ document.getElementById('lmLoad').textContent = 'Map library could not be loaded — check the connection.'; });
 })();
