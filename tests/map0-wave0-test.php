@@ -14,7 +14,8 @@
  *       track.php "paused" with the kill switch
  *    4. kill switches: map_public_feed_on, map_track_links_on
  *    5. no placeholder bus (XXXX-…) on the public feed (rollback switch)
- *    6. retention: driver_events / gps_trackers places, booked_geo_keep_days
+ *    6. retention: driver_events / gps_trackers places, booked_geo_keep_days;
+ *       crew1's parked-bus store bus_crew_fix (window + gps_parked_keep_on)
  *    7. GPS forward key: rotation with a grace for the old key
  *    8. duty window: driver_duty_max_h
  *    9. satellite imagery behind ONE switch, map_satellite_on - owner
@@ -419,9 +420,10 @@ if ($pE === null || $pA === null) {
 
         /* map_satellite_on reaches the navigator through /api/nav-offices.php (both states) */
         dropS('map_satellite_on');
-        [$c, $b] = $http('GET', $A . '/api/nav-offices.php');
+        [$c, $b, $h] = $http('GET', $A . '/api/nav-offices.php');
         $j = json_decode($b, true);
         check('nav-offices: satellite = true with no switch row (owner decision pending: as before)', $c === 200 && ($j['satellite'] ?? null) === true && is_array($j['offices'] ?? null), $c . ' ' . substr($b, 0, 120));
+        check('nav-offices: the switch is never held by a shared cache or for long (private, 60 s)', ($h['cache-control'] ?? '') === 'private, max-age=60', (string) ($h['cache-control'] ?? ''));
         setS('map_satellite_on', false, 'bool');
         [$c, $b] = $http('GET', $A . '/api/nav-offices.php');
         $j = json_decode($b, true);
@@ -702,6 +704,30 @@ try {
     } else {
         info('no booked_lat column on shari_test: booked geo prune skipped');
     }
+    /* crew1's parked-bus store (bus_crew_fix, one row per bus, from the crew phone): the same
+       window deletes an old row, and gps_parked_keep_on = 0 keeps none - as for a tracker */
+    if (LiveTrips::crewFixAvailable()) {
+        $cf = static fn (): ?array => Database::fetch('SELECT lat, driver_id FROM bus_crew_fix WHERE bus_id = :b', ['b' => $trBus]);
+        $putCf = static fn (string $at) => Database::insert('bus_crew_fix', ['bus_id' => $trBus, 'lat' => 21.3, 'lng' => 72.3, 'acc' => 10, 'fix_at' => $at]);
+        Database::delete('bus_crew_fix', 'bus_id = :b', ['b' => $trBus]);
+        $putCf('2016-01-05 10:00:00');
+        $r2 = GpsRetention::prune(30, $then);
+        check('a crew phone\'s parked-bus place (bus_crew_fix) older than the window is deleted', $cf() === null && ($r2['crewFixesCleared'] ?? 0) >= 1, json_encode($r2));
+        $putCf('2016-05-30 10:00:00');
+        GpsRetention::prune(30, $then);
+        check('...one inside the window stays', $cf() !== null);
+        $now6 = time();
+        $pt = [['lat' => 21.31, 'lng' => 72.31, 'acc' => 10, 't' => ($now6 - 30) * 1000]];
+        setS('gps_parked_keep_on', false, 'bool');
+        $r3 = LiveTrips::storeCrewFix($trBus, 0, $pt, null, $now6);
+        check('gps_parked_keep_on = 0: busping keeps no parked-bus place, and the bus\'s old row goes', $r3['stored'] === false && $cf() === null, json_encode($r3));
+        dropS('gps_parked_keep_on');
+        $r3 = LiveTrips::storeCrewFix($trBus, 0, $pt, null, $now6);
+        check('...no row (1, the default): stored as crew1', $r3['stored'] === true && $cf() !== null, json_encode($r3));
+    } else {
+        info('no bus_crew_fix table on shari_test: crew parked-bus checks skipped');
+    }
+
     $rot = (string) file_get_contents($ROOT . '/cron/rotate.php');
     check('cron/rotate.php runs the booked-geo prune and the forward-key grace expiry', str_contains($rot, 'GpsRetention::pruneBookedGeo()') && str_contains($rot, 'GpsTrackers::expireForwardGrace()'));
 } catch (Throwable $e) {
@@ -709,6 +735,7 @@ try {
 } finally {
     foreach ($evIds as $i) { Database::delete('driver_events', 'id = :i', ['i' => $i]); }
     if ($trBus > 0) {
+        try { Database::delete('bus_crew_fix', 'bus_id = :b', ['b' => $trBus]); } catch (Throwable $e) {}
         Database::delete('gps_trackers', 'bus_id = :b', ['b' => $trBus]);
         Database::delete('buses', 'id = :b', ['b' => $trBus]);
     }
@@ -940,6 +967,8 @@ check('#93 map_satellite_on: the map types, the voice command and the help follo
     && str_contains($nav, "noSat: aiL3(") && str_contains($nav, "{ k: 'sat', re: /satell?ite")
     && str_contains($nav, "if (j && typeof j.satellite === 'boolean') satApply(j.satellite);")
     && str_contains($nav, "return !SAT.on && satType(p) ? 'light' : p;"));
+check('#93 map_satellite_on at boot: a rider on Satellite / Hybrid waits for the switch before the map is drawn (no Esri tile before a 0)',
+    str_contains($nav, "if (satType(S.stylePref)) await cfgP.catch(function () {});") && !str_contains($nav, 'Promise.race([cfgP'));
 $satJs = $grab($nav, 'var SAT = {', "\nvar S = {");
 $effJs = $grab($nav, 'function effStyle(', "\nS.styleKey = effStyle");
 $sfJs = $grab($nav, 'function styleFor(', "\n/* one short line");

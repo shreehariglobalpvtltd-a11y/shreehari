@@ -217,6 +217,48 @@ try {
         Settings::flush();
         LocationMaps::buildAll($oid);
         check('switch 0: a moved pin drops the old picture name', !isset(LocationMaps::saved($oid)['sat']));
+
+        /* review (30 Nov): every live row was made by crew1 and has no 'pin'. A changed map link
+           (admin save -> buildAll($id, true)) must drop its pictures, else switch 1 shows the OLD spot */
+        $putRow = static function (int $id, array $row): void {
+            Settings::set('locmap_' . $id, (string) json_encode($row, JSON_UNESCAPED_SLASHES), 'string', 'locations');
+            Settings::flush();
+        };
+        $legacy = ['sat' => $sat, 'area' => $area, 'route' => $rd['route'], 'approach' => $rd['approach'], 'km' => 7.5, 'at' => '2026-11-29 10:00'];
+        $putRow($oid, $legacy);
+        LocationMaps::buildAll($oid, true);
+        $s = LocationMaps::saved($oid);
+        $satSwitch(true);
+        check('switch 0: a row with no saved pin whose map link changed drops every old picture - switch 1 then shows none',
+            self_pics($s) === [] && LocationMaps::pic($s, 'sat') === '' && LocationMaps::pic($s, 'route') === '' && isset($s['pin']), (string) json_encode(array_keys($s)));
+        $satSwitch(false);
+        $putRow($oid, $legacy);
+        LocationMaps::buildAll($oid);
+        $s = LocationMaps::saved($oid);
+        check('...the same row on "Make all" (no move known) keeps all four for switch 1', count(self_pics($s)) === 4, (string) json_encode(array_keys($s)));
+
+        /* road / approach show the road between TWO pins: kept only while both ends are the same (row key 'road') */
+        $ends = [$s['pin'], [round(LocationMaps::BORDER['lat'], 6), round(LocationMaps::BORDER['lng'], 6)]];
+        $putRow($oid, ['road' => [[1.0, 2.0], [3.0, 4.0]]] + $s);
+        LocationMaps::buildAll($oid);
+        $s2 = LocationMaps::saved($oid);
+        check('switch 0: a road end moved since the road pictures were drawn - route / approach dropped, close / area kept (own pin same)',
+            !isset($s2['route']) && !isset($s2['approach']) && !isset($s2['road']) && ($s2['sat'] ?? '') === $sat && ($s2['area'] ?? '') === $area, (string) json_encode(array_keys($s2)));
+        $putRow($oid, ['road' => $ends, 'route' => $rd['route'], 'approach' => $rd['approach']] + $s2);
+        LocationMaps::buildAll($oid);
+        $s3 = LocationMaps::saved($oid);
+        check('...both ends the same: kept, with their ends', ($s3['route'] ?? '') === $rd['route'] && ($s3['approach'] ?? '') === $rd['approach'] && ($s3['road'] ?? null) === $ends,
+            (string) json_encode($s3['road'] ?? null));
+        if ($rp !== null) {
+            // the OTHER end moves (our Rupaidiha place gets a pin on admin save): a row with no 'road' loses its old road pictures
+            $putRow($oid, ['pin' => $s3['pin'], 'sat' => $sat, 'route' => $rd['route'], 'approach' => $rd['approach']]);
+            Database::run('UPDATE company_locations SET map_url = :m WHERE id = :i', ['m' => 'https://www.google.com/maps?q=27.9996732,81.5867382', 'i' => $rp['id']]);
+            LocationMaps::buildAll((int) $rp['id'], true);
+            $s4 = LocationMaps::saved($oid);
+            check('switch 0: the other road end moved - the office row drops its old road / approach, keeps its close view',
+                ($s4['sat'] ?? '') === $sat && !isset($s4['route']) && !isset($s4['approach']) && !empty($s4['guide']), (string) json_encode(array_keys($s4)));
+            Database::run('UPDATE company_locations SET map_url = NULL WHERE id = :i', ['i' => $rp['id']]);
+        }
     }
 
     /* ---- switch 1 (the default: no row) ---- */
@@ -238,6 +280,8 @@ try {
     if ($office !== null) {
         $s = LocationMaps::saved((int) $office['id']);
         check('switch 1: Nepalgunj office -> Rupaidiha border road while no Rupaidiha pin', !empty($s['route']) && str_contains((string) ($s['to'] ?? ''), 'border'), (string) json_encode($s, JSON_UNESCAPED_UNICODE));
+        check('switch 1: the road pictures name the two pins they were drawn between (row key road)', ($s['road'][0] ?? null) === ($s['pin'] ?? false) && count($s['road'] ?? []) === 2,
+            (string) json_encode($s['road'] ?? null));
         if ($rp !== null) {
             // a Rupaidiha pickup (not only "parking") is the target too
             Database::run("UPDATE company_locations SET map_url = :m, kind = 'pickup' WHERE id = :i", ['m' => 'https://www.google.com/maps?q=27.9996732,81.5867382', 'i' => $rp['id']]);

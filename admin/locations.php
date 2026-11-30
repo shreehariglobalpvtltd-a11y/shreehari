@@ -82,11 +82,12 @@ if ($tableOk && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 }
                 $id = CompanyLocations::save($_POST, (int) $admin['id'], $id ?: null, $photos);
                 $flash = ['ok', 'Saved. / सेभ भयो। ' . (!empty($_POST['show_public']) ? 'Customers see it on /offices.' : '(Hidden from customers.)')];
-                // a new or changed map pin: make its satellite / road pictures now (switch 0: check it, make the road guide)
+                // a new or changed map pin: make its satellite / road pictures now (switch 0: check it, make the road guide,
+                // and drop old pictures of the earlier spot - pinMoved - so switch 1 never shows them for the new pin)
                 $saved = CompanyLocations::get($id);
                 if ($saved !== null && $saved['map'] !== '' && ($old['map'] ?? '') !== $saved['map']) {
                     @set_time_limit(120);
-                    $flash[1] .= ($satOn ? ' 🛰️ ' : ' 🧭 ') . implode(' · ', LocationMaps::buildAll($id));
+                    $flash[1] .= ($satOn ? ' 🛰️ ' : ' 🧭 ') . implode(' · ', LocationMaps::buildAll($id, true));
                 }
                 $_GET['edit'] = (string) $id;
             }

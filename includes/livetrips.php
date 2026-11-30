@@ -474,6 +474,13 @@ final class LiveTrips
         if ($busId <= 0 || !self::crewFixAvailable()) {
             return ['stored' => false];
         }
+        /* Map Wave 0 (#99) x crew1: gps_parked_keep_on = 0 keeps no position of a parked bus - the
+           same rule as a tracker (GpsTrackers::ingest). This path only runs while the crew phone has
+           no trip, so the bus's parked row goes too (no old place or crew id stays). 1 = as crew1. */
+        if (!Settings::getBool('gps_parked_keep_on', true)) {
+            Database::run('DELETE FROM bus_crew_fix WHERE bus_id = :b', ['b' => $busId]);
+            return ['stored' => false];
+        }
         $best = null;
         foreach (array_slice($points, 0, self::MAX_BATCH) as $p) {
             if (!is_array($p)) { continue; }

@@ -44,8 +44,10 @@
  *    0 = Map Wave 0's no-imagery mode: no tile is downloaded, no picture is
  *      made or linked (pic() answers ''), only the pin check and the Nepali
  *      + English road guide (km, minutes) are kept; rows keep naming their
- *      old pictures while the pin is unchanged, so switching back to 1 shows
- *      them again. storedPictures() lists the files for the deployer.
+ *      old pictures while the pin is unchanged (road / approach: both road
+ *      ends, row key 'road'), so switching back to 1 shows them again; a
+ *      changed map link drops them (buildAll $pinMoved). storedPictures()
+ *      lists the files for the deployer.
  *  Either way the road comes from OUR routing engine only
  *  (includes/navengine.php) - no public Valhalla any more.
  * =====================================================================
@@ -156,7 +158,7 @@ final class LocationMaps
      *  Saved pictures
      * ---------------------------------------------------------------- */
 
-    /** @return array{sat?:string, area?:string, route?:string, approach?:string, pin?:array{0:float,1:float}, km?:float, min?:int, to?:string, guide?:list<array{ne:string,en:string}>, at?:string} */
+    /** @return array{sat?:string, area?:string, route?:string, approach?:string, pin?:array{0:float,1:float}, road?:array{0:array{0:float,1:float},1:array{0:float,1:float}}, km?:float, min?:int, to?:string, guide?:list<array{ne:string,en:string}>, at?:string} */
     public static function saved(int $id): array
     {
         $j = json_decode(Settings::getString('locmap_' . $id, ''), true);
@@ -208,11 +210,17 @@ final class LocationMaps
      * map_satellite_on = 0 no picture is made: every place's pin is checked
      * and the Nepalgunj office row and our Rupaidiha place get the road guide
      * from our own routing engine; pictures made earlier stay named in the
-     * row (not shown while the switch is 0) unless the pin has moved since.
+     * row (not shown while the switch is 0) only while they are known to
+     * show this spot: close / area while the place's pin is the same, road /
+     * approach while BOTH road ends are the same (row key 'road' = the two
+     * pins they were drawn between). A row from before 30 Nov has no pin:
+     * its pictures stay only when no caller said the pin moved.
      *
+     * @param bool $pinMoved the caller just changed $onlyId's map link
+     *                       (admin/locations.php save)
      * @return list<string> one line per place, for the office
      */
-    public static function buildAll(?int $onlyId = null): array
+    public static function buildAll(?int $onlyId = null, bool $pinMoved = false): array
     {
         $out = [];
         $satOn = self::satelliteOn();
@@ -220,6 +228,10 @@ final class LocationMaps
         $office = self::nepalOffice();
         $officeAt = $office !== null ? self::placeCoords($office) : null;
         $target = self::rupaidihaTarget($places);
+        $roadEnds = $officeAt !== null
+            ? [[round($officeAt['lat'], 6), round($officeAt['lng'], 6)], [round((float) $target['lat'], 6), round((float) $target['lng'], 6)]]
+            : null;
+        $roadMoved = $pinMoved && $onlyId !== null && in_array($onlyId, [$office['id'] ?? -1, $target['id']], true);
         $road = null;   // one road build serves the office row and the Rupaidiha row
         $roadFor = static function () use (&$road, $officeAt, $target): ?array {
             if ($road === null && $officeAt !== null) {
@@ -246,13 +258,20 @@ final class LocationMaps
                     // map_satellite_on = 0 (Map Wave 0): the pin and the road guide only, no picture
                     $old = self::saved($p['id']);
                     $data = ['pin' => $pin, 'at' => date('Y-m-d H:i')];
-                    // pictures made while the switch was 1: kept named for when it is 1 again, only while the pin is the same
-                    if (!isset($old['pin']) || $old['pin'] === $pin) {
-                        foreach (self::PICTURE_KEYS as $k) {
-                            if (isset($old[$k]) && is_string($old[$k]) && preg_match(self::PICTURE_RE, $old[$k]) === 1) {
-                                $data[$k] = $old[$k];
-                            }
+                    /* pictures made while the switch was 1: kept named for when it is 1 again, only while
+                       they still show this spot (an older row without 'pin' / 'road': unless the caller
+                       says this pin - or a road end - has just moved) */
+                    $samePin = isset($old['pin']) ? $old['pin'] === $pin : !($pinMoved && $onlyId === $p['id']);
+                    $sameRoad = $samePin && ($isOffice || $isTarget) && $roadEnds !== null
+                        && (isset($old['road']) ? $old['road'] === $roadEnds : !$roadMoved);
+                    foreach (self::PICTURE_KEYS as $k) {
+                        $keep = in_array($k, ['route', 'approach'], true) ? $sameRoad : $samePin;
+                        if ($keep && isset($old[$k]) && is_string($old[$k]) && preg_match(self::PICTURE_RE, $old[$k]) === 1) {
+                            $data[$k] = $old[$k];
                         }
+                    }
+                    if ((isset($data['route']) || isset($data['approach'])) && isset($old['road'])) {
+                        $data['road'] = $old['road'];
                     }
                     if (($isOffice || $isTarget) && $officeAt !== null) {
                         $r = $roadFor();
@@ -272,7 +291,7 @@ final class LocationMaps
                 ];
                 if (($isOffice || $isTarget) && $officeAt !== null) {
                     $r = $roadFor();
-                    $data += ['route' => $r['route'], 'approach' => $r['approach'], 'km' => $r['km'], 'min' => $r['min'],
+                    $data += ['route' => $r['route'], 'approach' => $r['approach'], 'road' => $roadEnds, 'km' => $r['km'], 'min' => $r['min'],
                               'to' => $target['name'], 'guide' => $r['guide']];
                 }
                 self::store($p['id'], $data);

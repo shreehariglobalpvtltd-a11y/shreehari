@@ -23,7 +23,9 @@
  *  deleting the rows:
  *    driver_events   lat / lng of a button press (an SOS or breakdown that
  *                    is still open keeps its place);
- *    gps_trackers    the last position of a tracker whose last fix is older.
+ *    gps_trackers    the last position of a tracker whose last fix is older;
+ *    bus_crew_fix    (crew1, deleted: one row per bus) a crew phone's parked-
+ *                    bus place whose fix is older.
  *  And, under its own setting booked_geo_keep_days (0 = keep, the default):
  *    bookings        booked_lat / lng / acc where the booking's last travel
  *                    date is more than N days ago (booked_place, the area
@@ -114,12 +116,14 @@ final class GpsRetention
         }
         $out['eventsCleared']   = self::clearOldPlaces('driver_events', $cut);
         $out['trackersCleared'] = self::clearOldPlaces('gps_trackers', $cut);
+        $out['crewFixesCleared'] = self::clearOldPlaces('bus_crew_fix', $cut);
         return $out;
     }
 
     /**
-     * Coordinates older than the cut-off set to NULL (rows stay). Batches of
-     * BATCH, at most 40 a run. A missing table counts 0.
+     * Coordinates older than the cut-off set to NULL (rows stay); a crew
+     * phone's parked-bus row (bus_crew_fix, lat / lng NOT NULL) goes whole.
+     * Batches of BATCH, at most 40 a run. A missing table counts 0.
      */
     private static function clearOldPlaces(string $table, string $cut): int
     {
@@ -131,6 +135,7 @@ final class GpsRetention
             'gps_trackers'  => "UPDATE gps_trackers SET last_lat = NULL, last_lng = NULL, last_speed = NULL
                                  WHERE last_fix_at < :c AND (last_lat IS NOT NULL OR last_lng IS NOT NULL)
                                  LIMIT " . self::BATCH,
+            'bus_crew_fix'  => "DELETE FROM bus_crew_fix WHERE fix_at < :c LIMIT " . self::BATCH,
             default         => '',
         };
         if ($sql === '') {

@@ -55,7 +55,9 @@ try {
 } catch (Throwable $e) {
     $out = [];                                            // an older schema without lat/lng: no pins
 }
-header('Cache-Control: public, max-age=600');
+/* 30 Nov 2026: private + 60 s (was public, 10 min) - the map_satellite_on answer below must
+   reach a phone soon after the owner changes it, never from a shared cache */
+header('Cache-Control: private, max-age=60');
 try {
     $satOn = Settings::getBool('map_satellite_on', true);
 } catch (Throwable $e) {

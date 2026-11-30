@@ -1512,7 +1512,7 @@ function tIcon(type, mod, faint) {
    shows Day (kept on the phone for when it is 1 again), the AI says satellite is gone.
    Read from /api/nav-offices.php (satellite: true|false), which the map loads anyway; the
    last answer is kept on the phone (no imagery asked at boot once it said 0), ON when it
-   was never read. */
+   was never read; a rider on Satellite / Hybrid waits for the answer at boot (kept by the phone for 60 s at most). */
 var SAT = { on: LS.get('shg:nm:satOn', true) !== false };
 function satType(p) { return p === 'sat' || p === 'hyb'; }
 var S = {
@@ -8576,8 +8576,9 @@ async function boot() {
   try { caches.has('shg-nav-offline-v1').then(function (h) { if (h) { caches.delete('shg-nav-offline-v1'); LS.set('shg:nm:off', null); } }).catch(function () {}); } catch (e) {}
   var cfgP = navCfg().then(function (j) { if (j && typeof j.satellite === 'boolean') satApply(j.satellite); });
   await loadOwnStyles();
-  /* the switch, when it is already here: no imagery is asked for before it (else it applies when it comes) */
-  await Promise.race([cfgP, new Promise(function (r) { setTimeout(r, 0); })]);
+  /* a rider on Satellite / Hybrid waits for the switch (at most fetchT's 8 s; unreadable = ON, as before),
+     so no imagery is asked for before a 0 arrives; every other rider's map opens at once */
+  if (satType(S.stylePref)) await cfgP.catch(function () {});
   buildModes(); bindControls(); bindSheet(); bindSearch(); bindPick(); bindHome(); bindDir(); bindNav();
   $('#modal').addEventListener('click', function (e) { if (e.target === $('#modal')) closeModal(); });
   /* older browsers without overflow:clip: undo any scroll of the page itself */
