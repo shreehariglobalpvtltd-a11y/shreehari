@@ -98,7 +98,15 @@ $T = [
                       'alertsOn' => 'Turn on alerts with sound', 'alertsDone' => 'Alerts on — you will hear when the bus leaves, is late, at halts and at the border',
                       'alertsPage' => 'Sound plays while this page is open', 'alertsDenied' => 'Alerts are blocked on this phone — allow them in the phone settings',
                       'alertsOff' => 'Turn sound off', 'shareEta' => 'Arrives: %s', 'validUntil' => 'This link works until %s', 'saved' => 'Saved info · %s',
-                      'departed' => 'The bus has left — the journey has started', 'annNext' => 'Next place: %s', 'annLate' => 'The bus is %s late', 'ok' => 'OK']],
+                      'departed' => 'The bus has left — the journey has started', 'annNext' => 'Next place: %s', 'annLate' => 'The bus is %s late', 'ok' => 'OK',
+                      /* ops1 (owner 30 Nov): announcements a person on the bus / in the office sent (track-simple.js drawAnn) */
+                      'annH' => 'Announcement', 'annOld' => 'Earlier',
+                      'annBy' => ['crew' => 'Bus crew', 'office' => 'Office', 'counter' => 'Office (counter)'],
+                      'ann' => ['meal' => 'Meal stop — the bus halts %s', 'tea' => 'Tea stop — %s', 'toilet' => 'Toilet stop — %s', 'fuel' => 'Fuel stop — %s',
+                                'late' => 'The bus is about %s late', 'board_back' => 'Back to the bus — it leaves in %s', 'border' => 'At the border — keep your ID ready',
+                                'halt_over' => 'Halt over — the bus is moving', 'custom' => 'Notice'],
+                      'ann0' => ['meal' => 'Meal stop', 'tea' => 'Tea stop', 'toilet' => 'Toilet stop', 'fuel' => 'Fuel stop', 'late' => 'The bus is running late',
+                                 'board_back' => 'Back to the bus — it is leaving']]],
     'hi' => ['title' => 'मेरी बस कहाँ है?', 'sub' => 'आपके टिकट की लाइव स्थिति', 'notFound' => 'यह लिंक सही नहीं है। हमारे भेजे संदेश से पेज खोलें।',
              'stop' => 'आपका बोर्डिंग स्टॉप', 'date' => 'यात्रा की तारीख', 'bus' => 'बस', 'pnr' => 'टिकट', 'route' => 'रूट',
              'notLive' => 'बस अभी लाइव नहीं है', 'notLiveSub' => 'ड्राइवर का फ़ोन स्थिति भेजेगा तभी दिखेगी। रवानगी के समय के पास फिर देखें।',
@@ -139,7 +147,14 @@ $T = [
                       'alertsOn' => 'सूचना चालू करें · आवाज़ के साथ', 'alertsDone' => 'सूचना चालू — बस निकलने, देरी, पड़ाव और बॉर्डर पर आवाज़ आएगी',
                       'alertsPage' => 'यह पेज खुला रहने पर आवाज़ आएगी', 'alertsDenied' => 'इस फ़ोन ने सूचना रोकी है — फ़ोन की सेटिंग में चालू करें',
                       'alertsOff' => 'आवाज़ बंद करें', 'shareEta' => 'पहुँचेगी: %s', 'validUntil' => 'यह लिंक %s तक चलेगा', 'saved' => 'सेव की गई जानकारी · %s',
-                      'departed' => 'बस निकल गई — यात्रा शुरू हो गई', 'annNext' => 'अगली जगह: %s', 'annLate' => 'बस %s देरी से है', 'ok' => 'ठीक है']],
+                      'departed' => 'बस निकल गई — यात्रा शुरू हो गई', 'annNext' => 'अगली जगह: %s', 'annLate' => 'बस %s देरी से है', 'ok' => 'ठीक है',
+                      'annH' => 'सूचना', 'annOld' => 'पहले की',
+                      'annBy' => ['crew' => 'बस स्टाफ़', 'office' => 'ऑफ़िस', 'counter' => 'ऑफ़िस (काउंटर)'],
+                      'ann' => ['meal' => 'भोजन विराम — बस %s रुकेगी', 'tea' => 'चाय विराम — %s', 'toilet' => 'शौचालय विराम — %s', 'fuel' => 'ईंधन विराम — %s',
+                                'late' => 'बस करीब %s देर से है', 'board_back' => 'बस में लौटें — %s में चलेगी', 'border' => 'बॉर्डर पहुँच गए — ID तैयार रखें',
+                                'halt_over' => 'विराम खत्म — बस चल रही है', 'custom' => 'सूचना'],
+                      'ann0' => ['meal' => 'भोजन विराम', 'tea' => 'चाय विराम', 'toilet' => 'शौचालय विराम', 'fuel' => 'ईंधन विराम', 'late' => 'बस देर से चल रही है',
+                                 'board_back' => 'बस में लौटें — बस चलने वाली है']]],
     'ne' => ['title' => 'मेरो बस कहाँ छ?', 'sub' => 'तपाईंको टिकटको लाइभ स्थिति', 'notFound' => 'यो लिङ्क मिलेन। हामीले पठाएको सन्देशबाट पेज खोल्नुहोस्।',
              'stop' => 'तपाईं चढ्ने ठाउँ', 'date' => 'यात्राको मिति', 'bus' => 'बस', 'pnr' => 'टिकट', 'route' => 'रुट',
              'notLive' => 'बस अहिले लाइभ छैन', 'notLiveSub' => 'ड्राइभरको फोनले स्थिति पठाएपछि मात्र देखिन्छ। छुट्ने समय नजिक फेरि हेर्नुहोस्।',
@@ -180,7 +195,14 @@ $T = [
                       'alertsOn' => 'सूचना खोल्नुहोस् · आवाजसहित', 'alertsDone' => 'सूचना खुल्यो — बस छुट्दा, ढिलो हुँदा, बिसौनी र बोर्डरमा आवाज आउँछ',
                       'alertsPage' => 'यो पेज खुला हुँदा आवाज आउँछ', 'alertsDenied' => 'यो फोनले सूचना रोकेको छ — फोनको सेटिङमा गएर खोल्नुहोस्',
                       'alertsOff' => 'आवाज बन्द गर्नुहोस्', 'shareEta' => 'पुग्ने: %s', 'validUntil' => 'यो लिङ्क %s सम्म चल्छ', 'saved' => 'सेभ गरिएको जानकारी · %s',
-                      'departed' => 'बस छुट्यो — यात्रा सुरु भयो', 'annNext' => 'अर्को ठाउँ: %s', 'annLate' => 'बस %s ढिलो छ', 'ok' => 'ठिक छ']],
+                      'departed' => 'बस छुट्यो — यात्रा सुरु भयो', 'annNext' => 'अर्को ठाउँ: %s', 'annLate' => 'बस %s ढिलो छ', 'ok' => 'ठिक छ',
+                      'annH' => 'सूचना', 'annOld' => 'पहिलेका',
+                      'annBy' => ['crew' => 'बस स्टाफ', 'office' => 'कार्यालय', 'counter' => 'कार्यालय (काउन्टर)'],
+                      'ann' => ['meal' => 'खाना बिसौनी — बस %s रोकिन्छ', 'tea' => 'चिया बिसौनी — %s', 'toilet' => 'शौचालय बिसौनी — %s', 'fuel' => 'इन्धन भर्दै — %s',
+                                'late' => 'बस करिब %s ढिला छ', 'board_back' => 'बसमा फर्कनुहोस् — %sमा हिँड्छ', 'border' => 'बोर्डर आइपुग्यौं — परिचयपत्र तयार राख्नुहोस्',
+                                'halt_over' => 'बिसौनी सकियो — बस हिँड्दैछ', 'custom' => 'सूचना'],
+                      'ann0' => ['meal' => 'खाना बिसौनी', 'tea' => 'चिया बिसौनी', 'toilet' => 'शौचालय बिसौनी', 'fuel' => 'इन्धन भर्दै', 'late' => 'बस ढिला चल्दैछ',
+                                 'board_back' => 'बसमा फर्कनुहोस् — बस हिँड्दैछ']]],
 ][$lang];
 
 $e       = static fn(?string $s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
@@ -489,6 +511,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
 <?php if ($simpleOn): $sx = $T['sx']; ?>
   <!-- journey1 (owner 30 Nov): "सजिलो यात्रा · Simple journey" - drawn by assets/js/track-simple.js from the same
        answer as the page (SHG_TRACK.D) + SHG_TRACK.P (pictures, border steps, share, push). Details = the page as before. -->
+  <!-- ops1 (owner 30 Nov): what the bus crew / office announced (drawn by track-simple.js drawAnn from D.announcements,
+       every text set with textContent / escaped). Outside #simple so the Details view shows it too. -->
+  <section class="card sx-halt sx-ann hidden" id="sxAnn" aria-live="polite"></section><!-- ops1 review: polite - the NEW one is said once by the banner (role=alert) -->
+  <style>.sx-ann{border:2px solid #F59E0B;margin:0 0 12px}.sx-ann .sx-hic{background:#FEF3C7}.sx-ann>div{min-width:0}.sx-ann b,.sx-ann span{overflow-wrap:anywhere}
+  .sx-ann ul{list-style:none;margin:8px 0 0;padding:8px 0 0;border-top:1px dashed var(--line)}.sx-ann li{font-size:14px;color:var(--muted);margin:2px 0;overflow-wrap:anywhere}
+  :root[data-theme="dark"] .sx-ann .sx-hic{background:rgba(245,158,11,.22)}</style>
   <div class="sx-mode" role="group" aria-label="<?= $e($sx['modeH']) ?>">
     <button type="button" id="sxOn" data-v="1">👵 <?= $e($sx['simple']) ?><?= $lang !== 'en' ? ' · Simple' : '' ?></button>
     <button type="button" id="sxOff" data-v="0">📋 <?= $e($sx['details']) ?></button>

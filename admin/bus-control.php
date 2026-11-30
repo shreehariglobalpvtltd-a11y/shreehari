@@ -232,6 +232,37 @@ if ($sids !== []) {
 }
 $ticks = OpsHub::collections(array_map(static fn(array $r): int => (int) $r['booking_id'], $seatRows));
 
+/* ops1 (owner 30 Nov): "यात्रुलाई सूचना · Tell passengers" on the departures running today (and last
+   night's, still on the road): kind chips, minutes, a short text -> JourneyNotify::announce through
+   admin/api/trip-announce.php (CSRF). The office on every trip; an agent / a counter only on trips
+   carrying a ticket they / their desk sold (JourneyNotify::staffMayAnnounceOn). */
+$annOk   = [];
+$annHist = [];
+$annBy   = '';
+if ($date <= $today && $sids !== []) {
+    try {
+        require_once INCLUDE_PATH . '/journeynotify.php';
+        /* ops1 review: the departures still on the road - today and up to ANN_STAFF_DAYS back (r2 leaves 13:00 and
+           reaches 00:39 two days later, so "yesterday" alone lost it after midnight), never cancelled / arrived:
+           the same days JourneyNotify::announce() lets the office and the counters use */
+        if ($date >= addDaysISO($today, -JourneyNotify::ANN_STAFF_DAYS) && JourneyNotify::announceOn() && JourneyNotify::annAvailable()) {
+            $annOpen = [];
+            foreach ($deps as $annD) {
+                if (!in_array((string) $annD['status'], ['cancelled', 'arrived'], true)) {
+                    $annOpen[] = (int) $annD['sid'];
+                }
+            }
+            $annOk = JourneyNotify::staffMayAnnounceOn($admin, $annOpen);
+            foreach (array_keys($annOk) as $annSid) {
+                $annHist[$annSid] = JourneyNotify::annHistory((int) $annSid, 8);
+            }
+            $annBy = JourneyNotify::staffScope($admin)['kind'] === 'office' ? 'कार्यालय' : 'कार्यालय (काउन्टर)';
+        }
+    } catch (Throwable $ex) {
+        $annOk = [];
+    }
+}
+
 /* per departure: bed => state, money totals */
 $bySid = [];
 foreach ($seatRows as $r) {
@@ -432,6 +463,36 @@ admin_header('Bus Control', 'bus-control');
 ], array_flip($TABS)), $tab, $keep) ?>
 
 <?php if ($tab === 'trips'): ?>
+  <?php if ($annOk !== []): /* ops1: the Tell-passengers panel - phone first (360 px), big chips, 48 px buttons */ ?>
+  <style>
+  .pc-ann{border:1px solid #F59E0B;border-radius:14px;background:rgba(245,158,11,.06)}
+  .pc-ann>summary{min-height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;font-weight:800;cursor:pointer}
+  .pc-ann-n{min-width:22px;height:22px;border-radius:11px;background:#F59E0B;color:#1F1300;font-size:12px;display:inline-grid;place-items:center;padding:0 6px}
+  .pc-ann-f{display:grid;gap:10px;padding:0 12px 12px}
+  .pc-ann-k{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;min-width:0}
+  .pc-ann-k legend,.pc-ann-l{font-size:13px;font-weight:800;margin-bottom:6px;display:block}
+  .pc-ann-k label{position:relative;display:block}
+  .pc-ann-k input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+  .pc-ann-k span{display:grid;justify-items:center;text-align:center;gap:2px;min-height:76px;padding:8px 4px;border:2px solid var(--line,#CBD5E1);border-radius:14px;background:var(--card,#fff);font-weight:800;font-size:14px;line-height:1.2}
+  .pc-ann-k span i{font-style:normal;font-size:26px}
+  .pc-ann-k small{font-weight:600;font-size:11px;opacity:.75}
+  .pc-ann-k input:checked+span{border-color:#F59E0B;background:#FEF3C7;color:#1F1300}
+  .pc-ann-k input:focus-visible+span{outline:3px solid #2563EB;outline-offset:2px}
+  .pc-ann-m{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .pc-ann-m[hidden]{display:none}
+  .pc-ann-m .pc-ann-l{width:100%;margin:0}
+  .pc-ann-mc{display:contents}
+  .pc-ann-mc button{min-width:56px;min-height:48px;border-radius:12px;border:2px solid var(--line,#CBD5E1);background:var(--card,#fff);color:inherit;font:inherit;font-weight:800;cursor:pointer}
+  .pc-ann-mc button[aria-pressed="true"]{border-color:#F59E0B;background:#FEF3C7;color:#1F1300}
+  .pc-ann-m input{width:110px;min-height:48px}
+  .pc-ann-t input{width:100%;min-height:48px;box-sizing:border-box}
+  .pc-ann-go{min-height:52px;width:100%;justify-content:center;font-size:16px}
+  .pc-ann-res{margin:0;font-weight:800;overflow-wrap:anywhere}.pc-ann-res:empty{display:none}.pc-ann-res.ok{color:#15803D}.pc-ann-res.bad{color:#B91C1C}
+  .pc-ann-h{margin:0;padding:0 12px 12px 30px;display:grid;gap:6px;font-size:14px}
+  .pc-ann-h li{overflow-wrap:anywhere}.pc-ann-h small{display:block;opacity:.75}
+  :root[data-theme="dark"] .pc-ann-k input:checked+span,:root[data-theme="dark"] .pc-ann-mc button[aria-pressed="true"]{background:rgba(245,158,11,.25);color:inherit}
+  </style>
+  <?php endif; ?>
   <?php if ($deps === []): ?>
     <div class="pc-card pc-empty">No departure on <?= $e(formatDate($date, 'j M Y')) ?>. <a href="/admin/trips.php">Open Trips Board</a></div>
   <?php endif; ?>
@@ -487,6 +548,32 @@ admin_header('Bus Control', 'bus-control');
               <td><a href="/admin/booking-view.php?pnr=<?= urlencode((string) $i['pnr']) ?>"><?= $e($i['pnr']) ?></a></td></tr>
           <?php endforeach; ?>
           </tbody></table></div>
+        </details>
+        <?php endif; ?>
+        <?php if (!$cx && isset($annOk[$sid])): $annH = $annHist[$sid] ?? []; ?>
+        <details class="pc-ann" data-sid="<?= $sid ?>"<?= $annH !== [] && strtotime((string) $annH[0]['at']) > time() - 3 * 3600 ? ' open' : '' ?>>
+          <summary>📢 यात्रुलाई सूचना · Tell passengers<?= $annH !== [] ? ' <span class="pc-ann-n">' . count($annH) . '</span>' : '' ?></summary>
+          <form method="post" action="/admin/api/trip-announce.php" class="pc-ann-f">
+            <?= Security::csrfField() ?><input type="hidden" name="back" value="1"><input type="hidden" name="date" value="<?= $e($date) ?>"><input type="hidden" name="sid" value="<?= $sid ?>">
+            <fieldset class="pc-ann-k"><legend>के भन्ने? · What to tell</legend>
+              <?php foreach (JourneyNotify::ANN_KINDS as $ak => $av): ?>
+              <label><input type="radio" name="kind" value="<?= $e($ak) ?>" data-min="<?= $e(implode(',', $av[4])) ?>" data-max="<?= (int) $av[5] ?>" required><span><i aria-hidden="true"><?= $av[0] ?></i><?= $e($av[1]) ?><small><?= $e($av[2]) ?></small></span></label>
+              <?php endforeach; ?>
+            </fieldset>
+            <div class="pc-ann-m"><span class="pc-ann-l">कति मिनेट? · Minutes</span><span class="pc-ann-mc"></span>
+              <input class="pc-in" type="number" name="minutes" min="1" max="600" inputmode="numeric" placeholder="मिनेट · min" aria-label="Minutes"></div>
+            <label class="pc-ann-t"><span class="pc-ann-l">थप कुरा (ऐच्छिक) · Extra words (optional)</span>
+              <input class="pc-in" name="text" maxlength="160" autocomplete="off" placeholder="जस्तै: होटल राजमा · e.g. at Hotel Raj"></label>
+            <p class="pc-note">लिङ्क र फोन नम्बर हाल्न मिल्दैन · No links or phone numbers. यात्रुले "<?= $e($annBy) ?>" बाट आएको देख्छन् · Passengers see who sent it.</p>
+            <button class="pc-btn pri pc-ann-go" type="submit">📣 पठाउनुहोस् — फोन बज्छ · Send, phones ring</button>
+            <p class="pc-ann-res" role="status" aria-live="polite"></p>
+          </form>
+          <ol class="pc-ann-h">
+            <?php foreach ($annH as $h): $hk = JourneyNotify::ANN_KINDS[$h['kind']] ?? JourneyNotify::ANN_KINDS['custom']; ?>
+            <li><b><?= $e(date('H:i', (int) strtotime((string) $h['at']))) ?></b> <?= $hk[0] ?> <?= $e($hk[1]) ?><?= $h['minutes'] !== null ? ' · ' . (int) $h['minutes'] . ' मिनेट' : '' ?><?= $h['text'] !== '' ? ' — ' . $e($h['text']) : '' ?>
+              <small><?= $e($h['byName']) ?> (<?= $e(['crew' => 'बस स्टाफ · crew', 'office' => 'कार्यालय · office', 'counter' => 'काउन्टर · counter'][$h['byType']] ?? $h['byType']) ?>) · <?= (int) $h['sent'] ?> पुग्यो · reached</small></li>
+            <?php endforeach; ?>
+          </ol>
         </details>
         <?php endif; ?>
       </div>
@@ -742,4 +829,74 @@ admin_header('Bus Control', 'bus-control');
   </section>
 <?php endif; ?>
 </div>
+<?php if ($tab === 'trips' && $annOk !== []): ?>
+<script>
+/* ops1 (owner 30 Nov): the Tell-passengers panel - minute chips per kind, send through fetch (CSRF header),
+   the answer and the new history lines written with textContent only. Without JavaScript the form posts
+   straight to the API and comes back here with a flash line. */
+(function () {
+  var API = '/admin/api/trip-announce.php';
+  var K = <?= json_encode(array_map(static fn(array $v): array => [$v[0], $v[1]], JourneyNotify::ANN_KINDS), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+  var CSRF = <?= json_encode(CSRF_TOKEN_NAME, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+  var BY = { crew: 'बस स्टाफ · crew', office: 'कार्यालय · office', counter: 'काउन्टर · counter' };
+  document.querySelectorAll('.pc-ann-f').forEach(function (f) {
+    var mc = f.querySelector('.pc-ann-mc'), mi = f.querySelector('input[name="minutes"]'), tx = f.querySelector('input[name="text"]'),
+        res = f.querySelector('.pc-ann-res'), go = f.querySelector('.pc-ann-go'), mbox = f.querySelector('.pc-ann-m'), busy = false;
+    function kind() { return f.querySelector('input[name="kind"]:checked'); }
+    function press() { mc.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x.textContent === mi.value)); }); }
+    function chips() {
+      var r = kind(), max = r ? +r.getAttribute('data-max') : 0;
+      var list = r && r.getAttribute('data-min') ? r.getAttribute('data-min').split(',') : [];
+      mc.textContent = '';
+      mbox.hidden = !r || max <= 0;
+      mi.max = String(max > 0 ? max : 600);
+      mi.required = !!r && r.value === 'late';
+      if (max <= 0) mi.value = '';
+      list.forEach(function (m) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = m;
+        b.addEventListener('click', function () { mi.value = m; press(); });
+        mc.appendChild(b);
+      });
+      press();
+    }
+    mi.addEventListener('input', press);
+    f.querySelectorAll('input[name="kind"]').forEach(function (r) { r.addEventListener('change', function () { mi.value = ''; chips(); }); });
+    mbox.hidden = true;
+    function say(t, ok) { res.textContent = t; res.className = 'pc-ann-res ' + (ok ? 'ok' : 'bad'); }
+    function hist(list) {
+      var ol = f.parentNode.querySelector('.pc-ann-h'); if (!ol || !Array.isArray(list)) return;
+      ol.textContent = '';
+      list.slice(0, 8).forEach(function (h) {
+        var li = document.createElement('li'), b = document.createElement('b'), sm = document.createElement('small'), k = K[h.kind] || K.custom;
+        b.textContent = String(h.at || '').slice(11, 16);
+        li.appendChild(b);
+        li.appendChild(document.createTextNode(' ' + k[0] + ' ' + k[1] + (h.minutes ? ' · ' + h.minutes + ' मिनेट' : '') + (h.text ? ' — ' + h.text : '')));
+        sm.textContent = (h.byName || '') + ' (' + (BY[h.byType] || h.byType) + ') · ' + (h.sent | 0) + ' पुग्यो · reached';
+        li.appendChild(sm); ol.appendChild(li);
+      });
+    }
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (busy) return;
+      var r = kind();
+      if (!r) { say('के भन्ने छान्नुहोस् · Pick what to tell.', false); return; }
+      if (r.value === 'late' && !mi.value) { say('कति मिनेट ढिला? · How many minutes late?', false); mi.focus(); return; }
+      if (r.value === 'custom' && !tx.value.trim()) { say('सूचना लेख्नुहोस् · Type the notice.', false); tx.focus(); return; }
+      busy = true; go.disabled = true; say('पठाउँदै… · Sending…', true);
+      fetch(API, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': f.querySelector('input[name="' + CSRF + '"]').value },
+        body: JSON.stringify({ sid: +f.querySelector('input[name="sid"]').value, kind: r.value, minutes: mi.value === '' ? null : +mi.value, text: tx.value }) })
+        .then(function (x) { return x.json().catch(function () { return { ok: false, error: 'Server error (' + x.status + ')' }; }); })
+        .then(function (j) {
+          if (j && j.ok) { say(j.message || '✓', true); tx.value = ''; hist(j.data && j.data.history); }
+          else say((j && j.error) || 'पठाउन सकिएन · Could not send.', false);
+        })
+        .catch(function () { say('नेट छैन — फेरि थिच्नुहोस् · No connection, try again.', false); })
+        .then(function () { busy = false; go.disabled = false; });
+    });
+  });
+})();
+</script>
+<?php endif; ?>
 <?php admin_footer();

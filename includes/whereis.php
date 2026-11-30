@@ -125,6 +125,59 @@ final class WhereIs
                 // journey1: an extra for the simple screen - never breaks the live answer
             }
         }
+        /* ops1 (owner 30 Nov): what the crew / office announced for this departure (a real person sent each) */
+        $out['announcements'] = [];
+        if ($leg !== null && in_array((string) ($booking['status'] ?? ''), ['confirmed', 'completed'], true)) {
+            try {
+                $out['announcements'] = self::announcements((int) $leg['schedule_id'], $now);
+            } catch (Throwable $e) {
+                $out['announcements'] = [];
+            }
+        }
+        return $out;
+    }
+
+    private static ?bool $hasAnn = null;
+
+    /**
+     * ops1 (owner 30 Nov): the announcements of one departure, last 6 hours, newest first, at most 5:
+     * [{id, kind, minutes, text, by, at}]. `by` = the sender's role only (crew / office / counter) -
+     * never a name or a number on the passenger's page. Empty before the ops1 migration.
+     *
+     * @return list<array{id:int, kind:string, minutes:?int, text:string, by:string, at:string}>
+     */
+    public static function announcements(int $scheduleId, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        if (self::$hasAnn === null) {
+            try {
+                self::$hasAnn = (int) Database::scalar(
+                    "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trip_announcements'",
+                    [], 0
+                ) === 1;
+            } catch (Throwable $e) {
+                self::$hasAnn = false;
+            }
+        }
+        if (!self::$hasAnn || $scheduleId <= 0) {
+            return [];
+        }
+        $out = [];
+        foreach (Database::fetchAll(
+            'SELECT id, kind, minutes, text, by_type, created_at FROM trip_announcements
+              WHERE schedule_id = :s AND created_at >= :since AND created_at <= :now
+              ORDER BY id DESC LIMIT 5',
+            ['s' => $scheduleId, 'since' => date('Y-m-d H:i:s', $now - 6 * 3600), 'now' => date('Y-m-d H:i:s', $now)]
+        ) as $r) {
+            $out[] = [
+                'id'      => (int) $r['id'],
+                'kind'    => (string) $r['kind'],
+                'minutes' => $r['minutes'] !== null ? (int) $r['minutes'] : null,
+                'text'    => (string) ($r['text'] ?? ''),
+                'by'      => in_array((string) $r['by_type'], ['crew', 'office', 'counter'], true) ? (string) $r['by_type'] : 'office',
+                'at'      => date('c', (int) strtotime((string) $r['created_at'])),
+            ];
+        }
         return $out;
     }
 
