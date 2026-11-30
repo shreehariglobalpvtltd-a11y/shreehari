@@ -3048,6 +3048,18 @@ final class AgentPro
         $adminId = (int) $row['admin_id'];
         $amount  = (float) $row['amount'];
         $ledgerId = null;
+        /* bank2 review (30 Nov 2026): the same rules as the Team page and the WhatsApp desk - nobody decides their own
+           payment, and a request that may be the same money as an agent deposit (its UTR there, or no UTR and the same
+           amount: AgentDeposits::twinsOfLegacy) is decided on the Team page, with its "not the same money" tick */
+        if ($adminId === $by) {
+            throw new RuntimeException('You cannot decide your own payment.');
+        }
+        if ($decision === 'confirmed' && is_file(__DIR__ . '/agentdeposits.php')) {
+            require_once __DIR__ . '/agentdeposits.php';
+            if (AgentDeposits::twinsOfLegacy($row) !== []) {
+                throw new RuntimeException('An agent deposit may be this same money — decide it on the Team → Money page.');
+            }
+        }
         if ($decision === 'confirmed') {
             $ref = (string) ($row['utr'] ?? '');
             if ($row['purpose'] === 'security') {

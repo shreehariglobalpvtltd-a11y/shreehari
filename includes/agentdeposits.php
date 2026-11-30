@@ -124,10 +124,143 @@ final class AgentDeposits
         }
     }
 
+    /**
+     * bank2 review (30 Nov 2026): may this admin DECIDE (Confirm / Reject) deposits? The page's own rule
+     * (admin/agent-deposits.php $canDecide) for a person by id - the WhatsApp desk has no session: a
+     * super-admin, or a role whose permissions (the code's list with the super-admin's matrix ticks,
+     * Auth::rolePermissions) or the person's own extra permissions hold commissions.pay. Never an agent
+     * role, never an inactive / unknown login.
+     */
+    public static function mayDecide(int $adminId): bool
+    {
+        return self::holds($adminId, 'commissions.pay');
+    }
+
+    /** bank2 review: may this admin SEE the deposits queue (the page: commissions.view, or the right to decide)? */
+    public static function mayView(int $adminId): bool
+    {
+        return self::holds($adminId, 'commissions.view') || self::holds($adminId, 'commissions.pay');
+    }
+
+    private static function holds(int $adminId, string $perm): bool
+    {
+        if ($adminId <= 0) {
+            return false;
+        }
+        try {
+            $a = Database::fetch('SELECT role, permissions, is_active FROM admins WHERE id = :i', ['i' => $adminId]);
+            if ($a === null || (int) ($a['is_active'] ?? 0) !== 1) {
+                return false;
+            }
+            $role = (string) $a['role'];
+            if ($role === 'superadmin') {
+                return true;
+            }
+            if ($role === '' || $role === 'agent') {
+                return false;
+            }
+            return in_array($perm, Auth::rolePermissions($role), true) || in_array($perm, jsonColumn($a['permissions'] ?? null), true);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     /** "AGD-12": the reference a member and the office both use for one deposit. */
     public static function refOf(int $id): string
     {
         return self::LEDGER_PREFIX . $id;
+    }
+
+    /* =================================================================
+     *  bank2 review (30 Nov 2026): the older "I paid" request and an agent deposit may be the SAME money.
+     *  A /me/ report with only a screenshot (ap_deposit_requests, no UTR) and the member's later
+     *  "jama 2000 UTR …" (agent_deposits) are two rows for one transfer - confirming both would write
+     *  the cash handover twice. A pair "may be the same" when it is the same member, the same INR amount
+     *  (an NPR deposit: within 5 %), the older request carries NO UTR, both are still alive (request open
+     *  or confirmed, deposit pending or confirmed) and they were reported within TWIN_DAYS of each other.
+     *  The office then has to say "not the same money" (a tick on the page) before the second one counts;
+     *  the WhatsApp desk sends such a pair to the page. The same UTR on both is never allowed at all.
+     * ================================================================= */
+
+    /** Days between an older "I paid" request and a deposit inside which the same amount may be the same money. */
+    public const TWIN_DAYS = 60;
+
+    /** Same INR amount? (an NPR deposit was converted at a rate: 5 % either way) */
+    private static function sameInr(float $legacyInr, float $depInr, string $depCurrency): bool
+    {
+        $tol = $depCurrency === 'NPR' ? max(0.01, round($legacyInr * 0.05, 2)) : 0.01;
+        return abs(round($legacyInr, 2) - round($depInr, 2)) <= $tol;
+    }
+
+    /**
+     * The agent deposits that may be the same money as this older "I paid" request (an ap_deposit_requests
+     * row): the request's UTR on a deposit (sameUtr - never both), or - a request with no UTR - a deposit
+     * of the member pending / confirmed with the same INR amount reported within TWIN_DAYS of it.
+     * @param array<string,mixed> $legacy
+     * @return list<array<string,mixed>> agent_deposits rows (+ 'sameUtr' bool)
+     */
+    public static function twinsOfLegacy(array $legacy): array
+    {
+        if (!self::ready() || (int) ($legacy['admin_id'] ?? 0) <= 0) {
+            return [];
+        }
+        $out = [];
+        try {
+            $lu = self::normUtr((string) ($legacy['utr'] ?? ''));
+            if (strlen($lu) >= 6) {
+                foreach (Database::fetchAll("SELECT * FROM agent_deposits WHERE utr = :u AND status <> 'rejected' LIMIT 5", ['u' => $lu]) as $d) {
+                    $out[] = $d + ['sameUtr' => true];
+                }
+                return $out;   // a request WITH a UTR is another transfer than a deposit with another UTR
+            }
+            $at = strtotime((string) ($legacy['created_at'] ?? '')) ?: time();
+            $rows = Database::fetchAll(
+                "SELECT * FROM agent_deposits
+                  WHERE agent_admin_id = :a AND status IN ('pending', 'confirmed')
+                    AND created_at BETWEEN :f AND :t ORDER BY id ASC LIMIT 50",
+                ['a' => (int) $legacy['admin_id'], 'f' => date('Y-m-d H:i:s', $at - self::TWIN_DAYS * 86400), 't' => date('Y-m-d H:i:s', $at + self::TWIN_DAYS * 86400)]);
+            foreach ($rows as $d) {
+                if (self::sameInr((float) ($legacy['amount'] ?? 0), (float) $d['amount_inr'], (string) $d['currency'])) {
+                    $out[] = $d + ['sameUtr' => false];
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits: twin check (legacy) failed', ['err' => $e->getMessage()], 'agent');
+        }
+        return $out;
+    }
+
+    /**
+     * The reverse: the member's older "I paid" requests (open or confirmed, NO UTR, the same INR amount,
+     * reported within TWIN_DAYS) that may be the same money as this deposit.
+     * @param array<string,mixed> $dep an agent_deposits row
+     * @return list<array<string,mixed>> ap_deposit_requests rows
+     */
+    public static function legacyTwinsOf(array $dep): array
+    {
+        if (!self::tableExists('ap_deposit_requests') || (int) ($dep['agent_admin_id'] ?? 0) <= 0) {
+            return [];
+        }
+        try {
+            $at = strtotime((string) ($dep['created_at'] ?? '')) ?: time();
+            $rows = Database::fetchAll(
+                "SELECT * FROM ap_deposit_requests
+                  WHERE admin_id = :a AND status IN ('open', 'confirmed') AND (utr IS NULL OR TRIM(utr) = '')
+                    AND created_at BETWEEN :f AND :t ORDER BY id ASC LIMIT 50",
+                ['a' => (int) $dep['agent_admin_id'], 'f' => date('Y-m-d H:i:s', $at - self::TWIN_DAYS * 86400), 't' => date('Y-m-d H:i:s', $at + self::TWIN_DAYS * 86400)]);
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits: twin check (deposit) failed', ['err' => $e->getMessage()], 'agent');
+            return [];
+        }
+        return array_values(array_filter($rows, static fn(array $r): bool =>
+            self::sameInr((float) $r['amount'], (float) ($dep['amount_inr'] ?? 0), (string) ($dep['currency'] ?? 'INR'))));
+    }
+
+    /** "#40 ₹2,000 (open)" - an older request as the office sees it next to a deposit. */
+    public static function legacyLabel(array $r): string
+    {
+        return '#' . (int) $r['id'] . ' ' . inr((float) $r['amount']) . ' · ' . strtoupper((string) ($r['method'] ?? ''))
+            . ' · ' . ((string) $r['status'] === 'open' ? 'खुला · open' : 'Confirmed') . ' · ' . substr((string) ($r['created_at'] ?? ''), 0, 10);
     }
 
     /** One member's deposits still waiting for the office (oldest first). @return list<array<string,mixed>> */
@@ -563,6 +696,24 @@ final class AgentDeposits
         $name = (string) Database::scalar('SELECT COALESCE(NULLIF(full_name, \'\'), username) FROM admins WHERE id = :a', ['a' => $agentId], '');
         self::bell('🏦 एजेन्ट जम्मा जाँच्नुहोस् · Agent deposit to check: ' . self::money($cur, $amount),
             $name . ' (' . self::refFor($agentId) . ') · UTR …' . substr($utr, -6) . ' · ' . $paidOn . ' — बैंकमा हेरेर Confirm / Reject.');
+        /* bank2 review (30 Nov 2026): the office's WhatsApp alert, as the older "I paid" paths sent it (/me/ and
+           WhatsApp "jama … UTR"): one place, so every report - agent card, /me/, WhatsApp - rings the office. */
+        try {
+            if (!class_exists('Notify') && is_file(__DIR__ . '/notify.php')) {
+                require_once __DIR__ . '/notify.php';
+            }
+            if (class_exists('Notify')) {
+                Notify::adminNote('🏦 जम्मा जाँच्नुहोस् · Payment to verify', [
+                    'Member' => $name . ' (' . self::refFor($agentId) . ')',
+                    'Amount' => self::money($cur, $amount) . ($cur !== 'INR' ? ' = ' . inr($amountInr) : ''),
+                    'UTR'    => $utr,
+                    'Ref'    => self::refOf($id),
+                    'Open'   => appUrl('admin/agent-deposits.php'),
+                ]);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits: office alert failed', ['err' => $e->getMessage()], 'agent');
+        }
         self::linkBank($id);
         return $id;
     }
@@ -818,7 +969,10 @@ final class AgentDeposits
      *  The office decides
      * ================================================================= */
 
-    /** May this admin decide deposits? Office with commissions.pay / super-admin - never an agent, never for themself. */
+    /**
+     * May this admin decide deposits? Office with commissions.pay / super-admin (mayDecide - the page's rule,
+     * also for the WhatsApp desk, which has no session) - never an agent, never for themself.
+     */
     private static function assertDecider(int $by, int $agentId): void
     {
         if ($by <= 0) {
@@ -829,6 +983,61 @@ final class AgentDeposits
         }
         if ((string) Database::scalar('SELECT role FROM admins WHERE id = :i', ['i' => $by], '') === 'agent') {
             throw new RuntimeException('एजेन्टले Confirm गर्न मिल्दैन · an agent cannot confirm deposits');
+        }
+        if (!self::mayDecide($by)) {
+            throw new RuntimeException('Confirm / Reject: commissions.pay चाहिन्छ · you need the settle permission');
+        }
+    }
+
+    /** Did the last confirm() / reject() reach the member on WhatsApp (message_logs 'sent')? */
+    private static bool $told = false;
+
+    public static function lastTold(): bool
+    {
+        return self::$told;
+    }
+
+    /**
+     * bank2 review (30 Nov 2026): tell the member what the office decided - ONE place for every decision
+     * path (admin/agent-deposits.php, the WhatsApp desk): confirm() / reject() call it after the commit.
+     * "✅ <money> received … AGD-<id> · UTR …" (+ the part not credited) / "⚠️ <money> (AGD-<id>) not
+     * matched: <reason>". WhatsApp, best effort, never throws; true = WhatsApp took it.
+     */
+    public static function tellDecision(int $id): bool
+    {
+        try {
+            $d = self::get($id);
+            if ($d === null || !in_array((string) $d['status'], ['confirmed', 'rejected'], true)) {
+                return false;
+            }
+            if (!class_exists('AgentPro') && is_file(__DIR__ . '/agentpro.php')) {
+                require_once __DIR__ . '/agentpro.php';
+            }
+            if (!class_exists('AgentPro')) {
+                return false;
+            }
+            $aid   = (int) $d['agent_admin_id'];
+            $ref   = self::refOf($id);
+            $money = self::money((string) $d['currency'], (float) $d['amount']);
+            if ((string) $d['status'] === 'confirmed') {
+                $got = $d['ledger_id'] !== null
+                    ? abs((float) Database::scalar('SELECT amount FROM agent_ledger WHERE id = :l', ['l' => (int) $d['ledger_id']], 0))
+                    : (float) $d['amount_inr'];
+                $short = round((float) $d['amount_inr'] - $got, 2);
+                $text = '✅ ' . $money . ' प्राप्त भयो, धन्यवाद। / received, thank you. ' . $ref . ' · UTR ' . self::displayUtr((string) $d['utr'])
+                    . ($short > 0.009 ? "\n" . 'खातामा ' . inr($got) . ' मात्र घट्यो — बाँकी ' . inr($short) . ' अफिससँग मिलाउनुहोस् / only ' . inr($got) . ' credited, settle ' . inr($short) . ' with the office.' : '');
+            } else {
+                $text = '⚠️ ' . $money . ' (' . $ref . ') भुक्तानी मिलेन / not matched: ' . (string) ($d['decided_note'] ?? '');
+            }
+            $digits = normalisePhone((string) (AgentPro::member($aid, false)['phone'] ?? ''));
+            $before = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM message_logs', [], 0);
+            AgentPro::tellMember($aid, $text);
+            return $digits !== '' && Database::exists(
+                "SELECT 1 FROM message_logs WHERE id > :i AND channel = 'whatsapp' AND status = 'sent' AND to_number LIKE :p LIMIT 1",
+                ['i' => $before, 'p' => '%' . $digits]);
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits: member notice failed', ['err' => $e->getMessage(), 'deposit' => $id], 'agent');
+            return false;
         }
     }
 
@@ -842,10 +1051,16 @@ final class AgentDeposits
      * under the lock, against ticket payments / "I paid" requests / the ledger. Repeating =
      * refused, nothing written twice.
      *
+     * bank2 review: an older "I paid" request of the member that may be the same money (legacyTwinsOf:
+     * no UTR, the same amount, open or confirmed) is refused unless $notSame - the office's explicit
+     * "not the same money" - which is kept in the decided note and the audit. The member is told
+     * (tellDecision) after the commit.
+     *
      * @return int the agent_ledger id
      */
-    public static function confirm(int $id, int $by, ?float $inr = null, string $note = '', bool $part = false): int
+    public static function confirm(int $id, int $by, ?float $inr = null, string $note = '', bool $part = false, bool $notSame = false): int
     {
+        self::$told = false;
         if (!self::ready()) {
             throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी');
         }
@@ -860,7 +1075,7 @@ final class AgentDeposits
         self::assertDecider($by, $aid);
         self::boot();
         $note = Security::clean($note, 200);
-        $ledgerId = Database::transaction(static function () use ($id, $aid, $by, $inr, $note, $part): int {
+        $ledgerId = Database::transaction(static function () use ($id, $aid, $by, $inr, $note, $part, $notSame): int {
             Database::fetch('SELECT id FROM admins WHERE id = :a FOR UPDATE', ['a' => $aid]);
             $row = Database::fetch('SELECT * FROM agent_deposits WHERE id = :i FOR UPDATE', ['i' => $id]);
             if ($row === null) {
@@ -877,6 +1092,13 @@ final class AgentDeposits
             $why = self::utrUsedElsewhere((string) $row['utr'], $id);
             if ($why !== '') {
                 throw new RuntimeException($why . ' — Confirm गरिएन · not confirmed (एउटै पैसा दुई ठाउँमा गन्न मिल्दैन · the same money cannot count twice)');
+            }
+            /* bank2 review: an older "I paid" request with no UTR of the same amount may be this very money
+               (under the member's row lock: the Team page's decide takes the same lock first) */
+            $twins = self::legacyTwinsOf($row);
+            if ($twins !== [] && !$notSame) {
+                throw new RuntimeException('यही सदस्यको पुरानो "मैले तिरेँ" ' . implode(', ', array_map([self::class, 'legacyLabel'], $twins))
+                    . ' (UTR बिना) पनि छ — एउटै पैसा हुन सक्छ। फरक पैसा हो भने "एउटै पैसा होइन" मा टिक लगाएर मात्र Confirm गर्नुहोस् · an older "I paid" request with no UTR has the same amount: tick "not the same money" only if it is another payment');
             }
             $isNpr = (string) $row['currency'] === 'NPR';
             $want  = round((float) $row['amount_inr'], 2);
@@ -903,9 +1125,10 @@ final class AgentDeposits
                     ? 'यो एजेन्टको हातमा अहिले नगद छैन (₹0) — हस्तान्तरण लेख्न मिल्दैन। स्टेटमेन्ट हेर्नुहोस्; पैसा अग्रिम हो भने अफिसमा मिलाउनुहोस् वा Reject गर्नुहोस् · the agent holds no cash now, so nothing can be handed over'
                     : 'यो एजेन्टको हातमा अहिले ' . inr($held) . ' मात्र नगद छ — योभन्दा बढी लेख्न मिल्दैन। ' . inr($held) . ' लेखेर "आंशिक मात्र" मा टिक र कारण लेख्नुहोस् · the agent holds only ' . inr($held) . ': credit at most that, tick "credit only part" and write why');
             }
-            $partNote = $isPart
+            $partNote = ($isPart
                 ? 'आंशिक · part: ' . inr($amt) . ' / ' . inr($want) . ', ' . inr($short) . ' खातामा लेखिएन · not credited — '
-                : '';
+                : '')
+                . ($twins !== [] ? 'पुरानो #' . implode(', #', array_map(static fn(array $t): int => (int) $t['id'], $twins)) . ' भन्दा फरक पैसा · not the same money — ' : '');
             $ledgerId = AgentWallet::record($aid, 'cash_handover', $amt, [
                 'note' => mb_substr('बैंक जम्मा · Bank deposit ' . self::money((string) $row['currency'], (float) $row['amount'])
                     . ' UTR ' . $row['utr'] . ($row['bank_credit_id'] !== null ? ' · bank credit #' . (int) $row['bank_credit_id'] : '')
@@ -926,10 +1149,13 @@ final class AgentDeposits
             Logger::audit('agent.deposit_confirmed', 'admin', (string) $aid, ['status' => 'pending'],
                 ['deposit' => $id, 'ledger' => $ledgerId, 'amount_inr' => $want, 'credited_inr' => $amt,
                  'not_credited_inr' => $short > 0 ? $short : 0.0, 'part' => $isPart, 'utr' => (string) $row['utr'],
-                 'bank_credit' => $row['bank_credit_id'] !== null ? (int) $row['bank_credit_id'] : null],
-                'Agent deposit confirmed by admin #' . $by . ($isPart ? ' (part: ' . inr($short) . ' not credited)' : ''), $note);
+                 'bank_credit' => $row['bank_credit_id'] !== null ? (int) $row['bank_credit_id'] : null,
+                 'not_same_as_requests' => array_map(static fn(array $t): int => (int) $t['id'], $twins)],
+                'Agent deposit confirmed by admin #' . $by . ($isPart ? ' (part: ' . inr($short) . ' not credited)' : '')
+                . ($twins !== [] ? ' (office: not the same money as older request #' . implode(', #', array_map(static fn(array $t): int => (int) $t['id'], $twins)) . ')' : ''), $note);
             return $ledgerId;
         }, 1);
+        self::$told = self::tellDecision($id);   // bank2 review: every decision path tells the member, after the commit
         return (int) $ledgerId;
     }
 
@@ -941,6 +1167,7 @@ final class AgentDeposits
      */
     public static function reject(int $id, int $by, string $reason): void
     {
+        self::$told = false;
         if (!self::ready()) {
             throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी');
         }
@@ -968,6 +1195,7 @@ final class AgentDeposits
                 ['deposit' => $id, 'utr' => (string) $row['utr'], 'amount' => (float) $row['amount'], 'currency' => (string) $row['currency']],
                 'Agent deposit rejected by admin #' . $by, $reason);
         }, 1);
+        self::$told = self::tellDecision($id);   // bank2 review: the member hears the reason on every path
     }
 
     /** The office bell (notifications, audience admin) - best effort. */

@@ -21,6 +21,26 @@
  *   F  admin/team.php money tab: the one queue (AGD rows + link to agent-deposits.php), an older
  *      legacy row still open is listed with its own Received / Not found; team-doc.php?agd=<id>
  *      serves the proof to the office, 403 to an agent (no IDOR)
+ *  review fixes (30 Nov 2026):
+ *   G  deciding needs commissions.pay everywhere: a manager whose role lost it in the matrix is
+ *      refused on WhatsApp (preview AND CONFIRM), in the core and on the page; the list needs
+ *      commissions.view; a person's own extra permission counts
+ *   H  an older "I paid" request with no UTR + a deposit of the same amount = maybe the same money:
+ *      the core / WhatsApp / page refuse the deposit's Confirm without "not the same money", the
+ *      Team page refuses the older request's "✓ Received" without it (the double handover), a
+ *      request whose UTR is on a deposit never confirms; WhatsApp (switch on) sends it to the page
+ *   I  the rollback switch on: a manager never confirms their own WhatsApp "jama … UTR" (handover
+ *      or security deposit) - nothing written
+ *   J  the member hears every decision once: page Confirm / Reject and the WhatsApp CONFIRM
+ *   K  every report (WhatsApp, /me/, the agent card) sends the office ONE WhatsApp alert
+ *   L  a Nepal member: "jama" shows रू (cash × rate) + the AGT remarks, never the India UPI card;
+ *      "₹2400" refused, "2400" previewed as रू 2,400 = ₹1,500 and filed in रू; an India member's
+ *      "रू" refused; /me/ gets oweLocal
+ *   M  "jama ok|no" by prefix: an older request #n still open goes to the Team page (merged), "#n"
+ *      is never read as AGD-n, "AGD-n" means agent_deposits even with the switch on, no "#AGD-"
+ *   N  agent-deposits.php: a counter's card links its Team money history; agent-statement.php of a
+ *      non-agent says so (never another agent's statement)
+ *   O/P team.php one-queue row wraps at 360px; me.js speaks the page language, prefills रू
  *
  *    php -c .claude/php-dev.ini -d extension=sodium tests/bank2-merge-test.php
  *  Rows: admins "bank2t-*", phones 70000004xx, UTR 4/5/6 + 11 digits; every row and setting it
@@ -129,7 +149,8 @@ function setKeep(string $k, string $v, string $t = 'string'): void {
     Settings::set($k, $v, $t, 'agentpro', false);
     Settings::flush();
 }
-$PH = ['ag' => '7000000401', 'ct' => '7000000402', 'mgr' => '7000000403', 'st' => '7000000404'];
+$PH = ['ag' => '7000000401', 'ct' => '7000000402', 'mgr' => '7000000403', 'st' => '7000000404', 'np' => '7000000405', 'tw' => '7000000406'];
+$mlMax = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM message_logs', [], 0);
 $admins = [];
 $utr = static fn(string $first): string => $first . str_pad((string) random_int(0, 99999999999), 11, '0', STR_PAD_LEFT);
 $mk = static function (string $role, string $name, string $phone = '') use (&$admins, $tag): int {
@@ -149,8 +170,9 @@ $noteMax = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM notification
 $proofs = [];
 
 function bank2_cleanup(): void {
-    global $keep, $admins, $PH, $noteMax, $proofs;
+    global $keep, $admins, $PH, $noteMax, $proofs, $mlMax;
     try { Database::run("DELETE FROM notifications WHERE id > :m AND audience = 'admin' AND link = '/admin/agent-deposits.php'", ['m' => $noteMax]); } catch (Throwable $e) {}
+    try { Database::run("DELETE FROM message_logs WHERE id > :m AND to_number LIKE '%70000004%'", ['m' => $mlMax]); } catch (Throwable $e) {}
     foreach ($admins as $a) {
         try { AgentWallet::setAgentCode($a, null); } catch (Throwable $e) {}
         foreach (['agent_deposits' => 'agent_admin_id', 'ap_deposit_requests' => 'admin_id', 'agent_ledger' => 'agent_admin_id',
@@ -347,6 +369,239 @@ try {
     $src = str_replace("\r\n", "\n", (string) file_get_contents($ROOT . '/api/agentpro.php'));
     check('F api/agentpro.php deposit: CSRF on every POST, merged path = AgentDeposits::create with the member\'s own id + rate limit',
         str_contains($src, "Security::requireCsrf();") && str_contains($src, '$did = AgentDeposits::create($mid, [') && str_contains($src, "Security::rateLimit('agent_deposit_report', (string) \$mid, 12, 3600)"));
+
+    /* ================= review fixes ================= */
+    $mlTo = static fn(string $ph): int => (int) Database::scalar("SELECT COUNT(*) FROM message_logs WHERE channel = 'whatsapp' AND to_number LIKE :p", ['p' => '%' . $ph], 0);
+    $mlLast = static fn(string $ph): string => (string) Database::scalar("SELECT body FROM message_logs WHERE channel = 'whatsapp' AND to_number LIKE :p ORDER BY id DESC LIMIT 1", ['p' => '%' . $ph], '');
+    $status = static fn(int $id): string => (string) ((AgentDeposits::get($id) ?? [])['status'] ?? '');
+    $apStatus = static fn(int $id): string => (string) Database::scalar('SELECT status FROM ap_deposit_requests WHERE id = :i', ['i' => $id], '');
+
+    /* ================= G ================= */
+    echo "\n-- G deciding needs commissions.pay (the page's rule) on WhatsApp and in the core\n";
+    check('G mayDecide: a super-admin and a manager (default) yes; an agent, a support login, an unknown id no',
+        AgentDeposits::mayDecide($SUP) && AgentDeposits::mayDecide($MGR) && !AgentDeposits::mayDecide($AG) && !AgentDeposits::mayDecide($SN) && !AgentDeposits::mayDecide(0) && !AgentDeposits::mayDecide(999999999));
+    Database::update('admins', ['permissions' => json_encode(['commissions.pay'])], 'id = :i', ['i' => $SN]);
+    check('G ...a person\'s own extra commissions.pay counts (admins.permissions)', AgentDeposits::mayDecide($SN));
+    Database::update('admins', ['permissions' => null], 'id = :i', ['i' => $SN]);
+    setKeep('role_permissions_override', (string) json_encode(['manager' => ['commissions.pay' => false]]), 'json');
+    check('G the super-admin unticks commissions.pay for "manager" in the matrix: the manager may no longer decide', !AgentDeposits::mayDecide($MGR) && AgentDeposits::mayView($MGR));
+    $t = wa($PH['mgr'], 'jama ok AGD-' . $own);
+    $t2 = wa($PH['mgr'], 'CONFIRM');
+    check('G WhatsApp "jama ok AGD-<id>" is refused at the preview (🔒) and a CONFIRM after it writes nothing',
+        str_contains($t, '🔒') && !str_contains($t, 'CONFIRM*') && $status($own) === 'pending' && $ledger($ST) === 0, $t . ' | ' . $t2);
+    $t = wa($PH['mgr'], 'jama no AGD-' . $own . ' not in the bank');
+    wa($PH['mgr'], 'CONFIRM');
+    check('G ..."jama no AGD-<id> why" too', str_contains($t, '🔒') && $status($own) === 'pending', $t);
+    $x = throwsMsg(static fn() => AgentDeposits::confirm($own, $MGR));
+    $y = throwsMsg(static fn() => AgentDeposits::reject($own, $MGR, 'not in the bank'));
+    check('G core: AgentDeposits::confirm / reject refuse the manager (commissions.pay), nothing written',
+        str_contains($x, 'commissions.pay') && str_contains($y, 'commissions.pay') && $status($own) === 'pending' && $ledger($ST) === 0, $x . ' | ' . $y);
+    $pg = hit($MGR, 'admin/agent-deposits.php', [], ['act' => 'confirm', 'id' => (string) $own, 'bank_checked' => '1']);
+    check('G the page refuses them as before (same rule)', ($pg['flash'][0] ?? '') === 'bad' && $status($own) === 'pending', json_encode($pg['flash']));
+    $t = wa($PH['mgr'], 'deposits');
+    check('G the "deposits" list still opens with commissions.view (as the page shows it)', str_contains($t, 'AGD-' . $own), $t);
+    setKeep('role_permissions_override', (string) json_encode(['manager' => ['commissions.pay' => false, 'commissions.view' => false]]), 'json');
+    $t = wa($PH['mgr'], 'deposits');
+    check('G ...and is refused (🔒) without commissions.view: no member\'s UTR / amount shown', str_contains($t, '🔒') && !str_contains($t, 'AGD-' . $own), $t);
+    setKeep('role_permissions_override', '[]', 'json');
+    check('G matrix restored: the manager decides again', AgentDeposits::mayDecide($MGR));
+
+    /* ================= H ================= */
+    echo "\n-- H an older \"I paid\" request with no UTR + a deposit of the same amount = maybe the same money\n";
+    $HA = $mk('agent', 'Bank2 Test Agent Twin', $PH['tw']);
+    AgentWallet::record($HA, 'cash_due', 5000, ['note' => 'bank2 test cash', 'by' => $SUP]);
+    try { AgentPro::ensureMember($HA, 'agent'); } catch (Throwable $e) {}
+    $L = (int) Database::insert('ap_deposit_requests', ['admin_id' => $HA, 'amount' => 2000, 'purpose' => 'handover', 'method' => 'upi',
+        'utr' => null, 'note' => 'bank2 twin test - a /me/ report with only a screenshot']);
+    $A1 = AgentDeposits::create($HA, ['amount' => '2000', 'utr' => $utr('4')], null, $HA);
+    check('H the later "jama 2000 UTR …" is filed (the older request has no UTR to match)', $A1 > 0 && $L > 0);
+    $Lrow = Database::fetch('SELECT * FROM ap_deposit_requests WHERE id = :i', ['i' => $L]) ?? [];
+    check('H twinsOfLegacy / legacyTwinsOf see the pair both ways',
+        array_column(AgentDeposits::twinsOfLegacy($Lrow), 'id') == [$A1] && array_column(AgentDeposits::legacyTwinsOf(AgentDeposits::get($A1) ?? []), 'id') == [$L]);
+    $x = throwsMsg(static fn() => AgentDeposits::confirm($A1, $MGR));
+    check('H core: the deposit\'s Confirm is refused while the older request may be the same money (no handover)',
+        str_contains($x, 'not the same money') && $ledger($HA) === 0 && $status($A1) === 'pending', $x);
+    $t = wa($PH['mgr'], 'jama ok AGD-' . $A1);
+    $t2 = wa($PH['mgr'], 'CONFIRM');
+    check('H WhatsApp: "jama ok AGD-<id>" sends such a pair to the page; a CONFIRM after it writes nothing',
+        str_contains($t, '#' . $L) && str_contains($t, 'agent-deposits.php') && $ledger($HA) === 0 && $status($A1) === 'pending', $t . ' | ' . $t2);
+    $pg = hit($SUP, 'admin/agent-deposits.php');
+    check('H the page shows the older request beside the deposit, with the "not the same money" tick',
+        $pg['code'] === 200 && str_contains($pg['body'], 'maybe the same money') && str_contains($pg['body'], 'name="not_same"') && str_contains($pg['body'], '#' . $L) && noWarn($pg['body']));
+    $p1 = hit($SUP, 'admin/agent-deposits.php', [], ['act' => 'confirm', 'id' => (string) $A1, 'bank_checked' => '1']);
+    check('H page Confirm without the tick: refused, nothing written', ($p1['flash'][0] ?? '') === 'bad' && $ledger($HA) === 0, json_encode($p1['flash']));
+    $p2 = hit($SUP, 'admin/agent-deposits.php', [], ['act' => 'confirm', 'id' => (string) $A1, 'bank_checked' => '1', 'not_same' => '1']);
+    $aud = Database::fetch("SELECT new_value FROM audit_logs WHERE action = 'agent.deposit_confirmed' AND entity_id = :a ORDER BY id DESC LIMIT 1", ['a' => (string) $HA]);
+    check('H ...with "not the same money": ONE handover; the choice is in the decided note and the audit',
+        ($p2['flash'][0] ?? '') === 'ok' && $ledger($HA, 'AGD-' . $A1) === 1 && $ledger($HA) === 1
+        && str_contains((string) ((AgentDeposits::get($A1) ?? [])['decided_note'] ?? ''), 'not the same money')
+        && str_contains((string) ($aud['new_value'] ?? ''), '"not_same_as_requests":[' . $L . ']'), json_encode([$p2['flash'], $aud]));
+    $tg = hit($MGR, 'admin/team.php', ['tab' => 'money']);
+    check('H team.php: the older request shows the deposit of the same amount next to it, with the tick',
+        str_contains($tg['body'], 'maybe the same money') && str_contains($tg['body'], 'AGD-' . $A1) && str_contains($tg['body'], 'name="not_same"') && noWarn($tg['body']));
+    hit($MGR, 'admin/team.php', ['tab' => 'money'], ['action' => 'confirm_dep', 'dep' => (string) $L]);
+    check('H team.php "✓ Received" on the older request is refused: no second handover for one transfer (the finding)',
+        $apStatus($L) === 'open' && $ledger($HA) === 1);
+    hit($MGR, 'admin/team.php', ['tab' => 'money'], ['action' => 'confirm_dep', 'dep' => (string) $L, 'not_same' => '1']);
+    check('H ...only the explicit "not the same money" confirms it, audited',
+        $apStatus($L) === 'confirmed' && $ledger($HA) === 2
+        && Database::exists("SELECT 1 FROM audit_logs WHERE action = 'agentpro.deposit_confirmed' AND entity_id = :a AND new_value LIKE :v", ['a' => (string) $HA, 'v' => '%not_same_as_deposits%' . $A1 . '%']));
+    $uS = $utr('5');
+    $A2 = AgentDeposits::create($HA, ['amount' => '300', 'utr' => $uS], null, $HA);
+    $L2 = (int) Database::insert('ap_deposit_requests', ['admin_id' => $HA, 'amount' => 300, 'purpose' => 'handover', 'method' => 'upi', 'utr' => $uS]);
+    hit($MGR, 'admin/team.php', ['tab' => 'money'], ['action' => 'confirm_dep', 'dep' => (string) $L2, 'not_same' => '1']);
+    check('H an older request whose UTR is on a deposit never confirms, even with the tick', $A2 > 0 && $apStatus($L2) === 'open' && $ledger($HA) === 2);
+    hit($MGR, 'admin/team.php', ['tab' => 'money'], ['action' => 'decline_dep', 'dep' => (string) $L2, 'note' => 'same as AGD-' . $A2]);
+    check('H ...it is declined instead', $apStatus($L2) === 'declined');
+    setKeep('ap_deposit_legacy_on', '1', 'bool');
+    $L3 = (int) Database::insert('ap_deposit_requests', ['admin_id' => $HA, 'amount' => 400, 'purpose' => 'handover', 'method' => 'cash', 'utr' => null]);
+    $A3 = AgentDeposits::create($HA, ['amount' => '400', 'utr' => $utr('4')], null, $HA);
+    $t = wa($PH['mgr'], 'jama ok ' . $L3);
+    $t2 = wa($PH['mgr'], 'CONFIRM');
+    check('H switch on: WhatsApp "jama ok <#>" on an older request with a deposit of the same money goes to the Team page, nothing written',
+        str_contains($t, 'AGD-' . $A3) && str_contains($t, 'team.php') && $apStatus($L3) === 'open' && $ledger($HA) === 2, $t . ' | ' . $t2);
+    setKeep('ap_deposit_legacy_on', '0', 'bool');
+
+    /* ================= I ================= */
+    echo "\n-- I switch on: a manager never confirms their own WhatsApp \"I paid\"\n";
+    setKeep('ap_deposit_legacy_on', '1', 'bool');
+    $uI = $utr('5');
+    $t0 = wa($PH['mgr'], 'jama 300 UTR ' . $uI);
+    $t1 = wa($PH['mgr'], 'ho');
+    $Lm = (int) Database::scalar('SELECT id FROM ap_deposit_requests WHERE admin_id = :a AND utr = :u', ['a' => $MGR, 'u' => $uI], 0);
+    check('I (old path) a manager\'s own "jama 300 UTR …" + ho is filed on their own account', $Lm > 0, $t0 . ' | ' . $t1);
+    $t = wa($PH['mgr'], 'jama ok ' . $Lm);
+    $t2 = wa($PH['mgr'], 'ho');
+    $t3 = wa($PH['mgr'], 'CONFIRM');
+    check('I ..."jama ok <own>" is refused at the preview; "ho" / CONFIRM after it write nothing',
+        str_contains($t, '⚠️') && $apStatus($Lm) === 'open' && $ledger($MGR) === 0, $t . ' | ' . $t2 . ' | ' . $t3);
+    $uI2 = $utr('5');
+    wa($PH['mgr'], 'jama 50000 UTR ' . $uI2);
+    wa($PH['mgr'], 'ho');
+    $Ls = (int) Database::scalar('SELECT id FROM ap_deposit_requests WHERE admin_id = :a AND utr = :u', ['a' => $MGR, 'u' => $uI2], 0);
+    $t = wa($PH['mgr'], 'jama ok ' . $Ls);
+    wa($PH['mgr'], 'ho');
+    check('I ...nor their own ₹50,000 "security deposit" (no deposit credited to themself)',
+        $Ls > 0 && (string) Database::scalar('SELECT purpose FROM ap_deposit_requests WHERE id = :i', ['i' => $Ls], '') === 'security'
+        && $apStatus($Ls) === 'open' && str_contains($t, '⚠️'), $t);
+    setKeep('ap_deposit_legacy_on', '0', 'bool');
+
+    /* ================= J ================= */
+    echo "\n-- J the member hears every decision, once\n";
+    $j1 = AgentDeposits::create($AG, ['amount' => '120', 'utr' => $utr('4')], null, $AG);
+    $j2 = AgentDeposits::create($AG, ['amount' => '130', 'utr' => $utr('4')], null, $AG);
+    $m0 = $mlTo($PH['ag']);
+    $pc = hit($SUP, 'admin/agent-deposits.php', [], ['act' => 'confirm', 'id' => (string) $j1, 'bank_checked' => '1']);
+    $m1 = $mlTo($PH['ag']);
+    $b1 = $mlLast($PH['ag']);
+    check('J page Confirm: ONE WhatsApp to the member ("received", AGD-<id>); the flash says whether it went',
+        ($pc['flash'][0] ?? '') === 'ok' && $m1 === $m0 + 1 && str_contains($b1, 'AGD-' . $j1) && str_contains($b1, 'received')
+        && str_contains((string) ($pc['flash'][1] ?? ''), 'WhatsApp'), json_encode([$pc['flash'], $m0, $m1, $b1]));
+    $pr = hit($SUP, 'admin/agent-deposits.php', [], ['act' => 'reject', 'id' => (string) $j2, 'reason' => 'not in the bank statement']);
+    $m2 = $mlTo($PH['ag']);
+    $b2 = $mlLast($PH['ag']);
+    check('J page Reject: ONE WhatsApp with the reason', ($pr['flash'][0] ?? '') === 'ok' && $m2 === $m1 + 1 && str_contains($b2, 'AGD-' . $j2)
+        && str_contains($b2, 'not in the bank statement'), json_encode([$pr['flash'], $b2]));
+    $j3 = AgentDeposits::create($AG, ['amount' => '110', 'utr' => $utr('4')], null, $AG);
+    wa($PH['mgr'], 'jama ok AGD-' . $j3);
+    $m3 = $mlTo($PH['ag']);
+    $t = wa($PH['mgr'], 'CONFIRM');
+    check('J WhatsApp CONFIRM: the member is told once (not twice)', $status($j3) === 'confirmed' && $mlTo($PH['ag']) === $m3 + 1, $t);
+
+    /* ================= K ================= */
+    echo "\n-- K every report rings the office on WhatsApp\n";
+    setKeep('whatsapp_notify_admin', '1', 'bool');
+    setKeep('admin_whatsapp', '917000000499');
+    $k0 = $mlTo('7000000499');
+    $uK = $utr('4');
+    wa($PH['ag'], 'jama 140 UTR ' . $uK);
+    $k1 = $mlTo('7000000499');
+    wa($PH['ag'], 'ho');
+    $k2 = $mlTo('7000000499');
+    $kb = $mlLast('7000000499');
+    $kd = (int) Database::scalar('SELECT id FROM agent_deposits WHERE utr = :u', ['u' => $uK], 0);
+    check('K WhatsApp "jama … UTR" + ho: ONE office alert, on the "ho" (not the preview), naming AGD-<id> and the page',
+        $kd > 0 && $k1 === $k0 && $k2 === $k0 + 1 && str_contains($kb, 'AGD-' . $kd) && str_contains($kb, $uK) && str_contains($kb, 'agent-deposits.php'), $kb);
+    $rk = hit($CT, 'api/agentpro.php', ['a' => 'deposit'], ['amount' => '150', 'utr' => $utr('4')]);
+    check('K /me/ "Pay company": ONE office alert', ($rk['json']['ok'] ?? false) === true && $mlTo('7000000499') === $k2 + 1, mb_substr($rk['body'], 0, 200));
+    AgentDeposits::create($ST, ['amount' => '160', 'utr' => $utr('4')], null, $ST);
+    check('K the agent card (AgentDeposits::create) rings the office too', $mlTo('7000000499') === $k2 + 2);
+    setKeep('whatsapp_notify_admin', '0', 'bool');
+
+    /* ================= L ================= */
+    echo "\n-- L a Nepal member on WhatsApp pays and reports in रू\n";
+    $NP = $mk('agent', 'Bank2 Test Agent Nepal', $PH['np']);
+    AgentWallet::saveProfile($NP, ['country_code' => '977']);
+    AgentWallet::record($NP, 'cash_due', 2400, ['note' => 'bank2 test cash', 'by' => $SUP]);
+    try { AgentPro::ensureMember($NP, 'agent'); } catch (Throwable $e) {}
+    $cNP = AgentDeposits::countryFor($NP);
+    check('L setup: a +977 agent with no desk reports in NPR', $cNP['currency'] === 'NPR' && $cNP['rate'] > 0);
+    $r = ApWa::reply('+' . $PH['np'], 'jama', 'text');
+    $t = (string) ($r['text'] ?? '');
+    $upiId = Settings::getString('upi_id', '');
+    check('L "jama" (no UTR): रू (≈ cash × rate), the AGT reference for the remarks - never the India UPI line or its ₹ QR card',
+        str_contains($t, AgentDeposits::money('NPR', round(2400 * $cNP['rate']))) && str_contains($t, AgentDeposits::refFor($NP))
+        && ($upiId === '' || !str_contains($t, $upiId)) && !str_contains((string) ($r['media'] ?? ''), 'agentpro-card.php'), $t . ' | ' . (string) ($r['media'] ?? ''));
+    $uN = '5' . str_pad((string) random_int(0, 99999999999), 11, '0', STR_PAD_LEFT);
+    $t = wa($PH['np'], 'jama ₹2400 UTR ' . $uN);
+    $t2 = wa($PH['np'], 'ho');
+    check('L "jama ₹2400 UTR …" is refused (their reports are in रू), and a "ho" after it files nothing',
+        str_contains($t, '⚠️') && str_contains($t, 'रू') && $agdRows($NP) === 0, $t . ' | ' . $t2);
+    $t = wa($PH['np'], 'jama 2400 UTR ' . $uN);
+    $inrOf = inr(round(2400 / $cNP['rate'], 2));
+    check('L "jama 2400 UTR …": the preview shows both monies (रू 2,400 = ' . $inrOf . ')', str_contains($t, 'रू 2,400') && str_contains($t, $inrOf), $t);
+    wa($PH['np'], 'ho');
+    $rowN = Database::fetch('SELECT * FROM agent_deposits WHERE agent_admin_id = :a', ['a' => $NP]) ?? [];
+    check('L "ho" files रू 2,400 (amount_inr = 2400 / rate)', ($rowN['currency'] ?? '') === 'NPR' && abs((float) ($rowN['amount'] ?? 0) - 2400) < 0.01
+        && abs((float) ($rowN['amount_inr'] ?? 0) - round(2400 / $cNP['rate'], 2)) < 0.01, json_encode($rowN));
+    $t = wa($PH['ag'], 'jama रू 500 UTR ' . $utr('4'));
+    check('L an India member writing "रू" is refused too (nothing filed)', str_contains($t, '⚠️') && str_contains($t, '₹'), $t);
+    $wN = hit($NP, 'api/agentpro.php', ['a' => 'wallet']);
+    check('L /me/ wallet: payIn carries the रू figure to prefill (oweLocal = cash × rate) and the rate',
+        ($wN['json']['data']['payIn']['currency'] ?? '') === 'NPR' && abs((float) ($wN['json']['data']['payIn']['oweLocal'] ?? 0) - round(2400 * $cNP['rate'])) < 0.01
+        && (float) ($wN['json']['data']['payIn']['rate'] ?? 0) > 0, mb_substr($wN['body'], 0, 300));
+
+    /* ================= M ================= */
+    echo "\n-- M \"jama ok|no\" goes by the prefix typed\n";
+    $Lr = (int) Database::insert('ap_deposit_requests', ['admin_id' => $CT, 'amount' => 111, 'purpose' => 'handover', 'method' => 'cash']);
+    $t = wa($PH['mgr'], 'jama ok ' . $Lr);
+    check('M merged: "jama ok <n>" with an older request #n still open -> the Team page, nothing pending', str_contains($t, '#' . $Lr) && str_contains($t, 'team.php'), $t);
+    $t = wa($PH['mgr'], 'jama no #' . $Lr . ' bank ma nahi aayo');
+    wa($PH['mgr'], 'CONFIRM');
+    check('M ..."jama no #<n> why" too (the wa-desk-sim case); a CONFIRM after it writes nothing',
+        str_contains($t, '#' . $Lr) && str_contains($t, 'team.php') && !str_contains($t, '#AGD-') && $apStatus($Lr) === 'open', $t);
+    $t = wa($PH['mgr'], 'deposits');
+    check('M merged "deposits": the one queue, plus a line that older requests are still open on the Team page',
+        str_contains($t, 'AGD-') && str_contains($t, 'team.php?tab=money') && count(AgentPro::openDeposits(null)) > 0, $t);
+    $P = $proofDep > 0 ? $proofDep : (int) Database::scalar("SELECT id FROM agent_deposits WHERE agent_admin_id = :a AND status = 'pending' ORDER BY id LIMIT 1", ['a' => $CT], 0);
+    if ($P > 0 && !Database::exists("SELECT 1 FROM ap_deposit_requests WHERE id = :i AND status = 'open'", ['i' => $P])) {
+        $t = wa($PH['mgr'], 'jama ok #' . $P);
+        check('M "jama ok #<n>" (an older list\'s number) is never read as AGD-<n>: refused, with the AGD hint', str_contains($t, 'AGD-' . $P) && !str_contains($t, 'CONFIRM*'), $t);
+    }
+    setKeep('ap_deposit_legacy_on', '1', 'bool');
+    $t = wa($PH['mgr'], 'jama ok AGD-' . $P);
+    check('M switch on: "jama ok AGD-<n>" previews the agent deposit AGD-<n> (typed CONFIRM), never request #n',
+        str_contains($t, 'AGD-' . $P) && str_contains($t, 'CONFIRM') && (str_contains($t, 'बैंकमा हेरेँ') || str_contains($t, 'बैंक में देखा') || str_contains($t, 'checked the bank')), $t);
+    wa($PH['mgr'], 'no');
+    setKeep('ap_deposit_legacy_on', '0', 'bool');
+    $t = wa($PH['mgr'], 'jama ok AGD-' . $wd);
+    check('M a decided deposit reads "AGD-<n>", never "#AGD-<n>"', str_contains($t, 'AGD-' . $wd) && !str_contains($t, '#AGD-'), $t);
+
+    /* ================= N / O / P ================= */
+    echo "\n-- N / O / P pages and the /me/ sheet\n";
+    $pgN = hit($SUP, 'admin/agent-deposits.php');
+    check('N agent-deposits.php: a counter\'s card links its Team money history, never agent-statement.php?agent=<counter>',
+        str_contains($pgN['body'], 'team.php?tab=money&amp;m=' . $CT . '#hist') && !str_contains($pgN['body'], 'agent-statement.php?agent=' . $CT . '"')
+        && str_contains($pgN['body'], 'agent-statement.php?agent=' . $AG . '"'));   // an agent's card (AGD from K) keeps its statement
+    $st = hit($SUP, 'admin/agent-statement.php', ['agent' => (string) $CT]);
+    check('N agent-statement.php?agent=<a counter> says it is not an agent account (no other agent\'s statement)',
+        $st['code'] === 200 && str_contains($st['body'], 'is not an agent account') && noWarn($st['body']), mb_substr(strip_tags($st['body']), 0, 300));
+    $tp2 = hit($SUP, 'admin/team.php', ['tab' => 'money']);
+    check('O team.php one-queue row: the line wraps, the seen-in-bank / screenshot sit on their own line (360px)',
+        str_contains($tp2['body'], 'class="tp-agd-x"') && str_contains($tp2['body'], 'white-space:normal') && noWarn($tp2['body']));
+    $js = str_replace("\r\n", "\n", (string) file_get_contents($ROOT . '/assets/agentpro/me.js'));
+    check('P me.js: the merged sheet speaks the page language (t(), en / ne / hi words, no bi()) and prefills from oweLocal',
+        !str_contains($js, 'function bi(') && preg_match_all('/\bpmLead:/', $js) === 3 && str_contains($js, 'pi.oweLocal') && str_contains($js, "t('pmSend')"));
 } catch (Throwable $e) {
     check('no exception', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {

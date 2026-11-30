@@ -54,6 +54,10 @@ if (isset($_GET['proof'])) {
 }
 
 /* ---- POST: report (agent) / confirm / reject (office) ---- */
+/* bank2 review: AgentDeposits::confirm / reject tell the member on WhatsApp themselves - the flash says whether it went */
+$toldNote = static fn(bool $told): string => $told
+    ? ' · सदस्यलाई WhatsApp गयो · the member was told'
+    : ' · ⚠️ सदस्यलाई WhatsApp जान सकेन — आफैं खबर गर्नुहोस् · tell the member yourself';
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $act  = (string) ($_POST['act'] ?? '');
     $back = (string) ($_POST['back'] ?? '') === 'home' ? 'admin/agent-home.php#ahPay' : 'admin/agent-deposits.php' . ($isAgent ? '#ahPay' : '');
@@ -90,11 +94,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 if ($inrRaw !== '' && (!is_numeric($inrRaw) || (float) $inrRaw <= 0)) {
                     throw new RuntimeException('खातामा घटाउने INR मिलेन (० भन्दा बढी अंक) · INR to credit must be a number above 0');
                 }
-                $lid = AgentDeposits::confirm($id, $me, $inrRaw !== '' ? (float) $inrRaw : null, (string) ($_POST['note'] ?? ''), !empty($_POST['part']));
-                $msg = ['ok', '✅ जम्मा #' . $id . ' Confirm भयो — एजेन्ट खातामा हस्तान्तरण ' . AgentWallet::voucherFor($lid) . ' · confirmed, handover written'];
+                $lid = AgentDeposits::confirm($id, $me, $inrRaw !== '' ? (float) $inrRaw : null, (string) ($_POST['note'] ?? ''), !empty($_POST['part']), !empty($_POST['not_same']));
+                $msg = ['ok', '✅ जम्मा #' . $id . ' Confirm भयो — एजेन्ट खातामा हस्तान्तरण ' . AgentWallet::voucherFor($lid) . ' · confirmed, handover written' . $toldNote(AgentDeposits::lastTold())];
             } else {
                 AgentDeposits::reject($id, $me, (string) ($_POST['reason'] ?? ''));
-                $msg = ['ok', '✗ जम्मा #' . $id . ' Reject भयो · rejected'];
+                $msg = ['ok', '✗ जम्मा #' . $id . ' Reject भयो · rejected' . $toldNote(AgentDeposits::lastTold())];
             }
         } else {
             throw new RuntimeException('Unknown action.');
@@ -182,6 +186,9 @@ admin_header('एजेन्ट बैंक जम्मा · Agent bank depo
       $name = trim((string) (($d['full_name'] ?? '') ?: ($d['username'] ?? ('#' . $aid))));
       $held = $status === 'pending' ? AgentDeposits::owed($aid)['cash'] : 0.0;
       $matches = $status === 'pending' ? AgentDeposits::bankMatches($d) : [];
+      /* bank2 review: an older "I paid" request (no UTR, the same amount) may be this very money */
+      $twins = $status === 'pending' ? AgentDeposits::legacyTwinsOf($d) : [];
+      $isAgentRow = AgentWallet::isAgentRow($aid);
   ?>
     <div class="agd-card" id="agd-<?= $id ?>" data-deposit="<?= $id ?>">
       <div class="agd-top">
@@ -218,6 +225,14 @@ admin_header('एजेन्ट बैंक जम्मा · Agent bank depo
           </div>
         <?php endforeach; endif; ?>
 
+        <?php if ($twins !== []): ?>
+          <div class="agd-bank warn" data-twins="<?= count($twins) ?>">
+            <b>⚠️ एउटै पैसा हुन सक्छ · maybe the same money</b> — यही सदस्यको पुरानो "मैले तिरेँ" (UTR बिना, उही रकम) · an older "I paid" request with no UTR and the same amount:
+            <?php foreach ($twins as $tw): ?><div><a href="/admin/team.php?tab=money&amp;m=<?= $aid ?>#hist"><?= $e(AgentDeposits::legacyLabel($tw)) ?></a></div><?php endforeach; ?>
+            <div class="agd-meta">दुवै Confirm गरे नगद दुई पटक घट्छ · confirming both hands the cash over twice.</div>
+          </div>
+        <?php endif; ?>
+
         <?php if ($canDecide):
             $want = (float) $d['amount_inr'];
             $over = $want > $held + 0.009;
@@ -234,6 +249,7 @@ admin_header('एजेन्ट बैंक जम्मा · Agent bank depo
               <label>खातामा घटाउने INR · INR to credit<input type="number" name="amount_inr" step="0.01" min="0.01" max="<?= $e(number_format($want * ($cur === 'NPR' ? 1.05 : 1.0), 2, '.', '')) ?>" value="<?= $e(number_format($want, 2, '.', '')) ?>"></label>
               <label class="agd-chk"><input type="checkbox" name="part" value="1"> आंशिक मात्र खातामा · credit only part (कारण नोटमा · reason in the note)</label>
               <label>नोट · Note<input type="text" name="note" maxlength="200"></label>
+              <?php if ($twins !== []): ?><label class="agd-chk"><input type="checkbox" name="not_same" value="1"> माथिको पुरानो अनुरोधभन्दा फरक पैसा हो · not the same money as the older request above</label><?php endif; ?>
               <label class="agd-chk"><input type="checkbox" name="bank_checked" value="1" required> मैले बैंक app मा पैसा आएको हेरेँ · I saw it in the bank</label>
               <button class="btn btn-orange" type="submit">✅ Confirm</button>
             </form>
@@ -247,7 +263,8 @@ admin_header('एजेन्ट बैंक जम्मा · Agent bank depo
           <p class="agd-meta">Confirm / Reject: commissions.pay भएको व्यक्तिले मात्र · only someone with the settle permission.</p>
         <?php endif; ?>
       <?php endif; ?>
-      <p class="agd-meta" style="margin:6px 0 0"><a href="/admin/agent-statement.php?agent=<?= $aid ?>">📜 Statement</a><?php if (Auth::can('customers.view')): ?> · <a href="/admin/agent-360.php?agent=<?= $aid ?>">🗂️ Agent 360</a><?php endif; ?></p>
+      <?php /* bank2 review: counters / staff report here too - the agent statement opens agents only, so they get their Team money history */ ?>
+      <p class="agd-meta" style="margin:6px 0 0"><?php if ($isAgentRow): ?><a href="/admin/agent-statement.php?agent=<?= $aid ?>">📜 Statement</a><?php if (Auth::can('customers.view')): ?> · <a href="/admin/agent-360.php?agent=<?= $aid ?>">🗂️ Agent 360</a><?php endif; ?><?php else: ?><a href="/admin/team.php?tab=money&amp;m=<?= $aid ?>#hist">📜 खाताको इतिहास · Money history</a><?php endif; ?></p>
     </div>
   <?php endforeach; ?>
 </div>

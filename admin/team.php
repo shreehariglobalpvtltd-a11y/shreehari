@@ -103,7 +103,12 @@ $payWithdrawal = static function (int $reqId, int $by, string $ref, string $note
     return $lid;
 };
 
-$decideDeposit = static function (int $id, string $decision, int $by, string $note): void {
+/* bank2 review (30 Nov 2026): an older "I paid" request (ap_deposit_requests) may be the SAME money as an agent
+   deposit (agent_deposits: the one queue) - a /me/ report with only a screenshot and the member's later "jama 2000
+   UTR …". Confirming such a request is refused while a deposit carries its UTR, and - no UTR - while a deposit of
+   the same amount is pending / confirmed (AgentDeposits::twinsOfLegacy), unless the office ticks "not the same
+   money" ($notSame, audited). Checked under the member's row lock, the lock AgentDeposits::confirm takes first. */
+$decideDeposit = static function (int $id, string $decision, int $by, string $note, bool $notSame = false): void {
     if (!in_array($decision, ['confirmed', 'declined'], true)) {
         throw new RuntimeException('Confirm or decline.');
     }
@@ -119,7 +124,9 @@ $decideDeposit = static function (int $id, string $decision, int $by, string $no
     if ($aid === $by) {
         throw new RuntimeException('आफ्नै भुक्तानी आफैं निर्णय गर्न मिल्दैन · you cannot decide your own payment.');
     }
-    $row = Database::transaction(static function () use ($id, $aid, $decision, $by, $note): array {
+    require_once INCLUDE_PATH . '/agentdeposits.php';
+    $twinIds = [];
+    $row = Database::transaction(static function () use ($id, $aid, $decision, $by, $note, $notSame, &$twinIds): array {
         Database::fetch('SELECT id FROM admins WHERE id = :a FOR UPDATE', ['a' => $aid]);
         $row = Database::fetch('SELECT * FROM ap_deposit_requests WHERE id = :i FOR UPDATE', ['i' => $id]);
         if ($row === null) {
@@ -131,6 +138,18 @@ $decideDeposit = static function (int $id, string $decision, int $by, string $no
         $amount = (float) $row['amount'];
         $ledgerId = null;
         if ($decision === 'confirmed') {
+            $twins = AgentDeposits::twinsOfLegacy($row);
+            foreach ($twins as $t) {
+                if (!empty($t['sameUtr'])) {
+                    throw new RuntimeException('यही UTR ' . AgentDeposits::refOf((int) $t['id']) . ' मा छ — एउटै पैसा दुई पटक गन्न मिल्दैन; "Not found" गर्नुहोस् · this UTR is on deposit '
+                        . AgentDeposits::refOf((int) $t['id']) . ' (Agent deposits): the same money cannot count twice, decline this one.');
+                }
+            }
+            if ($twins !== [] && !$notSame) {
+                throw new RuntimeException('यही सदस्यको उही रकमको जम्मा ' . implode(', ', array_map(static fn(array $t): string => AgentDeposits::refOf((int) $t['id']) . ' (' . $t['status'] . ')', $twins))
+                    . ' पनि छ — एउटै पैसा हुन सक्छ। फरक पैसा हो भने "एउटै पैसा होइन" मा टिक लगाउनुहोस् · a deposit of the same amount is already in the one queue: tick "not the same money" only if this is another payment.');
+            }
+            $twinIds = array_map(static fn(array $t): int => (int) $t['id'], $twins);
             $ref = (string) ($row['utr'] ?? '');
             if ($row['purpose'] === 'security') {
                 AgentWallet::recordDeposit($aid, $amount, $by, 'Security deposit (' . $row['method'] . ')', $ref);
@@ -153,7 +172,8 @@ $decideDeposit = static function (int $id, string $decision, int $by, string $no
             throw new RuntimeException('That payment was decided in another tab — nothing was written twice.');
         }
         Logger::audit('agentpro.deposit_' . $decision, 'admin', (string) $aid, ['status' => 'open'],
-            ['request' => $id, 'amount' => $amount, 'ledger' => $ledgerId], 'Payment ' . $decision . ' by admin #' . $by);
+            ['request' => $id, 'amount' => $amount, 'ledger' => $ledgerId] + ($twinIds !== [] ? ['not_same_as_deposits' => $twinIds] : []),
+            'Payment ' . $decision . ' by admin #' . $by . ($twinIds !== [] ? ' (office: not the same money as AGD-' . implode(', AGD-', $twinIds) . ')' : ''));
         return $row;
     }, 1);
     AgentPro::tellMember($aid, $decision === 'confirmed'
@@ -281,7 +301,7 @@ if (Security::isPost()) {
                 case 'confirm_dep':
                 case 'decline_dep':
                     if (!$canPay) { throw new RuntimeException('Your role cannot confirm payments.'); }
-                    $decideDeposit((int) $_POST['dep'], $act === 'confirm_dep' ? 'confirmed' : 'declined', $me, (string) ($_POST['note'] ?? ''));
+                    $decideDeposit((int) $_POST['dep'], $act === 'confirm_dep' ? 'confirmed' : 'declined', $me, (string) ($_POST['note'] ?? ''), !empty($_POST['not_same']));
                     $flash = ['ok', $act === 'confirm_dep' ? '✓ Confirmed and written to the wallet.' : 'Declined — the member was told why.'];
                     break;
                 case 'adjust':
@@ -775,8 +795,16 @@ $tabLabel = ['approvals' => ['Approvals', $counts['applications']], 'agents' => 
       <?php foreach ($agdRows as $g): $gName = (string) (($g['full_name'] ?? '') !== '' ? $g['full_name'] : ($g['username'] ?? '')); ?>
         <div class="tp-req" style="flex-wrap:wrap">
           <span class="amt"><?= $e(AgentDeposits::money((string) $g['currency'], (float) $g['amount'])) ?></span>
+          <?php /* bank2 review: .tp-req small is one line (nowrap + ellipsis) - this row wraps, and the "seen in bank" chip
+                   and the screenshot link sit on their own line so a 360px phone shows and taps them */ ?>
           <span class="who"><b><?= $e($gName) ?> <span class="code ap-mono" style="font-size:12px"><?= $e(AgentDeposits::refOf((int) $g['id'])) ?></span></b>
-            <small>UTR <span class="ap-mono" style="overflow-wrap:anywhere"><?= $e(AgentDeposits::displayUtr((string) $g['utr'])) ?></span> · <?= $e((string) ($g['paid_on'] ?? '')) ?><?= $g['bank_credit_id'] !== null ? ' · 🏦 बैंकमा देखियो · seen in bank' : '' ?><?= (string) ($g['proof_file'] ?? '') !== '' ? ' · <a href="/admin/team-doc.php?agd=' . (int) $g['id'] . '" target="_blank" rel="noopener">screenshot</a>' : '' ?> · <?= $e(timeAgo((string) $g['created_at'])) ?></small></span>
+            <small style="white-space:normal;overflow-wrap:anywhere">UTR <span class="ap-mono"><?= $e(AgentDeposits::displayUtr((string) $g['utr'])) ?></span> · <?= $e((string) ($g['paid_on'] ?? '')) ?> · <?= $e(timeAgo((string) $g['created_at'])) ?></small>
+            <?php if ($g['bank_credit_id'] !== null || (string) ($g['proof_file'] ?? '') !== ''): ?>
+            <span class="tp-agd-x" style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font-size:12.5px;margin-top:2px">
+              <?= $g['bank_credit_id'] !== null ? '<span>🏦 बैंकमा देखियो · seen in bank</span>' : '' ?>
+              <?= (string) ($g['proof_file'] ?? '') !== '' ? '<a href="/admin/team-doc.php?agd=' . (int) $g['id'] . '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;min-height:32px">🖼 screenshot</a>' : '' ?>
+            </span>
+            <?php endif; ?></span>
         </div>
       <?php endforeach; ?>
       <p style="margin:0"><a class="btn ok" style="min-height:44px" href="/admin/agent-deposits.php">🏦 जाँच्नुहोस् · Check &amp; confirm (<?= (int) $agdN ?>) →</a></p>
@@ -785,14 +813,23 @@ $tabLabel = ['approvals' => ['Approvals', $counts['applications']], 'agents' => 
     <?php if (!$agdMerged || $deps !== []): ?>
     <section class="panel"><h2><svg class="a-ic"><use href="#a-rupee"/></svg> <?= $agdMerged ? 'पुरानो "मैले तिरेँ" · Older "I paid" requests' : 'Payments in — match in the bank' ?> (<?= count($deps) ?>)</h2><div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
       <?php if ($deps === []) { echo admin_empty('Nothing to match', 'Members send "jama 1500 UTR …" on WhatsApp or use Pay company in /me/.', '💵'); } ?>
-      <?php foreach ($deps as $d): $held = AgentWallet::balances((int) $d['admin_id'])['cash']; ?>
-        <div class="tp-req" style="flex-wrap:wrap">
+      <?php foreach ($deps as $d): $held = AgentWallet::balances((int) $d['admin_id'])['cash'];
+            /* bank2 review: an agent deposit of the same money (its UTR, or - no UTR here - the same amount) is shown next to it */
+            $twins = $agdOn ? AgentDeposits::twinsOfLegacy($d) : []; ?>
+        <div class="tp-req" style="flex-wrap:wrap" data-dep="<?= (int) $d['id'] ?>">
           <span class="amt"><?= $e(inr((float) $d['amount'])) ?></span>
           <span class="who"><b><?= $e($d['member_name']) ?></b>
-            <small><?= $e(strtoupper((string) $d['method'])) ?> · <?= $d['utr'] ? 'UTR <span class="ap-mono">' . $e($d['utr']) . '</span> · ' : '' ?><?= $e($d['purpose'] === 'security' ? 'security deposit' : 'cash held ' . inr($held)) ?> · <?= $e(timeAgo((string) $d['created_at'])) ?>
-            <?= $d['proof_path'] ? ' · <a href="/admin/team-doc.php?deposit=' . (int) $d['id'] . '" target="_blank" rel="noopener">screenshot</a>' : '' ?></small></span>
+            <small style="white-space:normal;overflow-wrap:anywhere"><?= $e(strtoupper((string) $d['method'])) ?> · <?= $d['utr'] ? 'UTR <span class="ap-mono">' . $e($d['utr']) . '</span> · ' : '' ?><?= $e($d['purpose'] === 'security' ? 'security deposit' : 'cash held ' . inr($held)) ?> · <?= $e(timeAgo((string) $d['created_at'])) ?>
+            <?= $d['proof_path'] ? ' · <a href="/admin/team-doc.php?deposit=' . (int) $d['id'] . '" target="_blank" rel="noopener">screenshot</a>' : '' ?></small>
+            <?php if ($twins !== []): ?>
+            <span class="tp-twin" style="display:block;font-size:12.5px;color:#b91c1c;font-weight:700;white-space:normal;overflow-wrap:anywhere;margin-top:2px">⚠️ एउटै पैसा हुन सक्छ · maybe the same money:
+              <?php foreach ($twins as $tw): ?><a href="/admin/agent-deposits.php?status=<?= $e((string) $tw['status']) ?>#agd-<?= (int) $tw['id'] ?>"><?= $e(AgentDeposits::refOf((int) $tw['id']) . ' ' . AgentDeposits::money((string) $tw['currency'], (float) $tw['amount']) . ' (' . ((string) $tw['status'] === 'pending' ? 'जाँचमा · pending' : 'Confirmed') . (!empty($tw['sameUtr']) ? ', same UTR' : '') . ')') ?></a> <?php endforeach; ?></span>
+            <?php endif; ?></span>
           <?php if ($canPay): ?>
           <form method="post"><?= Security::csrfField() ?><input type="hidden" name="dep" value="<?= (int) $d['id'] ?>">
+            <?php if ($twins !== [] && !array_filter($twins, static fn(array $t): bool => !empty($t['sameUtr']))): ?>
+            <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;flex-basis:100%;justify-content:flex-end"><input type="checkbox" name="not_same" value="1" style="width:20px;height:20px"> एउटै पैसा होइन · not the same money</label>
+            <?php endif; ?>
             <button class="btn ok sm" name="action" value="confirm_dep" type="submit">✓ Received</button>
             <input type="text" name="note" placeholder="Reason if not found"><button class="btn ghost danger sm" name="action" value="decline_dep" type="submit">Not found</button></form>
           <?php endif; ?>

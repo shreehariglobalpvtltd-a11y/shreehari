@@ -303,9 +303,13 @@ function ap_pay_in_info(int $id): array
         return ['merged' => false];
     }
     $c = AgentDeposits::countryFor($id);
+    $owed = AgentDeposits::owed($id);
+    /* bank2 review: the cash owed in the member's own money - a Nepal member pays रू (≈ cash × rate, rounded, as the
+       agent card shows and prefills it); the sheet shows "≈ रू X" beside the ₹ figure and prefills X */
+    $oweLocal = $c['currency'] === 'NPR' ? round($owed['cash'] * $c['rate']) : $owed['cash'];
     return ['merged' => true, 'may' => AgentDeposits::mayPay($id), 'currency' => $c['currency'], 'country' => $c['country'],
-            'ref' => AgentDeposits::refFor($id), 'owed' => AgentDeposits::owed($id), 'backDays' => AgentDeposits::BACK_DAYS,
-            'today' => todayISO()];
+            'ref' => AgentDeposits::refFor($id), 'owed' => $owed, 'oweLocal' => $oweLocal, 'rate' => $c['rate'],
+            'backDays' => AgentDeposits::BACK_DAYS, 'today' => todayISO()];
 }
 
 /**
