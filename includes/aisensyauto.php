@@ -39,7 +39,7 @@ final class AiSensyAuto
     /** Tests replace the probe: fn(): array{http:int, response:mixed} */
     public static $probeHook = null;
 
-    /** @return array{active: bool, by_auto: bool, prev_policy: string, prev_mode: string, at: int, probe_at: int, why: string} */
+    /** @return array{active: bool, by_auto: bool, prev_policy: string, prev_mode: string, at: int, probe_at: int, why: string, tpl: list<string>} */
     public static function state(): array
     {
         $d = json_decode(Settings::getString(self::STATE_KEY, ''), true);
@@ -52,6 +52,7 @@ final class AiSensyAuto
             'at'          => (int) ($d['at'] ?? 0),
             'probe_at'    => (int) ($d['probe_at'] ?? 0),
             'why'         => (string) ($d['why'] ?? ''),
+            'tpl'         => array_values(array_map('strval', (array) ($d['tpl'] ?? []))),
         ];
     }
 
@@ -130,9 +131,13 @@ final class AiSensyAuto
                     Settings::set('wa_auto_cheapest_on', '1', 'bool', 'whatsapp');
                     self::audit('aisensy.auto_on', ['wa_policy' => $policy, 'aisensy_mode' => $mode],
                         ['wa_policy' => WaRoute::META_FIRST, 'aisensy_mode' => 'fallback', 'wa_auto_cheapest_on' => 1], $p['why']);
+                    $tpl = self::ticketTemplates();
+                    $s['tpl'] = $tpl;
                     self::bell('✅ AiSensy सक्रिय भयो — दुवै बाटो खुले',
                         'AiSensy plan active: WhatsApp now uses Meta first and AiSensy as the backup; each paid ticket goes on the cheaper working one. '
-                        . 'AiSensy dashboard मा टिकट template (shg_ticket_image / shg_ticket_confirmed) approve छ कि हेर्नुहोस्, र WhatsApp Manager → Rate card मा AiSensy दर भर्नुहोस्।',
+                        . ($tpl !== []
+                            ? 'AiSensy टिकट template तयार: ' . implode(', ', $tpl) . '।'
+                            : '⚠️ AiSensy मा टिकट template (shg_ticket_image / shg_ticket_confirmed) APPROVED देखिएन — AiSensy dashboard → Templates मा sync / approve गर्नुहोस्।'),
                         null);
                     $out['changed'] = 'on';
                 } else {
@@ -162,6 +167,41 @@ final class AiSensyAuto
             try { Logger::warning('AiSensyAuto tick failed: ' . $e->getMessage(), [], 'whatsapp'); } catch (Throwable $ignored) {}
         }
         return $out;
+    }
+
+    /** Tests replace the template list: fn(): list<array{name: string, status: string}> */
+    public static $templatesHook = null;
+
+    /**
+     * The AiSensy ticket templates that are APPROVED right now (the same WABA as
+     * the Meta number, so Meta's approved shg_ticket_image shows up here too).
+     * @return list<string>
+     */
+    public static function ticketTemplates(): array
+    {
+        try {
+            if (self::$templatesHook !== null) {
+                $list = (self::$templatesHook)();
+            } else {
+                if (!class_exists('AiSensyAPI')) {
+                    require_once ROOT_PATH . '/whatsapp/aisensy.php';
+                }
+                $list = AiSensyAPI::templates();
+            }
+            $want = array_unique([
+                Settings::getString('aisensy_tpl_ticket_image', '') ?: 'shg_ticket_image',
+                Settings::getString('aisensy_tpl_ticket', '') ?: 'shg_ticket_confirmed',
+            ]);
+            $ok = [];
+            foreach ((array) $list as $t) {
+                if (in_array((string) ($t['name'] ?? ''), $want, true) && strtoupper((string) ($t['status'] ?? '')) === 'APPROVED') {
+                    $ok[] = (string) $t['name'];
+                }
+            }
+            return array_values(array_unique($ok));
+        } catch (Throwable $e) {
+            return [];
+        }
     }
 
     private static function audit(string $action, array $before, array $after, string $why): void

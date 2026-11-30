@@ -53,8 +53,11 @@ try {
     check('  the reason is kept', str_contains(AiSensyAuto::state()['why'], 'No active plan'));
 
     $active = true;
+    AiSensyAuto::$templatesHook = static fn(): array => [['name' => 'shg_ticket_image', 'status' => 'APPROVED'], ['name' => 'shg_ticket_confirmed', 'status' => 'PENDING']];
     $r = AiSensyAuto::tick(true);
     Settings::flush();
+    check('  approved ticket templates noted (only the APPROVED one)', AiSensyAuto::state()['tpl'] === ['shg_ticket_image'], json_encode(AiSensyAuto::state()['tpl']));
+    check('  the bell names the ready template', Database::exists("SELECT 1 FROM notifications WHERE id > :s AND body LIKE '%shg_ticket_image%'", ['s' => $startNote]));
     check('plan becomes active: both ways open', $r['changed'] === 'on' && WaRoute::policy() === 'meta_first'
         && AiSensyAPI::mode() === 'fallback' && Settings::getBool('wa_auto_cheapest_on', false), json_encode($r));
     check('  audited', Database::exists("SELECT 1 FROM audit_logs WHERE id > :s AND action = 'aisensy.auto_on'", ['s' => $startAud]));
@@ -102,6 +105,7 @@ try {
     check('test ran without an exception', false, get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {
     AiSensyAuto::$probeHook = null;
+    AiSensyAuto::$templatesHook = null;
     foreach ($orig as $k => $row) {
         if ($row === null) {
             Database::run('DELETE FROM settings WHERE skey = :k', ['k' => $k]);
