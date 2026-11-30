@@ -1472,7 +1472,8 @@ function renderCheckout() {
        show it on the Screenshot tab, hide it on the UTR tab so a customer on
        the UTR tab can't attach a photo submitBooking() then silently ignores. */
     var ppC = $('#ppCard');
-    if (ppC && PAY_METHOD !== 'cod') { ppC.style.display = on ? '' : 'none'; }
+    /* pay1: with "book first" the proof goes on the pay page after booking - never here */
+    if (ppC && PAY_METHOD !== 'cod') { ppC.style.display = on && !coBookFirst() ? '' : 'none'; }
   };
   $('#tabShot').onclick = () => showShot(true);
   $('#tabUtr').onclick = () => showShot(false);
@@ -1515,7 +1516,7 @@ function renderCheckout() {
   if (ppCard) {
     var isCodMode = PAY_METHOD === 'cod';
     var shotTabOn = $('#tabShot') ? $('#tabShot').classList.contains('on') : true;
-    ppCard.style.display = (isCodMode || !shotTabOn) ? 'none' : '';
+    ppCard.style.display = (isCodMode || !shotTabOn || coBookFirst()) ? 'none' : '';   // pay1: book first = proof on the pay page
   }
 
   /* §1 two-step: wire the Continue / Edit-details nav and open on step 1. The
@@ -3285,10 +3286,10 @@ function renderStatus(id) {
     ${tkClean ? '' : '<div class="tkg-mantra" lang="sa"><span aria-hidden="true">❖</span> ' + esc(tkMantraLine()) + ' <span aria-hidden="true">❖</span></div>'}
     <div class="tk2-head premium-ticket-head">
       <div class="tk2-brand">
-        <img src="/assets/img/logo-mark-tm.webp?v=20261130h" width="439" height="228" alt="" loading="lazy" decoding="async">
+        <img src="/assets/img/logo-mark-tm.webp?v=20261201p" width="439" height="228" alt="" loading="lazy" decoding="async">
         <div>${tkBrandHtml(CONFIG.company.name)}<small>${esc(t('tkEticket'))} · ${esc(t('tkServiceLine'))}</small><em>${esc(t('premiumTrust'))}</em></div>
       </div>
-      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261130h" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261130h" width="600" height="312" alt="" decoding="async">'}
+      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261201p" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261201p" width="600" height="312" alt="" decoding="async">'}
     </div>
     <div class="premium-ticket-status">${pill2}${b.ticketNumber ? '<span>' + esc(b.ticketNumber) + '</span>' : ''}${b.agentCode ? '<span style="background:var(--orange-100,#fff2e0);color:var(--orange-800,#7a3d00);padding:2px 10px;border-radius:20px;font-size:12px;font-family:var(--f-code)">🏷️ ' + esc(b.agentCode) + '</span>' : ''}</div>
     ${secBand}

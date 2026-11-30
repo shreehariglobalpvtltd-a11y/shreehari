@@ -725,15 +725,13 @@ final class Auth
         if (self::admin2faEnabled((int) $admin['id'])) {
             $phone = normalisePhone((string) ($admin['phone'] ?? ''));
             if ($phone !== '') {
-                $otp = self::issueOtp('admin:' . (int) $admin['id'], 'login', 'whatsapp');
+                // 30 Nov 2026 (otp1): a device already proved with a code skips the 2FA code only when the office allows it
+                if (self::trustedSkips2fa($admin)) {
+                    return null;
+                }
+                $otp = self::issueOtp('admin:' . (int) $admin['id'], 'login', 'whatsapp', self::staffOtpTtl($admin));
                 if (!empty($otp['ok'])) {
-                    require_once __DIR__ . '/notify.php';
-                    $text = Settings::getString('company_name', APP_NAME)
-                          . ' एडमिन लगइन कोड: ' . $otp['code'] . "\n"
-                          . OTP_EXPIRY_MINUTES . ' मिनेट सम्म मान्य। यो कोड कसैलाई नबताउनुहोस्।';
-                    // 19 Nov 2026 (u7): tagged as an OTP, so Notify can fall back to the WhatsApp auth template
-                    Notify::whatsapp($phone, $text, null, null, [], null, ['purpose' => 'otp']);
-                    if (Settings::getBool('sms_send_otp', false)) { Notify::sms($phone, $text); }
+                    self::sendStaffCode($admin, $phone, (string) $otp['code'], ' एडमिन लगइन कोड: ');
 
                     // Hold at the pending step. NOTHING that opens a session has
                     // run yet — failed_logins is only cleared on real success.
@@ -770,6 +768,73 @@ final class Auth
             }
         }
         return null;
+    }
+
+    /** 30 Nov 2026 (otp1): code expiry for a staff code (OtpService's while it is on, else the old one). */
+    private static function staffOtpTtl(array $admin): int
+    {
+        try {
+            require_once __DIR__ . '/otpservice.php';
+            return OtpService::activeFor('staff', self::staffIntl($admin)) ? OtpService::expiryMinutes() : 0;
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
+     * 30 Nov 2026 (otp1): a 2FA account on a device it already proved with a code, when the office
+     * set otp_trust_skips_2fa (default OFF: 2FA keeps asking every time, as before).
+     */
+    private static function trustedSkips2fa(array $admin): bool
+    {
+        try {
+            if (!Settings::getBool('otp_trust_skips_2fa', false)) {
+                return false;
+            }
+            require_once __DIR__ . '/otpservice.php';
+            require_once __DIR__ . '/trusteddevices.php';
+            $id = (int) ($admin['id'] ?? 0);
+            if (!OtpService::activeFor('staff', self::staffIntl($admin)) || !TrustedDevices::isTrusted('staff', $id)) {
+                return false;
+            }
+            self::$newDevPassed = true;
+            OtpService::log('trusted_skip', 'staff', self::staffIntl($admin), '', '2fa', 'admin:' . $id);
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Send a staff login code. While the OTP system is on: OtpService's channel order (AiSensy -> Meta
+     * -> free window), then the old Notify path as a last try; off: the old Notify path only (as before).
+     * Returns true/false when the OTP system decided, null on the old path (it never knew).
+     */
+    private static function sendStaffCode(array $admin, string $phone, string $code, string $label): ?bool
+    {
+        $intl = '';
+        try {
+            require_once __DIR__ . '/otpservice.php';
+            $i = self::staffIntl($admin);
+            if ($i !== '' && OtpService::activeFor('staff', $i)) {
+                $intl = $i;
+                $d = OtpService::deliver($intl, $code, 'staff', 'admin:' . (int) ($admin['id'] ?? 0));
+                if ($d['sent']) {
+                    return true;
+                }
+            }
+        } catch (Throwable $e) {
+            $intl = '';
+        }
+        require_once __DIR__ . '/notify.php';
+        $text = Settings::getString('company_name', APP_NAME) . $label . $code . "\n"
+              . OTP_EXPIRY_MINUTES . ' मिनेट सम्म मान्य। यो कोड कसैलाई नबताउनुहोस्।';
+        // 19 Nov 2026 (u7): tagged as an OTP, so Notify can fall back to the WhatsApp auth template
+        $ok = Notify::whatsapp($phone, $text, null, null, [], null, ['purpose' => 'otp']) === true;
+        if (Settings::getBool('sms_send_otp', false)) {
+            $ok = Notify::sms($phone, $text) || $ok;
+        }
+        return $intl !== '' ? $ok : null;
     }
 
     /**
@@ -863,7 +928,20 @@ final class Auth
             return ['ok' => false, 'error' => 'This account\'s password was changed — please sign in again with the new password.'];
         }
 
-        if (!self::finishAdminSession($admin, $ip, false, $pw, (string) ($pending['via'] ?? ''))) {
+        /* 30 Nov 2026 (otp1): the right code registers this device for the account (OTP system on),
+           so the next sign-in here skips it; the held door's own flags carry on (PIN / easy login). */
+        try {
+            require_once __DIR__ . '/otpservice.php';
+            require_once __DIR__ . '/trusteddevices.php';
+            $intl = self::staffIntl($admin + ['id' => $adminId]);
+            if (OtpService::activeFor('staff', $intl)) {
+                OtpService::log('verified', 'staff', $intl, '', !empty($pending['newdev']) ? 'new device' : '2fa', 'admin:' . $adminId);
+                TrustedDevices::trust('staff', $adminId, (string) $admin['role'], 'otp');
+            }
+        } catch (Throwable $e) {
+        }
+        self::$newDevPassed = true;
+        if (!self::finishAdminSession($admin, $ip, !empty($pending['newdev']) && !empty($pending['otp']), $pw, (string) ($pending['via'] ?? ''))) {
             return ['ok' => true, 'devices' => true];   // 16 Nov 2026 (P1-5b): held at the device-limit step
         }
         return ['ok' => true];
@@ -888,16 +966,15 @@ final class Auth
         if ($phone === '') {
             return ['ok' => false, 'error' => 'Could not resend the code.'];
         }
-        $otp = self::issueOtp('admin:' . (int) $admin['id'], 'login', 'whatsapp');
+        $admin = Database::fetch('SELECT id, phone, role FROM admins WHERE id = :id', ['id' => (int) $admin['id']]) ?? $admin;
+        $otp = self::issueOtp('admin:' . (int) $admin['id'], 'login', 'whatsapp', self::staffOtpTtl($admin));
         if (empty($otp['ok'])) {
             return ['ok' => false, 'error' => (string) ($otp['error'] ?? 'Please wait a moment before requesting another code.')];
         }
-        require_once __DIR__ . '/notify.php';
-        $text = Settings::getString('company_name', APP_NAME)
-              . ' एडमिन लगइन कोड: ' . $otp['code'] . "\n"
-              . OTP_EXPIRY_MINUTES . ' मिनेट सम्म मान्य। यो कोड कसैलाई नबताउनुहोस्।';
-        Notify::whatsapp($phone, $text, null, null, [], null, ['purpose' => 'otp']);   // 19 Nov 2026 (u7): an OTP
-        if (Settings::getBool('sms_send_otp', false)) { Notify::sms($phone, $text); }
+        $sent = self::sendStaffCode($admin, $phone, (string) $otp['code'], ' एडमिन लगइन कोड: ');
+        if ($sent === false) {
+            return ['ok' => false, 'error' => 'WhatsApp मा कोड पठाउन सकिएन — अफिसलाई फोन गर्नुहोस् · The code could not be sent; call the office.'];
+        }
         return ['ok' => true, 'resend' => OTP_RESEND_SECONDS];
     }
 
@@ -980,6 +1057,10 @@ final class Auth
             if ($k === self::DEVICE_HOLD_KEY && self::$heldThisRequest) {
                 continue;
             }
+            // 30 Nov 2026 (otp1): same for the "new device" code step held in this request
+            if ($k === 'admin_2fa_pending' && self::$newDevHeldThisRequest) {
+                continue;
+            }
             unset($_SESSION[$k]);
         }
     }
@@ -1021,6 +1102,15 @@ final class Auth
            limit the sign-in is HELD, like admin_2fa_pending; admin/login.php shows the other
            devices and "sign the other device out and continue" (deviceForce) or Cancel. Limit 0
            (the default for every role) = exactly as before. */
+        /* 30 Nov 2026 (otp1): OTP on a NEW device. While the OTP system is on for staff
+           (OtpService, otp_on + otp_staff_on, or a test number) a device this account has
+           never proved with a WhatsApp code is held at the code step - whatever door was
+           used (password, PIN, pattern, easy login). A WhatsApp-proven door trusts the
+           device instead; a trusted device goes straight on. Off = exactly as before. */
+        if (!$deviceChecked && !self::$newDevPassed && self::holdForNewDevice($admin, $viaOtp, $pwStamp, $via)) {
+            return false;
+        }
+
         if (!$deviceChecked && self::holdForDeviceLimit($admin, $viaOtp, $pwStamp, $via)) {
             return false;
         }
@@ -1270,6 +1360,142 @@ final class Auth
      *  only 'd1', 'd2' ...). Nothing in the hold is a secret of another
      *  device: session tokens are never in it.
      * ================================================================= */
+
+    /* =================================================================
+     *  30 Nov 2026 (otp1): the "new device" WhatsApp code for staff
+     * ================================================================= */
+
+    /** Doors that themselves proved the WhatsApp number: they trust the device, no second code. */
+    public const OTP_PROVEN_VIAS = ['otp', 'whatsapp_hi', 'whatsapp_otp'];
+
+    /** This request held a sign-in at the new-device code step (clearDoorState keeps it). */
+    private static bool $newDevHeldThisRequest = false;
+
+    /** This request already passed the new-device code (never ask twice in one request). */
+    private static bool $newDevPassed = false;
+
+    public static function newDeviceHeldThisRequest(): bool
+    {
+        return self::$newDevHeldThisRequest;
+    }
+
+    /** Is the browser held at the new-device code step? */
+    public static function newDeviceHold(): bool
+    {
+        $p = $_SESSION['admin_2fa_pending'] ?? null;
+        return is_array($p) && !empty($p['newdev']) && (int) ($p['at'] ?? 0) >= time() - 600;
+    }
+
+    /** Tests: forget this request's new-device flags (one CLI run plays many requests). */
+    public static function resetNewDeviceFlags(): void
+    {
+        self::$newDevHeldThisRequest = false;
+        self::$newDevPassed = false;
+    }
+
+    /** The whole WhatsApp number of a staff account (91... / 977...), '' when there is none. */
+    public static function staffIntl(array $admin): string
+    {
+        try {
+            if (!array_key_exists('phone', $admin) && (int) ($admin['id'] ?? 0) > 0) {
+                $admin['phone'] = (string) Database::scalar('SELECT phone FROM admins WHERE id = :id', ['id' => (int) $admin['id']], '');
+            }
+            if (trim((string) ($admin['phone'] ?? '')) === '') {
+                return '';
+            }
+            $own = self::accountIntl($admin);
+            if ($own !== '') {
+                return $own;
+            }
+            require_once __DIR__ . '/otpservice.php';
+            return OtpService::intl((string) ($admin['phone'] ?? ''));
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
+    /** Does the staff OTP cover this role? otp_staff_roles empty = every role; superadmin always. */
+    public static function otpCoversRole(string $role): bool
+    {
+        if ($role === 'superadmin') {
+            return true;
+        }
+        $roles = array_values(array_filter(array_map('strval', Settings::getArray('otp_staff_roles', []))));
+        return $roles === [] || in_array($role, $roles, true);
+    }
+
+    /**
+     * @param array<string, mixed> $admin
+     * @return bool true = held at the code step (the caller opens nothing)
+     */
+    private static function holdForNewDevice(array $admin, bool $viaOtp, ?string $pwStamp, string $via): bool
+    {
+        try {
+            $id   = (int) ($admin['id'] ?? 0);
+            $role = (string) ($admin['role'] ?? '');
+            if ($id <= 0) {
+                return false;
+            }
+            require_once __DIR__ . '/otpservice.php';
+            require_once __DIR__ . '/trusteddevices.php';
+            $intl = self::staffIntl($admin);
+            if (!OtpService::activeFor('staff', $intl) || !self::otpCoversRole($role)) {
+                return false;
+            }
+            if (in_array($via, self::OTP_PROVEN_VIAS, true)) {
+                TrustedDevices::trust('staff', $id, $role, $via);   // the door proved the number: register this device
+                return false;
+            }
+            if ($via === 'passkey') {
+                return false;   // a passkey is itself bound to this device
+            }
+            if (TrustedDevices::isTrusted('staff', $id)) {
+                OtpService::log('trusted_skip', 'staff', $intl, '', $via, 'admin:' . $id);
+                return false;
+            }
+            if ($intl === '') {
+                // the old no-lockout rule: no number on file -> the first factor alone, logged
+                OtpService::log('fail_open', 'staff', '', '', 'no mobile on file', 'admin:' . $id);
+                Logger::audit('admin.newdevice.no_phone', 'admin', (string) $id, null, null, 'New-device code skipped: no mobile on file');
+                return false;
+            }
+            $otp  = self::issueOtp('admin:' . $id, 'login', 'whatsapp', OtpService::expiryMinutes());
+            $sent = false;
+            $ch   = '';
+            if (!empty($otp['ok'])) {
+                $d    = OtpService::deliver($intl, (string) $otp['code'], 'staff', 'admin:' . $id);
+                $sent = $d['sent'];
+                $ch   = $d['channel'];
+                if (!$sent && Settings::getBool('otp_fail_open', true)) {
+                    // nothing could carry the code: never a lockout - the first factor alone, logged + one office bell an hour
+                    OtpService::log('fail_open', 'staff', $intl, '', 'no channel delivered', 'admin:' . $id);
+                    Logger::audit('admin.newdevice.fail_open', 'admin', (string) $id, null, null,
+                        'New-device WhatsApp code could not be delivered - signed in with ' . $via . ' alone (otp_fail_open)');
+                    try {
+                        require_once __DIR__ . '/adminalerts.php';
+                        AdminAlerts::push('otp_fail', 'लगइन कोड पठाउन सकिएन · Login code not delivered',
+                            'A staff login code could not be sent on any channel (AiSensy / Meta / WhatsApp). The person signed in with password / PIN only. Check Settings -> OTP.',
+                            '/admin/otp.php', '⚠️', 'otp_fail:' . date('YmdH'));
+                    } catch (Throwable $e) {
+                    }
+                    return false;
+                }
+            }
+            // held: a code refused by the resend limit still holds (the one already sent works; Resend after a minute)
+            $_SESSION['admin_2fa_pending'] = [
+                'id' => $id, 'ip' => Security::clientIp(), 'at' => time(),
+                'pw' => $pwStamp ?? self::adminPwStamp($id),
+                'via' => $via, 'otp' => $viaOtp, 'newdev' => true, 'ch' => $ch, 'sent' => $sent,
+            ];
+            self::$newDevHeldThisRequest = true;
+            Logger::audit('admin.newdevice.held', 'admin', (string) $id, null,
+                ['via' => $via, 'channel' => $ch, 'device' => LoginLog::deviceLabel((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''))],
+                'New device: WhatsApp code step held');
+            return true;
+        } catch (Throwable $e) {
+            return false;   // never the reason a sign-in fails
+        }
+    }
 
     public const DEVICE_HOLD_KEY = 'admin_device_pending';
     public const DEVICE_HOLD_TTL = 300;   // 5 minutes to choose; then sign in again
@@ -1619,9 +1845,20 @@ final class Auth
             return $generic + ['nomatch' => true];
         }
 
-        $otp   = self::issueOtp(self::agentOtpKey($intl), 'login', 'whatsapp');
+        require_once __DIR__ . '/otpservice.php';
+        $otpOn = OtpService::activeFor('staff', $intl);
+        $otp   = self::issueOtp(self::agentOtpKey($intl), 'login', 'whatsapp', $otpOn ? OtpService::expiryMinutes() : 0);
         if (!$otp['ok']) {
             return ['ok' => false, 'error' => (string) ($otp['error'] ?? 'Could not send a code right now.')];
+        }
+        if ($otpOn) {
+            // 30 Nov 2026 (otp1): one sender order for every login code (AiSensy -> Meta -> free window)
+            $d = OtpService::deliver($intl, (string) $otp['code'], 'staff', 'admin:' . (int) $admin['id']);
+            Logger::audit('agent.otp.sent', 'admin', (string) $admin['id'], null, ['channel' => $d['channel']], 'Agent login OTP issued');
+            if (!$d['sent']) {
+                return ['ok' => false, 'error' => 'WhatsApp मा कोड पठाउन सकिएन — PIN / पासवर्डले खोल्नुहोस् वा अफिसलाई फोन गर्नुहोस् · The code could not be sent: use your PIN / password or call the office.'];
+            }
+            return ['ok' => true, 'resend' => OTP_RESEND_SECONDS];
         }
 
         // Auth mints, Notify delivers — same split as the customer flow.
@@ -2664,7 +2901,7 @@ final class Auth
      *
      * @return array{ok: bool, error?: string, code?: string, expires?: int}
      */
-    public static function issueOtp(string $identifier, string $purpose = 'login', string $channel = 'sms'): array
+    public static function issueOtp(string $identifier, string $purpose = 'login', string $channel = 'sms', int $ttlMinutes = 0): array
     {
         $identifier = Security::clean($identifier, 191);
 
@@ -2697,7 +2934,8 @@ final class Auth
         );
 
         $code      = Security::numericCode(OTP_LENGTH);
-        $expiresAt = time() + (OTP_EXPIRY_MINUTES * 60);
+        // 30 Nov 2026 (otp1): the OTP system passes its own expiry (otp_expiry_min, default 5) while it is on
+        $expiresAt = time() + (($ttlMinutes > 0 ? min($ttlMinutes, OTP_EXPIRY_MINUTES) : OTP_EXPIRY_MINUTES) * 60);
 
         Database::insert('otp_codes', [
             'identifier' => $identifier,

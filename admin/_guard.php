@@ -101,6 +101,8 @@ function admin_nav(): array
         ['href' => 'staff.php',        'icon' => 'users',      'label' => 'Staff Logins & Passwords', 'perm' => 'staff.manage',   'section' => $S1],
         ['href' => 'permissions.php',  'icon' => 'shield',     'label' => 'Roles & Permissions',    'perm' => 'staff.manage',     'section' => $S1],
         ['href' => 'sessions.php',     'icon' => 'shield',     'label' => 'Sessions & Login Security', 'perm' => 'staff.manage',  'section' => $S1],
+        ['href' => 'otp.php',          'icon' => 'shield',     'label' => '🔐 OTP र AiSensy · Login codes & devices', 'perm' => 'staff.manage', 'section' => $S1],   // 30 Nov 2026 (otp1): one OTP system + registered devices
+        ...(!Auth::can('staff.manage') && is_file(__DIR__ . '/otp.php') ? [['href' => 'otp.php?tab=devices', 'icon' => 'shield', 'label' => '📱 मेरा यन्त्र · My devices', 'perm' => '', 'section' => $agentView ? 'Agents' : $S1]] : []),   // 30 Nov 2026 (otp1): own registered devices
         ['href' => 'login-reset.php',  'icon' => 'shield',     'label' => '🔑 सजिलो लगइन · Easy login & reset', 'perm' => 'staff.manage', 'section' => $S1],   // 25 Nov 2026: easy door, FirstName@2026 reset
         ['href' => 'login-requests.php', 'icon' => 'shield',   'label' => '🆔 लगइन तयार · Login setup & PIN', 'perm' => 'staff.manage', 'section' => $S1],   // 15 Nov 2026: code-first login
         // 29 Oct 2026 audit: Staff Applications left the menu — one approval
