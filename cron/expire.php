@@ -15,6 +15,21 @@ require_once INCLUDE_PATH . '/booking.php';
 
 require_once INCLUDE_PATH . '/holdrelease.php';
 
+/* 0. pg2 (30 Nov 2026): ask the bank about the ONLINE attempts nobody is watching (a customer
+   who paid and closed the page, a QR paid at 14:59, a payment after the hold ran out) BEFORE
+   the sweep below - a payment the bank confirms is recorded (or, for a closed booking, the
+   office is alerted "refund by hand") instead of the seat silently going back on sale. At most
+   10 bank questions a run; only where this server has the ICICI config (live). */
+$bank = ['asked' => 0];
+if (is_file(ROOT_PATH . '/payment/icici_config.php') && is_file(ROOT_PATH . '/payment/icici_booking.php')) {
+    try {
+        require_once ROOT_PATH . '/payment/icici_booking.php';
+        $bank = icici_sweep_intents(10);
+    } catch (Throwable $e) {
+        Logger::error('icici sweep failed', ['err' => $e->getMessage()]);
+    }
+}
+
 /* 1 + 2. Every unpaid HOLD frees itself (op5, 25 Nov 2026): expired checkout
    seat locks, then pending bookings never paid within their window. The
    sweep that lived here moved, unchanged, into HoldRelease::expireStale()
@@ -58,4 +73,5 @@ if ($codCut > 0) {
     }
 }
 
-cron_done(['locksFreed' => $locksFreed, 'bookingsExpired' => $expired, 'holdNotices' => $sweep['noticed'], 'codCancelled' => $codCancel]);
+cron_done(['locksFreed' => $locksFreed, 'bookingsExpired' => $expired, 'holdNotices' => $sweep['noticed'], 'codCancelled' => $codCancel,
+    'bankAsked' => (int) ($bank['asked'] ?? 0)]);

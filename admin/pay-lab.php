@@ -18,6 +18,9 @@
  *      MID, aggregator id, app id, secret key (sealed with SecretBox, never
  *      shown again) and the switch UAT ⇄ production; "show ICICI to
  *      customers" (payment_gateway) only once production is on.
+ *   5. pg2: 📈 the Instant UPI funnel of the last 7 days (read-only): sheet
+ *      opened → UPI app chosen (per app) → paid, and the median seconds from
+ *      the attempt to the bank's "paid" (pay_intents).
  *
  *  Every change is audited. Nothing here confirms a booking.
  * =====================================================================
@@ -244,6 +247,45 @@ $envSet  = Settings::getString('icici_env', 'uat');
 $recent  = PayIntents::ready() ? Database::fetchAll(
     'SELECT i.*, b.pnr FROM pay_intents i LEFT JOIN bookings b ON b.id = i.booking_id ORDER BY i.id DESC LIMIT 15'
 ) : [];
+/* pg2: the Instant UPI funnel, last 7 days (read-only; payment_events + pay_intents) */
+$funnel = ['open' => 0, 'paid' => 0, 'held' => 0, 'qr' => 0, 'apps' => [], 'att' => 0, 'attPaid' => 0, 'median' => null, 'sale' => 0];
+try {
+    foreach (Database::fetchAll(
+        "SELECT kind, COUNT(*) AS n FROM payment_events
+          WHERE created_at > NOW() - INTERVAL 7 DAY AND (kind LIKE 'pl\_%' OR kind = 'icici_qr')
+          GROUP BY kind"
+    ) as $r) {
+        $k = (string) $r['kind'];
+        if (str_starts_with($k, 'pl_app_')) {
+            $funnel['apps'][substr($k, 7)] = (int) $r['n'];
+        } elseif (in_array($k, ['pl_open', 'pl_paid', 'pl_held'], true)) {
+            $funnel[substr($k, 3)] = (int) $r['n'];
+        } elseif ($k === 'icici_qr') {
+            $funnel['qr'] = (int) $r['n'];
+        } elseif ($k === 'pl_sale_paid') {
+            $funnel['sale'] = (int) $r['n'];        // pg2 review: the bank's card / net-banking page - not Instant UPI
+        }
+    }
+    arsort($funnel['apps']);
+    if (PayIntents::ready()) {
+        $funnel['att'] = (int) Database::scalar(
+            "SELECT COUNT(*) FROM pay_intents WHERE booking_id IS NOT NULL AND kind IN ('sale', 'upi_qr') AND created_at > NOW() - INTERVAL 7 DAY", [], 0);
+        $secs = array_map('intval', array_column(Database::fetchAll(
+            "SELECT TIMESTAMPDIFF(SECOND, created_at, COALESCE(updated_at, created_at)) AS s FROM pay_intents
+              WHERE booking_id IS NOT NULL AND kind IN ('sale', 'upi_qr') AND state = 'paid' AND COALESCE(last_code, '') <> 'HELD'
+                AND created_at > NOW() - INTERVAL 7 DAY ORDER BY s LIMIT 2000"
+        ), 's'));
+        $funnel['attPaid'] = count($secs);
+        if ($secs !== []) {
+            sort($secs);
+            $mid = intdiv(count($secs), 2);
+            $funnel['median'] = count($secs) % 2 === 1 ? $secs[$mid] : intdiv($secs[$mid - 1] + $secs[$mid], 2);
+        }
+    }
+} catch (Throwable $e) {
+}
+$pct = static fn(int $a, int $b): string => $b > 0 ? (string) round(100 * $a / $b) . '%' : '—';
+
 $retRef  = strtoupper(trim((string) ($_GET['ref'] ?? '')));
 $retRef  = $cfgOk && icici_is_lab_ref($retRef) ? $retRef : '';
 
@@ -340,6 +382,7 @@ echo PaySheet::css();
       <label class="pl-chk"><input type="radio" name="icici_env" value="production" <?= $envSet === 'production' ? 'checked' : '' ?>> PRODUCTION (असली पैसा)</label>
       <label class="pl-chk"><input type="checkbox" name="sure" value="1"> म पक्का छु · I am sure</label>
       <button type="submit" class="btn">🔁 बदल्नुहोस् · Switch</button>
+      <small style="display:block;color:var(--mut);margin-top:4px">यो छनोट टिपोट मात्र हो — असली UAT / production server को <code>payment/icici_config.php</code> ले चलाउँछ (अहिले: <b><?= $e($uat ? 'UAT' : 'PRODUCTION') ?></b>)। ग्राहकले UAT पेज कहिल्यै देख्दैनन्। · This records the choice; the server's config file decides.</small>
     </form>
     <form method="post" style="margin-top:10px">
       <input type="hidden" name="<?= $e(CSRF_TOKEN_NAME) ?>" value="<?= $e($csrf) ?>"><input type="hidden" name="act" value="customers">
@@ -359,6 +402,24 @@ echo PaySheet::css();
       <li>Webhook JSON वा form — दुवै चल्छ। Settlement Advice पनि पठाउन भन्न सक्नुहुन्छ।</li>
       <li>त्यसपछि PRODUCTION मा switch → आफ्नै टिकटमा ₹ थोरै तिरेर हेर्नुहोस् → अनि "ग्राहकलाई देखाउने" tick।</li>
     </ol>
+  </div>
+
+  <div class="pl-card">
+    <h2>📈 Instant UPI funnel · पछिल्ला ७ दिन · last 7 days</h2>
+    <div class="pl-grid">
+      <div class="pl-kv"><small>Sheet खोलियो · opened</small><b><?= (int) $funnel['open'] ?></b></div>
+      <div class="pl-kv"><small>एप छानियो · app chosen</small><b><?= (int) array_sum($funnel['apps']) ?></b></div>
+      <div class="pl-kv"><small>बैंकले पैसा पायो · paid</small><b><?= (int) $funnel['paid'] ?> <span style="color:var(--mut);font-size:12px">(<?= $e($pct((int) $funnel['paid'], (int) $funnel['open'])) ?>)</span></b></div>
+      <div class="pl-kv"><small>Held (office ले मिलाउने)</small><b><?= (int) $funnel['held'] ?></b></div>
+      <div class="pl-kv"><small>Attempts → paid</small><b><?= (int) $funnel['attPaid'] ?> / <?= (int) $funnel['att'] ?></b></div>
+      <div class="pl-kv"><small>Median: attempt → paid</small><b><?= $funnel['median'] === null ? '—' : (int) $funnel['median'] . ' s' ?></b></div>
+    </div>
+    <?php if ($funnel['apps'] !== []): ?>
+    <table class="pl-t" style="margin-top:8px"><tr><th>UPI app</th><th>Taps</th></tr>
+      <?php foreach ($funnel['apps'] as $app => $n): ?><tr><td><?= $e((string) $app) ?></td><td><?= (int) $n ?></td></tr><?php endforeach; ?>
+    </table>
+    <?php endif; ?>
+    <p style="font-size:12px;color:var(--mut);margin:6px 0 0">Bank QR बनेको (prefetch सहित): <?= (int) $funnel['qr'] ?> · Card / Net banking पेजबाट तिरिएको: <?= (int) $funnel['sale'] ?> · पढ्ने मात्र — कुनै बुकिङ / पैसा फेरिँदैन।</p>
   </div>
 
   <?php if ($recent !== []): ?>
@@ -401,18 +462,18 @@ echo PaySheet::css();
     }).catch(function () { conn.disabled = false; ul.innerHTML = '<li class="no"><span class="ic">!</span><b>Network error</b></li>'; });
   });
 
-  var watching = null;
+  var watching = null, goNow = null;
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && goNow) { clearTimeout(watching); goNow(); } });
   function watch(ref) {
     clearTimeout(watching);
     var t0 = Date.now();
-    var go = function () {
+    var go = goNow = function () {
       post({ ajax: 'status', ref: ref }).then(function (j) {
-        if (j.ok && j.state === 'success') { PaySheet.success({ amount: 1, uat: true, stay: true, sub: 'Bank txn ' + (j.txnID || '') + (j.mode ? ' · ' + j.mode : '') }); return; }
-        if (j.ok && j.state === 'failed') { PaySheet.fail({ uat: true, sub: (j.desc || '') + ' (' + (j.code || '') + ')' }); return; }
+        if (j.ok && j.state === 'success') { goNow = null; PaySheet.success({ amount: 1, uat: true, stay: true, sub: 'Bank txn ' + (j.txnID || '') + (j.mode ? ' · ' + j.mode : '') }); return; }
+        if (j.ok && j.state === 'failed') { goNow = null; PaySheet.fail({ uat: true, sub: (j.desc || '') + ' (' + (j.code || '') + ')' }); return; }
         if (Date.now() - t0 < 15 * 60 * 1000) watching = setTimeout(go, 3000);
       }).catch(function () { watching = setTimeout(go, 6000); });
     };
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { clearTimeout(watching); go(); } });
     watching = setTimeout(go, 1500);
   }
   var err = document.getElementById('plErr');
@@ -423,7 +484,7 @@ echo PaySheet::css();
       upiB.disabled = false;
       if (!j.ok) { err.textContent = j.error || 'Error'; return; }
       PaySheet.open('wait', { amount: 1, seconds: j.expiresIn, uat: true, qr: j.qr, showQr: true,
-        again: PaySheet.touch ? function () { location.href = j.upi; } : null, onClose: function () { clearTimeout(watching); } });
+        again: PaySheet.touch ? function () { location.href = j.upi; } : null, onClose: function () { clearTimeout(watching); goNow = null; } });
       watch(j.ref);
     }).catch(function () { upiB.disabled = false; err.textContent = 'Network error'; });
   });

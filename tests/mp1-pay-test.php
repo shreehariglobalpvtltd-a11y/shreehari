@@ -56,6 +56,7 @@ if (($argv[1] ?? '') === '--icici') {
     require $ROOT . '/payment/icici_booking.php';
     if (DB_NAME !== 'shari_test') { exit(2); }
     $data = json_decode((string) base64_decode($argv[3]), true);
+    putenv('SHG_ICICI_ECHO=' . json_encode(array_intersect_key($data, array_flip(['txnID', 'amount', 'currencyCode', 'merchantId']))));
     $data['secureHash'] = icici_generate_secure_hash($data);
     $r = icici_apply_result($data, 'WEBHOOK');
     echo json_encode(['state' => $r['state'], 'message' => $r['message']]);
@@ -558,6 +559,14 @@ function icici_test_transport(string $url, string $body, string $type): ?string 
     $r = $mode === 'PENDING'
         ? ['responseCode' => 'P0030', 'respDescription' => 'Awaiting user action', 'merchantId' => ICICI_MERCHANT_ID, 'merchantTxnNo' => $orig]
         : ['responseCode' => '000', 'txnResponseCode' => '0000', 'txnStatus' => 'SUC', 'merchantId' => ICICI_MERCHANT_ID, 'merchantTxnNo' => $orig, 'txnID' => 'T' . substr(md5($orig), 0, 10)];
+    /* pg2: the Status Check is the authority - it reports what the bank holds for that txn (the
+       child echoes the advice's own txnID / amount / currency / merchant id: SHG_ICICI_ECHO) */
+    $echo = json_decode((string) getenv('SHG_ICICI_ECHO'), true);
+    if (is_array($echo) && $mode !== 'PENDING') {
+        foreach (['txnID', 'amount', 'currencyCode', 'merchantId'] as $f) {
+            if (array_key_exists($f, $echo)) { $r[$f] = (string) $echo[$f]; } elseif ($f !== 'txnID') { unset($r[$f]); }
+        }
+    }
     $r['secureHash'] = icici_generate_secure_hash($r);
     return (string) json_encode($r);
 }
