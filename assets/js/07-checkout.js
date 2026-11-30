@@ -445,6 +445,10 @@ function coGoStep(n) {
    switch) - never a staff / counter sale. Both off: nothing below changes. */
 function coOnePay() { try { return !!(window.SHG_BOOT && SHG_BOOT.pay && SHG_BOOT.pay.one); } catch (e) { return false; } }
 function coBookFirst() { try { return coOnePay() && !!SHG_BOOT.pay.bookFirst && !isCounterSale(); } catch (e) { return false; } }
+/* E1-a: the company's Nepal QR only when this checkout makes a NEPAL sale (रू NPR picked -> fx NPR). An INR
+   checkout is an India-company sale: qa1's money rule (payadapter.php) never shows it the Nepal QR - that
+   would pay an India ticket into the Nepal company's account - so it keeps the India eSewa id, as the pay page does. */
+function coNpQr() { try { const s = (window.SHG_BOOT && SHG_BOOT.settings) || {}; return coOnePay() && !!s.nepal_esewa_qr_url && coCur() === 'NPR'; } catch (e) { return false; } }
 /* E1-b: "Online (UPI / Nepal QR / bank)" + Cash only - the money is paid on the next page, after the booking exists */
 function coBookFirstUi(m) {
   ['#payMethodEsewa', '#payMethodLink'].forEach(s => { const b = $(s); if (b) b.hidden = true; });
@@ -456,7 +460,7 @@ function coBookFirstUi(m) {
   if (!note) {
     note = document.createElement('div'); note.id = 'coOnlineNote'; note.className = 'verify-note';
     note.innerHTML = '💳<span><b>अर्को पेजमा तिर्नुहोस् · अगले पेज पर भुगतान · Pay on the next page</b><br>'
-      + 'बुकिङपछि UPI / नेपाल QR / बैंक — सिट तिर्दासम्म राखिन्छ · Seats stay held while you pay.</span>';
+      + 'बुकिङपछि UPI / नेपाल QR / बैंक — सिट तिर्दासम्म राखिन्छ · बुकिंग के बाद UPI / नेपाल QR / बैंक — भुगतान तक सीटें रुकी रहती हैं · Seats stay held while you pay.</span>';
     const cp = $('#codPanel'); if (cp && cp.parentNode) cp.parentNode.insertBefore(note, cp);
   }
   note.classList.toggle('hide', m === 'cod');
@@ -1382,12 +1386,16 @@ function renderCheckout() {
        Fonepay), its payee and wallet word - the same source as the ticket's pay QR (tkGoldPay) - never the
        personal eSewa id, and no made-up info-QR */
     const bsNp = (window.SHG_BOOT && SHG_BOOT.settings) || {};
-    if (coOnePay() && bsNp.nepal_esewa_qr_url) {
+    if (coNpQr()) {   // a Nepal sale only (रू NPR): see coNpQr
       const npKindC = String(bsNp.nepal_pay_qr_kind || 'eSewa');
       $('#esewaIdText').textContent = (bsNp.nepal_esewa_id ? String(bsNp.nepal_esewa_id) + ' · ' : '') + npKindC + ' QR';
       eqi.onerror = null; eqi.src = String(bsNp.nepal_esewa_qr_url); eqi.alt = npKindC + ' QR';
       const cpE = $('#copyEsewaBtn'); if (cpE) cpE.hidden = !bsNp.nepal_esewa_id;
       return;
+    }
+    if (coOnePay()) {   // back to ₹ INR after रू: the India eSewa id below, its copy button shown again
+      const cpE = $('#copyEsewaBtn'); if (cpE) cpE.hidden = false;
+      eqi.alt = 'eSewa payment QR code';
     }
     $('#esewaIdText').textContent = st.esewaId + ' (' + (st.esewaName || CONFIG.esewaName) + ')';
     const esewaPayload = 'eSewa|' + st.esewaId + '|' + st.esewaName + '|NPR ' + nprAmt + '|Bus ' + Flow.draftId;
@@ -1453,7 +1461,7 @@ function renderCheckout() {
   $('#copyUpiBtn').onclick = () => copyText(st.upiId);
   $('#copyEsewaBtn').onclick = () => {
     const bsNp = (window.SHG_BOOT && SHG_BOOT.settings) || {};   // pay1 E1-a: the company Nepal QR's own payee, never the personal id
-    copyText(coOnePay() && bsNp.nepal_esewa_qr_url ? String(bsNp.nepal_esewa_id || '') : st.esewaId);
+    copyText(coNpQr() ? String(bsNp.nepal_esewa_id || '') : st.esewaId);
   };
 
   /* Proof tabs: screenshot ⇄ transaction reference */
@@ -1819,7 +1827,7 @@ async function submitBooking() {
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = submitBtnLabel; submitBtn.classList.remove('loading'); }
     /* pay1 E1-b: these seats are on THIS browser's own unpaid booking (a double tap, a reload) - its pay page, not "seat gone" */
     if (bookFirst && e && e.fields && e.fields.existingPnr && /^\/(?!\/)/.test(String(e.fields.payPage || ''))) {
-      toast(String(e.fields.existingPnr) + ' — तिर्ने पेज खुल्दैछ · Opening its pay page');
+      toast(String(e.fields.existingPnr) + ' — तिर्ने पेज खुल्दैछ · भुगतान पेज खुल रहा है · Opening its pay page');
       location.href = String(e.fields.payPage);
       return;
     }
@@ -2890,7 +2898,7 @@ function tkGoldPayFigure(b, gp, money) {
       /* qa1 (30 Nov 2026): a static merchant QR carries no reference - ask for the PNR in the remarks */
       + (b.id ? '<small lang="ne">Remarks मा ' + esc(b.id) + ' लेख्नुहोस् · Write PNR in remarks</small>' : '')
       /* pay1: the pending Nepal ticket's way to the one payment page (pay / send the UTR) */
-      + (gp.tap ? '<a class="tkg-pay-go" href="' + esc(gp.tap) + '" style="display:inline-block;margin-top:6px;font-weight:800">💳 तिर्नुहोस् / UTR पठाउनुहोस् · Pay / send UTR</a>' : '') + '</figcaption></figure>';
+      + (gp.tap ? '<a class="tkg-pay-go" href="' + esc(gp.tap) + '" style="display:inline-block;margin-top:6px;font-weight:800">💳 तिर्नुहोस् / UTR पठाउनुहोस् · भुगतान करें / UTR भेजें · Pay / send UTR</a>' : '') + '</figcaption></figure>';
   }
   const cap = gp.kind === 'due' ? tf('tkgPayDue', { a: money(gp.due) })
     : (gp.kind === 'office' ? t('tkgPayOffice') : t('tkgPayUpi'));
@@ -3277,10 +3285,10 @@ function renderStatus(id) {
     ${tkClean ? '' : '<div class="tkg-mantra" lang="sa"><span aria-hidden="true">❖</span> ' + esc(tkMantraLine()) + ' <span aria-hidden="true">❖</span></div>'}
     <div class="tk2-head premium-ticket-head">
       <div class="tk2-brand">
-        <img src="/assets/img/logo-mark-tm.webp?v=20261130d" width="439" height="228" alt="" loading="lazy" decoding="async">
+        <img src="/assets/img/logo-mark-tm.webp?v=20261130e" width="439" height="228" alt="" loading="lazy" decoding="async">
         <div>${tkBrandHtml(CONFIG.company.name)}<small>${esc(t('tkEticket'))} · ${esc(t('tkServiceLine'))}</small><em>${esc(t('premiumTrust'))}</em></div>
       </div>
-      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261130d" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261130d" width="600" height="312" alt="" decoding="async">'}
+      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261130e" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261130e" width="600" height="312" alt="" decoding="async">'}
     </div>
     <div class="premium-ticket-status">${pill2}${b.ticketNumber ? '<span>' + esc(b.ticketNumber) + '</span>' : ''}${b.agentCode ? '<span style="background:var(--orange-100,#fff2e0);color:var(--orange-800,#7a3d00);padding:2px 10px;border-radius:20px;font-size:12px;font-family:var(--f-code)">🏷️ ' + esc(b.agentCode) + '</span>' : ''}</div>
     ${secBand}

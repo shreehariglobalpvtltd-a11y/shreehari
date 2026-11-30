@@ -2282,7 +2282,7 @@
       + '<button type="button" class="sb-x" data-tk="close" aria-label="Close" style="margin-left:auto">✕</button></div>'
       + '<div class="sb-tk-row">Send the payment link to the customer. The ticket is issued when the payment is verified.</div>'
       + '<div class="sb-tk-acts"><a class="sb-main-act" target="_blank" rel="noopener" href="https://wa.me/' + (r.phone ? (S.cc === 'NP' ? '977' : '91') + digits(r.phone) : '') + '?text=' + encodeURIComponent(text) + '">WhatsApp link</a>'
-      + '<button type="button" data-copylink="' + esc(url) + '">Copy link</button><a href="' + esc(r.payPage) + '" target="_blank" rel="noopener">' + (S.onePay ? 'Show pay page (QR)' : 'Open QR') + '</a></div></div>';
+      + '<button type="button" data-copylink="' + esc(url) + '">Copy link</button><a href="' + esc(r.payPage) + '" target="_blank" rel="noopener">' + (S.onePay ? 'तिर्ने पेज (QR) · भुगतान पेज (QR) · Show pay page (QR)' : 'Open QR') + '</a></div></div>';
     lastTicket = null;
     if (wide()) { var tk = $('sbTicket'); tk.innerHTML = html; tk.hidden = false; }
     else { $('sbModalIn').innerHTML = html; $('sbModal').hidden = false; }
@@ -2314,8 +2314,8 @@
           if (x.status === 'expired' || x.status === 'cancelled' || x.status === 'rejected') {
             HELD = null;
             var row = document.querySelector('[data-held] .sb-tk-row');
-            if (row) row.textContent = 'होल्ड गरिएका सिट छुटे · Held seats released (' + x.status + ')';
-            say('होल्ड गरिएका सिट छुटे · Held seats released');
+            if (row) row.textContent = 'होल्ड गरिएका सिट छुटे · होल्ड की गई सीटें छूट गईं · Held seats released (' + x.status + ')';
+            say('होल्ड गरिएका सिट छुटे · होल्ड की गई सीटें छूट गईं · Held seats released');
             return;
           }
           next();

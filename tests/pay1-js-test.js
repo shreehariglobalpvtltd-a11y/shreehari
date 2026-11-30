@@ -203,6 +203,30 @@ function partD() {
   ctx.location.hash = '#/?ticket=SHG-2099-5';
   if (listeners.hashchange) listeners.hashchange();
   check('D the card waits for THAT ticket\'s screen, shows once, then is forgotten', waited && calls.length === 1 && calls[0] === 'SHG-2099-5' && !('shg:nudgeNext' in store), JSON.stringify(calls));
+  partE();
+}
+
+/* ---------------- E. the checkout's eSewa panel: the company Nepal QR only for a Nepal sale ---------------- */
+function partE() {
+  console.log('\n-- E. checkout eSewa panel: the Nepal company QR only for a रू NPR (Nepal) sale --');
+  const co = read('assets/js/07-checkout.js');
+  const boot = { pay: { one: true }, settings: { nepal_esewa_qr_url: '/uploads/payqr/np.png', nepal_esewa_id: 'NP-1', customer_currency_choice_on: '1' } };
+  const ctx = { Flow: { draftId: 'D1', coCur: null }, isCounterSale: () => false, String, Intl };
+  ctx.window = { SHG_BOOT: boot }; ctx.SHG_BOOT = boot;
+  vm.createContext(ctx);
+  vm.runInContext(cut(co, 'coOnePay') + '\n' + cut(co, 'coCurOn') + '\n' + cut(co, 'coCur') + '\n' + cut(co, 'coNpQr'), ctx);
+  const at = (cur) => { ctx.Flow.coCur = cur ? { id: 'D1', cur: cur, touched: true } : null; return vm.runInContext('coNpQr()', ctx); };
+  check('E switch on, ₹ INR (an India-company sale): never the Nepal QR', at(null) === false && at('INR') === false);
+  check('E switch on, रू NPR (a Nepal sale): the Nepal company QR', at('NPR') === true);
+  boot.settings.customer_currency_choice_on = '0';
+  check('E currency chips off (every checkout INR): never the Nepal QR', at('NPR') === false);
+  boot.settings.customer_currency_choice_on = '1';
+  boot.pay.one = false;
+  check('E switch off: never (the old panel)', at('NPR') === false);
+  boot.pay.one = true; boot.settings.nepal_esewa_qr_url = '';
+  check('E no Nepal QR uploaded: the old panel', at('NPR') === false);
+  check('E the panel and its copy button both ask coNpQr (no other Nepal-QR door)', co.includes('if (coNpQr()) {') && co.includes('copyText(coNpQr() ?')
+    && (co.match(/nepal_esewa_qr_url/g) || []).length === 3);
   console.log('\n  ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail > 0 ? 1 : 0);
 }

@@ -88,10 +88,14 @@ if ($booking === null) {
 }
 
 if ($onePage) {
-    if (Auth::admin() === null && !Security::rateLimit('pay_open_pnr', Security::clientIp() . '|' . $pnr, 30, 300)) {
+    /* only a page load counts as an "open" of this PNR: a keep beacon (pay_keep) and the proof / claim
+       forms (payment_proof) have their own limits, so taps on the ways to pay never use up the
+       budget the customer's own UTR needs (the wide per-IP count above still sees every request) */
+    $openGet = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST';
+    if ($openGet && Auth::admin() === null && !Security::rateLimit('pay_open_pnr', Security::clientIp() . '|' . $pnr, 30, 300)) {
         PayPage::tooMany();
     }
-    if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
+    if ($openGet) {
         if (Security::isValidPnr($pnr)) {
             PayPage::render();   // the one page, every state (pnr, k, sent, mupi, pg pass through untouched)
         }
@@ -175,8 +179,16 @@ $payThemeCss .= ' .pb { display:flex; align-items:center; gap:10px; margin:0 0 1
     . ' :root[data-theme="dark"] .pb img { filter:drop-shadow(0 0 10px rgba(120,170,255,.25)) drop-shadow(0 2px 4px rgba(0,0,0,.5)); }';
 
 if (!$payable && $onePage && strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
-    /* pay1: a POST (an old form) on a booking that cannot take money: 409 on the one page */
-    PayPage::$flash = ['err' => 'यो बुकिङमा भुक्तानी बाँकी छैन — फेरि नतिर्नुहोस् · No payment is due on this booking - please do not pay again.', 'code' => 409, 'sent' => false];
+    /* pay1: a POST (an old form) on a booking that cannot take money: 409 on the one page, with the words
+       that fit the state drawn under it (never "nothing is due" above a card that asks for money) */
+    if (!in_array($bStatus, ['pending', 'rejected', 'confirmed', 'completed'], true)) {
+        $noPay = 'यो बुकिङ अब चालु छैन — तिरिसक्नुभएको भए UTR अफिसलाई WhatsApp मा पठाउनुहोस् · यह बुकिंग अब सक्रिय नहीं है — भुगतान कर दिया हो तो UTR ऑफिस को WhatsApp पर भेजें · This booking is no longer active - if you already paid, send the UTR to the office on WhatsApp.';
+    } elseif ($due > 0) {
+        $noPay = 'यहाँबाट पठाउन मिल्दैन — बाँकी रकम तल तिर्नुहोस् र UTR WhatsApp मा पठाउनुहोस् · यहाँ से नहीं भेज सकते — बाकी राशि नीचे भरें और UTR WhatsApp पर भेजें · This cannot be sent here - pay what is still due below and send the UTR on WhatsApp.';
+    } else {
+        $noPay = 'यो बुकिङमा भुक्तानी बाँकी छैन — फेरि नतिर्नुहोस् · इस बुकिंग पर कोई भुगतान बाकी नहीं — दोबारा भुगतान न करें · No payment is due on this booking - please do not pay again.';
+    }
+    PayPage::$flash = ['err' => $noPay, 'code' => 409, 'sent' => false];
     http_response_code(409);
     PayPage::render();
 }
@@ -374,7 +386,9 @@ if ($pendProof) {
                 if (!CodPayClaim::owns($booking, $key, Security::clean((string) ($_POST['phone'] ?? ''), 20))) {
                     throw new RuntimeException('बुकिङ गर्दा दिएको मोबाइल नम्बर हाल्नुहोस् · Enter the mobile number used for this booking.', 403);
                 }
-                $method  = strtolower((string) ($_POST['method'] ?? 'upi')) === 'esewa' ? 'esewa' : 'upi';
+                $mIn     = strtolower((string) ($_POST['method'] ?? 'upi'));
+                /* pay1: the one page's Bank transfer tab sends 'bank' (a receipt picture; a bank UTR, when typed, is 10-22 letters / digits) */
+                $method  = $mIn === 'esewa' ? 'esewa' : ($onePage && $mIn === 'bank' ? 'bank' : 'upi');
                 $utr     = CodPayClaim::normaliseUtr((string) ($_POST['utr'] ?? ''));
                 $shot    = $_FILES['shot'] ?? null;
                 $hasShot = $shotOn && is_array($shot) && (int) ($shot['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
@@ -388,7 +402,8 @@ if ($pendProof) {
                     if ($bad !== null) {
                         throw new RuntimeException(($method === 'upi'
                             ? 'UPI को UTR १२ अङ्कको हुन्छ — भुक्तानी एपमा हेरेर फेरि लेख्नुहोस् · '
-                            : 'eSewa को कारोबार कोड ६-२० अक्षर/अङ्कको हुन्छ · ') . $bad . '.', 422);
+                            : ($method === 'bank' ? 'बैंकको UTR १०-२२ अक्षर/अङ्कको हुन्छ · बैंक UTR 10-22 अक्षर/अंक का होता है · '
+                            : 'eSewa को कारोबार कोड ६-२० अक्षर/अङ्कको हुन्छ · ')) . $bad . '.', 422);
                     }
                     require_once INCLUDE_PATH . '/wapayproof.php';
                     $other = WaPayProof::utrUsedElsewhere($utr, (int) $booking['id']);
@@ -552,7 +567,7 @@ if ($chooser && $claim === null && !$proofIn) {
 if ($onePage && $isPost) {
     /* pay1: only a POST reaches here with the one page on (a GET rendered above) - one no handler took
        (e.g. an old form on a ticket that now owes on a settled row): 409 on the one page, nothing stored */
-    PayPage::$flash = ['err' => 'यहाँबाट पठाउन मिल्दैन — अफिसलाई WhatsApp गर्नुहोस् · This cannot be sent here - please WhatsApp the office.', 'code' => 409, 'sent' => false];
+    PayPage::$flash = ['err' => 'यहाँबाट पठाउन मिल्दैन — अफिसलाई WhatsApp गर्नुहोस् · यहाँ से नहीं भेज सकते — ऑफिस को WhatsApp करें · This cannot be sent here - please WhatsApp the office.', 'code' => 409, 'sent' => false];
     http_response_code(409);
     PayPage::render();
 }

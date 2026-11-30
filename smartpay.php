@@ -258,7 +258,7 @@ $vCur = $showCur;
 $vAmt = $showAmt;
 if ($state === 'verifying' && $booking !== null) {
     $pm = (string) Database::scalar('SELECT method FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $booking['id']], '');
-    if ($pm === 'esewa' && $npr > 0) {
+    if (($pm === 'esewa' || ($one && $pm === 'bank' && $np)) && $npr > 0) {   // pay1: a Nepal sale's bank transfer went to the Nepal account, in रू
         $vCur = 'NPR';
         $vAmt = (float) $npr;
     } elseif (in_array($pm, ['upi', 'bank'], true)) {

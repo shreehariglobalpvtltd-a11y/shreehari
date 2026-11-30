@@ -3933,7 +3933,9 @@ final class BookingService
         if (!class_exists('Fare')) {
             require_once __DIR__ . '/fare.php';   // the tier maths of adjustPoints (cron/expire.php does not load it)
         }
-        self::reconcileRedeemedPoints($b, false);
+        /* points GIVEN BACK are not points earned: lifetime (and so the tier discount) stays where it was,
+           or a redeem-then-let-it-expire loop would climb the tiers without a paid trip */
+        self::reconcileRedeemedPoints($b, false, false);
     }
 
     /**
@@ -3946,7 +3948,7 @@ final class BookingService
      * ledger entries (checkout spend / refund / re-charge) — earned "Trip booked"
      * points are handled separately by awardLoyalty.
      */
-    private static function reconcileRedeemedPoints(array $booking, bool $shouldStaySpent): void
+    private static function reconcileRedeemedPoints(array $booking, bool $shouldStaySpent, bool $growLifetime = true): void
     {
         $used = (int) ($booking['points_used'] ?? 0);
         if ($used <= 0 || empty($booking['user_id'])) {
@@ -3965,14 +3967,15 @@ final class BookingService
         $delta  = $target - $net;
         if ($delta !== 0) {
             $reason = ($delta < 0 ? 'Re-charge of points ' : 'Refund of points ') . $booking['pnr'];
-            self::adjustPoints((int) $booking['user_id'], $delta, $reason, (int) $booking['id']);
+            self::adjustPoints((int) $booking['user_id'], $delta, $reason, (int) $booking['id'], $growLifetime);
         }
     }
 
     /**
      * Apply a points delta and keep the tier + balances in sync.
+     * $growLifetime = false (pay1, the expiry refund): the balance moves, lifetime_points does not.
      */
-    private static function adjustPoints(int $userId, int $delta, string $reason, ?int $bookingId = null): void
+    private static function adjustPoints(int $userId, int $delta, string $reason, ?int $bookingId = null, bool $growLifetime = true): void
     {
         $user = Database::fetch('SELECT loyalty_points, lifetime_points FROM users WHERE id = :id', ['id' => $userId]);
         if ($user === null) {
@@ -3980,7 +3983,7 @@ final class BookingService
         }
 
         $newBalance  = max(0, (int) $user['loyalty_points'] + $delta);
-        $newLifetime = (int) $user['lifetime_points'] + max(0, $delta); // lifetime only grows
+        $newLifetime = (int) $user['lifetime_points'] + ($growLifetime ? max(0, $delta) : 0); // lifetime only grows
 
         $tier = Fare::tierForPoints($newLifetime);
 

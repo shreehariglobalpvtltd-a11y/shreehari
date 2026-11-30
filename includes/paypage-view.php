@@ -40,23 +40,37 @@ foreach ($methods as $m) {
 }
 $npW   = $hasEsewa ? (string) ($qr['esewa']['kind'] ?? 'eSewa') : 'eSewa';
 $upiOn = $hasUpi && !($npFirst && $hasEsewa);
+
+/* How the customer says they paid. A refused POST keeps the method it sent (and its tab), so an eSewa
+   code is never re-checked as a 12-digit UPI UTR; a correction (rejected / verifying) offers a visible
+   "Paid by" that starts at the last proof's own method. pay.php decides what it accepts, as before. */
+$mDef   = $npFirst && $hasEsewa ? 'esewa' : 'upi';
+$mPost  = $onePost ? strtolower((string) ($_POST['method'] ?? '')) : '';
+$mPost  = in_array($mPost, ['upi', 'esewa', 'bank'], true) ? $mPost : '';
+$mSel   = $mPost !== '' && (($mPost === 'upi' && $hasUpi) || ($mPost === 'esewa' && $hasEsewa) || ($mPost === 'bank' && $bank !== [])) ? $mPost : $mDef;
+$lastM  = in_array($state, ['rejected', 'verifying'], true)
+    ? (string) Database::scalar('SELECT method FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $booking['id']], '') : '';
+$mPick  = $mPost !== '' ? $mPost : (in_array($lastM, ['upi', 'esewa', 'bank'], true) ? $lastM : $mDef);
 $dueBig   = $npFirst ? 'NPR ' . number_format($npr) : '₹' . number_format($due);
 $dueSmall = $npFirst ? '₹' . number_format($due) : '≈ NPR ' . number_format($npr);
 $askUrl   = shg_pay_url($pnr);   // the PUBLIC link (no k) - safe to pass on
 $askText  = 'S Hari Global · ' . $pnr . ' · ' . ($npFirst ? 'रू ' . number_format($npr) : '₹' . number_format($due, 2));
 
 /** The ways-to-pay card (tabs). $form = a proof form follows (bank tab only then), $gwOk = the card / bank page tab. */
-$ways = static function (bool $withBank, bool $gwOk) use ($e, $pnr, $due, $hasUpi, $hasEsewa, $qr, $gw, $npW, $upiOn, $npFirst, $bank): void {
+$ways = static function (bool $withBank, bool $gwOk) use ($e, $pnr, $due, $hasUpi, $hasEsewa, $qr, $gw, $npW, $upiOn, $npFirst, $bank, $onePost, $mSel): void {
     if (!$hasUpi && !$hasEsewa && ($gw === [] || !$gwOk) && ($bank === [] || !$withBank)) {
         return;
     }
     $bankOn = $withBank && $bank !== [];
     $gwShow = $gwOk && $gw !== [];
     $first  = $hasEsewa && $npFirst ? 'esewa' : ($hasUpi ? 'upi' : ($hasEsewa ? 'esewa' : ($bankOn ? 'bank' : 'gw')));
+    if ($onePost && (($mSel === 'upi' && $hasUpi) || ($mSel === 'esewa' && $hasEsewa) || ($mSel === 'bank' && $bankOn))) {
+        $first = $mSel;   // a refused POST: the tab the customer paid with stays open
+    }
     ?>
   <div class="card" id="pp1Ways">
     <div class="tabs" role="tablist">
-      <?php if ($hasEsewa && $npFirst): ?><button type="button" class="on" data-pane="esewa" role="tab">🇳🇵 <?= $e($npW) ?></button><?php endif; ?>
+      <?php if ($hasEsewa && $npFirst): ?><button type="button" class="<?= $first === 'esewa' ? 'on' : '' ?>" data-pane="esewa" role="tab">🇳🇵 <?= $e($npW) ?></button><?php endif; ?>
       <?php if ($hasUpi): ?><button type="button" class="<?= $first === 'upi' ? 'on' : '' ?>" data-pane="upi" role="tab">🇮🇳 UPI</button><?php endif; ?>
       <?php if ($hasEsewa && !$npFirst): ?><button type="button" class="<?= $first === 'esewa' ? 'on' : '' ?>" data-pane="esewa" role="tab">🇳🇵 <?= $e($npW) ?></button><?php endif; ?>
       <?php if ($bankOn): ?><button type="button" class="<?= $first === 'bank' ? 'on' : '' ?>" data-pane="bank" role="tab" data-t="bankT">Bank transfer</button><?php endif; ?>
@@ -130,12 +144,20 @@ $ways = static function (bool $withBank, bool $gwOk) use ($e, $pnr, $due, $hasUp
 };
 
 /** The pending / rejected proof form - pay.php's own handler (UTR shape, one use per UTR, screenshot alone always accepted). */
-$proofForm = static function (string $id, string $title) use ($e, $action, $askPhone, $shotOn, $fl, $posted, $due, $npFirst, $hasEsewa, $csrf): void {
+$proofForm = static function (string $id, string $title, bool $pick = false) use ($e, $action, $askPhone, $shotOn, $fl, $posted, $due, $hasEsewa, $npW, $bank, $mSel, $mPick, $csrf): void {
     ?>
   <form class="card pp1-form" id="<?= $e($id) ?>" method="post" enctype="multipart/form-data" action="<?= $e($action) ?>" autocomplete="off">
     <b data-t="<?= $e($title) ?>"><?= $title === 'fixUtr' ? 'Send a corrected UTR' : 'Paid? Tell us' ?></b>
     <?php if ((string) $fl['err'] !== ''): ?>
     <p class="err" role="alert"><?= $e($fl['err']) ?><?php if ((int) $fl['code'] === 422): ?><br><span data-t="hint422">Leave the number empty and attach the screenshot.</span><?php endif; ?></p>
+    <?php endif; ?>
+    <?php if ($pick): /* a correction: how it was paid, visible (no tabs above this form to say it) */ ?>
+    <label id="<?= $e($id) ?>PaidBy" data-t="paidBy">Paid by</label>
+    <div class="seg" role="radiogroup" aria-labelledby="<?= $e($id) ?>PaidBy">
+      <label><input type="radio" name="method" value="upi"<?= $mPick === 'upi' ? ' checked' : '' ?>> UPI</label>
+      <?php if ($hasEsewa || $mPick === 'esewa'): ?><label><input type="radio" name="method" value="esewa"<?= $mPick === 'esewa' ? ' checked' : '' ?>> <?= $e($npW) ?></label><?php endif; ?>
+      <?php if ($bank !== [] || $mPick === 'bank'): ?><label><input type="radio" name="method" value="bank"<?= $mPick === 'bank' ? ' checked' : '' ?>> <span data-t="bankW">Bank</span></label><?php endif; ?>
+    </div>
     <?php endif; ?>
     <div class="pp1-utr">
       <label for="<?= $e($id) ?>Utr" data-t="utr">UTR / transaction number</label>
@@ -151,7 +173,9 @@ $proofForm = static function (string $id, string $title) use ($e, $action, $askP
     <input type="tel" id="<?= $e($id) ?>Phone" name="phone" maxlength="15" required inputmode="numeric" autocomplete="tel" value="<?= $e($posted('phone')) ?>">
     <?php endif; ?>
     <input type="hidden" name="amount" value="<?= $e($due) ?>">
-    <input type="hidden" name="method" <?= $id === 'pp1Proof' ? 'id="method" ' : '' ?>value="<?= $npFirst && $hasEsewa ? 'esewa' : 'upi' ?>">
+    <?php if (!$pick): ?>
+    <input type="hidden" name="method" id="method" value="<?= $e($mSel) ?>">
+    <?php endif; ?>
     <input type="hidden" name="<?= $e(CSRF_TOKEN_NAME) ?>" value="<?= $e($csrf) ?>">
     <button type="submit" class="btn ok" data-t="send">Send for verification</button>
     <p class="note" data-t="officeOnly">Only the office confirms it, after checking the bank.</p>
@@ -168,19 +192,20 @@ $askCard = static function () use ($e, $askUrl, $askText): void {
 <?php
 };
 
-$waBtn = static function (string $text, string $label) use ($e): void {
+/** The office WhatsApp button; $en = its English words (the script builds EN from the markup). */
+$waBtn = static function (string $text, string $label, string $en = 'WhatsApp the office') use ($e): void {
     $u = PayPage::officeWa($text);
     if ($u === '') {
         return;
     }
-    echo '    <a class="btn wa" href="' . $e($u) . '" target="_blank" rel="noopener" data-t="' . $e($label) . '">WhatsApp the office</a>' . "\n";
+    echo '    <a class="btn wa" href="' . $e($u) . '" target="_blank" rel="noopener" data-t="' . $e($label) . '">' . $e($en) . '</a>' . "\n";
 };
 ?>
 <?php if ((string) $fl['err'] !== '' && !in_array($state, ['pay', 'rejected', 'verifying', 'board'], true)): ?>
   <div class="card pp1-flash" role="alert"><p class="err"><?= $e($fl['err']) ?></p></div>
 <?php endif; ?>
 <?php if (in_array($state, ['pay', 'rejected', 'board', 'board_sent', 'due_after', 'verifying'], true)): ?>
-  <div class="card" id="pp1Head" data-state="<?= $e($state) ?>" data-level="<?= $e($level) ?>" data-keep="<?= $owns && !$staff && $state === 'pay' && !$isCod ? '1' : '0' ?>" data-csrfn="<?= $e(CSRF_TOKEN_NAME) ?>">
+  <div class="card" id="pp1Head" data-state="<?= $e($state) ?>" data-level="<?= $e($level) ?>" data-keepon="<?= $owns && !$staff && $state === 'pay' && !$isCod ? '1' : '0' ?>" data-csrfn="<?= $e(CSRF_TOKEN_NAME) ?>">
     <?php if ($state === 'board' || $state === 'board_sent'): ?><div class="pp1-chip" data-t="board">🚌 Pay on boarding</div><?php endif; ?>
     <div class="amt"><div><small data-t="<?= $state === 'due_after' ? 'stillDue' : 'pay' ?>"><?= $state === 'due_after' ? 'Still due' : 'Amount to pay' ?></small><b><?= $e($dueBig) ?></b><small><?= $e($dueSmall) ?></small></div>
       <div style="text-align:right"><small>PNR</small><div class="pnr"><?= $e($pnr) ?></div></div></div>
@@ -216,7 +241,7 @@ $waBtn = static function (string $text, string $label) use ($e): void {
   <p class="other-h" data-t="otherWays">Other ways to pay</p>
   <?php endif; ?>
   <?php $ways($owns && !$staff, $owns && !$staff); ?>
-  <?php if (!$staff): $proofForm('pp1Proof', 'paid'); endif; ?>
+  <?php if (!$staff): $proofForm('pp1Proof', 'paid', false); endif; ?>
   <?php $askCard(); ?>
   <?php if ($owns && !$staff && $cust && PayPage::splitOk($booking, $due)): ?>
   <div class="card pp1-ask"><a class="btn alt" href="/#/ticket/<?= $e(rawurlencode($pnr)) ?>" data-t="split">🤝 Split the fare with friends</a></div>
@@ -225,15 +250,15 @@ $waBtn = static function (string $text, string $label) use ($e): void {
   <div class="card pp1-warn" role="status"><div class="big">⚠️</div>
     <p><b data-t="rejT">Your last payment proof could not be verified.</b></p>
     <p class="note" data-t="rejS">Send a clearer UTR or screenshot below — or pay now if you have not paid yet.</p></div>
-  <?php if (!$staff): $proofForm('pp1Proof', 'paid'); endif; ?>
+  <?php if (!$staff): $proofForm('pp1Proof', 'paid', true); endif; ?>
   <details class="card pp1-more"<?= $staff ? ' open' : '' ?>><summary data-t="notPaid">I have not paid yet — show ways to pay</summary>
   <?php $ways($owns && !$staff, false); ?>
   </details>
   <?php $waBtn('मेरो बुकिङ ' . $pnr . ' को भुक्तानी बारे सोध्नु छ।', 'waOffice'); ?>
 <?php elseif ($state === 'verifying'): ?>
   <?php if ($sentNow): ?><div class="card pp1-sent" role="status" data-t="sent">✅ Sent — the office is checking it</div><?php endif; ?>
-  <?php if ($owns && !$staff): ?>
-  <div class="card state" id="verifying"><div class="big">⏳</div>
+  <?php if ($owns && !$staff): /* id="verifying" opens the full-screen "checking" sheet - never over a refused correction (its error is in the form below) */ ?>
+  <div class="card state" id="<?= (string) $fl['err'] === '' ? 'verifying' : 'pp1Verifying' ?>"><div class="big">⏳</div>
     <p><b data-t="verifying">Payment verify hudai chha</b></p>
     <p class="note"><span data-t="verifyNote">The office checks it, usually within</span> <?= $e(Settings::getString('verify_time_text', '1–3 minutes')) ?>. <span data-t="leave">You can leave this page — the ticket comes on WhatsApp and in My Bookings.</span></p>
     <a class="btn alt" href="<?= $e($home['my']) ?>" data-t="myB">My Bookings</a></div>
@@ -244,7 +269,7 @@ $waBtn = static function (string $text, string $label) use ($e): void {
   <?php endif; ?>
   <?php if (!$staff): ?>
   <details class="card pp1-more"<?= (string) $fl['err'] !== '' ? ' open' : '' ?>><summary data-t="fixUtr">Send a corrected UTR</summary>
-  <?php $proofForm('pp1Fix', 'fixUtr'); ?>
+  <?php $proofForm('pp1Fix', 'fixUtr', true); ?>
   </details>
   <?php endif; ?>
 <?php elseif ($state === 'board'): ?>

@@ -7,7 +7,8 @@
  *
  *   A  a pending booking that redeemed 50 points expires through
  *      HoldRelease::expireStale -> the 50 points come back once (ledger
- *      "Refund of points <PNR>", balance restored)
+ *      "Refund of points <PNR>", balance restored, lifetime_points - and
+ *      so the tier - unchanged)
  *   B  a second sweep, and a direct second refundPointsOnExpire, post
  *      nothing more (the reconciler is idempotent)
  *   C  a booking with no points: nothing posted; refundPointsOnExpire on a
@@ -77,6 +78,8 @@ try {
     $st = (string) Database::scalar('SELECT status FROM bookings WHERE id = :i', ['i' => (int) $a['id']], '');
     check('A the sweep expired it', $st === 'expired' && in_array('SHG-2099-66201', $out['pnrs'], true), json_encode($out));
     check('A the 50 points are back on the balance (50 -> 100)', $bal() === 100, (string) $bal());
+    $life = (int) Database::scalar('SELECT lifetime_points FROM users WHERE id = :u', ['u' => $uid], 0);
+    check('A points given back are not points earned: lifetime stays 300 (no tier climb from redeem-then-expire)', $life === 300, (string) $life);
     check('A the ledger nets to 0 for the booking, with a "Refund of points SHG-2099-66201" row',
         $net((int) $a['id']) === 0 && Database::exists("SELECT 1 FROM loyalty_transactions WHERE booking_id = :b AND points = 50 AND reason = 'Refund of points SHG-2099-66201'", ['b' => (int) $a['id']]));
 

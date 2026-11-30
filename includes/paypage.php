@@ -372,6 +372,7 @@ final class PayPage
 .pp1-more .card{box-shadow:none;border-style:dashed;margin:8px 0 0}
 .pp1-bank{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:4px 0 8px;font-size:14px}.pp1-bank dt{color:var(--muted)}.pp1-bank dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,Menlo,Consolas,monospace}
 .pp1-form .err{min-height:0}
+.pp1-form [hidden]{display:none!important}
 .seg{display:flex;gap:8px}.seg label{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border:1px solid var(--line);border-radius:10px;margin:0;text-transform:none;color:var(--text);font-size:14px;cursor:pointer}.seg input{margin:0}
 .btn.wa{background:#128C7E}
 .pp1-flash{border-color:#f3c6c6}
@@ -390,7 +391,7 @@ CSS;
     {
         return <<<'JS'
   (function (X) { for (var l in X) { if (W[l]) { for (var k in X[l]) { W[l][k] = X[l][k]; } } } })({
-    ne: { bankT: 'बैंक ट्रान्सफर', mupiNote: 'त्यो एप खुलेन — QR स्क्यान गर्नुहोस् वा UPI ID कपी गर्नुहोस्।', bankNote: 'ट्रान्सफरपछि तल बैंकको रसिद (फोटो) राख्नुहोस्।',
+    ne: { bankT: 'बैंक ट्रान्सफर', bankW: 'बैंक', mupiNote: 'त्यो एप खुलेन — QR स्क्यान गर्नुहोस् वा UPI ID कपी गर्नुहोस्।', bankNote: 'ट्रान्सफरपछि तल बैंकको रसिद (फोटो) राख्नुहोस्।',
       hint422: 'नम्बर खाली छोडेर screenshot राख्नुहोस्।', bankShot: 'बैंक ट्रान्सफरको रसिद (फोटो) राख्नुहोस् — नम्बर चाहिँदैन।', phone: 'बुकिङको मोबाइल नम्बर',
       officeOnly: 'अफिसले बैंक जाँचेपछि मात्र भुक्तानी पक्का हुन्छ।', askT: 'अरूलाई तिर्न भन्नुहोस्', split: '🤝 साथीहरूसँग भाडा बाँड्नुहोस्', board: '🚌 बसमा तिर्ने टिकट',
       stillDue: 'तिर्न बाँकी', rejT: 'तपाईंको पछिल्लो भुक्तानी प्रमाण पुष्टि भएन।', rejS: 'तल स्पष्ट UTR वा screenshot फेरि पठाउनुहोस् — तिर्नुभएको छैन भने अहिले तिर्नुहोस्।',
@@ -402,7 +403,7 @@ CSS;
       waUtr: 'तिरिसक्नुभयो? WhatsApp मा UTR पठाउनुहोस्', attT: 'भर्खरै बैंक पेजमा तिर्नुभयो भने फेरि नतिर्नुहोस् — जाँच हुँदैछ।', attS: 'बैंकले पक्का गरेपछि टिकट WhatsApp र My Bookings मा आउँछ।',
       attNo: 'अहिलेसम्म तिरेको छैन? तिर्ने तरिका हेर्नुहोस्', paidDesk: 'भुक्तानी भयो। डेस्कमा फर्कनुहोस्', deskBtn: 'डेस्कमा फर्कनुहोस्',
       paidPub: 'भुक्तानी स्वीकृत भइसकेको छ — यो टिकटको पैसा पूरा भयो। फेरि नतिर्नुहोस्।', cancelled: 'यो बुकिङ रद्द भएको छ।' },
-    hi: { bankT: 'बैंक ट्रांसफ़र', mupiNote: 'वह ऐप नहीं खुला — QR स्कैन करें या UPI ID कॉपी करें।', bankNote: 'ट्रांसफ़र के बाद नीचे बैंक की रसीद (फ़ोटो) लगाएँ।',
+    hi: { bankT: 'बैंक ट्रांसफ़र', bankW: 'बैंक', mupiNote: 'वह ऐप नहीं खुला — QR स्कैन करें या UPI ID कॉपी करें।', bankNote: 'ट्रांसफ़र के बाद नीचे बैंक की रसीद (फ़ोटो) लगाएँ।',
       hint422: 'नंबर खाली छोड़कर स्क्रीनशॉट लगाएँ।', bankShot: 'बैंक ट्रांसफ़र की रसीद (फ़ोटो) लगाएँ — नंबर की ज़रूरत नहीं।', phone: 'बुकिंग का मोबाइल नंबर',
       officeOnly: 'ऑफिस बैंक जाँचने के बाद ही भुगतान पक्का करता है।', askT: 'किसी और से भुगतान करवाएँ', split: '🤝 दोस्तों के साथ किराया बाँटें', board: '🚌 बस में भुगतान वाला टिकट',
       stillDue: 'बाकी राशि', rejT: 'आपका पिछला भुगतान प्रमाण सत्यापित नहीं हुआ।', rejS: 'नीचे साफ़ UTR या स्क्रीनशॉट फिर भेजें — भुगतान नहीं किया हो तो अभी करें।',
@@ -433,20 +434,32 @@ JS;
       var link = apps.getAttribute('data-link') || '';
       apps.querySelectorAll('a[data-app]').forEach(function (a) { a.href = PaySheet.appLink(link, a.getAttribute('data-app'), 'mupi'); a.setAttribute('data-keep', '1'); });
     }
+    /* a bank transfer: a receipt picture, no number (the UTR row and its "or" hide) */
+    var bankMode = function (root, on) {
+      root.querySelectorAll('.pp1-utr, .pp1-shotl').forEach(function (r) { r.hidden = on; });
+      root.querySelectorAll('.pp1-bankhint').forEach(function (r) { r.hidden = !on; });
+    };
     var tabsBtn = document.querySelectorAll('.tabs button');
     tabsBtn.forEach(function (b) {
       b.addEventListener('click', function () {
-        var p = b.getAttribute('data-pane'), bank = p === 'bank';
-        document.querySelectorAll('.pp1-utr, .pp1-shotl').forEach(function (r) { r.hidden = bank; });
-        document.querySelectorAll('.pp1-bankhint').forEach(function (r) { r.hidden = !bank; });
-        var rd = document.querySelector('#pp1Claim input[name=method][value="' + (p === 'esewa' ? 'esewa' : 'upi') + '"]'); if (rd) rd.checked = true;
+        var p = b.getAttribute('data-pane'), bank = p === 'bank', v = p === 'esewa' ? 'esewa' : (bank ? 'bank' : 'upi');
+        bankMode(document, bank);
+        /* the proof form's method follows the tab (after smartpay's own esewa / upi rule: bank too) */
+        var mh = document.getElementById('method'); if (mh && mh.type === 'hidden') mh.value = v;
+        document.querySelectorAll('form.pp1-form input[type=radio][name=method][value="' + v + '"]').forEach(function (rd) { rd.checked = true; });
       });
+    });
+    var mh0 = document.getElementById('method'); if (mh0 && mh0.type === 'hidden' && mh0.value === 'bank' && mh0.form) bankMode(mh0.form, true);
+    document.querySelectorAll('form.pp1-form input[type=radio][name=method]').forEach(function (rd) {
+      if (rd.checked && rd.value === 'bank') bankMode(rd.form, true);
+      rd.addEventListener('change', function () { if (rd.checked) bankMode(rd.form, rd.value === 'bank'); });
     });
     if (MBACK !== null) {
       var ub = document.querySelector('.tabs button[data-pane="upi"]'); if (ub) ub.click();
       var mn = document.getElementById('pp1Mupi'); if (mn) mn.hidden = false;
     }
-    var head = document.getElementById('pp1Head'), KEEP = !!head && head.getAttribute('data-keep') === '1', CN = head ? head.getAttribute('data-csrfn') : '';
+    /* data-keepon (not data-keep): a tap on the amount card itself is not a way to pay */
+    var head = document.getElementById('pp1Head'), KEEP = !!head && head.getAttribute('data-keepon') === '1', CN = head ? head.getAttribute('data-csrfn') : '';
     var keep = function () {
       if (!KEEP || !CN) return;
       try {

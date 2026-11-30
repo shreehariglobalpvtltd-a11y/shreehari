@@ -22,7 +22,12 @@
  *      duplicate / agent-deposit UTR refused, pay-on-boarding claim on its
  *      cod_pending row only, rejected re-opened, paid -> 409, action=keep
  *      (owner 204 + clock moves, public / COD / staff refused, 21st = 429),
- *      switch off = the old handlers as before
+ *      switch off = the old handlers as before; round 2: the 409 words
+ *      follow the state (expired / part-paid / paid), a refused correction
+ *      never sits under the "checking" sheet, the method sent (eSewa /
+ *      bank) is kept on a refusal and offered on a correction, the bank
+ *      tab stores 'bank', English WhatsApp words, keep beacons and the
+ *      proof never use up the per-PNR open limit
  *   D  smartpay.php without ?pg -> 302 /pay.php?<same query> before any
  *      limit; ?pg as owner = pg2's sheet; ?pg as a stranger = the attempt
  *      card only after a recent online attempt; pay.php switch on = 200
@@ -243,7 +248,7 @@ try {
                     if (!str_contains($h, 'href="/payment/initiate_payment.php')) { $bad[] = "$tag the owner's card / bank page is missing (India, full due, pending)"; }
                     if ($routeLine !== '' && !str_contains($h, $routeLine)) { $bad[] = "$tag the owner's route line is missing"; }
                     if (!str_contains($h, 'id="timer"')) { $bad[] = "$tag the owner's hold clock is missing"; }
-                    if (!str_contains($h, 'data-keep="1"')) { $bad[] = "$tag keep-alive not armed for the owner"; }
+                    if (!str_contains($h, 'data-keepon="1"')) { $bad[] = "$tag keep-alive not armed for the owner"; }
                 }
                 if (in_array($fx, ['np', 'board', 'bsent', 'raise', 'part', 'partnp', 'rej', 'proof'], true) && str_contains($h, 'href="/payment/initiate_payment.php')) { $bad[] = "$tag card page on a $fx booking"; }
                 if (in_array($want, ['rejected', 'board', 'board_sent', 'due_after'], true)) {
@@ -397,6 +402,70 @@ try {
         && (string) Database::scalar('SELECT status FROM bookings WHERE id = :i', ['i' => (int) $F['rej']['id']]) === 'pending');
     $r = $post($F['paid'], ['utr' => $utr(), 'method' => 'upi']);
     check('C a POST on a paid booking -> 409 on the one page (no redirect)', $r['code'] === 409 && $r['loc'] === '' && $state($r['body']) === 'paid' && str_contains($r['body'], 'pp1-flash'));
+    check('C …paid: "No payment is due - please do not pay again" (Nepali + Hindi + English)', str_contains($r['body'], 'No payment is due on this booking') && str_contains($r['body'], 'कोई भुगतान बाकी नहीं'));
+
+    /* review fixes (pay1 round 2) */
+    $r = $post($F['exp'], ['utr' => $utr(), 'method' => 'upi'], 'pub');
+    check('C a POST on an expired booking -> 409 "no longer active - send the UTR on WhatsApp", never "no payment is due"', $r['code'] === 409 && $state($r['body']) === 'over'
+        && str_contains($r['body'], 'This booking is no longer active') && !str_contains($r['body'], 'No payment is due'));
+    $r = $post($F['part'], ['utr' => $utr(), 'method' => 'upi'], 'pub');
+    check('C a POST on a part-paid confirmed ticket -> 409 "pay what is still due below", never "no payment is due" above "Still due"', $r['code'] === 409 && $state($r['body']) === 'due_after'
+        && str_contains($r['body'], 'pay what is still due below') && !str_contains($r['body'], 'No payment is due'));
+    $r = $post($F['proof'], ['utr' => '12345', 'method' => 'upi']);
+    check('C verifying owner, a refused corrected UTR (422): no full-screen "checking" sheet over it (no #verifying), the form open with the error',
+        $r['code'] === 422 && $state($r['body']) === 'verifying' && !str_contains($r['body'], 'id="verifying"') && str_contains($r['body'], 'id="pp1Verifying"')
+        && str_contains($r['body'], '<details class="card pp1-more" open>') && str_contains($r['body'], 'UPI को UTR'), $r['code'] . ' ' . mb_substr(strip_tags($r['body']), 0, 200));
+    $r = $get($srv, 'pay.php', $F['proof'], 'k');
+    check('C verifying owner GET (no error): the "checking" sheet still opens (#verifying), the correction has a visible "Paid by" (UPI checked = the last proof\'s method)',
+        str_contains($r['body'], 'id="verifying"') && preg_match('/id="pp1Fix".*?name="method" value="upi" checked/s', $r['body']) === 1 && !preg_match('/id="pp1Fix".*?type="hidden" name="method"/s', $r['body']));
+    $esB = $mk('21');
+    $esCode = 'ESW' . random_int(100000, 999999) . 'X';
+    $r0 = $get($srv, 'pay.php', $esB, 'pub');
+    $r = $post($esB, ['utr' => $esCode, 'method' => 'esewa', 'phone' => '9999999999'], 'pub');
+    check('C India sale paid by eSewa, refused (403 wrong mobile): the re-render keeps method=esewa and the eSewa tab open, the code kept',
+        str_contains($r0['body'], 'data-pane="esewa"') && $r['code'] === 403 && str_contains($r['body'], 'name="method" id="method" value="esewa"')
+        && preg_match('/<button type="button" class="on" data-pane="esewa"/', $r['body']) === 1 && str_contains($r['body'], 'value="' . $esCode . '"'), $r['code'] . ' ' . mb_substr(strip_tags($r['body']), 0, 200));
+    $r = $post($esB, ['utr' => $esCode, 'method' => 'esewa', 'phone' => (string) $esB['contact_phone']], 'pub');
+    $p = $lastPay($esB);
+    check('C …sent again with the right mobile: 303, stored as an eSewa code (never re-checked as a 12-digit UPI UTR)', $r['code'] === 303 && ($p['method'] ?? '') === 'esewa' && ($p['utr_number'] ?? '') === $esCode,
+        $r['code'] . ' ' . json_encode($p) . ' ' . mb_substr(strip_tags($r['body']), 0, 200));
+    $r = $get($srv, 'pay.php', $esB, 'k');
+    $es2 = 'ESW' . random_int(100000, 999999) . 'Y';
+    $r2 = $post($esB, ['utr' => $es2, 'method' => 'esewa']);
+    $p = $lastPay($esB);
+    check('C …the correction form starts at eSewa (the last proof\'s method) and an eSewa correction is accepted (303)',
+        preg_match('/id="pp1Fix".*?name="method" value="esewa" checked/s', $r['body']) === 1 && $r2['code'] === 303 && ($p['method'] ?? '') === 'esewa' && ($p['utr_number'] ?? '') === $es2,
+        $r2['code'] . ' ' . json_encode($p));
+    $bkB = $mk('22');
+    $png2 = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pay1rcpt' . bin2hex(random_bytes(4)) . '.png';
+    $im = imagecreatetruecolor(240, 240); imagefill($im, 0, 0, imagecolorallocate($im, 30, 60, 140)); imagestring($im, 5, 20, 100, 'BANK ' . random_int(1000, 9999), imagecolorallocate($im, 255, 255, 255)); imagepng($im, $png2); imagedestroy($im);
+    $tmpFiles[] = $png2;
+    $r = $post($bkB, ['utr' => '', 'method' => 'bank', 'shot' => new CURLFile($png2, 'image/png', 'receipt.png')]);
+    $p = $lastPay($bkB);
+    check('C the Bank transfer tab: a receipt alone -> 303, stored as method bank (not upi)', $r['code'] === 303 && ($p['method'] ?? '') === 'bank', $r['code'] . ' ' . json_encode($p));
+    $bkC = $mk('23');
+    $r = $post($bkC, ['utr' => '12345', 'method' => 'bank']);
+    check('C a bad bank UTR -> 422 with the bank rule, the Bank tab stays open (method bank)', $r['code'] === 422 && str_contains($r['body'], 'बैंकको UTR')
+        && str_contains($r['body'], 'name="method" id="method" value="bank"') && preg_match('/class="on" data-pane="bank"/', $r['body']) === 1, $r['code'] . ' ' . mb_substr(strip_tags($r['body']), 0, 200));
+    $r = $get($srv, 'pay.php', $F['exp'], 'pub');
+    $r2 = $get($srv, 'pay.php', $F['part'], 'pub');
+    check('C English words of the WhatsApp buttons: "Paid already? Send the UTR on WhatsApp" (expired < 24 h), "Send the UTR on WhatsApp" (still due)',
+        str_contains($r['body'], 'data-t="waUtr">Paid already? Send the UTR on WhatsApp</a>') && str_contains($r2['body'], 'data-t="waSendUtr">Send the UTR on WhatsApp</a>'));
+    check('C a hidden label inside the form really hides (.pp1-form [hidden])', str_contains($r['body'], '.pp1-form [hidden]{display:none!important}'));
+    $rlB = $mk('24');
+    $rlIp = '203.0.113.' . random_int(10, 250);
+    $rlOk = false; $rlSeen = '';
+    foreach ([1, 2] as $try) {   // shared database: a second try on a fresh IP before blaming the code
+        $rlIp = '203.0.' . (116 + $try) . '.' . random_int(10, 250);
+        $cs = [];
+        for ($i = 0; $i < 30; $i++) { $cs[] = $srv->req('GET', '/pay.php?pnr=' . rawurlencode((string) $rlB['pnr']), ['ip' => $rlIp])['code']; }
+        for ($i = 0; $i < 3; $i++) { $cs[] = $post($rlB, ['action' => 'keep'], 'k', 'in', $rlIp)['code']; }
+        $pr = $post($rlB, ['utr' => $utr(), 'method' => 'upi'], 'k', 'in', $rlIp);
+        $last = $srv->req('GET', '/pay.php?pnr=' . rawurlencode((string) $rlB['pnr']), ['ip' => $rlIp]);
+        $rlSeen = implode(',', $cs) . ' proof ' . $pr['code'] . ' next GET ' . $last['code'];
+        if (count(array_filter(array_slice($cs, 0, 30), static fn($c) => $c === 200)) === 30 && $pr['code'] === 303 && $last['code'] === 429) { $rlOk = true; break; }
+    }
+    check('C 30 opens + keep beacons, then the UTR: the proof still goes through (303) - only page loads count as opens; the 31st load is 429', $rlOk, $rlSeen);
 
     /* action=keep */
     $keepB = $mk('15', ['expires_at' => date('Y-m-d H:i:s', time() + 60)]);
