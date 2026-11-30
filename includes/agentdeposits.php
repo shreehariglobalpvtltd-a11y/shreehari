@@ -109,12 +109,13 @@ final class AgentDeposits
         if ($t === '') {
             return null;
         }
-        if (preg_match('/AGT[\s\-_:#.]*ID[\s\-_:#.]*(\d{1,9})(?!\d)/', $t, $m) === 1) {
+        /* (?<![A-Z]) - "AGT" must start a word: "PRAGATI 12" / "MAGT12" never name an agent */
+        if (preg_match('/(?<![A-Z])AGT[\s\-_:#.]*ID[\s\-_:#.]*(\d{1,9})(?!\d)/', $t, $m) === 1) {
             $id = (int) $m[1];
             return AgentWallet::isAgentRow($id) ? $id : null;
         }
         $code = null;
-        if (preg_match('/AGT[\s\-_:#.]*0*(\d{1,4})(?!\d)/', $t, $m) === 1) {
+        if (preg_match('/(?<![A-Z])AGT[\s\-_:#.]*0*(\d{1,4})(?!\d)/', $t, $m) === 1) {
             $code = (int) $m[1];
         } else {
             $noPnr = (string) preg_replace('/SHG[\s\-_]*(?:19|20)\d{2}[\s\-_]*\d{4,5}/', ' ', $t);
@@ -133,7 +134,9 @@ final class AgentDeposits
     }
 
     /**
-     * The agent's desk country: India (INR) unless their desk sells in NPR.
+     * The agent's country: their desk's (India INR unless the desk sells in NPR). An agent with NO
+     * desk (most AgentPro sign-ups) goes by their own country - admin_profiles.country_code '977',
+     * else a +977 phone - and is India only when neither says Nepal.
      * @return array{country:string, currency:string, rate:float, desk:string}
      */
     public static function countryFor(int $adminId): array
@@ -150,12 +153,51 @@ final class AgentDeposits
                     $rate = $cur === 'NPR' ? CounterDesk::rate($desk) : 1.0;
                 }
             }
+            if ($desk === '' && self::nepalPerson($adminId)) {
+                $cur  = 'NPR';
+                $rate = Settings::getFloat('npr_per_inr', defined('NPR_PER_INR') ? (float) NPR_PER_INR : 1.6);
+            }
         } catch (Throwable $e) {
             $desk = '';
             $cur  = 'INR';
             $rate = 1.0;
         }
-        return ['country' => $cur === 'NPR' ? 'NP' : 'IN', 'currency' => $cur, 'rate' => $rate > 0 ? $rate : 1.6, 'desk' => $desk];
+        return ['country' => $cur === 'NPR' ? 'NP' : 'IN', 'currency' => $cur, 'rate' => $rate > 0 ? round($rate, 4) : 1.6, 'desk' => $desk];
+    }
+
+    /** No desk: does the agent's own profile / phone say Nepal? (country_code '977', else a +977 number) */
+    private static function nepalPerson(int $adminId): bool
+    {
+        try {
+            $p = Database::fetch(
+                'SELECT a.phone, p.country_code, p.display_phone, p.whatsapp
+                   FROM admins a LEFT JOIN admin_profiles p ON p.admin_id = a.id
+                  WHERE a.id = :a', ['a' => $adminId]);
+        } catch (Throwable $e) {
+            $p = null;   // an older admin_profiles: no country column
+            try {
+                $p = Database::fetch('SELECT phone FROM admins WHERE id = :a', ['a' => $adminId]);
+            } catch (Throwable $e2) {
+                $p = null;
+            }
+        }
+        if ($p === null) {
+            return false;
+        }
+        $cc = trim((string) ($p['country_code'] ?? ''));
+        if ($cc === '977') {
+            return true;
+        }
+        if ($cc === '91') {
+            return false;
+        }
+        foreach (['phone', 'whatsapp', 'display_phone'] as $k) {
+            $c = resolvePhoneCountry('', (string) ($p[$k] ?? ''));
+            if ($c !== '') {
+                return $c === 'NP';
+            }
+        }
+        return false;
     }
 
     /**
@@ -265,10 +307,79 @@ final class AgentDeposits
         return $seen[$t];
     }
 
+    /** A rejected deposit's stored UTR carries "-R<id>" (so the real one can be reported again); shown without it. */
+    public static function displayUtr(string $stored): string
+    {
+        return (string) preg_replace('/-R\d+$/', '', $stored);
+    }
+
+    /**
+     * '' when $utr (normalised) is a believable bank / UPI / wallet transaction id for this
+     * country, else why not. India: 10+ letters/digits (UPI RRN 12 digits, NEFT/IMPS 12-22);
+     * Nepal: 6+ (eSewa / Fonepay codes are shorter). Both: at least 3 digits - a word such as
+     * "PHONEPE" or "PAYMENTFROM" is never a UTR - and not one digit repeated.
+     */
+    public static function utrProblem(string $utr, string $country = 'IN'): string
+    {
+        $min = $country === 'NP' ? 6 : 10;
+        $digits = (string) preg_replace('/\D/', '', $utr);
+        if (strlen($utr) < $min || strlen($digits) < 3) {
+            return 'UTR / Transaction ID मिलेन — बैंक / app को रसिदमा भएको पूरा नम्बर लेख्नुहोस् (कम्तीमा ' . $min . ' अक्षर, अंक सहित) · enter the full transaction number from the bank / app receipt (' . $min . '+ characters with digits)';
+        }
+        if (preg_match('/^(.)\1+$/', $utr) === 1 || (strlen($digits) >= 8 && preg_match('/^(\d)\1+$/', $digits) === 1)) {
+            return 'यो UTR बनावटी जस्तो छ · this UTR looks made up';
+        }
+        return '';
+    }
+
+    /**
+     * Is $utr (normalised) in this bank text as a WHOLE token - between non-letters/digits, never
+     * part of a longer word or number? "UPI/433512345678/PAYMENT FROM PHONEPE" holds 433512345678,
+     * not "PHONEPE5" nor "3351234".
+     */
+    public static function utrInText(string $utr, string $text): bool
+    {
+        if ($utr === '' || $text === '') {
+            return false;
+        }
+        $tokens = preg_split('/[^A-Z0-9]+/', strtoupper($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        return in_array($utr, $tokens, true);
+    }
+
+    /** An SQL expression: $col upper-cased without spaces / - / _ . (the normUtr spelling of a typed UTR). */
+    private static function sqlNorm(string $col): string
+    {
+        return "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(TRIM($col), ' ', ''), '-', ''), '/', ''), '_', ''), '.', ''))";
+    }
+
+    /**
+     * The agent deposit (not rejected) that already carries this UTR - any spelling - or 0.
+     * For the CUSTOMER proof paths (BookingService::submitPaymentProof, CodPayClaim, WhatsApp
+     * proof): a transfer an agent reported as their deposit is never also a ticket's payment.
+     * 0 before the migration; never throws.
+     */
+    public static function depositWithUtr(string $raw): int
+    {
+        $u = self::normUtr($raw);
+        if (strlen($u) < 6) {
+            return 0;
+        }
+        try {
+            return self::ready()
+                ? (int) Database::scalar("SELECT id FROM agent_deposits WHERE utr = :u AND status <> 'rejected' LIMIT 1", ['u' => $u], 0)
+                : 0;
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits: customer UTR check failed', ['err' => $e->getMessage()], 'payment');
+            return 0;
+        }
+    }
+
     /**
      * '' when this UTR is new everywhere money is recorded; else why it cannot be used again:
-     * another agent deposit (any status), a member "I paid" request, a ticket payment, a bank
-     * credit that already paid a ticket, or an agent ledger row.
+     * another agent deposit (not rejected), a member "I paid" request (not declined), a ticket
+     * payment or a split-pay share (as typed - spaces / dashes - or as a bank credit's proof
+     * reference GIME- / INBANK- / UPIAPI- / BANK-), a bank credit that already paid a ticket,
+     * or an agent ledger row. Every side is compared in the same normalised spelling.
      */
     public static function utrUsedElsewhere(string $utr, int $exceptDeposit = 0): string
     {
@@ -276,22 +387,29 @@ final class AgentDeposits
         if ($u === '') {
             return '';
         }
-        if (self::ready() && Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u AND id <> :i', ['u' => $u, 'i' => $exceptDeposit])) {
+        if (self::ready() && Database::exists("SELECT 1 FROM agent_deposits WHERE utr = :u AND id <> :i AND status <> 'rejected'", ['u' => $u, 'i' => $exceptDeposit])) {
             return 'यो UTR पहिले नै पठाइएको छ · this UTR was already reported';
         }
         try {
             if (self::tableExists('ap_deposit_requests')
-                && Database::exists("SELECT 1 FROM ap_deposit_requests WHERE utr = :u AND status <> 'declined'", ['u' => $u])) {
+                && Database::exists("SELECT 1 FROM ap_deposit_requests WHERE (utr = :u OR " . self::sqlNorm('utr') . " = :u2) AND status <> 'declined'", ['u' => $u, 'u2' => $u])) {
                 return 'यो UTR "मैले तिरेँ" मा पहिले नै छ · this UTR is already on an "I paid" request';
             }
-            if (Database::exists('SELECT 1 FROM payments WHERE utr_number = :u', ['u' => $u])) {
+            $refs = ['u' => $u, 'n0' => $u, 'n1' => 'GIME' . $u, 'n2' => 'INBANK' . $u, 'n3' => 'UPIAPI' . $u, 'n4' => 'BANK' . $u];
+            if (Database::exists('SELECT 1 FROM payments WHERE utr_number IS NOT NULL AND utr_number <> \'\'
+                                     AND (utr_number = :u OR ' . self::sqlNorm('utr_number') . ' IN (:n0, :n1, :n2, :n3, :n4))', $refs)) {
+                return 'यो UTR टिकटको भुक्तानीमा छ · this UTR is on a ticket payment';
+            }
+            if (self::tableExists('payment_shares')
+                && Database::exists('SELECT 1 FROM payment_shares WHERE utr IS NOT NULL AND (utr = :u OR ' . self::sqlNorm('utr') . ' = :u2)', ['u' => $u, 'u2' => $u])) {
                 return 'यो UTR टिकटको भुक्तानीमा छ · this UTR is on a ticket payment';
             }
             if (self::tableExists('bank_credits')
-                && Database::exists("SELECT 1 FROM bank_credits WHERE txn_id = :u AND booking_id IS NOT NULL AND state IN ('matched','linked') AND acted_at IS NOT NULL", ['u' => $u])) {
+                && Database::exists("SELECT 1 FROM bank_credits WHERE (txn_id = :u OR " . self::sqlNorm('txn_id') . " = :u2)
+                                        AND booking_id IS NOT NULL AND state IN ('matched','linked') AND acted_at IS NOT NULL", ['u' => $u, 'u2' => $u])) {
                 return 'यो UTR ले टिकट तिरिसकेको छ · this bank transaction already paid a ticket';
             }
-            if (Database::exists("SELECT 1 FROM agent_ledger WHERE ref = :u AND entry_type IN ('cash_handover','payout')", ['u' => $u])) {
+            if (Database::exists("SELECT 1 FROM agent_ledger WHERE (ref = :u OR " . self::sqlNorm('ref') . " = :u2) AND entry_type IN ('cash_handover','payout')", ['u' => $u, 'u2' => $u])) {
                 return 'यो UTR एजेन्ट खातामा पहिले नै छ · this UTR is already in the agent ledger';
             }
         } catch (Throwable $e) {
@@ -326,8 +444,9 @@ final class AgentDeposits
             throw new RuntimeException('एकपटकमा धेरै ठूलो रकम — अफिसमा भन्नुहोस् · too large for one entry, tell the office');
         }
         $utr = self::normUtr((string) ($in['utr'] ?? ''));
-        if (strlen($utr) < 6) {
-            throw new RuntimeException('UTR / Transaction ID लेख्नुहोस् (कम्तीमा ६ अक्षर) · enter the UTR / transaction id (6+ characters)');
+        $bad = self::utrProblem($utr, $c['country']);
+        if ($bad !== '') {
+            throw new RuntimeException($bad);
         }
         $paidOn = trim((string) ($in['paid_on'] ?? ''));
         $paidOn = $paidOn === '' ? todayISO() : $paidOn;
@@ -366,7 +485,7 @@ final class AgentDeposits
                 'created_at'     => date('Y-m-d H:i:s'),
             ]);
         } catch (Throwable $e) {
-            if (Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u', ['u' => $utr])) {
+            if (Database::exists("SELECT 1 FROM agent_deposits WHERE utr = :u AND status <> 'rejected'", ['u' => $utr])) {
                 throw new RuntimeException('यो UTR पहिले नै पठाइएको छ · this UTR was already reported');
             }
             throw $e;
@@ -397,8 +516,24 @@ final class AgentDeposits
         if (!self::ready() || $agentId <= 0) {
             return [];
         }
-        return Database::fetchAll('SELECT * FROM agent_deposits WHERE agent_admin_id = :a ORDER BY id DESC LIMIT ' . max(1, min(200, $limit)),
+        return Database::fetchAll(
+            'SELECT d.*, ABS(l.amount) AS credited_inr
+               FROM agent_deposits d LEFT JOIN agent_ledger l ON l.id = d.ledger_id
+              WHERE d.agent_admin_id = :a ORDER BY d.id DESC LIMIT ' . max(1, min(200, $limit)),
             ['a' => $agentId]);
+    }
+
+    /**
+     * What a confirmed deposit put on the ledger vs what the agent sent (INR): the office may have
+     * credited only part (more than the cash held, or the NPR rate). short > 0 = not on the ledger.
+     * @param array<string,mixed> $d a listFor / listOffice row
+     * @return array{credited:float, short:float}
+     */
+    public static function creditedOf(array $d): array
+    {
+        $want = round((float) ($d['amount_inr'] ?? 0), 2);
+        $got  = isset($d['credited_inr']) && $d['credited_inr'] !== null ? round((float) $d['credited_inr'], 2) : $want;
+        return ['credited' => $got, 'short' => max(0.0, round($want - $got, 2))];
     }
 
     /** The office list (pending oldest first; decided newest first), with the agent's name. @return list<array<string,mixed>> */
@@ -409,10 +544,11 @@ final class AgentDeposits
         }
         $status = in_array($status, ['pending', 'confirmed', 'rejected'], true) ? $status : 'pending';
         return Database::fetchAll(
-            'SELECT d.*, a.full_name, a.username, b.full_name AS decided_name, b.username AS decided_user
+            'SELECT d.*, a.full_name, a.username, b.full_name AS decided_name, b.username AS decided_user, ABS(l.amount) AS credited_inr
                FROM agent_deposits d
                LEFT JOIN admins a ON a.id = d.agent_admin_id
                LEFT JOIN admins b ON b.id = d.decided_by
+               LEFT JOIN agent_ledger l ON l.id = d.ledger_id
               WHERE d.status = :s
               ORDER BY d.id ' . ($status === 'pending' ? 'ASC' : 'DESC') . ' LIMIT ' . max(1, min(500, $limit)),
             ['s' => $status]);
@@ -459,10 +595,11 @@ final class AgentDeposits
         $amt = round((float) ($dep['amount'] ?? 0), 2);
         $since = date('Y-m-d H:i:s', strtotime(((string) ($dep['paid_on'] ?? '') ?: todayISO()) . ' 00:00:00') - 7 * 86400);
         try {
+            /* the LIKE only narrows the rows; a UTR counts only as the txn id or a WHOLE token of the remarks */
             $rows = Database::fetchAll(
                 "SELECT * FROM bank_credits
                   WHERE state <> 'test'
-                    AND (txn_id = :u OR UPPER(REPLACE(COALESCE(ref_text, ''), ' ', '')) LIKE :ul
+                    AND (txn_id = :u OR UPPER(COALESCE(ref_text, '')) LIKE :ul
                          OR (currency = :c AND ABS(amount - :a) < 0.005 AND created_at >= :since))
                   ORDER BY id DESC LIMIT 60",
                 ['u' => $utr, 'ul' => '%' . $utr . '%', 'c' => $cur, 'a' => $amt, 'since' => $since]);
@@ -471,9 +608,8 @@ final class AgentDeposits
         }
         $out = [];
         foreach ($rows as $r) {
-            $txn   = self::normUtr((string) ($r['txn_id'] ?? ''));
-            $refT  = self::normUtr((string) ($r['ref_text'] ?? ''));
-            $utrHit = $utr !== '' && ($txn === $utr || ($refT !== '' && str_contains($refT, $utr)));
+            $txn    = self::normUtr((string) ($r['txn_id'] ?? ''));
+            $utrHit = $utr !== '' && ($txn === $utr || self::utrInText($utr, (string) ($r['ref_text'] ?? '')));
             $refHit = $aid > 0 && self::agentIn((string) ($r['ref_text'] ?? '')) === $aid;
             $amtOk  = (string) $r['currency'] === $cur && abs((float) $r['amount'] - $amt) < 0.005;
             if (!$utrHit && !($refHit && $amtOk)) {
@@ -541,17 +677,31 @@ final class AgentDeposits
             return null;
         }
         $txn  = self::normUtr((string) ($c['txn_id'] ?? ''));
-        $refT = self::normUtr((string) ($c['ref_text'] ?? ''));
-        $aid  = self::agentIn((string) ($c['ref_text'] ?? '')) ?? 0;
+        $text = (string) ($c['ref_text'] ?? '');
+        $aid  = self::agentIn($text) ?? 0;
+        /* a UTR hit = the credit's txn id, or a WHOLE token of its remarks (never a word inside a longer one) */
+        $tokens = array_values(array_unique(array_filter(
+            preg_split('/[^A-Z0-9]+/', strtoupper($text), -1, PREG_SPLIT_NO_EMPTY) ?: [],
+            static fn(string $t): bool => strlen($t) >= 6 && strlen($t) <= 40)));
+        $tokens = array_slice($tokens, 0, 30);
+        $in = [];
+        $par = ['c' => $creditId, 't' => $txn !== '' ? $txn : '#none#'];
+        foreach ($tokens as $i => $t) {
+            $in[] = ':k' . $i;
+            $par['k' . $i] = $t;
+        }
+        if ($aid > 0) {
+            $par['a'] = $aid;
+        }
         $pend = Database::fetchAll(
             "SELECT * FROM agent_deposits
               WHERE status = 'pending' AND (bank_credit_id IS NULL OR bank_credit_id = :c)
-                AND (utr = :t" . ($aid > 0 ? ' OR agent_admin_id = :a' : '') . ($refT !== '' ? ' OR LOCATE(utr, :r) > 0' : '') . ')
+                AND (utr = :t" . ($aid > 0 ? ' OR agent_admin_id = :a' : '') . ($in !== [] ? ' OR utr IN (' . implode(', ', $in) . ')' : '') . ')
               ORDER BY id ASC LIMIT 20',
-            ['c' => $creditId, 't' => $txn !== '' ? $txn : '#none#'] + ($aid > 0 ? ['a' => $aid] : []) + ($refT !== '' ? ['r' => $refT] : []));
+            $par);
         $hit = null;
         foreach ($pend as $d) {
-            $utrHit = $txn !== '' && $txn === (string) $d['utr'] || ($refT !== '' && strlen((string) $d['utr']) >= 6 && str_contains($refT, (string) $d['utr']));
+            $utrHit = ($txn !== '' && $txn === (string) $d['utr']) || in_array((string) $d['utr'], $tokens, true);
             $amtOk  = (string) $d['currency'] === (string) $c['currency'] && abs((float) $d['amount'] - (float) $c['amount']) < 0.005;
             if ($amtOk && ($utrHit || ((int) $d['agent_admin_id'] === $aid && $aid > 0))) {
                 $hit = $d;
@@ -617,16 +767,23 @@ final class AgentDeposits
 
     /**
      * Confirm: ONE cash_handover on the agent ledger (ref AGD-<id>), the deposit 'confirmed'.
-     * $inr = the INR to credit (null = the deposit's amount_inr); it may be lowered, never raised
-     * above the deposit (an NPR deposit: 5 % over for a rate difference). Repeating = refused,
-     * nothing written twice.
+     * $inr = the INR to credit (null = the deposit's amount_inr); never 0 / negative, never above
+     * the deposit (an NPR deposit: 5 % over for a rate difference). Crediting LESS than the deposit
+     * (an India deposit at all; an NPR one by more than 5 %) needs $part = true and a reason in
+     * $note: the shortfall is kept on the row (amount_inr stays what the bank received), in the
+     * decided note and in the audit - never silently dropped. The UTR is checked again here,
+     * under the lock, against ticket payments / "I paid" requests / the ledger. Repeating =
+     * refused, nothing written twice.
      *
      * @return int the agent_ledger id
      */
-    public static function confirm(int $id, int $by, ?float $inr = null, string $note = ''): int
+    public static function confirm(int $id, int $by, ?float $inr = null, string $note = '', bool $part = false): int
     {
         if (!self::ready()) {
             throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी');
+        }
+        if ($inr !== null && (!is_finite($inr) || $inr <= 0)) {
+            throw new RuntimeException('खातामा घटाउने INR मिलेन (० भन्दा बढी अंक) · INR to credit must be a number above 0');
         }
         $pre = self::get($id);
         if ($pre === null) {
@@ -636,7 +793,7 @@ final class AgentDeposits
         self::assertDecider($by, $aid);
         self::boot();
         $note = Security::clean($note, 200);
-        $ledgerId = Database::transaction(static function () use ($id, $aid, $by, $inr, $note): int {
+        $ledgerId = Database::transaction(static function () use ($id, $aid, $by, $inr, $note, $part): int {
             Database::fetch('SELECT id FROM admins WHERE id = :a FOR UPDATE', ['a' => $aid]);
             $row = Database::fetch('SELECT * FROM agent_deposits WHERE id = :i FOR UPDATE', ['i' => $id]);
             if ($row === null) {
@@ -649,38 +806,72 @@ final class AgentDeposits
             if (Database::exists("SELECT 1 FROM agent_ledger WHERE ref = :r AND entry_type = 'cash_handover'", ['r' => $ref])) {
                 throw new RuntimeException('यो जम्मा खातामा पहिले नै छ · already in the ledger (' . $ref . ')');
             }
-            $max = round((float) $row['amount_inr'] * ((string) $row['currency'] === 'NPR' ? 1.05 : 1.0), 2);
-            $amt = round($inr !== null && $inr > 0 ? $inr : (float) $row['amount_inr'], 2);
+            /* the same transfer may have been sent since as a ticket's proof, an "I paid" request ... */
+            $why = self::utrUsedElsewhere((string) $row['utr'], $id);
+            if ($why !== '') {
+                throw new RuntimeException($why . ' — Confirm गरिएन · not confirmed (एउटै पैसा दुई ठाउँमा गन्न मिल्दैन · the same money cannot count twice)');
+            }
+            $isNpr = (string) $row['currency'] === 'NPR';
+            $want  = round((float) $row['amount_inr'], 2);
+            $max   = round($want * ($isNpr ? 1.05 : 1.0), 2);
+            $amt   = round($inr ?? $want, 2);
             if ($amt <= 0) {
                 throw new RuntimeException('रकम शून्य · amount is zero');
             }
             if ($amt > $max + 0.004) {
                 throw new RuntimeException('जम्मा भन्दा बढी लेख्न मिल्दैन (' . inr($max) . ' सम्म) · cannot credit more than the deposit');
             }
+            $short = round($want - $amt, 2);
+            $isPart = $short > ($isNpr ? round($want * 0.05, 2) : 0.0) + 0.004;
+            if ($isPart && !$part) {
+                throw new RuntimeException('बैंकमा ' . inr($want) . ' आयो, तर ' . inr($amt) . ' मात्र लेख्न खोज्नुभयो — "आंशिक मात्र" मा टिक लगाएर कारण लेख्नुहोस् · '
+                    . inr($amt) . ' is less than the ' . inr($want) . ' received: tick "credit only part" and write why');
+            }
+            if ($isPart && mb_strlen($note) < 3) {
+                throw new RuntimeException('आंशिक मात्र किन? नोटमा कारण लेख्नुहोस् (जस्तै: बाँकी अग्रिम, फिर्ता गर्ने) · write why only part is credited');
+            }
+            $held = round(max(0.0, (float) AgentWallet::balances($aid)['cash']), 2);
+            if ($amt > $held + 0.004) {
+                throw new RuntimeException($held < 0.01
+                    ? 'यो एजेन्टको हातमा अहिले नगद छैन (₹0) — हस्तान्तरण लेख्न मिल्दैन। स्टेटमेन्ट हेर्नुहोस्; पैसा अग्रिम हो भने अफिसमा मिलाउनुहोस् वा Reject गर्नुहोस् · the agent holds no cash now, so nothing can be handed over'
+                    : 'यो एजेन्टको हातमा अहिले ' . inr($held) . ' मात्र नगद छ — योभन्दा बढी लेख्न मिल्दैन। ' . inr($held) . ' लेखेर "आंशिक मात्र" मा टिक र कारण लेख्नुहोस् · the agent holds only ' . inr($held) . ': credit at most that, tick "credit only part" and write why');
+            }
+            $partNote = $isPart
+                ? 'आंशिक · part: ' . inr($amt) . ' / ' . inr($want) . ', ' . inr($short) . ' खातामा लेखिएन · not credited — '
+                : '';
             $ledgerId = AgentWallet::record($aid, 'cash_handover', $amt, [
                 'note' => mb_substr('बैंक जम्मा · Bank deposit ' . self::money((string) $row['currency'], (float) $row['amount'])
                     . ' UTR ' . $row['utr'] . ($row['bank_credit_id'] !== null ? ' · bank credit #' . (int) $row['bank_credit_id'] : '')
+                    . ($isPart ? ' · ' . inr($amt) . ' of ' . inr($want) : '')
                     . ($note !== '' ? ' · ' . $note : ''), 0, 255),
                 'ref'  => $ref,
                 'by'   => $by,
             ]);
+            /* amount_inr stays what the bank received; the credited figure is the ledger row (ledger_id) */
+            $decided = mb_substr($partNote . $note, 0, 255);
             $n = Database::update('agent_deposits', [
-                'status' => 'confirmed', 'ledger_id' => $ledgerId, 'amount_inr' => $amt,
-                'decided_by' => $by, 'decided_at' => date('Y-m-d H:i:s'), 'decided_note' => $note !== '' ? $note : null,
+                'status' => 'confirmed', 'ledger_id' => $ledgerId,
+                'decided_by' => $by, 'decided_at' => date('Y-m-d H:i:s'), 'decided_note' => $decided !== '' ? $decided : null,
             ], "id = :i AND status = 'pending'", ['i' => $id]);
             if ($n !== 1) {
                 throw new RuntimeException('अर्को tab मा निर्णय भइसक्यो — दोहोर्‍याएर लेखिएन · decided in another tab, nothing written twice');
             }
             Logger::audit('agent.deposit_confirmed', 'admin', (string) $aid, ['status' => 'pending'],
-                ['deposit' => $id, 'ledger' => $ledgerId, 'amount_inr' => $amt, 'utr' => (string) $row['utr'],
+                ['deposit' => $id, 'ledger' => $ledgerId, 'amount_inr' => $want, 'credited_inr' => $amt,
+                 'not_credited_inr' => $short > 0 ? $short : 0.0, 'part' => $isPart, 'utr' => (string) $row['utr'],
                  'bank_credit' => $row['bank_credit_id'] !== null ? (int) $row['bank_credit_id'] : null],
-                'Agent deposit confirmed by admin #' . $by);
+                'Agent deposit confirmed by admin #' . $by . ($isPart ? ' (part: ' . inr($short) . ' not credited)' : ''), $note);
             return $ledgerId;
         }, 1);
         return (int) $ledgerId;
     }
 
-    /** Reject with a reason (the agent sees it on their list). */
+    /**
+     * Reject with a reason (the agent sees it on their list). The row's UTR is moved aside to
+     * "<utr>-R<id>" (normUtr never makes a "-"), so the UNIQUE key still guards every live report
+     * while the agent may report the same real transfer again, corrected (a wrong amount, a
+     * transfer the bank showed only later). displayUtr() shows it without the suffix.
+     */
     public static function reject(int $id, int $by, string $reason): void
     {
         if (!self::ready()) {
@@ -701,8 +892,10 @@ final class AgentDeposits
             if ($row === null || (string) $row['status'] !== 'pending') {
                 throw new RuntimeException('यो जम्मा पहिले नै ' . ($row['status'] ?? '?') . ' भइसक्यो · already ' . ($row['status'] ?? 'gone'));
             }
+            $aside = mb_substr(self::displayUtr((string) $row['utr']), 0, 40 - strlen('-R' . $id)) . '-R' . $id;
             Database::update('agent_deposits', [
-                'status' => 'rejected', 'decided_by' => $by, 'decided_at' => date('Y-m-d H:i:s'), 'decided_note' => $reason,
+                'status' => 'rejected', 'utr' => $aside, 'bank_credit_id' => null,
+                'decided_by' => $by, 'decided_at' => date('Y-m-d H:i:s'), 'decided_note' => $reason,
             ], "id = :i AND status = 'pending'", ['i' => $id]);
             Logger::audit('agent.deposit_rejected', 'admin', (string) $aid, ['status' => 'pending'],
                 ['deposit' => $id, 'utr' => (string) $row['utr'], 'amount' => (float) $row['amount'], 'currency' => (string) $row['currency']],

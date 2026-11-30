@@ -87,7 +87,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     throw new RuntimeException('"मैले बैंकमा हेरेँ" मा टिक लगाउनुहोस् · tick "I checked the bank" first');
                 }
                 $inrRaw = trim(str_replace(',', '', (string) ($_POST['amount_inr'] ?? '')));
-                $lid = AgentDeposits::confirm($id, $me, $inrRaw !== '' ? (float) $inrRaw : null, (string) ($_POST['note'] ?? ''));
+                if ($inrRaw !== '' && (!is_numeric($inrRaw) || (float) $inrRaw <= 0)) {
+                    throw new RuntimeException('खातामा घटाउने INR मिलेन (० भन्दा बढी अंक) · INR to credit must be a number above 0');
+                }
+                $lid = AgentDeposits::confirm($id, $me, $inrRaw !== '' ? (float) $inrRaw : null, (string) ($_POST['note'] ?? ''), !empty($_POST['part']));
                 $msg = ['ok', '✅ जम्मा #' . $id . ' Confirm भयो — एजेन्ट खातामा हस्तान्तरण ' . AgentWallet::voucherFor($lid) . ' · confirmed, handover written'];
             } else {
                 AgentDeposits::reject($id, $me, (string) ($_POST['reason'] ?? ''));
@@ -186,9 +189,10 @@ admin_header('एजेन्ट बैंक जम्मा · Agent bank depo
         <b class="amt"><?= $e(AgentDeposits::money($cur, (float) $d['amount'])) ?></b>
       </div>
       <dl class="agd-kv">
-        <dt>UTR</dt><dd><code><?= $e($d['utr']) ?></code></dd>
+        <dt>UTR</dt><dd><code><?= $e(AgentDeposits::displayUtr((string) $d['utr'])) ?></code></dd>
         <dt>मिति · Paid on</dt><dd><?= $e((string) ($d['paid_on'] ?? '')) ?> <span class="agd-meta">(पठाएको · sent <?= $e(formatDate((string) $d['created_at'], 'j M H:i')) ?>)</span></dd>
         <?php if ($cur === 'NPR' || $status !== 'pending'): ?><dt>INR</dt><dd><?= $e(inr((float) $d['amount_inr'])) ?></dd><?php endif; ?>
+        <?php if ($status === 'confirmed'): $crd = AgentDeposits::creditedOf($d); ?><dt>खातामा · Credited</dt><dd><?= $e(inr($crd['credited'])) ?><?= $crd['short'] > 0.009 ? ' <span class="agd-chip no">⚠️ ' . $e(inr($crd['short'])) . ' लेखिएन · not credited</span>' : '' ?></dd><?php endif; ?>
         <?php if ($status === 'pending'): ?><dt>हातमा नगद · Cash held</dt><dd><?= $e(inr($held)) ?><?= (float) $d['amount_inr'] > $held + 0.009 ? ' <span class="agd-chip no">जम्मा बढी · more than held</span>' : '' ?></dd><?php endif; ?>
         <?php if ((string) ($d['note'] ?? '') !== ''): ?><dt>नोट</dt><dd><?= $e($d['note']) ?></dd><?php endif; ?>
         <?php if ((string) ($d['proof_file'] ?? '') !== ''): ?><dt>Screenshot</dt><dd><a href="?proof=<?= $id ?>" target="_blank" rel="noopener">🖼️ हेर्नुहोस् · view</a></dd><?php endif; ?>
@@ -214,11 +218,21 @@ admin_header('एजेन्ट बैंक जम्मा · Agent bank depo
           </div>
         <?php endforeach; endif; ?>
 
-        <?php if ($canDecide): ?>
+        <?php if ($canDecide):
+            $want = (float) $d['amount_inr'];
+            $over = $want > $held + 0.009;
+        ?>
           <div class="agd-forms">
             <form method="post" autocomplete="off">
               <?= Security::csrfField() ?><input type="hidden" name="act" value="confirm"><input type="hidden" name="id" value="<?= $id ?>">
-              <label>खातामा घटाउने INR · INR to credit<input type="number" name="amount_inr" step="0.01" min="0.01" max="<?= $e(number_format((float) $d['amount_inr'] * ($cur === 'NPR' ? 1.05 : 1.0), 2, '.', '')) ?>" value="<?= $e(number_format($held > 0.009 ? min((float) $d['amount_inr'], $held) : (float) $d['amount_inr'], 2, '.', '')) ?>"></label>
+              <p class="agd-meta" style="margin:0">बैंकमा आएको · Bank received: <b style="color:var(--ink)"><?= $e(inr($want)) ?></b><?= $cur === 'NPR' ? ' (' . $e(AgentDeposits::money($cur, (float) $d['amount'])) . ')' : '' ?></p>
+              <?php if ($over): ?>
+                <p class="agd-meta" style="margin:0;color:#c0392b"><?= $held < 0.01
+                    ? 'यो एजेन्टको हातमा अहिले नगद छैन (₹0) — Confirm हुँदैन; स्टेटमेन्ट हेर्नुहोस् वा Reject · the agent holds no cash now'
+                    : $e('हातमा ' . inr($held) . ' मात्र — बढीमा त्यति लेखिन्छ; बाँकी ' . inr($want - $held) . ' "आंशिक मात्र" + कारण सहित · the agent holds only ' . inr($held) . ': credit part, with a reason') ?></p>
+              <?php endif; ?>
+              <label>खातामा घटाउने INR · INR to credit<input type="number" name="amount_inr" step="0.01" min="0.01" max="<?= $e(number_format($want * ($cur === 'NPR' ? 1.05 : 1.0), 2, '.', '')) ?>" value="<?= $e(number_format($want, 2, '.', '')) ?>"></label>
+              <label class="agd-chk"><input type="checkbox" name="part" value="1"> आंशिक मात्र खातामा · credit only part (कारण नोटमा · reason in the note)</label>
               <label>नोट · Note<input type="text" name="note" maxlength="200"></label>
               <label class="agd-chk"><input type="checkbox" name="bank_checked" value="1" required> मैले बैंक app मा पैसा आएको हेरेँ · I saw it in the bank</label>
               <button class="btn btn-orange" type="submit">✅ Confirm</button>

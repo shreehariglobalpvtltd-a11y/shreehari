@@ -2005,6 +2005,19 @@ final class BookingService
             throw new RuntimeException('This booking is no longer active. Please make a new booking.');
         }
 
+        /* bank1 (30 Nov 2026): a transfer an agent already reported as their deposit to the company
+           (agent_deposits, any spelling) is not also this ticket's payment - the same money never counts
+           twice. Checked before a rejected booking is re-opened, so a refused proof changes nothing. */
+        $utrIn = Security::clean($data['utr'] ?? '', 60);
+        if ($utrIn !== '') {
+            if (!class_exists('AgentDeposits') && is_file(__DIR__ . '/agentdeposits.php')) {
+                require_once __DIR__ . '/agentdeposits.php';
+            }
+            if (class_exists('AgentDeposits') && AgentDeposits::depositWithUtr($utrIn) > 0) {
+                throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
+            }
+        }
+
         /* A REJECTED booking may re-submit proof (§3) — but only if that
            actually re-opens it. Rejection released the seats and the admin
            verify queue only lists 'pending', so without this the new proof

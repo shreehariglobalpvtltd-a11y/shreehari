@@ -517,6 +517,14 @@ final class WaPayProof
             if ($pnr !== '') {
                 return $pnr;
             }
+            /* bank1 (30 Nov 2026): a transfer an agent reported as their deposit to the company is never a ticket's too */
+            if (!class_exists('AgentDeposits') && is_file(__DIR__ . '/agentdeposits.php')) {
+                require_once __DIR__ . '/agentdeposits.php';
+            }
+            $dep = class_exists('AgentDeposits') ? AgentDeposits::depositWithUtr($u) : 0;
+            if ($dep > 0) {
+                return AgentDeposits::LEDGER_PREFIX . $dep;
+            }
             return (string) Database::scalar(
                 "SELECT b.pnr FROM payment_shares s JOIN bookings b ON b.id = s.booking_id
                   WHERE (s.utr = :u OR REPLACE(REPLACE(TRIM(s.utr), ' ', ''), '-', '') = :u2)

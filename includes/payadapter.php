@@ -495,6 +495,15 @@ final class CodPayClaim
                         $used = null;   // no split-pay table on this install
                     }
                 }
+                if ($used === null) {
+                    /* bank1 (30 Nov 2026): the same transfer reported by an agent as their deposit to the company */
+                    if (!class_exists('AgentDeposits') && is_file(__DIR__ . '/agentdeposits.php')) {
+                        require_once __DIR__ . '/agentdeposits.php';
+                    }
+                    if (class_exists('AgentDeposits') && AgentDeposits::depositWithUtr($utr) > 0) {
+                        $used = ['id' => 0];
+                    }
+                }
                 if ($used !== null) {
                     throw new RuntimeException('यो UTR पहिले नै प्रयोग भइसकेको छ · This UTR has already been used.', 409);
                 }

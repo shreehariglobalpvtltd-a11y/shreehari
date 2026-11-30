@@ -2,13 +2,16 @@
 -- they made to the company ("Pay the company" on admin/agent-home.php and admin/agent-deposits.php).
 --   amount / currency  = what the agent sent, in the money of their desk (INR India, NPR Nepal)
 --   amount_inr         = the same in INR (the agent ledger is kept in INR): NPR / the desk rate at
---                        the time of the report; the office may lower it when it confirms
+--                        the time of the report (what the bank received; never overwritten)
 --   utr                = the bank / UPI / wallet transaction id, upper-case, letters and digits only;
---                        UNIQUE - one transfer can never be reported (or confirmed) twice
+--                        UNIQUE - one transfer can never be reported (or confirmed) twice; a REJECTED
+--                        row's utr is moved aside to "<utr>-R<id>" so the agent may report it again, corrected
 --   bank_credit_id     = a bank_credits row (PayCredits: Gmail bank alert / bank API) that SEEMS to be
 --                        this money (same UTR, or the agent's AGT code in the remarks + the same amount).
 --                        Only a SUGGESTION for the office; nothing is confirmed by it.
---   ledger_id          = the agent_ledger cash_handover row the office's Confirm wrote (ref AGD-<id>)
+--   ledger_id          = the agent_ledger cash_handover row the office's Confirm wrote (ref AGD-<id>); its
+--                        amount is what was credited (it may be less than amount_inr only with an explicit
+--                        "credit only part" + reason, kept in decided_note and the audit)
 -- status pending -> confirmed (office: commissions.pay, never the agent) | rejected (office, with a reason).
 -- Code checks that this table exists (AgentDeposits::ready()), so nothing breaks before this file runs.
 CREATE TABLE IF NOT EXISTS agent_deposits (

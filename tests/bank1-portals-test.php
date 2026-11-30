@@ -20,6 +20,12 @@
  *      the app JS draws it
  *   I  the pages in a child process (agent / office / super-admin): agent-deposits.php,
  *      agent-home.php, payment-center.php - roles, CSRF posts, PRG, no PHP warning
+ *   J  review fixes: a word is never a UTR; a UTR matches a bank credit only as its txn id or a
+ *      WHOLE remarks token; the UTR is checked again at Confirm (a ticket proof typed with
+ *      spaces, a bank proof ref GIME-) and customer proof paths refuse an agent's UTR; a
+ *      rejected UTR can be reported again; crediting less than the deposit needs "part" + a
+ *      reason and the shortfall stays visible; 0 / junk INR refused; Rs 0 held = a clear
+ *      message; an agent with no desk but a Nepal profile / phone is NP / NPR
  *
  *    php -c .claude/php-dev.ini -d extension=sodium tests/bank1-portals-test.php
  *  Rows: admins "bank1t-*", PNR SHG-2099-881xx, UTR BANK1T*; every row and setting it
@@ -210,7 +216,7 @@ try {
 
     /* ================= B ================= */
     echo "\n-- B the agent reports a deposit\n";
-    $utr1 = 'BANK1T' . strtoupper($tag) . '01';
+    $utr1 = 'BANK1T' . strtoupper($tag) . '0001';
     $before = (float) AgentWallet::balances($A)['cash'];
     $bells0 = (int) Database::scalar("SELECT COUNT(*) FROM notifications WHERE link = '/admin/agent-deposits.php'", [], 0);
     $d1 = AgentDeposits::create($A, ['amount' => '1500', 'utr' => strtolower($utr1), 'paid_on' => todayISO(), 'note' => 'bank1 test'], null, $A);
@@ -223,7 +229,7 @@ try {
     check('B the same UTR again (spelt with a dash) is refused', str_contains($dup, 'UTR'), $dup);
     $dupB = throwsMsg(static fn() => AgentDeposits::create($B, ['amount' => '900', 'utr' => $utr1], null, $B));
     check('B …and by another agent', str_contains($dupB, 'UTR'), $dupB);
-    $utrAp = 'BANK1T' . strtoupper($tag) . 'AP';
+    $utrAp = 'BANK1T' . strtoupper($tag) . '00AP';
     $apOk = false;
     try { Database::insert('ap_deposit_requests', ['admin_id' => $B, 'amount' => 500, 'purpose' => 'handover', 'method' => 'upi', 'utr' => $utrAp]); $apOk = true; } catch (Throwable $e) {}
     if ($apOk) {
@@ -238,7 +244,7 @@ try {
 
     /* ================= C ================= */
     echo "\n-- C own data only\n";
-    $d2 = AgentDeposits::create($B, ['amount' => '400', 'utr' => 'BANK1T' . strtoupper($tag) . '02'], null, $B);
+    $d2 = AgentDeposits::create($B, ['amount' => '400', 'utr' => 'BANK1T' . strtoupper($tag) . '0002'], null, $B);
     $idsA = array_map(static fn(array $r): int => (int) $r['id'], AgentDeposits::listFor($A));
     $idsB = array_map(static fn(array $r): int => (int) $r['id'], AgentDeposits::listFor($B));
     check('C listFor(agent) holds only that agent\'s deposits', in_array($d1, $idsA, true) && !in_array($d2, $idsA, true) && in_array($d2, $idsB, true) && !in_array($d1, $idsB, true));
@@ -281,7 +287,7 @@ try {
     check('D Reject: rejected with the reason, no ledger row; confirming it afterwards is refused',
         $row2['status'] === 'rejected' && $row2['decided_note'] === 'not found in the bank' && $ledgerRows($B) === 0
         && throwsMsg(static fn() => AgentDeposits::confirm($d2, $OFF)) !== '' && $ledgerRows($B) === 0);
-    $d3 = AgentDeposits::create($B, ['amount' => '1000', 'utr' => 'BANK1T' . strtoupper($tag) . '03'], null, $B);
+    $d3 = AgentDeposits::create($B, ['amount' => '1000', 'utr' => 'BANK1T' . strtoupper($tag) . '0003'], null, $B);
     check('D Confirm can never credit more than the deposit', throwsMsg(static fn() => AgentDeposits::confirm($d3, $OFF, 5000.0)) !== '' && $ledgerRows($B) === 0);
     $audits = (int) Database::scalar("SELECT COUNT(*) FROM audit_logs WHERE action IN ('agent.deposit_reported','agent.deposit_confirmed','agent.deposit_rejected') AND entity_id IN (:a, :b)",
         ['a' => (string) $A, 'b' => (string) $B], 0);
@@ -294,7 +300,7 @@ try {
     if ($npDesk !== '') {
         Database::insert('admin_profiles', ['admin_id' => $N, 'counter_code' => $npDesk]);
         $rate = CounterDesk::rate($npDesk);
-        $dn = AgentDeposits::create($N, ['amount' => '3200', 'utr' => 'BANK1T' . strtoupper($tag) . 'NP'], null, $N);
+        $dn = AgentDeposits::create($N, ['amount' => '3200', 'utr' => 'BANK1T' . strtoupper($tag) . '00NP'], null, $N);
         $rn = AgentDeposits::get($dn) ?? [];
         check('E a Nepal desk agent: NP, NPR, amount_inr = रू / rate', $rn['country'] === 'NP' && $rn['currency'] === 'NPR' && abs((float) $rn['amount_inr'] - round(3200 / $rate, 2)) < 0.01, json_encode($rn));
         $wn = AgentDeposits::payWays($N, 3200);
@@ -309,7 +315,7 @@ try {
     echo "\n-- F the bank ledger suggests, never confirms\n";
     setKeep('bankapi_on', '1', 'bool');
     setKeep('bankapi_mode', 'live');
-    $d4 = AgentDeposits::create($A, ['amount' => '2200', 'utr' => 'BANK1T' . strtoupper($tag) . '04'], null, $A);
+    $d4 = AgentDeposits::create($A, ['amount' => '2200', 'utr' => 'BANK1T' . strtoupper($tag) . '0004'], null, $A);
     $cust = $mkBooking('SHG-2099-88101', ['created_at' => date('Y-m-d H:i:s')]);   // a customer booking owing the SAME ₹2,200
     $c1 = PayCredits::record(['source' => 'bankapi', 'currency' => 'INR', 'amount' => 2200, 'txn_id' => 'B1TXN' . strtoupper($tag) . 'A',
         'ref_text' => 'IMPS ' . $refA . ' deposit', 'dkim_ok' => 1, 'received_at' => date('Y-m-d H:i:s')]);
@@ -325,14 +331,14 @@ try {
         && (string) Database::scalar('SELECT status FROM bookings WHERE id = :i', ['i' => (int) $cust['id']], '') === 'pending');
     $m = AgentDeposits::bankMatches($row4);
     check('F bankMatches: "seen in bank" - the credit, by the AGT code, amount ok', $m !== [] && (int) $m[0]['credit']['id'] === $c1 && $m[0]['ref'] && $m[0]['amountOk'] && !$m[0]['usedByTicket']);
-    $utr5 = 'BANK1T' . strtoupper($tag) . '05';
+    $utr5 = 'BANK1T' . strtoupper($tag) . '0005';
     $d5 = AgentDeposits::create($B, ['amount' => '300', 'utr' => $utr5], null, $B);
     $c2 = PayCredits::record(['source' => 'bankapi', 'currency' => 'INR', 'amount' => 300, 'txn_id' => $utr5, 'ref_text' => 'UPI transfer', 'dkim_ok' => 1]);
     $credits[] = $c2;
     PayCredits::tryAutoConfirm($c2);
     check('F a credit whose transaction id is a pending deposit\'s UTR is linked to it too (and stays unmatched)',
         (int) ((AgentDeposits::get($d5) ?? [])['bank_credit_id'] ?? 0) === $c2 && (PayCredits::get($c2)['state'] ?? '') === 'unmatched' && $ledgerRows($B) === 0);
-    $d6 = AgentDeposits::create($B, ['amount' => '777', 'utr' => 'BANK1T' . strtoupper($tag) . '06'], null, $B);
+    $d6 = AgentDeposits::create($B, ['amount' => '777', 'utr' => 'BANK1T' . strtoupper($tag) . '0006'], null, $B);
     $c3 = PayCredits::record(['source' => 'bankapi', 'currency' => 'INR', 'amount' => 777, 'txn_id' => 'B1TXN' . strtoupper($tag) . 'T', 'ref_text' => 'AGTID' . $B, 'dkim_ok' => 1, 'state' => 'test']);
     $credits[] = $c3;
     check('F a sandbox (test) credit never links a deposit', ((AgentDeposits::get($d6) ?? [])['bank_credit_id'] ?? null) === null);
@@ -416,7 +422,7 @@ try {
     $hmA = hit($A, 'admin/agent-home.php');
     check('I agent-home.php as the agent: the Pay card + "I paid" button, still no POST form, no warning',
         $hmA['code'] === 200 && str_contains($hmA['body'], 'id="ahPay"') && str_contains($hmA['body'], 'id="apIPaid"') && !str_contains($hmA['body'], '<form method="post"') && noWarn($hmA['body']), substr($hmA['body'], 0, 300));
-    $utr7 = 'BANK1T' . strtoupper($tag) . '07';
+    $utr7 = 'BANK1T' . strtoupper($tag) . '0007';
     $pr = hit($A, 'admin/agent-deposits.php', [], ['act' => 'report', 'back' => 'home', 'amount' => '250', 'utr' => $utr7, 'paid_on' => todayISO(), 'note' => 'page test']);
     $d7 = (int) Database::scalar('SELECT id FROM agent_deposits WHERE utr = :u', ['u' => $utr7], 0);
     check('I the agent posts "I paid": a pending row and an ok flash for the page it redirects to (PRG)', $d7 > 0 && ($pr['flash'][0] ?? '') === 'ok' && ((AgentDeposits::get($d7) ?? [])['status'] ?? '') === 'pending', json_encode([$pr['loc'], $pr['flash'], substr($pr['body'], 0, 200)]));
@@ -451,6 +457,120 @@ try {
         $sv['code'] === 200 && str_contains($sv['body'], 'bank account saved') && in_array('01234567890', array_column(CompanyBank::rows('NP'), 1), true) && noWarn($sv['body']), substr(strip_tags($sv['body']), 0, 200));
     $mgrPc = hit($OFF, 'admin/payment-center.php');
     check('I a manager still cannot open Payment Management (super-admin only)', $mgrPc['code'] === 403);
+
+    /* ================= J ================= */
+    echo "\n-- J review fixes\n";
+    require_once INCLUDE_PATH . '/booking.php';
+    require_once INCLUDE_PATH . '/wapayproof.php';
+    $dig = static fn(int $n): string => (string) random_int((int) (10 ** ($n - 1)), (int) (10 ** $n - 1));
+    check('J a word is never a UTR ("PHONEPE", "PAYMENTFROM"); India needs 10+, Nepal 6+, with digits; one digit repeated = made up',
+        AgentDeposits::utrProblem('PHONEPE', 'IN') !== '' && AgentDeposits::utrProblem('PAYMENTFROM', 'NP') !== ''
+        && AgentDeposits::utrProblem('433512345678', 'IN') === '' && AgentDeposits::utrProblem('0A1B2C3', 'NP') === ''
+        && AgentDeposits::utrProblem('0A1B2C3', 'IN') !== '' && AgentDeposits::utrProblem('111111111111', 'IN') !== '');
+    check('J create() refuses a word as the UTR', str_contains(throwsMsg(static fn() => AgentDeposits::create($B, ['amount' => '100', 'utr' => 'PAYMENT FROM'], null, $B)), 'UTR'));
+    check('J "AGT" inside a word names nobody', AgentDeposits::agentIn('XAGT' . $codeA) === null && AgentDeposits::agentIn('PRAGT ' . $codeA) === null);
+
+    /* whole-token match only */
+    $C = $mkAdmin('agent', 'Bank1 Test Agent C');
+    AgentWallet::record($C, 'cash_due', 800, ['note' => 'bank1 test cash', 'by' => $OFF]);
+    $utrT = '4' . $dig(11);
+    $dT = AgentDeposits::create($C, ['amount' => '613.37', 'utr' => $utrT], null, $C);
+    $cSub = PayCredits::record(['source' => 'bankapi', 'currency' => 'INR', 'amount' => 613.37, 'txn_id' => 'B1TXN' . strtoupper($tag) . 'J1',
+        'ref_text' => 'UPI/9' . $utrT . '7/PAYMENT FROM PHONEPE', 'dkim_ok' => 1]);
+    $credits[] = $cSub;
+    PayCredits::tryAutoConfirm($cSub);
+    $mSub = AgentDeposits::bankMatches(AgentDeposits::get($dT) ?? []);
+    check('J the UTR inside a LONGER number in the remarks is no match (not linked, no "seen in bank")',
+        ((AgentDeposits::get($dT) ?? [])['bank_credit_id'] ?? null) === null && $mSub === [] && !str_contains((string) (PayCredits::get($cSub)['note'] ?? ''), 'Agent deposit'), json_encode($mSub));
+    $cTok = PayCredits::record(['source' => 'bankapi', 'currency' => 'INR', 'amount' => 613.37, 'txn_id' => 'B1TXN' . strtoupper($tag) . 'J2',
+        'ref_text' => 'UPI/' . $utrT . '/PAYMENT FROM PHONEPE', 'dkim_ok' => 1]);
+    $credits[] = $cTok;
+    PayCredits::tryAutoConfirm($cTok);
+    check('J the UTR as a whole token of the remarks IS a match (linked as a suggestion, still unmatched)',
+        (int) ((AgentDeposits::get($dT) ?? [])['bank_credit_id'] ?? 0) === $cTok && (PayCredits::get($cTok)['state'] ?? '') === 'unmatched');
+
+    /* the same money twice: agent deposit vs ticket proof, both orders, any spelling */
+    $utrX = '5' . $dig(11);
+    $dX = AgentDeposits::create($C, ['amount' => '500', 'utr' => $utrX], null, $C);
+    $bX2 = $mkBooking('SHG-2099-88107');
+    Database::insert('payments', ['booking_id' => (int) $bX2['id'], 'payment_ref' => 'B1R' . $tag, 'method' => 'upi', 'amount' => 2200, 'status' => 'pending']);
+    $sp = throwsMsg(static fn() => BookingService::submitPaymentProof('SHG-2099-88107', ['utr' => substr($utrX, 0, 4) . ' ' . substr($utrX, 4, 4) . '-' . substr($utrX, 8), 'method' => 'upi']));
+    check('J a customer proof with an agent\'s reported UTR (spaces / dash) is refused; the payment row stays empty',
+        $sp !== '' && str_contains($sp, 'UTR') && (string) Database::scalar('SELECT COALESCE(utr_number, \'\') FROM payments WHERE booking_id = :b', ['b' => (int) $bX2['id']], 'x') === '', $sp);
+    check('J WhatsApp proof dedupe names the agent deposit (AGD-<id>)', WaPayProof::utrUsedElsewhere($utrX, (int) $bX2['id']) === 'AGD-' . $dX);
+    $pa = str_replace("\r\n", "\n", (string) file_get_contents(INCLUDE_PATH . '/payadapter.php'));
+    check('J pay-at-boarding UTR claim (CodPayClaim) checks agent deposits too', str_contains($pa, 'AgentDeposits::depositWithUtr($utr) > 0'));
+    /* the other order: a ticket proof stored with spaces AFTER the agent reported -> Confirm refuses */
+    Database::update('payments', ['utr_number' => substr($utrX, 0, 4) . ' ' . substr($utrX, 4, 4) . ' ' . substr($utrX, 8)], 'booking_id = :b', ['b' => (int) $bX2['id']]);
+    $cx = throwsMsg(static fn() => AgentDeposits::confirm($dX, $OFF, null, '', false));
+    check('J Confirm re-checks the UTR under the lock: now on a ticket payment (typed with spaces) = refused, no handover',
+        str_contains($cx, 'ticket') && $ledgerRows($C, 'AGD-' . $dX) === 0 && ((AgentDeposits::get($dX) ?? [])['status'] ?? '') === 'pending', $cx);
+    $utrG = '6' . $dig(11);
+    Database::update('payments', ['utr_number' => 'GIME-' . $utrG], 'booking_id = :b', ['b' => (int) $bX2['id']]);
+    check('J a UTR a bank credit already put on a ticket (GIME-<txn>) is refused for a deposit',
+        str_contains(throwsMsg(static fn() => AgentDeposits::create($C, ['amount' => '100', 'utr' => $utrG], null, $C)), 'ticket'));
+    $utrNp = '7' . $dig(9);
+    $apOk2 = false;
+    try { Database::insert('ap_deposit_requests', ['admin_id' => $C, 'amount' => 100, 'purpose' => 'handover', 'method' => 'esewa', 'utr' => 'NP-' . $utrNp]); $apOk2 = true; } catch (Throwable $e) {}
+    if ($apOk2) {
+        check('J an "I paid" UTR stored with a dash (NP-123...) is the same as NP123... here',
+            str_contains(throwsMsg(static fn() => AgentDeposits::create($C, ['amount' => '100', 'utr' => 'NP' . $utrNp], null, $C)), 'I paid'));
+    }
+
+    /* a rejected UTR may be reported again */
+    $utrR = '8' . $dig(11);
+    $dR = AgentDeposits::create($C, ['amount' => '5000', 'utr' => $utrR], null, $C);
+    AgentDeposits::reject($dR, $OFF, 'wrong amount - send again');
+    $rowR = AgentDeposits::get($dR) ?? [];
+    $dR2 = 0;
+    $again2 = throwsMsg(static function () use (&$dR2, $C, $utrR): void { $dR2 = AgentDeposits::create($C, ['amount' => '500', 'utr' => $utrR], null, $C); });
+    check('J a rejected deposit\'s UTR can be reported again (the old row keeps it as <utr>-R<id>, shown without)',
+        $again2 === '' && $dR2 > 0 && $rowR['utr'] === $utrR . '-R' . $dR && AgentDeposits::displayUtr((string) $rowR['utr']) === $utrR, $again2 . ' ' . json_encode($rowR));
+    check('J ...but a pending one still cannot', str_contains(throwsMsg(static fn() => AgentDeposits::create($C, ['amount' => '500', 'utr' => $utrR], null, $C)), 'UTR'));
+    AgentDeposits::reject($dR2, $OFF, 'test tidy');
+
+    /* crediting less than the deposit is explicit, the shortfall stays visible */
+    $utrP = '9' . $dig(11);
+    $dP = AgentDeposits::create($C, ['amount' => '1000', 'utr' => $utrP], null, $C);   // C holds Rs 800
+    $p1 = throwsMsg(static fn() => AgentDeposits::confirm($dP, $OFF));
+    check('J more than the cash held: a clear Nepali message, nothing written', str_contains($p1, 'मात्र नगद छ') && $ledgerRows($C, 'AGD-' . $dP) === 0, $p1);
+    $p2 = throwsMsg(static fn() => AgentDeposits::confirm($dP, $OFF, 800.0, 'x'));
+    check('J crediting 800 of 1,000 without "credit only part" is refused', str_contains($p2, 'आंशिक') && $ledgerRows($C, 'AGD-' . $dP) === 0, $p2);
+    $p3 = throwsMsg(static fn() => AgentDeposits::confirm($dP, $OFF, 800.0, '', true));
+    check('J ..."part" without a reason is refused', $p3 !== '' && $ledgerRows($C, 'AGD-' . $dP) === 0, $p3);
+    check('J 0 / negative INR is refused (never a silent full credit)',
+        throwsMsg(static fn() => AgentDeposits::confirm($dP, $OFF, 0.0)) !== '' && throwsMsg(static fn() => AgentDeposits::confirm($dP, $OFF, -5.0)) !== '' && $ledgerRows($C, 'AGD-' . $dP) === 0);
+    $pj = hit($SUP, 'admin/agent-deposits.php', [], ['act' => 'confirm', 'id' => (string) $dP, 'bank_checked' => '1', 'amount_inr' => 'abc']);
+    check('J the page refuses junk INR ("abc")', ($pj['flash'][0] ?? '') === 'bad' && $ledgerRows($C, 'AGD-' . $dP) === 0, json_encode($pj['flash']));
+    $pgO = hit($SUP, 'admin/agent-deposits.php');
+    check('J the office form shows what the bank received, the "credit only part" tick and the cash-held warning, no warning',
+        $pgO['code'] === 200 && str_contains($pgO['body'], 'Bank received') && str_contains($pgO['body'], 'name="part"') && str_contains($pgO['body'], 'credit part, with a reason') && noWarn($pgO['body']));
+    AgentDeposits::confirm($dP, $OFF, 800.0, 'rest is an advance, office to settle', true);
+    $rowP = null;
+    foreach (AgentDeposits::listFor($C) as $r) { if ((int) $r['id'] === $dP) { $rowP = $r; } }
+    $cp = $rowP !== null ? AgentDeposits::creditedOf($rowP) : ['credited' => 0, 'short' => 0];
+    $audP = Database::fetch("SELECT new_value FROM audit_logs WHERE action = 'agent.deposit_confirmed' AND entity_id = :a ORDER BY id DESC LIMIT 1", ['a' => (string) $C]);
+    check('J part confirm: one 800 handover, the deposit keeps 1,000 received, 200 "not credited" in the note, the list and the audit',
+        $ledgerRows($C, 'AGD-' . $dP) === 1 && $rowP !== null && (float) $rowP['amount_inr'] === 1000.0 && abs($cp['credited'] - 800) < 0.001 && abs($cp['short'] - 200) < 0.001
+        && str_contains((string) $rowP['decided_note'], 'not credited') && preg_match('/"not_credited_inr":200(.0+)?[,}]/', (string) ($audP['new_value'] ?? '')) === 1, json_encode([$cp, $audP]));
+    $cardC = agent_pay_card($C, 'page');
+    check('J the agent\'s list shows the 200 not credited', str_contains($cardC, 'खातामा लेखिएन') && str_contains($cardC, inr(200)));
+    $Z = $mkAdmin('agent', 'Bank1 Test Agent Zero');
+    $dZ = AgentDeposits::create($Z, ['amount' => '500', 'utr' => '3' . $dig(11)], null, $Z);
+    $z1 = throwsMsg(static fn() => AgentDeposits::confirm($dZ, $OFF));
+    check('J an agent holding 0: a clear Nepali message (no English AgentWallet error), nothing written', str_contains($z1, 'नगद छैन') && $ledgerRows($Z) === 0, $z1);
+
+    /* no desk: the agent's own country */
+    $NP2 = $mkAdmin('agent', 'Bank1 Test Agent NoDesk');
+    Database::insert('admin_profiles', ['admin_id' => $NP2, 'country_code' => '977']);
+    $NP3 = $mkAdmin('agent', 'Bank1 Test Agent NpPhone');
+    Database::update('admins', ['phone' => '9779812' . $dig(6)], 'id = :i', ['i' => $NP3]);
+    $c2c = AgentDeposits::countryFor($NP2);
+    $c3c = AgentDeposits::countryFor($NP3);
+    check('J no desk + profile country 977 / a +977 phone = Nepal (NPR, the peg rate); India stays India',
+        $c2c['country'] === 'NP' && $c2c['currency'] === 'NPR' && $c2c['rate'] > 1 && $c3c['country'] === 'NP' && AgentDeposits::countryFor($C)['country'] === 'IN', json_encode([$c2c, $c3c]));
+    $wNp2 = AgentDeposits::payWays($NP2, 1600);
+    check('J ...and is shown the Nepal way (no UPI)', $wNp2['upi'] === null && $wNp2['currency'] === 'NPR');
 } catch (Throwable $e) {
     check('no exception', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {

@@ -2984,7 +2984,7 @@ final class AgentPro
         /* bank1 (30 Nov 2026): the same UTR reported on "Pay the company" (agent_deposits) is the same money */
         if ($utr !== '' && is_file(__DIR__ . '/agentdeposits.php')) {
             require_once __DIR__ . '/agentdeposits.php';
-            if (AgentDeposits::ready() && Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u', ['u' => AgentDeposits::normUtr($utr)])) {
+            if (AgentDeposits::depositWithUtr($utr) > 0) {
                 throw new RuntimeException('That reference was already sent.');
             }
         }

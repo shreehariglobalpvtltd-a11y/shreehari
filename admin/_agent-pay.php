@@ -111,11 +111,13 @@ function agent_pay_card(int $agentId, string $back = 'home'): string
         $h .= '<h3 class="ap-h3">मेरा जम्मा · My deposits</h3><div class="ap-list">';
         foreach ($list as $d) {
             $st = (string) $d['status'];
+            $cr = AgentDeposits::creditedOf($d);
             $h .= '<div class="ap-row ' . $e($st) . '" data-deposit="' . (int) $d['id'] . '">'
-                . '<div><b>' . $e(AgentDeposits::money((string) $d['currency'], (float) $d['amount'])) . '</b> · UTR <code>' . $e($d['utr']) . '</code></div>'
+                . '<div><b>' . $e(AgentDeposits::money((string) $d['currency'], (float) $d['amount'])) . '</b> · UTR <code>' . $e(AgentDeposits::displayUtr((string) $d['utr'])) . '</code></div>'
                 . '<div class="ap-mut">' . $e((string) ($d['paid_on'] ?? '')) . ' · <span class="ap-st">' . $e(AgentDeposits::statusLabel($st)) . '</span>'
-                . ($st === 'confirmed' ? ' · ' . $e(inr((float) $d['amount_inr'])) : '') . '</div>'
-                . ($st === 'rejected' && (string) ($d['decided_note'] ?? '') !== '' ? '<div class="ap-note">' . $e($d['decided_note']) . '</div>' : '')
+                . ($st === 'confirmed' ? ' · ' . $e(inr($cr['credited'])) : '') . '</div>'
+                . ($st === 'confirmed' && $cr['short'] > 0.009 ? '<div class="ap-note">⚠️ ' . $e(inr($cr['short'])) . ' खातामा लेखिएन — अफिससँग मिलाउनुहोस् · not credited, settle it with the office</div>' : '')
+                . (($st === 'rejected' || ($st === 'confirmed' && $cr['short'] > 0.009)) && (string) ($d['decided_note'] ?? '') !== '' ? '<div class="ap-note">' . $e($d['decided_note']) . '</div>' : '')
                 . '</div>';
         }
         $h .= '</div>';
