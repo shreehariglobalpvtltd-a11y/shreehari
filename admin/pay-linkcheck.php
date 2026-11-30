@@ -49,8 +49,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } elseif (!Security::rateLimit('paylinkcheck', (string) $me, 60, 600)) {
         $flash[] = ['bad', 'धेरै पटक भयो — केही मिनेट पर्खनुहोस् · too many tries'];
     } elseif ($act === 'template') {
-        $why = UpiLinkCheck::saveTemplate($str($_POST['bankqr'] ?? ''));
+        $notice = '';
+        $why = UpiLinkCheck::saveTemplate($str($_POST['bankqr'] ?? ''), $me, $notice);
         $flash[] = $why === '' ? ['ok', 'बैंक QR text सेभ भयो · saved'] : ['bad', $why];
+        if ($why === '' && $notice !== '') {
+            $flash[] = ['bad', $notice];
+        }
     } elseif ($act === 'grid') {
         $n = UpiLinkCheck::saveGrid(is_array($_POST['o0'] ?? null) ? $_POST['o0'] : [], $me);
         $flash[] = ['ok', $n > 0 ? 'O0 नतिजा सेभ भयो · saved (' . $n . ' changed)' : 'केही फेरिएन · nothing changed'];
@@ -74,6 +78,7 @@ $payee    = UpiLinkCheck::payee();
 $template = UpiLinkCheck::template();
 $info     = UpiLinkCheck::templateInfo($template, $payee['vpa']);
 $switchOn = UpiLinkCheck::switchOn();
+$tested   = UpiLinkCheck::testedMatches($template);
 $plain    = $payee['vpa'] !== '' ? upiLinkPlain($payee['vpa'], $payee['name'], $amount, $pnr) : '';
 $bankLink = $payee['vpa'] !== '' && $info['ok'] ? upiLinkBankQr($template, $payee['vpa'], $amount, $pnr) : null;
 $live     = $payee['vpa'] !== '' ? upiLink($payee['vpa'], $payee['name'], $amount, $pnr) : '';
@@ -192,6 +197,7 @@ admin_header('UPI लिंक जाँच · UPI link check', 'payment-center'
       <?= Security::csrfField() ?><input type="hidden" name="act" value="template">
       <textarea name="bankqr" rows="3" maxlength="1000" spellcheck="false" autocapitalize="off" placeholder="upi://pay?pa=…@icici&amp;pn=…&amp;mc=…&amp;tr=…"><?= $e($template) ?></textarea>
       <div class="lc-row"><button class="pri" type="submit">💾 सेभ · Save</button></div>
+      <?php if ($switchOn): ?><p class="lc-hint" data-retest="1">⚠️ बैंक फिल्ड लिंक ON छ: text फेर्दा लिंक आफैं OFF हुन्छ, फेरि जाँचेर ON गर्नुपर्छ। · The bank-field link is ON: changing this text turns it OFF until the new text is tested and turned ON again.</p><?php endif; ?>
     </form>
     <?php if ($info['signed']): ?>
       <div class="lc-warn bad" data-signed="1"><b>⚠️ यो QR signed छ (sign=…)।</b> रकम थप्दा बैंकको हस्ताक्षर बिग्रन्छ, त्यसैले बैंक फिल्डमा सार्न मिल्दैन। विकल्प: (क) बैंकको QR जस्ताको तस्तै देखाउने, ग्राहकले रकम आफैं लेख्ने, वा (ख) ICICI production (O2) पर्खने। · This QR is signed: adding an amount breaks the signature, so the link cannot be switched to the bank fields. Either show the bank QR as it is (the customer types the amount) or wait for ICICI production (O2).</div>
@@ -265,6 +271,7 @@ admin_header('UPI लिंक जाँच · UPI link check', 'payment-center'
         <label class="lc-chk"><input type="checkbox" name="tested" value="1"> बैंक फिल्ड लिंकले ₹1,800 र ₹3,400 GPay, PhonePe, Paytm र BHIM मा तिर्यो · the bank-field link paid ₹1,800 and ₹3,400 in GPay, PhonePe, Paytm and BHIM</label>
         <button type="submit"<?= !$info['ok'] || $dec['choice'] !== 'switch' ? ' disabled' : '' ?>>⚡ बैंक फिल्ड लिंक ON · Turn ON</button>
       <?php else: ?>
+        <?php if (!$tested): ?><div class="lc-warn bad" data-untested="1">⚠️ ON छ, तर सेभ भएको text जाँचिएको text होइन — ग्राहकले आजकै लिंक पाउँछन्। OFF गरेर, नयाँ text जाँचेर फेरि ON गर्नुहोस्। · ON, but the saved text is not the tested one, so customers get the ordinary link. Turn OFF, test the new text, then turn ON again.</div><?php endif; ?>
         <button class="pri" type="submit">↩ आजकै लिंकमा फर्काउनुहोस् · Turn OFF</button>
       <?php endif; ?>
     </form>

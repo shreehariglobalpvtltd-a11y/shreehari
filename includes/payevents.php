@@ -16,20 +16,25 @@
  *  so those hits are flagged is_bot and kept out of the desk's view.
  *
  *  pg3-01 (30 Nov 2026) — measure the pay funnel:
- *    · `kind` is allow-listed (KINDS): the kinds the server already logs,
- *      the pay-sheet funnel the plan names, and pg2's Pay Lab names
- *      (pl_open / pl_app / pl_paid, stored as they come so pg2's funnel
- *      keeps counting them; canonical() reads them as sheet_open / app_tap /
- *      pay_ok). Anything else is dropped, never stored.
+ *    · `kind` is allow-listed (isKind): the kinds the server already logs,
+ *      the pay-sheet funnel the plan names, and the names pg2's Pay Lab
+ *      really writes on the server (pl_open, pl_app_<app> such as
+ *      pl_app_gpay, pl_paid, pl_held, pl_sale_paid, pl_sale_held - stored as
+ *      they come so pg2's funnel keeps counting them; canonical() reads them
+ *      as sheet_open / app_tap / pay_ok / pay_pending). Anything else is
+ *      dropped, never stored.
  *    · `meta` (payment_events.meta VARCHAR(80), database/upgrade-2026-11-30-
- *      pg3-pay-meta.sql) keeps only app / pl / sf / ms / act, each value
- *      [a-z0-9_]{1,12} and never a run of 8+ digits: no phone number, name
- *      or UTR can ever reach this table. Before the migration runs the row
- *      is written without it.
+ *      pg3-pay-meta.sql) keeps only app / pl / sf / ms / act, and each one
+ *      only from its own short list of known words (ms: a number of at most
+ *      7 digits): no phone number, name or UTR can ever reach this table.
+ *      Before the migration runs the row is written without it.
+ *    · The funnel rows (FUNNEL_KINDS and pg2's pl_*) are counts only: no IP
+ *      and no browser string (pg2's rule for its pl_* rows, kept for ours).
  *    · beacon() is api/paybeacon.php: the pay sheet's own sendBeacon. It
- *      writes only funnel kinds, only for a booking the caller may open
- *      (the ticket key k, or the session that owns it), at most BEACON_CAP
- *      rows per booking, and never says why it dropped a call.
+ *      writes only FUNNEL_KINDS (never a server kind, never pg2's pl_* - a
+ *      browser can never claim pl_paid), only for a booking the caller may
+ *      open (the ticket key k, or the session that owns it), at most
+ *      BEACON_CAP funnel rows per booking, and never says why it dropped a call.
  * =====================================================================
  */
 
@@ -49,49 +54,91 @@ final class PayEvents
     public const FUNNEL_KINDS = ['sheet_open', 'app_tap', 'app_back', 'app_noapp', 'proof_sent',
                                  'pay_ok', 'pay_fail', 'pay_pending', 'sheet_close', 'hold_end'];
 
-    /** pg2's Pay Lab funnel names: accepted and stored as written, read as the canonical kind. */
-    public const ALIASES = ['pl_open' => 'sheet_open', 'pl_app' => 'app_tap', 'pl_paid' => 'pay_ok'];
+    /**
+     * pg2's Pay Lab names, written by pg2's SERVER code only (api/paylive.php, payment/icici_booking.php):
+     * accepted by log() and stored as written, read as the canonical kind. Never taken from the beacon.
+     * pl_app is kept although pg2 writes pl_app_<app> (PG2_APP_KIND) - harmless, and an older name.
+     */
+    public const ALIASES = [
+        'pl_open'      => 'sheet_open',
+        'pl_app'       => 'app_tap',
+        'pl_paid'      => 'pay_ok',
+        'pl_held'      => 'pay_pending',
+        'pl_sale_paid' => 'pay_ok',
+        'pl_sale_held' => 'pay_pending',
+    ];
+
+    /** pg2's 'pl_app_' . paylive_app(...): pl_app_gpay / _phonepe / _paytm / _bhim / _any / _qr. Read as app_tap. */
+    public const PG2_APP_KIND = '/^pl_app_[a-z]{1,8}$/';
 
     /** The only meta keys kept. app = the UPI app, pl = platform, sf = surface, ms = a duration, act = an action. */
     public const META_KEYS = ['app', 'pl', 'sf', 'ms', 'act'];
 
-    /** Beacon rows per booking, at most. */
+    /** The words each meta key may carry (ms: digits only, see meta()). Anything else is dropped. */
+    public const META_VALUES = [
+        'app' => ['gpay', 'phonepe', 'paytm', 'bhim', 'cred', 'amazon', 'any', 'qr', 'other'],
+        'pl'  => ['android', 'ios', 'desktop', 'other'],
+        'sf'  => ['smartpay', 'pay', 'paylive', 'ticket', 'share', 'quick', 'whatsapp', 'other'],
+        'act' => ['close', 'back', 'save', 'share', 'copy', 'download', 'retry', 'other'],
+    ];
+
+    /** Beacon (funnel) rows per booking, at most. */
     public const BEACON_CAP = 30;
 
     private static ?bool $hasMeta = null;
 
-    /** @return list<string> every kind a row may carry */
+    /** @return list<string> every kind named outright (pg2's pl_app_<app> is matched by PG2_APP_KIND, see isKind) */
     public static function kinds(): array
     {
         return array_values(array_merge(self::SERVER_KINDS, self::FUNNEL_KINDS, array_keys(self::ALIASES)));
     }
 
-    /** @return list<string> the kinds a browser may report through the beacon */
-    public static function beaconKinds(): array
+    /** May a row carry this kind? The named kinds, plus pg2's pl_app_<app> (a strict pattern, not a bare "pl_"). */
+    public static function isKind(string $kind): bool
     {
-        return array_values(array_merge(self::FUNNEL_KINDS, array_keys(self::ALIASES)));
+        return in_array($kind, self::kinds(), true) || preg_match(self::PG2_APP_KIND, $kind) === 1;
     }
 
-    /** pl_open -> sheet_open, …; any other kind is its own canonical name. */
+    /**
+     * @return list<string> the kinds a browser may report through the beacon: the funnel only. pg2's pl_* names are
+     * server truth (pl_paid = the bank's own Status Check said paid), so a browser can never write one.
+     */
+    public static function beaconKinds(): array
+    {
+        return self::FUNNEL_KINDS;
+    }
+
+    /** The funnel rows: counts only, stored with no IP and no browser string. */
+    private static function anonymous(string $kind): bool
+    {
+        return in_array($kind, self::FUNNEL_KINDS, true) || str_starts_with($kind, 'pl_');
+    }
+
+    /** pl_open -> sheet_open, pl_app_gpay -> app_tap, pl_held -> pay_pending, …; any other kind is its own canonical name. */
     public static function canonical(string $kind): string
     {
-        return self::ALIASES[$kind] ?? $kind;
+        if (isset(self::ALIASES[$kind])) {
+            return self::ALIASES[$kind];
+        }
+        return preg_match(self::PG2_APP_KIND, $kind) === 1 ? 'app_tap' : $kind;
     }
 
     public static function log(?int $bookingId, string $pnr, string $kind, array $meta = []): void
     {
         try {
-            if (!in_array($kind, self::kinds(), true)) {
+            if (!self::isKind($kind)) {
                 return;   // pg3-01: an unknown kind is never stored
             }
-            $ua  = mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
-            $row = [
+            $ua   = mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+            $anon = self::anonymous($kind);
+            $row  = [
                 'booking_id' => ($bookingId !== null && $bookingId > 0) ? $bookingId : null,
                 'pnr'        => mb_substr(strtoupper(trim($pnr)), 0, 40),
                 'kind'       => $kind,
-                'is_bot'     => self::looksAutomated($ua) ? 1 : 0,
-                'ip'         => mb_substr((string) Security::clientIp(), 0, 45),
-                'user_agent' => $ua,
+                /* pg2's pl_* rows are written by the server (a cron, the bank's answer): never a "bot" view */
+                'is_bot'     => !str_starts_with($kind, 'pl_') && self::looksAutomated($ua) ? 1 : 0,
+                'ip'         => $anon ? null : mb_substr((string) Security::clientIp(), 0, 45),
+                'user_agent' => $anon ? null : $ua,
             ];
             $m = self::meta($meta);
             if ($m !== '' && self::hasMeta()) {
@@ -105,8 +152,9 @@ final class PayEvents
 
     /**
      * The allow-listed meta, as "app=gpay&pl=android&ms=420" (at most 80 characters).
-     * A key not on the list, a value that is not [a-z0-9_]{1,12} after lower-casing, or a
-     * value holding 8 or more digits in a row (a phone number, a UTR) is dropped.
+     * A key not on the list is dropped. app / pl / sf / act keep only a word from META_VALUES
+     * (lower-cased); ms keeps only a whole number of 0 to 7 digits. So a name ("Sita"), a phone
+     * number split across keys ("98765" + "43210") or a UTR can never be stored.
      *
      * @param array<mixed> $in
      */
@@ -118,14 +166,25 @@ final class PayEvents
                 continue;
             }
             $v = $in[$k];
-            if (is_int($v) || (is_float($v) && is_finite($v))) {
-                $v = (string) (int) round((float) $v);
-            } elseif (!is_string($v)) {
-                continue;
-            }
-            $v = strtolower(trim($v));
-            if (preg_match('/^[a-z0-9_]{1,12}$/', $v) !== 1 || preg_match('/\d{8,}/', $v) === 1) {
-                continue;
+            if ($k === 'ms') {
+                if (is_int($v) || (is_float($v) && is_finite($v))) {
+                    $v = (string) (int) round((float) $v);
+                } elseif (!is_string($v)) {
+                    continue;
+                }
+                $v = trim($v);
+                if (preg_match('/^\d{1,7}$/', $v) !== 1) {
+                    continue;
+                }
+                $v = (string) (int) $v;
+            } else {
+                if (!is_string($v)) {
+                    continue;
+                }
+                $v = strtolower(trim($v));
+                if (!in_array($v, self::META_VALUES[$k] ?? [], true)) {
+                    continue;
+                }
             }
             $pair = $k . '=' . $v;
             if (strlen($out) + strlen($pair) + ($out === '' ? 0 : 1) > 80) {
@@ -174,10 +233,11 @@ final class PayEvents
      *   ok    a row was written
      *   off   pay3_beacon_on is off
      *   bad   not JSON / too long
-     *   kind  not a funnel kind (a server kind such as icici_paid is never taken from a browser)
+     *   kind  not a funnel kind (a server kind such as icici_paid, or pg2's pl_paid / pl_open, is never
+     *         taken from a browser)
      *   pnr   not a PNR we have
      *   key   neither the ticket key nor the session that owns the booking
-     *   cap   the booking already has BEACON_CAP beacon rows
+     *   cap   the booking already has BEACON_CAP funnel rows (server rows such as pg2's pl_open do not count)
      *   rate  too many calls from this address
      *   err   anything else (swallowed)
      */
@@ -222,7 +282,7 @@ final class PayEvents
                 return 'key';
             }
             $bid   = (int) $booking['id'];
-            $kinds = "'" . implode("','", self::beaconKinds()) . "'";   // constants above, [a-z_] only
+            $kinds = "'" . implode("','", self::FUNNEL_KINDS) . "'";   // constants above, [a-z_] only
             $have  = (int) Database::scalar(
                 "SELECT COUNT(*) FROM payment_events WHERE booking_id = :b AND kind IN ($kinds)",
                 ['b' => $bid],

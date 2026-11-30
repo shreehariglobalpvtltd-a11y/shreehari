@@ -8,23 +8,31 @@
  *      fit) is byte for byte the link of before (a frozen copy of the old body)
  *   B  the bank-QR branch ON: the eazypay QR's merchant fields copied exactly,
  *      am / cu / tn ours; a signed QR / another VPA / no pa = the ordinary link;
- *      the parameter diff and the signed-QR detection
+ *      a repeated pa, an encoded (p%61) or upper-case pa name, a padded pa, a
+ *      pa= hidden in a value = the ordinary link + a problem shown; ON with a
+ *      text that is not the tested one (upi_bankqr_tested_sha) = the ordinary
+ *      link; the parameter diff and the signed-QR detection
  *   C  admin/pay-linkcheck.php: renders for a super admin (today's link + QR,
  *      the diff, the signed warning, escaped output, 360 px rules), 403 for a
  *      manager; grid / decision / switch saves need CSRF, are audited, and the
- *      switch refuses ON without a usable QR + "switch" + the tested tick
+ *      switch refuses ON without a usable QR + "switch" + the tested tick; a new
+ *      text pasted while ON turns it OFF + resets "switch" (audit: old + new text)
  *   D  PayEvents + api/paybeacon.php: open / tap / back / close = 4 rows
- *      (is_bot 0, meta), a wrong k / a server kind / an unknown kind = nothing,
- *      the 31st row of a booking dropped, no 10-digit number in any stored row,
- *      ticketKey = Ticket::downloadToken, and over HTTP (php -S) always 204
+ *      (is_bot 0, meta, no IP / UA), a wrong k / a server kind / pg2's pl_* /
+ *      an unknown kind = nothing, meta keeps known words only (a one-word name or
+ *      a split phone number is dropped), every kind pg2 writes is stored by log(),
+ *      every PayEvents::log() kind in the code is accepted, the 31st funnel row
+ *      of a booking dropped (server rows do not count), no 10-digit number in any
+ *      stored row, ticketKey = Ticket::downloadToken, over HTTP (php -S) always 204
  *   E  smartbook_requests.fail_code: a forced validation error (phone_invalid)
  *      vs a forced database error (db / timeout) vs an Error (exception); the
  *      message -> code table; the client cause in 27-smartbook.js + the
  *      book_fail allow-list in api/events.php and 01-boot.js
  *   F  night cover: a proof waiting 9 min = quiet, 10+ min = ONE ring (one push,
  *      never repeated), again after 30 min, at most 3 a night, nothing after an
- *      approve / reject (an open ring is closed), switch off = quiet, and it
- *      never changes a booking or a payment
+ *      approve / reject (an open ring is closed), switch off = quiet, quiet hours
+ *      use none of the 3 (it rings when they end), the 30-min gap spans the noon
+ *      line, and it never changes a booking or a payment
  *   G  payreasons, pay.css tokens (contrast 4.5:1 in light and dark), the
  *      icon sprite, the migration (idempotent, both columns)
  *
@@ -231,12 +239,15 @@ try {
         return $bad;
     };
     dropSetting('upi_link_bankqr_on');
+    dropSetting('upi_bankqr_tested_sha');
     setKeep('upi_bankqr_template', $TPL);
     $b1 = $same();
     check('A no switch row (code default OFF): ' . count($cases) . ' links byte-identical to the frozen old body', $b1 === [], implode(' ; ', array_slice($b1, 0, 3)));
     setKeep('upi_link_bankqr_on', '0', 'bool');
+    setKeep('upi_bankqr_tested_sha', hash('sha256', $TPL));
     $b2 = $same();
-    check('A upi_link_bankqr_on = 0 with a usable template saved: still byte-identical', $b2 === [], implode(' ; ', array_slice($b2, 0, 3)));
+    check('A upi_link_bankqr_on = 0 with a usable, tested template saved: still byte-identical', $b2 === [], implode(' ; ', array_slice($b2, 0, 3)));
+    dropSetting('upi_bankqr_tested_sha');
     setKeep('upi_link_bankqr_on', '1', 'bool');
     setKeep('upi_bankqr_template', '');
     $b3 = $same();
@@ -253,8 +264,49 @@ try {
     echo "-- B bank-QR branch --\n";
     setKeep('upi_bankqr_template', $TPL);
     setKeep('upi_link_bankqr_on', '1', 'bool');
+    check('B ON but the text was never tested (switched on by a plain Settings save, no upi_bankqr_tested_sha): the ordinary link',
+        upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') === pg3_old_upiLink($VPA, $NAME, 1800, 'SHG-2026-00001'));
+    setKeep('upi_bankqr_tested_sha', hash('sha256', $TPL));
     $want = 'upi://pay?pa=9104801507.eazypay@icici&pn=S%20HARI%20GLOBAL%20PRIVATE%20LIMITED&mc=4131&tr=EZV2026TEST01&mode=01&qrMedium=04&am=1800.00&cu=INR&tn=SHG-2026-00001';
     check('B ON: the bank fields copied exactly, in order; am / cu / tn ours (the template\'s am=1.00 dropped)', upiLink($VPA, 'ignored name', 1800, 'SHG-2026-00001') === $want, upiLink($VPA, 'x', 1800, 'SHG-2026-00001'));
+    setKeep('upi_bankqr_template', str_replace('EZV2026TEST01', 'EZV2026TEST99', $TPL));
+    check('B ON, then the text changed by a plain Settings save (tr differs, untested): the ordinary link until tested again',
+        upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') === pg3_old_upiLink($VPA, $NAME, 1800, 'SHG-2026-00001'));
+    setKeep('upi_bankqr_template', $TPL);
+    /* the same-VPA guard: exactly ONE plain pa, decoded exactly to our VPA */
+    $evil = [
+        'two pa, a stranger first'   => 'upi://pay?pa=someone.else@ybl&pn=S%20HARI&mc=4131&tr=EZV123&pa=' . $VPA,
+        'two pa, ours first'         => 'upi://pay?pa=' . $VPA . '&pn=S%20HARI&mc=4131&tr=EZV123&pa=someone.else@ybl',
+        'encoded key p%61 (stranger)' => 'upi://pay?p%61=someone.else@ybl&pn=S%20HARI&mc=4131&pa=' . $VPA,
+        'encoded key p%61 (ours)'    => 'upi://pay?p%61=' . $VPA . '&pn=S%20HARI&mc=4131',
+        'PA= and pa='                => 'upi://pay?PA=someone.else@ybl&pa=' . $VPA . '&pn=S%20HARI',
+        'pa spelled PA'              => 'upi://pay?PA=' . $VPA . '&pn=S%20HARI&mc=4131',
+        'pa with a + (space) after'  => 'upi://pay?pa=' . $VPA . '+&pn=S%20HARI&mc=4131',
+        'pa with %20 after'          => 'upi://pay?pa=' . $VPA . '%20&pn=S%20HARI&mc=4131',
+        'a pa= hidden in pn'         => 'upi://pay?pa=' . $VPA . '&pn=S%26pa%3Dsomeone.else%40ybl&mc=4131',
+        'a control char in a value'  => 'upi://pay?pa=' . $VPA . '&pn=S%0AHARI&mc=4131',
+        'tn written twice'           => 'upi://pay?pa=' . $VPA . '&pn=S%20HARI&tn=a&tn=b',
+    ];
+    $leak = [];
+    foreach ($evil as $why => $tplE) {
+        $info = UpiLinkCheck::templateInfo($tplE, $VPA);
+        if (upiLinkBankQr($tplE, $VPA, 1800, 'SHG-2026-00001') !== null || $info['ok'] || $info['problems'] === []) {
+            $leak[] = $why;
+        }
+        /* even ON with a matching "tested" hash, the customer gets the ordinary link */
+        setKeep('upi_bankqr_template', $tplE);
+        setKeep('upi_bankqr_tested_sha', hash('sha256', $tplE));
+        if (upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') !== pg3_old_upiLink($VPA, $NAME, 1800, 'SHG-2026-00001')) {
+            $leak[] = $why . ' (upiLink)';
+        }
+    }
+    setKeep('upi_bankqr_template', $TPL);
+    setKeep('upi_bankqr_tested_sha', hash('sha256', $TPL));
+    check('B a repeated pa / an encoded or upper-case pa name / a padded pa / a pa= inside a value / any repeated key: refused by upiLinkBankQr AND templateInfo (a problem shown), upiLink stays ordinary',
+        $leak === [], implode(', ', $leak));
+    $dup = UpiLinkCheck::templateInfo($evil['two pa, a stranger first'], $VPA);
+    check('B templateInfo names the duplicate and reads the FIRST pa (the one apps pay)', !$dup['ok'] && $dup['pa'] === 'someone.else@ybl' && !$dup['paMatches']
+        && str_contains(implode(' ', $dup['problems']), 'twice'), json_encode($dup));
     check('B ON: the VPA matches case-insensitively', upiLink('9104801507.EAZYPAY@ICICI', 'x', 3400, 'SHG-2026-00002') === str_replace(['1800.00', '00001'], ['3400.00', '00002'], $want));
     check('B ON: another VPA (an agent\'s own) keeps the ordinary link', upiLink('someone.else@okaxis', 'A', 500, 'n') === pg3_old_upiLink('someone.else@okaxis', 'A', 500, 'n'));
     check('B ON: no note = no tn', str_ends_with(upiLink($VPA, 'x', 1800), '&am=1800.00&cu=INR'));
@@ -354,6 +406,25 @@ try {
     hit($SUP, 'admin/pay-linkcheck.php', [], ['act' => 'switch', 'on' => '0']);
     Settings::flush();
     check('C switch OFF always works: the old link again', !UpiLinkCheck::switchOn() && upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') === pg3_old_upiLink($VPA, $NAME, 1800, 'SHG-2026-00001'));
+    /* ON again, then a NEW text pasted while ON: it must not reach a customer untested */
+    hit($SUP, 'admin/pay-linkcheck.php', [], ['act' => 'switch', 'on' => '1', 'tested' => '1']);
+    Settings::flush();
+    $onAgain = UpiLinkCheck::switchOn() && upiLink($VPA, 'x', 1800, 'SHG-2026-00001') === $want;
+    $TPL2 = str_replace(['EZV2026TEST01', 'mc=4131'], ['EZV2026TEST02', 'mc=5999'], $TPL);
+    $tc = hit($SUP, 'admin/pay-linkcheck.php', [], ['act' => 'template', 'bankqr' => $TPL2]);
+    Settings::flush();
+    $aud = Database::fetch("SELECT * FROM audit_logs WHERE id > :m AND action = 'paylinkcheck.template' ORDER BY id DESC LIMIT 1", ['m' => $auditStart]) ?? [];
+    $audTxt = json_encode($aud, JSON_UNESCAPED_SLASHES);
+    check('C a new bank QR text saved while ON: the switch goes OFF at once, the "switch" decision is reset, the flash says why, customers keep the ordinary link',
+        $onAgain && UpiLinkCheck::template() === $TPL2 && !UpiLinkCheck::switchOn() && UpiLinkCheck::decision()['choice'] === ''
+        && str_contains($tc['body'], 'turned OFF') && str_contains($tc['body'], 'lc-flash bad')
+        && upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') === pg3_old_upiLink($VPA, $NAME, 1800, 'SHG-2026-00001'), json_encode([$onAgain, UpiLinkCheck::decision()]));
+    check('C the template audit row keeps the old AND the new text', is_string($audTxt) && str_contains($audTxt, 'EZV2026TEST01') && str_contains($audTxt, 'EZV2026TEST02'), (string) $audTxt);
+    setKeep('upi_link_bankqr_on', '1', 'bool');   // the generic Settings page path: ON with an untested text
+    $pu = hit($SUP, 'admin/pay-linkcheck.php');
+    check('C switched ON outside the page with an untested text: customers get the ordinary link, the page says the text is not the tested one',
+        upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') === pg3_old_upiLink($VPA, $NAME, 1800, 'SHG-2026-00001') && str_contains($pu['body'], 'data-untested="1"'));
+    setKeep('upi_link_bankqr_on', '0', 'bool');
     $pcs = (string) file_get_contents($ROOT . '/admin/payment-center.php');
     check('C Payment centre links the page (super admin only)', str_contains($pcs, "Auth::isSuperadmin() && is_file(__DIR__ . '/pay-linkcheck.php')"));
 
@@ -399,34 +470,120 @@ try {
     $pii = $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'proof_sent', 'meta' => ['app' => '9876543210', 'pl' => 'Ram Kumar', 'sf' => '432112345678', 'ms' => 98765432101, 'act' => 'utr_4321123456', 'phone' => '9812345678', 'name' => 'Sita']]);
     $last = Database::fetch('SELECT kind, meta FROM payment_events WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bid]);
     check('D a phone / name / UTR in meta is dropped (row kept, meta empty)', $pii === 'ok' && ($last['kind'] ?? '') === 'proof_sent' && is_array($last) && array_key_exists('meta', $last) && $last['meta'] === null, json_encode($last));
-    check('D pg2\'s pl_open / pl_app / pl_paid are accepted and read as sheet_open / app_tap / pay_ok',
-        $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'pl_open']) === 'ok' && $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'pl_app', 'meta' => ['app' => 'bhim']]) === 'ok'
-        && PayEvents::canonical('pl_open') === 'sheet_open' && PayEvents::canonical('pl_app') === 'app_tap' && PayEvents::canonical('pl_paid') === 'pay_ok' && PayEvents::canonical('qr_view') === 'qr_view');
+    $pii2 = $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'proof_sent', 'meta' => ['act' => 'Sita', 'pl' => '98765', 'sf' => '43210', 'app' => 'ramesh', 'ms' => '12345678']]);
+    $last2 = Database::fetch('SELECT kind, meta FROM payment_events WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bid]);
+    check('D a one-word name in any key, a phone number split across keys (98765 + 43210) and an 8-digit ms are all dropped: each key keeps only its own known words',
+        $pii2 === 'ok' && is_array($last2) && $last2['meta'] === null
+        && PayEvents::meta(['act' => 'Sita']) === '' && PayEvents::meta(['pl' => '98765', 'sf' => '43210']) === '' && PayEvents::meta(['app' => 'ram']) === ''
+        && PayEvents::meta(['ms' => '12345678']) === '' && PayEvents::meta(['ms' => -5]) === '' && PayEvents::meta(['ms' => '1234567']) === 'ms=1234567', json_encode($last2));
+    $fr = Database::fetchAll('SELECT kind, ip, user_agent FROM payment_events WHERE booking_id = :b', ['b' => $bid]);
+    $withIp = array_filter($fr, static fn(array $r): bool => $r['ip'] !== null || $r['user_agent'] !== null);
+    check('D funnel rows are counts only: no IP and no browser string stored', $fr !== [] && $withIp === [], json_encode(array_values($withIp)));
+    /* pg2's names: server truth, written by pg2's own code - never from a browser */
+    $fromBrowser = [];
+    foreach (['pl_open', 'pl_app', 'pl_paid', 'pl_held', 'pl_app_gpay', 'pl_sale_paid', 'pl_sale_held'] as $kk) { $fromBrowser[$kk] = $send(['pnr' => $pnr, 'k' => $k, 'kind' => $kk]); }
+    check('D the beacon refuses every pg2 pl_* kind (a browser can never claim pl_paid = "the bank said paid")',
+        array_unique(array_values($fromBrowser)) === ['kind'] && !Database::exists("SELECT 1 FROM payment_events WHERE booking_id = :b AND kind LIKE 'pl\\_%'", ['b' => $bid]), json_encode($fromBrowser));
+    /* exactly what pg2 writes on the server (api/paylive.php: pl_open + 'pl_app_' . paylive_app(); payment/icici_booking.php:
+       ($qr ? 'pl_' : 'pl_sale_') . (HELD ? 'held' : 'paid')) - every one is stored, as written, with no IP / browser string */
+    $pg2 = ['pl_open', 'pl_app_gpay', 'pl_app_phonepe', 'pl_app_paytm', 'pl_app_bhim', 'pl_app_any', 'pl_app_qr', 'pl_paid', 'pl_held', 'pl_sale_paid', 'pl_sale_held'];
+    foreach ($pg2 as $kk) { PayEvents::log($bid, $pnr, $kk); }
+    $pgRows = Database::fetchAll("SELECT kind, ip, user_agent, is_bot FROM payment_events WHERE booking_id = :b AND kind LIKE 'pl\\_%' ORDER BY id", ['b' => $bid]);
+    check('D log() stores every kind pg2 really writes (pl_open, pl_app_<6 apps>, pl_paid, pl_held, pl_sale_paid, pl_sale_held), no IP / UA, is_bot 0',
+        array_column($pgRows, 'kind') === $pg2 && array_filter($pgRows, static fn(array $r): bool => $r['ip'] !== null || $r['user_agent'] !== null || (int) $r['is_bot'] !== 0) === [],
+        json_encode(array_column($pgRows, 'kind')));
+    $canon = [];
+    foreach (['pl_open' => 'sheet_open', 'pl_app' => 'app_tap', 'pl_app_gpay' => 'app_tap', 'pl_app_qr' => 'app_tap', 'pl_paid' => 'pay_ok', 'pl_sale_paid' => 'pay_ok',
+              'pl_held' => 'pay_pending', 'pl_sale_held' => 'pay_pending', 'qr_view' => 'qr_view', 'app_back' => 'app_back'] as $kk => $want3) {
+        if (PayEvents::canonical($kk) !== $want3) { $canon[] = $kk . '->' . PayEvents::canonical($kk); }
+    }
+    check('D canonical(): pl_open -> sheet_open, pl_app_* -> app_tap, pl_paid / pl_sale_paid -> pay_ok, pl_held / pl_sale_held -> pay_pending', $canon === [], implode(', ', $canon));
+    $loose = [];
+    foreach (['pl_', 'pl_app_', 'pl_app_GPAY', 'pl_app_toolongname', 'pl_app_g1', 'pl_evil', 'pl_app_gpay;', 'xpl_open'] as $kk) {
+        if (PayEvents::isKind($kk)) { $loose[] = $kk; }
+    }
+    check('D the pg2 pattern is strict (pl_app_ + 1-8 lower-case letters, not any pl_*)', $loose === [], implode(', ', $loose));
+    /* every PayEvents::log(...) kind in the code: a literal, or a concatenation / ternary of literals (a function call stands for a short word) */
+    $logFiles = array_filter(explode("\n", trim((string) shell_exec('git -C ' . escapeshellarg($ROOT) . ' grep -lF "PayEvents::log(" -- "*.php" ":(exclude)tests" ":(exclude)_archive" 2>' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null')))));
+    $calls = 0; $refused = [];
+    foreach ($logFiles as $lf) {
+        $toks = token_get_all((string) file_get_contents($ROOT . '/' . trim($lf)));
+        $nt = count($toks);
+        $next = static function (int $j) use ($toks, $nt): int { while ($j < $nt && is_array($toks[$j]) && in_array($toks[$j][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) { $j++; } return $j; };
+        for ($i = 0; $i < $nt; $i++) {
+            if (!is_array($toks[$i]) || $toks[$i][0] !== T_STRING || $toks[$i][1] !== 'PayEvents') { continue; }
+            $j = $next($i + 1);
+            if (!isset($toks[$j]) || !is_array($toks[$j]) || $toks[$j][0] !== T_DOUBLE_COLON) { continue; }
+            $j = $next($j + 1);
+            if (!isset($toks[$j]) || !is_array($toks[$j]) || $toks[$j][1] !== 'log') { continue; }
+            $j = $next($j + 1);
+            if (($toks[$j] ?? null) !== '(') { continue; }
+            $calls++;
+            $depth = 0; $argN = 0; $third = [];
+            for ($j++; $j < $nt; $j++) {
+                $t = $toks[$j]; $s = is_array($t) ? $t[1] : $t;
+                if (is_array($t) && in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) { continue; }
+                if ($s === '(' || $s === '[') { $depth++; } elseif ($s === ')' || $s === ']') { if ($depth === 0) { break; } $depth--; } elseif ($s === ',' && $depth === 0) { $argN++; continue; }
+                if ($argN === 2) { $third[] = $t; }
+            }
+            $segs = [[]]; $d = 0;
+            foreach ($third as $t) {
+                $s = is_array($t) ? $t[1] : $t;
+                if ($s === '(' || $s === '[') { $d++; } elseif ($s === ')' || $s === ']') { $d--; }
+                if ($s === '.' && $d === 0) { $segs[] = []; continue; }
+                $segs[count($segs) - 1][] = $t;
+            }
+            $cands = [''];
+            foreach ($segs as $seg) {
+                $lit = static fn($t): ?string => is_array($t) && $t[0] === T_CONSTANT_ENCAPSED_STRING ? substr($t[1], 1, -1) : null;
+                if (count($seg) === 1 && $lit($seg[0]) !== null) {
+                    $alts = [$lit($seg[0])];
+                } else {
+                    $alts = []; $q = false;
+                    foreach ($seg as $t) { if ($t === '?') { $q = true; continue; } if ($q && $lit($t) !== null) { $alts[] = $lit($t); } }
+                    $alts = $alts !== [] ? $alts : ['x'];
+                }
+                $grown = [];
+                foreach ($cands as $c0) { foreach ($alts as $a0) { $grown[] = $c0 . $a0; } }
+                $cands = $grown;
+            }
+            foreach ($cands as $c0) {
+                if ($third === [] || !PayEvents::isKind($c0)) { $refused[] = trim($lf) . ':' . ($toks[$i][2] ?? 0) . ' ' . ($c0 === '' ? '(no kind)' : $c0); }
+            }
+        }
+    }
+    check('D every kind any PayEvents::log() call in the code can write is accepted (' . $calls . ' calls in ' . count($logFiles) . ' files)', $calls >= 8 && $refused === [], implode('; ', $refused));
     foreach (['qr_view', 'pay_open', 'pay_claim', 'icici_open', 'icici_qr', 'icici_paid', 'icici_fail'] as $kk) {
         if (!in_array($kk, PayEvents::kinds(), true)) { check('D every kind the code already logs is still allowed: ' . $kk, false); }
     }
     $before = (int) Database::scalar('SELECT COUNT(*) FROM payment_events WHERE booking_id = :b', ['b' => $bid], 0);
     PayEvents::log($bid, $pnr, 'qr_view');
     PayEvents::log($bid, $pnr, 'made_up_kind');
-    check('D log(): an existing server kind still writes, an unknown kind never does', (int) Database::scalar('SELECT COUNT(*) FROM payment_events WHERE booking_id = :b', ['b' => $bid], 0) === $before + 1
-        && !Database::exists("SELECT 1 FROM payment_events WHERE booking_id = :b AND kind = 'made_up_kind'", ['b' => $bid]));
-    /* the cap: count beacon kinds only (qr_view above does not use the budget) */
-    $have = (int) Database::scalar("SELECT COUNT(*) FROM payment_events WHERE booking_id = :b AND kind <> 'qr_view'", ['b' => $bid], 0);
+    $qv = Database::fetch("SELECT ip, user_agent FROM payment_events WHERE booking_id = :b AND kind = 'qr_view' ORDER BY id DESC LIMIT 1", ['b' => $bid]) ?? [];
+    check('D log(): an existing server kind still writes (with its IP / browser for the desk\'s device line), an unknown kind never does', (int) Database::scalar('SELECT COUNT(*) FROM payment_events WHERE booking_id = :b', ['b' => $bid], 0) === $before + 1
+        && !Database::exists("SELECT 1 FROM payment_events WHERE booking_id = :b AND kind = 'made_up_kind'", ['b' => $bid])
+        && ($qv['ip'] ?? '') === '127.0.0.9' && str_contains((string) ($qv['user_agent'] ?? ''), 'Android'));
+    /* the cap: counts the funnel kinds only (qr_view and pg2's server pl_* rows above do not use the budget) */
+    $fk   = "'" . implode("','", PayEvents::FUNNEL_KINDS) . "'";
+    $have = (int) Database::scalar("SELECT COUNT(*) FROM payment_events WHERE booking_id = :b AND kind IN ($fk)", ['b' => $bid], 0);
     $res = [];
     for ($i = $have; $i < PayEvents::BEACON_CAP; $i++) { $res[] = $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'pay_pending', 'meta' => ['ms' => $i]]); }
     $r31 = $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'pay_ok']);
-    check('D 30 beacon rows per booking: the 31st is dropped', array_unique($res) === ['ok'] && $r31 === 'cap'
-        && (int) Database::scalar("SELECT COUNT(*) FROM payment_events WHERE booking_id = :b AND kind <> 'qr_view'", ['b' => $bid], 0) === PayEvents::BEACON_CAP, json_encode([$have, $r31]));
+    check('D 30 funnel rows per booking: the 31st is dropped; pg2\'s ' . count($pg2) . ' server rows did not use the budget', array_unique($res) === ['ok'] && $r31 === 'cap'
+        && (int) Database::scalar("SELECT COUNT(*) FROM payment_events WHERE booking_id = :b AND kind IN ($fk)", ['b' => $bid], 0) === PayEvents::BEACON_CAP
+        && (int) Database::scalar("SELECT COUNT(*) FROM payment_events WHERE booking_id = :b AND kind LIKE 'pl\\_%'", ['b' => $bid], 0) === count($pg2), json_encode([$have, $r31]));
     setKeep('pay3_beacon_on', '0', 'bool');
     check('D pay3_beacon_on = 0: every call dropped', $send(['pnr' => $pnr, 'k' => $k, 'kind' => 'hold_end']) === 'off');
     setKeep('pay3_beacon_on', '1', 'bool');
     $dump = Database::fetchAll('SELECT * FROM payment_events WHERE booking_id = :b', ['b' => $bid]);
     $hits = array_filter($dump, static fn(array $r): bool => preg_match('/\d{10}/', implode('|', array_map('strval', array_diff_key($r, ['id' => 1, 'created_at' => 1, 'booking_id' => 1])))) === 1);
     check('D no stored row holds a 10-digit number', $hits === [], json_encode(array_values($hits)));
-    check('D meta(): only app / pl / sf / ms / act, lower-cased, <= 80 chars',
+    $longest = PayEvents::meta(['app' => 'phonepe', 'pl' => 'desktop', 'sf' => 'whatsapp', 'ms' => 1234567, 'act' => 'download']);
+    check('D meta(): only app / pl / sf / ms / act, known words only, lower-cased, <= 80 chars',
         PayEvents::meta(['app' => 'GPay', 'x' => 'y', 'ms' => 12.6]) === 'app=gpay&ms=13'
-        && strlen(PayEvents::meta(['app' => str_repeat('a', 12), 'pl' => str_repeat('b', 12), 'sf' => str_repeat('c', 12), 'ms' => 1234567, 'act' => str_repeat('d', 12)])) <= 80
-        && PayEvents::meta(['app' => 'g-pay', 'pl' => '', 'sf' => ['nested']]) === '');
+        && $longest === 'app=phonepe&pl=desktop&sf=whatsapp&ms=1234567&act=download' && strlen($longest) <= 80
+        && PayEvents::meta(['app' => str_repeat('a', 12), 'pl' => str_repeat('b', 12), 'sf' => str_repeat('c', 12), 'act' => str_repeat('d', 12)]) === ''
+        && PayEvents::meta(['app' => 'g-pay', 'pl' => '', 'sf' => ['nested']]) === '', $longest);
 
     /* over HTTP: php -S on this worktree */
     $port = 0;
@@ -594,6 +751,26 @@ try {
     setKeep('alert_proof_waiting_on', '1', 'bool', 'alerts');
     $night2 = $w($T + 16 * 3600, $P1);
     check('F the next night may ring again (noon-to-noon count)', $night2['rang'] === 1, json_encode($night2));
+    /* quiet hours: every role that hears it is quiet 22:00-07:00 -> nothing raised or counted; it rings when they end */
+    $qp = [];
+    foreach (AlertBus::ROLES as $role) { $qp[$role] = ['sound' => 1, 'volume' => 80, 'quiet_from' => '22:00', 'quiet_to' => '07:00']; }
+    setKeep('alert_role_prefs', (string) json_encode($qp), 'json', 'alerts');
+    AlertBus::flush();
+    $P6 = $proof('N6', '4127' . random_int(10000000, 99999999));
+    $Tq = strtotime('yesterday 23:00');
+    $quietRuns = [$w($Tq, $P6), $w($Tq + 30 * 60, $P6), $w($Tq + 60 * 60, $P6), $w($Tq + 90 * 60, $P6)];
+    $wake = strtotime('today 07:05');
+    $afterQuiet = [$w($wake, $P6)['rang'], $w($wake + 10 * 60, $P6)['rang'], $w($wake + 30 * 60, $P6)['rang']];
+    check('F quiet hours for every role: 4 runs in the night raise nothing (none of the 3 used up), then it rings at 07:05 (1/3) and again after 30 min',
+        array_sum(array_column($quietRuns, 'rang')) === 0 && !empty($quietRuns[0]['quiet']) && $afterQuiet === [1, 0, 1]
+        && str_contains((string) ($rings($P6)[0]['body'] ?? ''), '1/' . AdminAlerts::PROOF_MAX_RINGS), json_encode([$quietRuns, $afterQuiet]));
+    setKeep('alert_role_prefs', '{}', 'json', 'alerts');
+    AlertBus::flush();
+    /* the noon boundary: a ring at 11:59 is not followed by another at 12:00 (the 30-minute gap spans nights) */
+    $P7 = $proof('N7', '4128' . random_int(10000000, 99999999));
+    $noon = strtotime('today 12:00');
+    $atNoon = [$w($noon - 60, $P7)['rang'], $w($noon, $P7)['rang'], $w($noon + 20 * 60, $P7)['rang'], $w($noon + 30 * 60, $P7)['rang']];
+    check('F 11:59 rings, 12:00 does not (gap 30 min across the noon line), 12:20 does not, 12:30 rings', $atNoon === [1, 0, 0, 1], json_encode($atNoon));
     $cr = (string) file_get_contents($ROOT . '/cron/alert-ring.php');
     check('F cron/alert-ring.php runs the watch before deliver (the ring leaves in the same run)', strpos($cr, "AdminAlerts::proofWatch()") !== false
         && strpos($cr, "AdminAlerts::proofWatch()") < strpos($cr, 'AlertBus::deliver(40)'));

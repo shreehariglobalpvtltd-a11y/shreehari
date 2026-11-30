@@ -81,6 +81,25 @@ final class UpiLinkCheck
         return Settings::getBool('upi_link_bankqr_on', false);
     }
 
+    /** The sha256 of the bank QR text that was ON when the real-fare test was ticked (upiLinkBankBranch checks it). */
+    public const TESTED_KEY = 'upi_bankqr_tested_sha';
+
+    /** Is the saved text the one that was tested? (false = customers get the ordinary link even while ON) */
+    public static function testedMatches(?string $template = null): bool
+    {
+        $template ??= self::template();
+        $sha = Settings::getString(self::TESTED_KEY, '');
+        return $template !== '' && $sha !== '' && hash_equals($sha, hash('sha256', trim($template)));
+    }
+
+    /** Problem lines for upiBankQrFlaw() codes, as the page shows them. */
+    private const FLAWS = [
+        'dup_key'     => 'एउटै प्यारामिटर दुई पटक (जस्तै pa) — यो QR प्रयोग हुँदैन · a parameter is written twice (e.g. two pa): not usable',
+        'odd_key'     => 'प्यारामिटरको नाम अनौठो (encoded, जस्तै p%61) — यो QR प्रयोग हुँदैन · a parameter name is encoded or odd: not usable',
+        'pa_spelling' => 'pa को नाम "pa" ठ्याक्कै लेखिएको छैन · the pa name is not written exactly "pa": not usable',
+        'odd_value'   => 'कुनै मानभित्र अर्को लिंक वा control character · a value hides a link or a control character: not usable',
+    ];
+
     /**
      * A pasted QR text, cleaned: one line, no surrounding space, at most 1000 characters.
      * '' = clear it. null = not a upi://pay link.
@@ -115,23 +134,28 @@ final class UpiLinkCheck
             $out['problems'][] = 'upi://pay? बाट सुरु हुँदैन · not a upi://pay link';
             return $out;
         }
+        /* the same rules as upiLinkBankQr(): ONE plain pa, decoded exactly to our VPA, first one read */
+        $flaw = upiBankQrFlaw($parts);
+        if ($flaw !== '') {
+            $out['problems'][] = self::FLAWS[$flaw] ?? $flaw;
+        }
         foreach ($parts as $p) {
             if ($p['key'] === 'sign') {
                 $out['signed'] = true;
             }
-            if ($p['key'] === 'pa') {
-                $out['pa'] = trim($p['value']);
+            if ($p['key'] === 'pa' && $out['pa'] === '') {
+                $out['pa'] = $p['value'];
             }
         }
         if ($out['pa'] === '') {
             $out['problems'][] = 'pa (UPI ID) छैन · no pa';
         } else {
-            $out['paMatches'] = strcasecmp($out['pa'], $vpa) === 0;
+            $out['paMatches'] = trim($vpa) !== '' && strcasecmp($out['pa'], trim($vpa)) === 0;
             if (!$out['paMatches']) {
                 $out['problems'][] = 'बैंक QR को pa (' . $out['pa'] . ') Settings को upi_id (' . $vpa . ') भन्दा फरक · the QR pays another UPI id';
             }
         }
-        $out['ok'] = $out['pa'] !== '' && $out['paMatches'] && !$out['signed'];
+        $out['ok'] = $flaw === '' && $out['pa'] !== '' && $out['paMatches'] && !$out['signed'];
         return $out;
     }
 
@@ -299,9 +323,17 @@ final class UpiLinkCheck
         return '';
     }
 
-    /** Save (or clear) the bank QR text. Returns '' or why it was refused. */
-    public static function saveTemplate(string $in): string
+    /**
+     * Save (or clear) the bank QR text. Returns '' or why it was refused.
+     *
+     * A text that CHANGES is untested: if the bank-field link is ON it is turned OFF at once
+     * (customers get the ordinary link), and a decision "switch" is set back to none - the
+     * decision and the real-fare tick have to be done again for the new text. $notice says so.
+     * The audit row keeps the old and the new text (not secret), so it is known what was sent.
+     */
+    public static function saveTemplate(string $in, int $adminId = 0, ?string &$notice = null): string
     {
+        $notice = '';
         $t = self::cleanTemplate($in);
         if ($t === null) {
             return 'यो upi://pay? लिंक होइन (1000 अक्षरभित्र) · not a upi://pay link (max 1000 characters)';
@@ -312,11 +344,23 @@ final class UpiLinkCheck
         }
         Settings::set('upi_bankqr_template', $t, 'string', 'payments');
         Settings::flush();
-        $info = self::templateInfo($t);
-        Logger::audit('paylinkcheck.template', 'settings', 'upi_bankqr_template', ['set' => $old !== ''], ['set' => $t !== '', 'signed' => $info['signed'], 'pa_matches' => $info['paMatches']],
+        $info    = self::templateInfo($t);
+        $wasOn   = self::switchOn();
+        $undoDec = self::decision()['choice'] === 'switch';
+        Logger::audit('paylinkcheck.template', 'settings', 'upi_bankqr_template',
+            ['text' => $old, 'switch_on' => $wasOn],
+            ['text' => $t, 'signed' => $info['signed'], 'pa_matches' => $info['paMatches'], 'usable' => $info['ok'], 'switch_off' => $wasOn, 'decision_reset' => $undoDec],
             $t === '' ? 'UPI link check: bank QR text cleared' : 'UPI link check: bank QR text saved');
-        if ($t === '' && self::switchOn()) {
-            self::setSwitch(false, false, 0);   // nothing to copy any more
+        if ($wasOn) {
+            self::setSwitch(false, false, $adminId);   // an untested text never reaches a customer
+            $notice = 'बैंक QR text फेरियो, त्यसैले बैंक फिल्ड लिंक OFF भयो — नयाँ text लाई फेरि ₹1,800 / ₹3,400 चारै app मा जाँचेर ON गर्नुहोस् · the bank QR text changed, so the bank-field link was turned OFF: test the new text at a real fare in all 4 apps, then turn it ON again';
+        }
+        if ($undoDec) {
+            $d = self::decision();
+            Settings::set(self::DECISION_KEY, ['choice' => '', 'note' => $d['note'], 'by' => $adminId, 'at' => date('Y-m-d H:i:s')], 'json', 'payments');
+            Settings::flush();
+            Logger::audit('paylinkcheck.decision', 'settings', self::DECISION_KEY, ['choice' => 'switch'], ['choice' => ''], 'UPI link check decision reset: the bank QR text changed');
+            $notice .= ($notice !== '' ? ' ' : '') . 'निर्णय "switch" नयाँ text का लागि फेरि लेख्नुहोस् · write the decision "switch" again for the new text';
         }
         return '';
     }
@@ -340,12 +384,15 @@ final class UpiLinkCheck
             }
         }
         $was = self::switchOn();
-        if ($was === $on) {
+        /* ON: the text tested now is the only text the link may copy (upiLinkBankBranch checks the hash) */
+        $sha = $on ? hash('sha256', self::template()) : '';
+        if ($was === $on && Settings::getString(self::TESTED_KEY, '') === $sha) {
             return '';
         }
+        Settings::set(self::TESTED_KEY, $sha, 'string', 'payments');
         Settings::set('upi_link_bankqr_on', $on, 'bool', 'payments');
         Settings::flush();
-        Logger::audit('paylinkcheck.switch', 'settings', 'upi_link_bankqr_on', ['upi_link_bankqr_on' => $was], ['upi_link_bankqr_on' => $on],
+        Logger::audit('paylinkcheck.switch', 'settings', 'upi_link_bankqr_on', ['upi_link_bankqr_on' => $was], ['upi_link_bankqr_on' => $on, 'text' => $on ? self::template() : ''],
             $on ? 'UPI link now copies the ICICI eazypay QR fields (real-fare test ticked)' : 'UPI link back to the ordinary link');
         return '';
     }

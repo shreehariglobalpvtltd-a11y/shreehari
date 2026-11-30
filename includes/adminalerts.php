@@ -817,9 +817,12 @@ final class AdminAlerts
      * status pending, expires_at NULL, payment pending) that has waited alert_proof_waiting_min
      * minutes (10) rings the owner's phone through the alert bus (event proof_waiting, matrix
      * default: super admin). The ring carries the PNR's last 4 characters and the amount - no
-     * name, no phone, no UTR. It rings ONCE per alert ('once'), again every PROOF_REPEAT_SEC, at
-     * most PROOF_MAX_RINGS times a night (noon to noon) per proof. Waiting time is counted from the
-     * hold (audit booking.await_review), else from the payment row's last change.
+     * name, no phone, no UTR. It rings ONCE per alert ('once'), again every PROOF_REPEAT_SEC (counted
+     * from the newest ring of any night), at most PROOF_MAX_RINGS times a night (noon to noon) per
+     * proof. While every role that hears it is inside its quiet hours (Notifications page) nothing
+     * is raised or counted - the push would be skipped - so the rings start when the quiet hours end.
+     * Waiting time is counted from the hold (audit booking.await_review), else from the payment
+     * row's last change.
      *
      * Once the office decides (approved: confirmed / verified; rejected), the proof is no longer
      * waiting: nothing more rings, and a ring still showing is closed.
@@ -828,7 +831,7 @@ final class AdminAlerts
      * cancels or refunds anything (refunds and cancels are manual - owner rule).
      *
      * @param  list<int>|null $onlyBookingIds tests: look at these bookings only
-     * @return array{waiting: int, rang: int, closed: int, off?: bool}
+     * @return array{waiting: int, rang: int, closed: int, off?: bool, quiet?: bool}
      */
     public static function proofWatch(?int $now = null, ?array $onlyBookingIds = null): array
     {
@@ -878,17 +881,35 @@ final class AdminAlerts
                 . $scope . ' ORDER BY b.id LIMIT 50'
             );
             $night = date('Ymd', $now - 43200);   // noon to noon: one evening and its morning
+            /* A ring nobody's phone can sound is not one of the 3: while every role that hears proof_waiting
+               (the owner always, plus the matrix) is inside its quiet hours, AlertBus::deliver() would skip
+               the push - so do not raise (or count) it now; it rings once the quiet hours end. */
+            $hear  = array_values(array_unique(array_merge(['superadmin'], AlertBus::matrix()['proof_waiting']['roles'] ?? [])));
+            $prefs = AlertBus::rolePrefs();
+            $allQuiet = true;
+            foreach ($hear as $role) {
+                if (!AlertBus::inQuiet((string) $role, $now, $prefs)) {
+                    $allQuiet = false;
+                    break;
+                }
+            }
             foreach ($rows as $r) {
                 $since = strtotime((string) (($r['held_at'] ?? '') !== '' && $r['held_at'] !== null ? $r['held_at'] : $r['p_at']));
                 if ($since === false || $now - $since < $after) {
                     continue;
                 }
                 $out['waiting']++;
-                $prefix = 'proofwait:' . (int) $r['pid'] . ':' . $night . ':';
-                $prev   = Database::fetch('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM alert_events WHERE src_key LIKE :k', ['k' => $prefix . '%']);
-                $n      = (int) ($prev['n'] ?? 0);
+                if ($allQuiet) {
+                    $out['quiet'] = true;
+                    continue;
+                }
+                $base   = 'proofwait:' . (int) $r['pid'] . ':';
+                $prefix = $base . $night . ':';
+                $n      = (int) Database::scalar('SELECT COUNT(*) FROM alert_events WHERE src_key LIKE :k', ['k' => $prefix . '%'], 0);
+                /* the 30-minute gap counts from the newest ring of ANY night (11:59 then 12:00 is not two rings) */
+                $last   = Database::scalar('SELECT MAX(created_at) FROM alert_events WHERE src_key LIKE :k', ['k' => $base . '%'], null);
                 if ($n >= self::PROOF_MAX_RINGS
-                    || ($n > 0 && $now - (int) strtotime((string) $prev['last']) < self::PROOF_REPEAT_SEC)) {
+                    || ($last !== null && $now - (int) strtotime((string) $last) < self::PROOF_REPEAT_SEC)) {
                     continue;
                 }
                 $amount = (float) $r['amount'] > 0 ? (float) $r['amount'] : (float) $r['total_amount'];

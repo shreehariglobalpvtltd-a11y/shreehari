@@ -16,6 +16,9 @@
 --                                 bank-field link paid Rs 1,800 and Rs 3,400 in GPay, PhonePe,
 --                                 Paytm and BHIM (admin/pay-linkcheck.php).
 --    upi_bankqr_template      ''  the text the ICICI eazypay QR reads as (pasted on that page)
+--    upi_bankqr_tested_sha        (no row here - written by that page when the switch goes ON)
+--                                 sha256 of the text that passed the real-fare test. Any other
+--                                 text, even with the switch ON, gives the ordinary link.
 --    pay3_beacon_on           1   api/paybeacon.php writes funnel rows (nothing a customer sees)
 --    alert_proof_waiting_on   1   pg3-21 night cover: a payment proof waiting > N minutes rings the
 --                                 owner's phone (alert-ring cron), max 3 times a night per proof

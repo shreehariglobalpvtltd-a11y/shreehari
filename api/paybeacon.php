@@ -9,8 +9,9 @@
  *
  *    POST JSON {pnr, k, kind, meta: {app, pl, sf, ms, act}}
  *      kind  sheet_open | app_tap | app_back | app_noapp | proof_sent | pay_ok |
- *            pay_fail | pay_pending | sheet_close | hold_end (+ pg2's pl_open,
- *            pl_app, pl_paid)
+ *            pay_fail | pay_pending | sheet_close | hold_end - the funnel only.
+ *            pg2's pl_* names (pl_paid = the bank said paid) are written by the
+ *            server alone and are never taken from here
  *      k     the ticket key of the PNR (the k on every ticket / pay link); the
  *            browser session that made the booking needs none
  *
@@ -22,7 +23,8 @@
  *    · it does NOT include api/_init.php (PDF, QR, ticket builder, notifier),
  *      the same as api/events.php: a beacon must be the cheapest request here;
  *    · nothing a customer typed is stored: PayEvents keeps only allow-listed
- *      kinds and meta values [a-z0-9_]{1,12} (never 8+ digits in a row).
+ *      kinds and meta words from a short list per key (ms: at most 7 digits),
+ *      and a funnel row has no IP and no browser string.
  *
  *  Switch: pay3_beacon_on (default on; 0 = every call is dropped). It changes
  *  nothing a customer sees. Nothing here can mark a booking paid.
