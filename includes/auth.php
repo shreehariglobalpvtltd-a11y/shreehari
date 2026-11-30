@@ -1403,12 +1403,10 @@ final class Auth
             if (trim((string) ($admin['phone'] ?? '')) === '') {
                 return '';
             }
-            $own = self::accountIntl($admin);
-            if ($own !== '') {
-                return $own;
-            }
-            require_once __DIR__ . '/otpservice.php';
-            return OtpService::intl((string) ($admin['phone'] ?? ''));
+            /* Only the account's own whole number (TeamPortal::intlFor). A number whose country
+               cannot be told is NOT guessed as +91: 98XXXXXXXX exists in India and Nepal, and a
+               guess would send the code to the other country's twin (the 31 Oct 2026 review). */
+            return self::accountIntl($admin);
         } catch (Throwable $e) {
             return '';
         }
@@ -1455,8 +1453,8 @@ final class Auth
             }
             if ($intl === '') {
                 // the old no-lockout rule: no number on file -> the first factor alone, logged
-                OtpService::log('fail_open', 'staff', '', '', 'no mobile on file', 'admin:' . $id);
-                Logger::audit('admin.newdevice.no_phone', 'admin', (string) $id, null, null, 'New-device code skipped: no mobile on file');
+                OtpService::log('fail_open', 'staff', '', '', 'no mobile / country (+91 / +977) on file', 'admin:' . $id);
+                Logger::audit('admin.newdevice.no_phone', 'admin', (string) $id, null, null, 'New-device code skipped: no mobile or no country (+91 / +977) on file - set it in the profile');
                 return false;
             }
             $otp  = self::issueOtp('admin:' . $id, 'login', 'whatsapp', OtpService::expiryMinutes());
