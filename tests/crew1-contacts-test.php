@@ -106,7 +106,7 @@ $r2 = Database::fetch("SELECT * FROM settings WHERE skey = 'home_office_photo_fa
 check('setting home_bus_lines_on = 1, public', $r1 !== null && (string) $r1['svalue'] === '1' && (int) $r1['is_public'] === 1 && $r1['stype'] === 'bool');
 check('setting home_office_photo_fallback_on = 1', $r2 !== null && (string) $r2['svalue'] === '1' && $r2['stype'] === 'bool');
 check('migration: INSERT IGNORE + ADD COLUMN IF NOT EXISTS only (never overwrites)', !preg_match('/\b(UPDATE|DELETE|DROP|REPLACE)\b/i', (string) preg_replace('/^--.*$/m', '', $sql))
-    && substr_count($sql, 'ADD COLUMN IF NOT EXISTS') === 4 && str_contains($sql, 'INSERT IGNORE INTO settings (skey, svalue, stype, sgroup, label, is_public)'));
+    && substr_count($sql, 'ADD COLUMN IF NOT EXISTS') === 5 && str_contains($sql, 'INSERT IGNORE INTO settings (skey, svalue, stype, sgroup, label, is_public)'));
 foreach ($keepKeys as $k) { Database::run('DELETE FROM settings WHERE skey = :k', ['k' => $k]); }   // defaults (ON)
 $flushAll();
 
@@ -137,7 +137,7 @@ check('busLines: only shown + active + real phone (2 of 5)', count($lines) === 2
 check('busLines: public_sort order (Express 1 before Karnali 2)', ($lines[0]['name'] ?? '') === 'Crew Test Express' && ($lines[1]['name'] ?? '') === 'Crew Test Karnali');
 check('busLines: +977 typed -> tel 977…, own WhatsApp -> 91…', ($lines[0]['tel'] ?? '') === '9779812345678' && ($lines[0]['wa'] ?? '') === '919822222222');
 check('busLines: no WhatsApp -> the phone itself', ($lines[1]['tel'] ?? '') === '919876543210' && ($lines[1]['wa'] ?? '') === '919876543210' && ($lines[1]['phone'] ?? '') === '98765 43210');
-check('busLines: placeholder number hidden', ($lines[0]['number'] ?? 'x') === '' && array_keys($lines[0] ?? []) === ['name', 'number', 'phone', 'tel', 'wa']);
+check('busLines: placeholder number hidden', ($lines[0]['number'] ?? 'x') === '' && array_keys($lines[0] ?? []) === ['code', 'name', 'number', 'phone', 'tel', 'wa']);
 $all = SiteFacts::all();
 check('facts: buses right after head, also in boot()', array_slice(array_keys($all), 0, 6) === ['v', 'brand', 'ceo', 'head', 'buses', 'offices']
     && isset(SiteFacts::boot()['buses']));
