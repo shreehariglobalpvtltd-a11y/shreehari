@@ -282,7 +282,7 @@ if ($simpleOn) {
            'tel' => preg_replace('/[^0-9+]/', '', $phone) ?? '', 'until' => '', 'pnr' => $pnr, 'k' => $tok,
            'push' => ['on' => false, 'key' => ''], 'csrf' => '', 'ends' => $routeEnds, 'lang' => $lang,
            'clips' => $lang === 'ne' && is_file(__DIR__ . '/assets/navvoice/ne-leda/index.json') ? '/assets/navvoice/ne-leda/' : '',
-           'bus' => '/assets/img/hd/bus-cutout-t.webp?v=20261130d'];
+           'bus' => '/assets/img/hd/bus-cutout-t.webp?v=20261130e'];
     $picOn = Settings::getBool('track_simple_pics_on', true) && Settings::getBool('home_office_photo_on', true)
         && Settings::getBool('home_office_photo_fallback_on', true);
     $sat = false;
