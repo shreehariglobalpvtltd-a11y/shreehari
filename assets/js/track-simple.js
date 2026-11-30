@@ -17,6 +17,7 @@
    passenger turned sound on (phones allow sound only after a tap). */
 (function (S) {
   'use strict';
+  var CLIP_VER = '20261021a';   // journey1: same clip files as navigate.html's voice pack
   if (!S || !S.T || !S.T.sx || !S.P) return;
   var T = S.T, X = T.sx, P = S.P, fill = S.fill, root = document.documentElement;
   var LANG = P.lang || 'ne', PNR = P.pnr || '';
@@ -241,7 +242,7 @@
   function clip(id) {
     var c = actx();
     if (!id || !P.clips || !c) return Promise.resolve(false);
-    var url = P.clips + id + '.mp3?v=20261021a';
+    var url = P.clips + id + '.mp3?' + 'v=' + CLIP_VER;   // the navigator's voice-pack version, not the site asset stamp
     var get = A.bufs[id] ? Promise.resolve(A.bufs[id]) : fetch(url).then(function (r) {
       if (!r.ok || !/audio|mpeg|octet/i.test(r.headers.get('content-type') || '')) throw new Error('clip');
       return r.arrayBuffer();
