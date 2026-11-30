@@ -498,6 +498,18 @@ final class WebPush
            one endpoint row simply re-binds when another clerk signs in on a
            shared counter phone (admin/api/push.php). */
         if (!empty($ctx['admin_id'])) { $data['admin_id'] = (int) $ctx['admin_id']; }
+        /* journey1 (owner 30 Nov): 'via' => 'track' marks a family phone that subscribed from the
+           track link; 'via' => null (a passenger's own subscribe) clears it. Not given = untouched. */
+        if (array_key_exists('via', $ctx) && self::hasVia()) {
+            $via = (string) ($ctx['via'] ?? '');
+            /* journey1 review: a handset already bound to a verified passenger phone stays that
+               passenger's own device - opening a relative's track link must not mark it "family"
+               (sendToBooking matches by phone too, so its OWN halt / border notices would be skipped). */
+            if ($via === 'track' && ($phone !== '' || ($row !== null && normalisePhone((string) ($row['phone'] ?? '')) !== ''))) {
+                $via = '';
+            }
+            $data['via'] = $via !== '' ? substr($via, 0, 12) : null;
+        }
 
         if ($row !== null) {
             Database::update('push_subscriptions', $data, 'id = :i', ['i' => (int) $row['id']]);
@@ -534,7 +546,7 @@ final class WebPush
             'ua'         => (string) $old['ua'],
             // a staff phone keeps getting office-chat pushes after the rotation
             'admin_id'   => isset($old['admin_id']) && $old['admin_id'] !== null ? (int) $old['admin_id'] : null,
-        ]);
+        ] + (array_key_exists('via', $old) ? ['via' => $old['via']] : []));   // journey1: a family phone stays a family phone
         if ($id !== (int) $old['id']) {
             Database::update('push_subscriptions', ['is_active' => 0], 'id = :i', ['i' => (int) $old['id']]);
             /* 26 Nov 2026 (fx1): a phone that rings for new tickets (alert_push_optin) keeps
@@ -769,7 +781,7 @@ final class WebPush
      *
      * @return array{sent:int, failed:int, skipped:int}
      */
-    public static function sendToBooking(int $bookingId, array $payload, string $event = '', int $ttl = self::TTL_DEFAULT): array
+    public static function sendToBooking(int $bookingId, array $payload, string $event = '', int $ttl = self::TTL_DEFAULT, array $opt = []): array
     {
         $out = ['sent' => 0, 'failed' => 0, 'skipped' => 0];
         try {
@@ -784,11 +796,51 @@ final class WebPush
         }
         $payload['bookingId'] = $bookingId;
         $payload['event']     = $event;
+        /* journey1 (owner 30 Nov): optional $opt - every older caller passes none and sends exactly as before.
+             urgency  'high' (default) | 'normal' ...
+             topic    a queued, undelivered push of the same topic is REPLACED (one updating notice per trip, #8)
+             skipVia  list of push_subscriptions.via values left out ('track' = a family phone on the track link)
+             byLang   ['hi' => {title, body, lang}] - those fields for a phone whose lang matches */
+        $urgency = (string) ($opt['urgency'] ?? 'high');
+        $topic   = (string) ($opt['topic'] ?? '');
+        $skipVia = is_array($opt['skipVia'] ?? null) ? $opt['skipVia'] : [];
+        $byLang  = is_array($opt['byLang'] ?? null) ? $opt['byLang'] : [];
         foreach ($subs as $sub) {
-            $r = self::send($sub, $payload, $ttl);
+            if ($skipVia !== [] && in_array((string) ($sub['via'] ?? ''), $skipVia, true)) {
+                $out['skipped']++;
+                continue;
+            }
+            $r = self::send($sub, self::forLang($payload, (string) ($sub['lang'] ?? ''), $byLang), $ttl, $urgency, $topic);
             $r['ok'] ? $out['sent']++ : $out['failed']++;
         }
         return $out;
+    }
+
+    /** journey1: the payload for one phone's language - byLang[lang] replaces title / body / lang / actions only. */
+    public static function forLang(array $payload, string $lang, array $byLang): array
+    {
+        if ($lang !== '' && isset($byLang[$lang]) && is_array($byLang[$lang])) {
+            $payload = array_merge($payload, array_intersect_key($byLang[$lang], ['title' => 1, 'body' => 1, 'lang' => 1, 'actions' => 1]));
+        }
+        return $payload;
+    }
+
+    /** journey1: push_subscriptions.via exists (database/upgrade-2026-11-30-journey1-notify.sql). Cached; false on any error. */
+    public static function hasVia(): bool
+    {
+        static $has = null;
+        if ($has === null) {
+            try {
+                $has = (int) Database::scalar(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'push_subscriptions' AND COLUMN_NAME = 'via'",
+                    [], 0
+                ) === 1;
+            } catch (Throwable $e) {
+                $has = false;
+            }
+        }
+        return $has;
     }
 
     /** @return array{sent:int, failed:int, skipped:int} */

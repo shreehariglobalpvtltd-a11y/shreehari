@@ -3837,37 +3837,15 @@ s.addEventListener('click',function(e){e.preventDefault();
     <!-- CARDS CONTAINER — JS populates per phase -->
     <div id="tcCards">
 
-      <!-- LIVE GPS TIMELINE — all stops + km, driven by the passenger's own
-           phone GPS. No map library / no Firebase, so it always works (offline
-           too). Independent of the MapLibre #tcLiveSection below. -->
+      <!-- journey1 (owner 30 Nov, plan #2): the old rail moved the bus by the PASSENGER's own phone GPS -
+           not the real coach (REALISTIC ONLY). One big button now opens THIS ticket's keyed tracker
+           (b.trackUrl, track.php) in its Simple journey mode: the real coach position from the driver's
+           phone, next stop, meal / rest halts, border steps, family share and alerts with sound. -->
       <div class="tc-card lt-card" id="tcLiveTrack">
-        <div class="card-head"><span class="ico">🛰️</span> Live bus tracking <span class="lt-sub">· <span id="ltCount">16</span> stops · phone GPS</span></div>
-        <!-- Zomato/Swiggy-style headline ETA: the one number a passenger
-             actually wants — "when does my bus arrive". Big and first; the
-             four detail cells below are the supporting stats. JS updates
-             #ltEtaBig alongside #ltEta from the same GPS computation. -->
-        <div class="lt-eta-hero" id="ltEtaHero">
-          <span class="leh-ic">🚌</span>
-          <div class="leh-tx"><small id="ltEtaHeroLbl">Arriving in</small><b id="ltEtaBig">—</b></div>
-          <span class="leh-dest" id="ltEtaDest">Rupaidiha</span>
-        </div>
-        <div class="lt-stats">
-          <div class="cell"><b id="ltProg">0%</b><small>Journey</small></div>
-          <div class="cell"><b id="ltSpeed">—</b><small>km/h</small></div>
-          <div class="cell"><b id="ltRemain">—</b><small>Remaining</small></div>
-          <div class="cell"><b id="ltEta">—</b><small>ETA</small></div>
-        </div>
-        <div class="lt-next" id="ltNext" style="display:none">
-          <span class="ico">📍</span>
-          <div class="info"><b id="ltNextName">—</b><small id="ltNextMeta"></small></div>
-        </div>
-        <div class="lt-ctrl">
-          <button class="btn btn-orange btn-sm" id="ltStartBtn" type="button">🛰️ Start live GPS</button>
-          <button class="btn btn-ghost btn-sm" id="ltStopBtn" type="button" style="display:none">⏸️ Pause</button>
-          <span class="lt-status" id="ltStatus"></span>
-        </div>
-        <div class="lt-rail" id="ltRail"></div>
-        <div class="lt-note">📍 While you travel, your phone's GPS marks the bus along the route. Distances are approximate road km; ETA assumes highway speed.</div>
+        <div class="card-head"><span class="ico">🚌</span> मेरो बस कहाँ छ? · Where is my bus?</div>
+        <a class="btn btn-orange" id="tcOpenTrack" href="#/my" style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;font-size:18px;font-weight:800;border-radius:18px;text-align:center;line-height:1.25"
+           onclick="var b=window.TC&amp;&amp;TC.booking,u=b&amp;&amp;b.trackUrl?String(b.trackUrl):'';if(u){location.href=u+(u.indexOf('?')&lt;0?'?':'&amp;')+'simple=1';return false}if(!b&amp;&amp;typeof openTrackMyBus==='function'&amp;&amp;openTrackMyBus())return false"><span aria-hidden="true" style="font-size:26px">📍</span><span>लाइभ बस हेर्नुहोस् · Open live tracking</span></a>
+        <div class="lt-note">ड्राइभरको फोनबाट बसको वास्तविक स्थान, अर्को स्टप, खाना बिसौनी, बोर्डर र आवाजसहित सूचना · The real bus position from the driver's phone, next stop, halts, border and alerts with sound.</div>
       </div>
 
       <!-- DOCUMENT CHECKLIST -->

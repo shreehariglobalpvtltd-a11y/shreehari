@@ -17,6 +17,9 @@
  *  WhatsApp link, or a ticket this browser just bought, subscribes that
  *  ONE booking (Auth::customerMayOpen). Anonymous callers get a 401,
  *  so nobody can attach their device to somebody else's tickets.
+ *  journey1 (owner 30 Nov): the family track link's key (k = trackToken)
+ *  also subscribes that ONE booking, marked via = 'track' (journey
+ *  started / late / near / reached only).
  *
  *  resubscribe is the one CSRF-free action: it is posted by the service
  *  worker (which has no page token) and only ever succeeds when the OLD
@@ -98,6 +101,7 @@ try {
     }
 
     $bookingId = null;
+    $via = null;
     $pnr = strtoupper(Security::clean((string) Response::field('pnr', ''), 40));
     $key = Security::clean((string) Response::field('k', ''), 64);
     if ($pnr !== '' && Security::isValidPnr($pnr)) {
@@ -106,6 +110,16 @@ try {
             $bPhone = normalisePhone((string) ($booking['contact_phone'] ?? ''));
             $owns   = Auth::customerMayOpen($booking)
                    || ($key !== '' && Ticket::checkDownloadToken($pnr, $key));
+            /* journey1 (owner 30 Nov, #9): the FAMILY track link (Ticket::trackToken) may turn on
+               alerts for this one ticket too - started / late / near / reached, never the
+               on-board halt notices (via = 'track'). A run-out link (track_link_days) may not. */
+            if (!$owns && $key !== '' && Ticket::checkTrackToken($pnr, $key)) {
+                require_once INCLUDE_PATH . '/whereis.php';
+                if (!WhereIs::linkExpired($booking)) {
+                    $owns = true;
+                    $via  = 'track';
+                }
+            }
             if ($owns) {
                 // This ticket only - a keyed link or this browser's own sale
                 // does not hand over the alerts of the phone's other tickets.
@@ -130,6 +144,7 @@ try {
             'booking_id' => $bookingId,
             'lang'       => in_array($lang, ['en', 'hi', 'ne', 'gu'], true) ? $lang : 'ne',
             'ua'         => (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''),
+            'via'        => $phone === '' ? $via : null,   // journey1: a verified own phone is never "family"
         ]);
         Logger::info('push subscribed', ['id' => $id, 'booking' => $bookingId, 'phone' => maskPhone($phone)]);
         Response::success(['id' => $id, 'phone' => maskPhone($phone)], 'Alerts on · सूचना खुल्यो');
