@@ -234,6 +234,10 @@ try {
     check('superadmin new device: held even when not listed', sid() === 0 && Auth::newDeviceHold() && count($SENT) >= 1);
     setS('otp_staff_roles', [], 'json');
 
+    section('staff: a number whose country is unknown is never guessed as +91');
+    $bareIntl = Auth::staffIntl(['id' => $aid, 'role' => 'agent', 'phone' => PHONE]);
+    check('bare 98… with no country: not sent to the +91 twin', $bareIntl !== '91' . PHONE, $bareIntl);
+
     section('staff: WhatsApp-proven door registers the device');
     fresh(); $SENT = [];
     TrustedDevices::$deviceHashOverride = hash('sha256', 'c' . substr(DEV_A, 1));
