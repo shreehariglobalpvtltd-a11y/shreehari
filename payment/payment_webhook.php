@@ -24,7 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $rawBody     = (string) file_get_contents('php://input');
 /* pg1: numbers kept exactly as the bank wrote them ("1.10" stays "1.10") - the secureHash is over the text */
 $webhookData = icici_decode_json($rawBody);
-if (!is_array($webhookData) || $webhookData === []) {
+$jsonBody    = is_array($webhookData) && $webhookData !== [];
+if (!$jsonBody) {
     $webhookData = $_POST; // form-encoded
 }
 if ($webhookData === []) {
@@ -35,7 +36,9 @@ if ($webhookData === []) {
 
 icici_log('WEBHOOK_RECEIVED', $webhookData);
 
-$r = icici_apply_result($webhookData, 'WEBHOOK');
+/* pg2: a Payment Advice is a hint - the bank's Status Check records the money; a Settlement
+   Advice is logged only; a refund / void advice is ignored. All of them answer 200. */
+$r = icici_apply_result($webhookData, 'WEBHOOK', $jsonBody ? $rawBody : null);
 if ($r['state'] === 'invalid') {
     http_response_code(403);
     echo json_encode(['status' => 'rejected']);

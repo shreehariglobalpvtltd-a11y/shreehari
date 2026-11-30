@@ -9,10 +9,11 @@
  *   C Status Check in the kit's form: SUC / P0030 / bad signature / no answer
  *   D Generate QR: our amount only, ref <= 20, expiry capped at 15 min
  *   E production: a signed return / advice auto-confirms ONLY after the Status Check says SUC
+ *     (pg2: and nothing at all is recorded from the payload alone - the Status Check records it)
  *   F a signed Status Check SUC records the payment (idempotent with the advice)
  *   G pay_intents: create, open, one bank question per 4 s (atomic), finish
  *   H the pages: smartpay renders the sheet (no Instant UPI while ICICI is off),
- *     payment_return drops the bank POST's throw-away session and goes on with GET 303,
+ *     payment_return drops the bank POST's throw-away session and goes on with GET 303 (pg2: no key in it),
  *     api/paylive.php is CSRF + owner gated, admin/pay-lab.php is super-admin only
  *
  *   php -c .claude/php-dev.ini tests/pg1-icici-test.php
@@ -302,23 +303,39 @@ $adv = static fn(array $b, string $txn): array => ['merchantId' => 'TESTMERCHANT
     'responseCode' => '000', 'amount' => number_format((float) $b['total_amount'], 2, '.', ''), 'currencyCode' => '356', 'respDescription' => 'ok'];
 
 echo "-- E production auto-confirm needs the Status Check\n";
+/* pg2: every attempt the system starts has its pay_intents row; the bank's Status Check answers with the amount (kit 12.2 sample) */
+$intent = static fn(array $b, string $txn, string $env = 'production', string $kind = 'sale'): int
+    => PayIntents::create((int) $b['id'], 'icici', $kind, $txn, (float) $b['total_amount'], $env, null, 900);
+$proofs = static fn(array $b): int => (int) Database::scalar("SELECT COUNT(*) FROM payments WHERE booking_id = :b AND utr_number LIKE 'ICICI-%'", ['b' => (int) $b['id']], 0);
 $b = $mk();
-$r = $child('production', 'apply', ['status' => 'SUC', 'data' => $adv($b, $txnFor($b))]);
+$t = $txnFor($b); $intent($b, $t);
+putenv('SHG_PG1_STATUS_AM=' . number_format((float) $b['total_amount'], 2, '.', ''));
+$r = $child('production', 'apply', ['status' => 'SUC', 'data' => $adv($b, $t)]);
 check('E production advice + Status Check SUC -> confirmed (new short txn form)', ($r['state'] ?? '') === 'success' && $status($b) === 'confirmed', json_encode($r) . ' ' . $status($b));
 $b = $mk();
-$r = $child('production', 'apply', ['status' => 'PENDING', 'data' => $adv($b, $txnFor($b))]);
-check('E production advice but the Status Check still says pending -> proof kept, a person confirms', ($r['state'] ?? '') === 'success' && $status($b) === 'pending'
-    && Database::exists("SELECT 1 FROM payments WHERE booking_id = :b AND utr_number LIKE 'ICICI-%'", ['b' => (int) $b['id']]), json_encode($r) . ' ' . $status($b));
+$t = $txnFor($b); $intent($b, $t);
+putenv('SHG_PG1_STATUS_AM=' . number_format((float) $b['total_amount'], 2, '.', ''));
+$r = $child('production', 'apply', ['status' => 'PENDING', 'data' => $adv($b, $t)]);
+check('E production advice but the Status Check still says pending -> pg2: NOTHING recorded from the payload, the attempt stays open', ($r['state'] ?? '') === 'pending'
+    && $status($b) === 'pending' && $proofs($b) === 0
+    && (string) Database::scalar('SELECT state FROM pay_intents WHERE ref = :r', ['r' => $t], '') === 'open', json_encode($r) . ' ' . $status($b));
+$r = $child('production', 'applystatus', ['status' => 'SUC', 'ref' => $t]);
+check('E ... and the sheet\'s later Status Check SUC records AND confirms it (one proof)', ($r['state'] ?? '') === 'success' && $status($b) === 'confirmed' && $proofs($b) === 1, json_encode($r) . ' ' . $status($b));
 $b = $mk();
-$r = $child('production', 'apply', ['status' => 'NONE', 'data' => $adv($b, $txnFor($b))]);
-check('E production advice and the bank does not answer the Status Check -> stays for a person', ($r['state'] ?? '') === 'success' && $status($b) === 'pending', json_encode($r) . ' ' . $status($b));
+$t = $txnFor($b); $intent($b, $t);
+$r = $child('production', 'apply', ['status' => 'NONE', 'data' => $adv($b, $t)]);
+check('E production advice and the bank does not answer the Status Check -> nothing recorded, still pending', ($r['state'] ?? '') === 'pending' && $status($b) === 'pending' && $proofs($b) === 0, json_encode($r) . ' ' . $status($b));
 $b = $mk();
-$r = $child('uat', 'apply', ['status' => 'SUC', 'data' => $adv($b, $txnFor($b))]);
-check('E UAT never confirms a booking (test money)', ($r['state'] ?? '') === 'success' && $status($b) === 'pending', json_encode($r) . ' ' . $status($b));
+$t = $txnFor($b); $intent($b, $t, 'uat');
+putenv('SHG_PG1_STATUS_AM=' . number_format((float) $b['total_amount'], 2, '.', ''));
+$r = $child('uat', 'apply', ['status' => 'SUC', 'data' => $adv($b, $t)]);
+check('E UAT never confirms a booking (test money)', ($r['state'] ?? '') === 'success' && $status($b) === 'pending' && $proofs($b) === 1, json_encode($r) . ' ' . $status($b));
 $b = $mk();
 $old = 'SHG' . $b['id'] . 'T' . date('YmdHis') . '123';
+putenv('SHG_PG1_STATUS_AM=' . number_format((float) $b['total_amount'], 2, '.', ''));
 $r = $child('production', 'apply', ['status' => 'SUC', 'data' => $adv($b, $old)]);
 check('E a payment begun with the OLD txn form still lands and confirms', ($r['state'] ?? '') === 'success' && $status($b) === 'confirmed', json_encode($r));
+putenv('SHG_PG1_STATUS_AM');
 
 echo "-- F a signed Status Check records the payment\n";
 $b = $mk();
@@ -369,8 +386,8 @@ check('H api/paylive.php: POST + CSRF + owner (or keyed link) + rate limits', st
     && str_contains($api, 'Auth::customerMayOpen($b)') && str_contains($api, "requireRateLimit('paylive_status'") && str_contains($api, "requireRateLimit('paylive_upi'"));
 check('H api/paylive.php: Instant UPI only for an India sale with ICICI switched on', str_contains($api, "in_array('icici', PaymentAdapters::enabledKeys(), true)") && str_contains($api, 'PayQr::isNepalSale($b)'));
 $ret = (string) file_get_contents($ROOT . '/payment/payment_return.php');
-check("H payment_return drops the bank POST's throw-away session and goes on with GET 303 + keyed link",
-    str_contains($ret, 'session_abort()') && str_contains($ret, "header_remove('Set-Cookie')") && str_contains($ret, ', 303)') && str_contains($ret, 'Ticket::downloadToken($pnr)'));
+check("H payment_return drops the bank POST's throw-away session and goes on with GET 303 - pg2: never with the ticket key",
+    str_contains($ret, 'session_abort()') && str_contains($ret, "header_remove('Set-Cookie')") && str_contains($ret, ', 303)') && !str_contains($ret, 'Ticket::downloadToken'));
 $lab = (string) file_get_contents($ROOT . '/admin/pay-lab.php');
 check('H admin/pay-lab.php: super admin only, CSRF on every action, UAT-only lab, sealed production key', str_contains($lab, "if (!Auth::isSuperadmin())")
     && substr_count($lab, 'Security::verifyCsrf()') >= 2 && str_contains($lab, "Lab test UAT मा मात्र") && str_contains($lab, "SecretBox::seal(\$key, 'icici')"));

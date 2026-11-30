@@ -198,7 +198,10 @@ final class IciciAdapter implements PaymentAdapter
 
     public function start(array $booking, float $due): array
     {
-        return ['kind' => 'redirect', 'url' => '/payment/initiate_payment.php?pnr=' . rawurlencode((string) $booking['pnr'])];
+        /* pg2: initiate_payment.php opens only for the booking's own browser or its keyed link */
+        $pnr = (string) $booking['pnr'];
+        $k   = class_exists('Ticket') ? '&k=' . rawurlencode(Ticket::downloadToken($pnr)) : '';
+        return ['kind' => 'redirect', 'url' => '/payment/initiate_payment.php?pnr=' . rawurlencode($pnr) . $k];
     }
 }
 

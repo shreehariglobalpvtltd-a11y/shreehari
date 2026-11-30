@@ -7,6 +7,13 @@
  *
  * Only the PNR is taken from the request. Amount, name, phone and email
  * come from the booking itself, so the price cannot be edited in the URL.
+ *
+ * pg2 (30 Nov 2026): only the booking's own browser (its session, the signed-in
+ * owner) or its keyed link (&k=) may start a bank attempt - never a PNR alone -
+ * and only while ICICI is switched on for customers (never a UAT bank page for a
+ * customer; a super admin may still try UAT). The PNR is remembered in this
+ * browser's session, so the way back from the bank opens the pay page without
+ * any key in the URL. At most 3 open bank pages per booking.
  */
 
 declare(strict_types=1);
@@ -27,11 +34,28 @@ if (!Security::rateLimit('icici_initiate', Security::clientIp(), 10, 300)) {
 }
 
 $booking = icici_load_booking($pnr);
-if ($booking === null) {
+$key     = Security::clean((string) ($_REQUEST['k'] ?? ''), 64);
+$owner   = $booking !== null && (in_array($pnr, Auth::ownPnrs(), true) || Auth::customerMayOpen($booking)
+    || ($key !== '' && Ticket::checkDownloadToken($pnr, $key)));
+if ($booking === null || !$owner) {
     http_response_code(404);
-    icici_render_page('बुकिङ भेटिएन', '<p>Booking <code>' . icici_h($pnr) . '</code> not found.</p>', 'bad');
+    icici_render_page('बुकिङ भेटिएन', '<p>Booking <code>' . icici_h($pnr) . '</code> not found. Open the payment from the phone that booked it, or from My Bookings.</p>', 'bad');
     exit;
 }
+require_once INCLUDE_PATH . '/payadapter.php';
+if (!(new IciciAdapter())->available() || (icici_is_uat() && !Auth::isSuperadmin())) {
+    http_response_code(409);
+    icici_render_page('अनलाइन भुक्तानी अहिले बन्द छ', '<p>Card / Net banking is not switched on just now — please pay by the UPI / Nepal QR on the pay page.</p>', 'wait');
+    exit;
+}
+if (!Security::rateLimit('icici_initiate_pnr', $pnr, 6, 900)
+    || PayIntents::openCount((int) $booking['id'], 'sale') >= 3) {
+    http_response_code(429);
+    icici_render_page('केही बेरपछि प्रयास गर्नुहोस्', '<p>Several bank pages are already open for this booking. Finish one, or wait a few minutes.</p>', 'wait');
+    exit;
+}
+/* the way back from the bank (payment_return.php -> smartpay.php, no key in the URL) finds this PNR in the session */
+Auth::rememberOwnPnr($pnr);
 
 $why = icici_cannot_pay_reason($booking);
 if ($why !== '') {
@@ -89,9 +113,12 @@ if (isset($response['redirectURI'], $response['tranCtx'])
     && str_starts_with(strtolower((string) $response['redirectURI']), 'https://')
     && preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', $bankHost) === 1) {
     PayEvents::log((int) $booking['id'], $pnr, 'icici_open');
-    /* pg1: the pay page can ask the bank about this attempt even if the customer never comes back */
-    require_once INCLUDE_PATH . '/payintents.php';
-    PayIntents::create((int) $booking['id'], 'icici', 'sale', $txnNo, (float) $amount, ICICI_ENVIRONMENT, null, 3600);
+    /* pg1: the pay page can ask the bank about this attempt even if the customer never comes back.
+       pg2: the attempt lives as long as the (just extended) hold - HoldRelease::expireStale keeps
+       the seat while it is open, so it must never outlive the hold by much. */
+    $holdAt = strtotime((string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $booking['id']], ''));
+    PayIntents::create((int) $booking['id'], 'icici', 'sale', $txnNo, (float) $amount, ICICI_ENVIRONMENT, null,
+        $holdAt !== false ? max(300, $holdAt - time()) : 3600);
     header('Location: ' . $response['redirectURI'] . '?tranCtx=' . urlencode((string) $response['tranCtx']), true, 302);
     exit;
 }

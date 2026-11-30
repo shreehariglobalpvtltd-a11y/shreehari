@@ -45,12 +45,46 @@ require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/notify.php';
 require_once INCLUDE_PATH . '/payevents.php';
+require_once INCLUDE_PATH . '/payintents.php';
 require_once __DIR__ . '/icici_config.php';
+
+/*
+ * pg2 (30 Nov 2026) - the one rule for money from ICICI:
+ *   a return POST or a Payment Advice is only a HINT. The kit's own signature (sorted values
+ *   joined with no separator) can be re-split by whoever holds one signed message, and the
+ *   return POST passes through the customer's browser. So a payment is recorded ONLY when the
+ *   bank's own Status Check, asked by this server for that exact reference, says SUC
+ *   (icici_apply_status) - in UAT too. The hint decides only what the customer sees meanwhile
+ *   (wait / fail), and an open pay_intents row keeps being asked (api/paylive.php, cron).
+ *   A success the booking cannot take (amount changed, booking closed) is 'held': the money is
+ *   at the bank, the office settles it by hand - the customer is told "do not pay again".
+ */
 
 /** Bank codes that mean the money was taken. */
 const ICICI_SUCCESS_CODES = ['0', '00', '000', '0000', 'P1000'];
-/** Bank codes that mean "still in progress". */
-const ICICI_PENDING_CODES = ['P0030', 'U1000', 'R1001'];
+/**
+ * Bank codes that mean "still in progress" (never shown as a failure - kit FAQ 9). pg2: R1000
+ * (REQ_SUCCESS, "UPI initiation where the payment is out of band", spec 7.1) replaces R1001
+ * (KEEP_REFUND_TXN_REQ, a refund code - a typo); the timeout codes wait for the Status Check.
+ */
+const ICICI_PENDING_CODES = ['R1000', 'P0030', 'U1000', '060', 'P0060', 'P9100', 'P9101', 'P9996', 'E1000'];
+/** pg2: "no such transaction (yet)" - a QR nobody scanned; pending while the attempt is open. */
+const ICICI_NOTFOUND_CODES = ['P0039', 'P1100', '10008'];
+/** pg2: an explicit decline by the bank. */
+const ICICI_DECLINE_CODES = ['039', '39', 'P0031', 'P9505', 'P1108'];
+/**
+ * pg2: the field names the kit lists for the return POST (spec 7.1), the Payment Advice (ch. 8 +
+ * the kit's real sample) and the Settlement Advice (ch. 9). A payload with any other key is
+ * never trusted for anything - only the Status Check of an attempt we started can decide.
+ */
+const ICICI_PAYLOAD_KEYS = ['responseCode', 'respDescription', 'merchantId', 'aggregatorID', 'merchantTxnNo', 'txnID',
+    'paymentDateTime', 'paymentID', 'paymentMode', 'paymentSubInstType', 'amount', 'Amount', 'oth_charge', 'txnChannel',
+    'customerMobileNo', 'customerEmailID', 'addlParam1', 'addlParam2', 'convenienceFee', 'serviceTax', 'cardNetwork',
+    'nwAuthRefNo', 'panReferenceId', 'maskedCardNo', 'tokenReferenceId', 'tokenReferenceIdHash', 'cardExpiry',
+    'secureHash', 'TransmissionDateTime', 'txnType', 'transactionType', 'authCode', 'bankCode', 'currencyCode', 'currency',
+    'adviceResponseCode', 'paymentInstId', 'txnAuthID', 'txnStatus', 'txnResponseCode', 'txnRespDescription',
+    'invoiceNos', 'settlementID', 'settlementDate', 'settlementAccount', 'settlementAccountIFSC', 'settledAmount',
+    'txnAmount', 'txnCharges'];
 
 function icici_is_uat(): bool
 {
@@ -155,7 +189,7 @@ function icici_decode_json(string $raw): ?array
  * bank writes a boolean false as '' (UAT 30 Nov 2026: the status reply's "oth_charge": false
  * only matched as ''), so booleans are tried both ways. Strings arrive as sent.
  */
-function icici_verify_response_hash(array $d): bool
+function icici_verify_response_hash(array $d, ?string $raw = null): bool
 {
     $recv = strtolower(trim((string) ($d['secureHash'] ?? '')));
     if ($recv === '' || !defined('ICICI_SECRET_KEY')) {
@@ -167,11 +201,29 @@ function icici_verify_response_hash(array $d): bool
     unset($d['secureHash']);
     $keys = array_keys($d);
     sort($keys, SORT_STRING);
-    foreach ([['', 'true'], ['', '1'], ['false', 'true']] as [$f, $t]) {
+    /* pg2: a nested value is also tried as the kit's JSON.stringify writes it - an empty object
+       stays {} and a nested number stays a number - read again from the bank's own text */
+    $nested = [];
+    if ($raw !== null && $raw !== '') {
+        $obj = json_decode($raw);
+        if (is_object($obj)) {
+            foreach ($keys as $k) {
+                if (is_array($d[$k]) && property_exists($obj, (string) $k)) {
+                    $nested[$k] = (string) json_encode($obj->{$k}, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                }
+            }
+        }
+    }
+    $modes = [['', 'true', false], ['', '1', false], ['false', 'true', false]];
+    if ($nested !== []) {
+        $modes[] = ['', 'true', true];
+        $modes[] = ['false', 'true', true];
+    }
+    foreach ($modes as [$f, $t, $useRaw]) {
         $text = '';
         foreach ($keys as $k) {
             $v = $d[$k];
-            $text .= is_array($v) ? (string) json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+            $text .= is_array($v) ? ($useRaw && isset($nested[$k]) ? $nested[$k] : (string) json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
                 : (is_bool($v) ? ($v ? $t : $f) : (string) $v);
         }
         if (hash_equals(hash_hmac('sha256', $text, (string) ICICI_SECRET_KEY), $recv)) {
@@ -182,10 +234,70 @@ function icici_verify_response_hash(array $d): bool
 }
 
 /**
+ * pg2: is this signed payload shaped exactly as the kit writes it? Only the kit's field names
+ * (plus udfN / addlParamN), a plain response code and reference. Anything else is never
+ * trusted - the Status Check of an attempt we started decides alone.
+ */
+function icici_payload_trusted(array $d): bool
+{
+    foreach (array_keys($d) as $k) {
+        $k = (string) $k;
+        if (!in_array($k, ICICI_PAYLOAD_KEYS, true) && preg_match('/^(udf|addlParam)\d{1,2}$/', $k) !== 1) {
+            return false;
+        }
+        if (is_array($d[$k])) {
+            return false;
+        }
+    }
+    $code = (string) ($d['responseCode'] ?? $d['adviceResponseCode'] ?? '');
+    if ($code !== '' && preg_match('/^[A-Z0-9_]{1,8}$/', $code) !== 1) {
+        return false;
+    }
+    if (preg_match('/^[A-Za-z0-9]{4,40}$/', (string) ($d['merchantTxnNo'] ?? '')) !== 1) {
+        return false;
+    }
+    $txnId = (string) ($d['txnID'] ?? '');
+    return $txnId === '' || preg_match('/^[A-Za-z0-9]{1,40}$/', $txnId) === 1;
+}
+
+/** pg2: success | pending | failed - what a payload's own code says (a hint, never money). */
+function icici_code_hint(string $code): string
+{
+    if (in_array($code, ICICI_SUCCESS_CODES, true)) {
+        return 'success';
+    }
+    if ($code === '' || in_array($code, ICICI_PENDING_CODES, true) || in_array($code, ICICI_NOTFOUND_CODES, true)) {
+        return 'pending';
+    }
+    return 'failed';
+}
+
+/**
+ * pg2: one bank outage must not hold every customer's poll for 20 s. After a Status Check got
+ * no answer, the fast callers (the pay sheet, the return page) skip the bank for 60 s; the
+ * cron sweep and the webhook still ask.
+ */
+function icici_bank_resting(): bool
+{
+    $f = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'shg-icici-rest';
+    return is_file($f) && (int) @filemtime($f) > time() - 60;
+}
+
+function icici_bank_rest(bool $on = true): void
+{
+    $f = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'shg-icici-rest';
+    if ($on) {
+        @touch($f);
+    } elseif (is_file($f)) {
+        @unlink($f);
+    }
+}
+
+/**
  * pg1: one HTTPS POST to the bank; the raw answer text, or null. A test config may define
  * icici_test_transport() instead (never present on the server).
  */
-function icici_http_post(string $url, string $body, string $contentType): ?string
+function icici_http_post(string $url, string $body, string $contentType, int $timeout = 20): ?string
 {
     if (function_exists('icici_test_transport')) {
         $r = icici_test_transport($url, $body, $contentType);
@@ -200,8 +312,8 @@ function icici_http_post(string $url, string $body, string $contentType): ?strin
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $body,
         CURLOPT_HTTPHEADER     => ['Content-Type: ' . $contentType, 'Accept: application/json'],
-        CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_CONNECTTIMEOUT => max(2, min(8, intdiv($timeout, 2))),
+        CURLOPT_TIMEOUT        => max(3, min(20, $timeout)),
         CURLOPT_SSL_VERIFYPEER => true,
     ]);
     $raw  = curl_exec($ch);
@@ -217,16 +329,23 @@ function icici_http_post(string $url, string $body, string $contentType): ?strin
  * P1006 "Secure hash does not match".) The kit: "always confirm the final transaction status
  * independently using the Status Check API before treating an order as paid".
  *
+ * pg2: $timeout (seconds) - the pay sheet asks with a short one; $fast = skip the bank for 60 s
+ * after it did not answer (icici_bank_resting) instead of holding the customer's request.
+ *
  * @return array{state: string, verified: bool, code: string, txnCode: string, txnStatus: string,
- *               amount: string, txnID: string, desc: string, data: array<string, mixed>}
+ *               amount: string, txnID: string, desc: string, notFound: bool, data: array<string, mixed>}
  *   state: success | pending | failed | unknown (no answer, or not signed by the bank)
+ *   (pg2: RE = in process and P0030 / U1000 under 000 = pending; "not found" = pending + notFound)
  */
-function icici_status_check(string $originalTxnNo): array
+function icici_status_check(string $originalTxnNo, int $timeout = 20, bool $fast = false): array
 {
     $out = ['state' => 'unknown', 'verified' => false, 'code' => '', 'txnCode' => '', 'txnStatus' => '',
-            'amount' => '', 'txnID' => '', 'desc' => '', 'data' => []];
+            'amount' => '', 'txnID' => '', 'desc' => '', 'notFound' => false, 'data' => []];
     if (preg_match('/^[A-Za-z0-9_]{4,40}$/', $originalTxnNo) !== 1 || !defined('ICICI_URL_COMMAND')
         || !function_exists('icici_generate_secure_hash')) {
+        return $out;
+    }
+    if ($fast && icici_bank_resting()) {
         return $out;
     }
     $req = [
@@ -237,14 +356,15 @@ function icici_status_check(string $originalTxnNo): array
         'transactionType' => 'STATUS',
     ];
     $req['secureHash'] = icici_generate_secure_hash($req);
-    $raw = icici_http_post(ICICI_URL_COMMAND . '?reqType=JSON', (string) json_encode($req, JSON_UNESCAPED_SLASHES), 'application/json');
+    $raw = icici_http_post(ICICI_URL_COMMAND . '?reqType=JSON', (string) json_encode($req, JSON_UNESCAPED_SLASHES), 'application/json', $timeout);
     $d   = $raw !== null ? icici_decode_json($raw) : null;
     if ($d === null) {
         icici_log('STATUS_NO_ANSWER', ['txn' => $originalTxnNo]);
+        icici_bank_rest();
         return $out;
     }
     $mid = (string) ($d['merchantId'] ?? '');
-    $out['verified']  = icici_verify_response_hash($d) && ($mid === '' || $mid === (string) ICICI_MERCHANT_ID);
+    $out['verified']  = icici_verify_response_hash($d, $raw) && ($mid === '' || $mid === (string) ICICI_MERCHANT_ID);
     $out['code']      = (string) ($d['responseCode'] ?? '');
     $out['txnCode']   = (string) ($d['txnResponseCode'] ?? '');
     $out['txnStatus'] = strtoupper((string) ($d['txnStatus'] ?? ''));
@@ -253,15 +373,24 @@ function icici_status_check(string $originalTxnNo): array
     $out['desc']      = (string) ($d['txnRespDescription'] ?? $d['respDescription'] ?? '');
     $out['data']      = $d;
     $okCodes = ['0', '00', '000', '0000'];
+    $codes   = [$out['code'], $out['txnCode']];
+    $any     = static fn(array $set): bool => array_intersect($codes, $set) !== [];
     if (!$out['verified']) {
         $out['state'] = 'unknown';
-    } elseif ($out['txnStatus'] === 'SUC' || (in_array($out['txnCode'], $okCodes, true) && in_array($out['code'], $okCodes, true))) {
+    } elseif ($out['txnStatus'] === 'SUC'
+        || ($out['txnStatus'] === '' && in_array($out['txnCode'], $okCodes, true) && in_array($out['code'], $okCodes, true))) {
         $out['state'] = 'success';
-    } elseif (in_array($out['code'], ICICI_PENDING_CODES, true) || in_array($out['txnStatus'], ['PEN', 'PND', 'INI', 'REQ'], true)) {
-        $out['state'] = 'pending';
-    } elseif (in_array($out['txnStatus'], ['REJ', 'FAI', 'FAIL', 'ERR', 'EXP'], true)
-        || in_array($out['code'], ['039', 'P0031', 'P9505', 'P0039', 'P1100'], true)) {
+    } elseif (in_array($out['txnStatus'], ['REJ', 'FAI', 'FAIL', 'ERR', 'EXP'], true) || $any(ICICI_DECLINE_CODES)) {
         $out['state'] = 'failed';
+    } elseif (in_array($out['txnStatus'], ['RE', 'PEN', 'PND', 'INI', 'REQ'], true) || $any(ICICI_PENDING_CODES)) {
+        $out['state'] = 'pending';
+    } elseif ($any(ICICI_NOTFOUND_CODES)) {
+        /* pg2: a QR nobody has scanned yet is "not found" at the bank - not a decline */
+        $out['state']    = 'pending';
+        $out['notFound'] = true;
+    }
+    if ($out['verified'] || $out['code'] !== '') {
+        icici_bank_rest(false);
     }
     icici_log('STATUS_CHECK', ['txn' => $originalTxnNo, 'state' => $out['state'], 'code' => $out['code'],
         'txnStatus' => $out['txnStatus'], 'verified' => $out['verified']]);
@@ -362,9 +491,18 @@ function icici_cannot_pay_reason(array $booking): string
     return '';
 }
 
-function icici_admin_alert(?int $bookingId, string $title, string $body): void
+function icici_admin_alert(?int $bookingId, string $title, string $body, bool $once = false): void
 {
     try {
+        /* pg2: the same money must not ring the office again and again (return + advice +
+           every poll of an open sheet) - one alert per title and booking a day */
+        if ($once && Database::exists(
+            "SELECT 1 FROM notifications WHERE audience = 'admin' AND title = :t AND created_at > NOW() - INTERVAL 1 DAY"
+            . ($bookingId !== null ? ' AND booking_id = :b' : ' AND booking_id IS NULL'),
+            $bookingId !== null ? ['t' => mb_substr($title, 0, 191), 'b' => $bookingId] : ['t' => mb_substr($title, 0, 191)]
+        )) {
+            return;
+        }
         Database::insert('notifications', [
             'audience'   => 'admin',
             'booking_id' => $bookingId,
@@ -378,31 +516,149 @@ function icici_admin_alert(?int $bookingId, string $title, string $body): void
 }
 
 /**
- * Apply one bank result (return page or webhook). Idempotent: the return
- * POST and the webhook both arrive for the same payment.
+ * One bank result from the customer's browser (return POST) or the bank's server (Payment /
+ * Settlement Advice). pg2: a HINT only - see the top of this file. Nothing is recorded from it;
+ * the bank's own Status Check for that reference decides (icici_apply_status).
  *
  * @return array{state:string, booking:?array, message:string}
- *   state: success | pending | failed | orphan (signed, booking unknown) | invalid (bad hash/merchant)
+ *   state: success | pending | failed | held (paid at the bank, the booking could not take it)
+ *        | orphan (signed, not ours to match) | invalid (bad hash / merchant / attempt)
+ *        | settlement (a Settlement Advice) | ignored (a refund / void advice)
  */
-function icici_apply_result(array $data, string $source): array
+function icici_apply_result(array $data, string $source, ?string $raw = null): array
 {
     /* pg1: the tolerant check (a boolean false is '' in the bank's own hash) */
-    if (!icici_verify_response_hash($data)) {
+    if (!icici_verify_response_hash($data, $raw)) {
         icici_log($source . '_HASH_MISMATCH', $data);
         return ['state' => 'invalid', 'booking' => null, 'message' => 'Security check failed.'];
     }
-    return icici_apply_verified($data, $source, false);
+    $txnNo = (string) ($data['merchantTxnNo'] ?? '');
+    $mid   = (string) ($data['merchantId'] ?? '');
+    if ($mid !== '' && $mid !== ICICI_MERCHANT_ID) {
+        icici_log($source . '_WRONG_MERCHANT', $data);
+        return ['state' => 'invalid', 'booking' => null, 'message' => 'Wrong merchant.'];
+    }
+    if (icici_is_lab_ref($txnNo)) {
+        /* a Pay Lab test (UAT): no booking, no office alert - the lab asks the bank itself */
+        icici_log($source . '_LAB', ['txn' => $txnNo, 'code' => (string) ($data['responseCode'] ?? '')]);
+        return ['state' => 'orphan', 'booking' => null, 'message' => 'lab'];
+    }
+
+    /* pg2: a Settlement Advice (kit 3.2 / spec ch. 9: settlementID, settlementDate, no response
+       code) is about money ALREADY paid - logged, noted on our ICICI payment row, answered 200.
+       Never a payment result. */
+    if (!isset($data['responseCode']) && !isset($data['adviceResponseCode']) && (isset($data['settlementID']) || isset($data['settlementDate']))) {
+        $sid = mb_substr((string) ($data['settlementID'] ?? ''), 0, 40);
+        icici_log($source . '_SETTLEMENT', ['txn' => $txnNo, 'settlementID' => $sid, 'date' => (string) ($data['settlementDate'] ?? ''),
+            'amount' => (string) ($data['settledAmount'] ?? '')]);
+        $bid = icici_booking_id_from_txn($txnNo);
+        if ($bid !== null && $sid !== '') {
+            try {
+                Database::query(
+                    "UPDATE payments SET match_note = LEFT(CONCAT(COALESCE(match_note, ''), ' · settled ', :sid, ' ', :sd), 255)
+                      WHERE booking_id = :b AND utr_number LIKE 'ICICI-%' AND (match_note IS NULL OR LOCATE(:sid2, match_note) = 0)",
+                    ['sid' => $sid, 'sd' => mb_substr((string) ($data['settlementDate'] ?? ''), 0, 8), 'b' => $bid, 'sid2' => $sid]
+                );
+            } catch (Throwable $e) {
+            }
+        }
+        return ['state' => 'settlement', 'booking' => null, 'message' => 'settlement'];
+    }
+    /* pg2: an advice for a refund / void the owner made by hand in the ICICI dashboard is not
+       money received (no proof, no "refund by hand" alert) */
+    $type = strtoupper((string) ($data['txnType'] ?? $data['transactionType'] ?? ''));
+    if ($type !== '' && preg_match('/REFUND|VOID|REVERS|CHARGEBACK|CANCEL/', $type) === 1) {
+        icici_log($source . '_NOT_A_SALE', ['txn' => $txnNo, 'type' => $type, 'code' => (string) ($data['responseCode'] ?? '')]);
+        return ['state' => 'ignored', 'booking' => null, 'message' => 'not a sale'];
+    }
+
+    $trusted   = icici_payload_trusted($data);
+    $code      = (string) ($data['responseCode'] ?? $data['adviceResponseCode'] ?? '');
+    $hint      = icici_code_hint($code);
+    $bookingId = icici_booking_id_from_txn($txnNo);
+    $booking   = $bookingId !== null ? icici_load_booking(null, $bookingId) : null;
+    $it        = PayIntents::byRef($txnNo);
+    if ($it !== null && (int) ($it['booking_id'] ?? 0) !== (int) ($bookingId ?? -1)) {
+        icici_log($source . '_NOT_OUR_ATTEMPT', ['txn' => $txnNo]);
+        return ['state' => 'invalid', 'booking' => null, 'message' => 'Not our attempt.'];
+    }
+    if ($booking === null) {
+        icici_log($source . '_UNKNOWN_BOOKING', $data);
+        if ($trusted && $hint === 'success' && preg_match('/^[A-Za-z0-9_]{4,40}$/', $txnNo) === 1) {
+            $st = icici_status_check($txnNo, 15);
+            if ($st['state'] === 'success') {
+                icici_admin_alert(null, 'ICICI: money for an unknown booking',
+                    "txn $txnNo / bank id {$st['txnID']} / Rs {$st['amount']} — check and refund by hand.", true);
+            }
+        }
+        // Signed but not ours to match: 'orphan' so the webhook still answers 200 (no retry storm).
+        return ['state' => 'orphan', 'booking' => null, 'message' => 'Booking not found.'];
+    }
+
+    /* an attempt we started (a pay_intents row; the old SHG… form predates them) - a new-form
+       reference with no attempt behind it is looked at only when the payload itself is clean */
+    $bound = $it !== null || !PayIntents::ready() || str_starts_with($txnNo, 'SHG');
+    if (!$bound && !($trusted && $hint === 'success')) {
+        icici_log($source . '_UNBOUND', ['txn' => $txnNo, 'trusted' => $trusted, 'code' => $code]);
+        return ['state' => 'orphan', 'booking' => null, 'message' => 'unbound'];
+    }
+
+    /* the bank's own answer for this exact reference - the only thing that records money */
+    $st = icici_status_check($txnNo, $source === 'RETURN' ? 10 : 15, $source === 'RETURN');
+    if ($st['state'] === 'success') {
+        return icici_apply_status($txnNo, $st, $source);
+    }
+    if ($st['state'] === 'failed') {
+        return icici_note_failed($booking, $txnNo, $st['code'] !== '' ? $st['code'] : $st['txnCode'], $source, (string) $st['desc']);
+    }
+    if (!$bound) {
+        icici_log($source . '_UNBOUND', ['txn' => $txnNo, 'status' => $st['state']]);
+        return ['state' => 'orphan', 'booking' => null, 'message' => 'unbound'];
+    }
+    if ($trusted && $hint === 'failed') {
+        /* the bank page itself said declined and the Status Check did not say otherwise; the
+           attempt stays open, so a late SUC is still found (kit FAQ 9) */
+        icici_log($source . '_FAILED', ['pnr' => (string) $booking['pnr'], 'txn' => $txnNo, 'code' => $code, 'desc' => $data['respDescription'] ?? '']);
+        PayEvents::log((int) $booking['id'], (string) $booking['pnr'], 'icici_fail');
+        return ['state' => 'failed', 'booking' => $booking, 'message' => (string) ($data['respDescription'] ?? '')];
+    }
+    icici_log($source . '_PENDING', ['pnr' => (string) $booking['pnr'], 'txn' => $txnNo, 'code' => $code, 'status' => $st['state'] . ' ' . $st['code']]);
+    return ['state' => 'pending', 'booking' => $booking, 'message' => (string) ($data['respDescription'] ?? '')];
+}
+
+/** pg2: the bank said declined - close the attempt once and say so. */
+function icici_note_failed(array $booking, string $txnNo, string $code, string $source, string $desc = ''): array
+{
+    icici_log($source . '_FAILED', ['pnr' => (string) $booking['pnr'], 'txn' => $txnNo, 'code' => $code]);
+    $it    = PayIntents::byRef($txnNo);
+    $moved = $it !== null && PayIntents::finish((int) $it['id'], 'failed', $code !== '' ? $code : 'REJ');
+    if ($moved || $it === null) {
+        PayEvents::log((int) $booking['id'], (string) $booking['pnr'], 'icici_fail');
+    }
+    return ['state' => 'failed', 'booking' => $booking, 'message' => $desc];
+}
+
+/** pg2: an attempt turned paid ('HELD' = paid at the bank, the booking could not take it). */
+function icici_intent_paid(?array $it, array $booking, string $code): void
+{
+    if ($it !== null && PayIntents::finish((int) $it['id'], 'paid', $code)) {
+        PayEvents::log((int) $booking['id'], (string) $booking['pnr'], $code === 'HELD' ? 'pl_held' : 'pl_paid');
+    }
 }
 
 /**
- * pg1: the same result, already signed - from the return page / advice (after
- * icici_apply_result's hash check) or from icici_status_check() ($statusConfirmed = true:
- * the Status Check API itself said SUC for this amount, so no second check is made).
+ * pg2: record a payment the bank's Status Check confirmed ($statusConfirmed = true, from
+ * icici_apply_status). Anything else is first asked at the bank - a payload alone never
+ * records money.
  *
  * @return array{state:string, booking:?array, message:string}
  */
 function icici_apply_verified(array $data, string $source, bool $statusConfirmed): array
 {
+    if (!$statusConfirmed) {
+        $ref = (string) ($data['merchantTxnNo'] ?? '');
+        return icici_apply_status($ref, icici_status_check($ref, 15), $source);
+    }
     if (icici_is_lab_ref((string) ($data['merchantTxnNo'] ?? ''))) {
         /* a Pay Lab test (UAT): no booking, no office alert */
         icici_log($source . '_LAB', ['txn' => (string) $data['merchantTxnNo'], 'code' => (string) ($data['responseCode'] ?? '')]);
@@ -424,100 +680,94 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
     $booking   = $bookingId !== null ? icici_load_booking(null, $bookingId) : null;
     if ($booking === null) {
         icici_log($source . '_UNKNOWN_BOOKING', $data);
-        if (in_array($code, ICICI_SUCCESS_CODES, true)) {
-            icici_admin_alert(null, 'ICICI: money for an unknown booking',
-                "txn $txnNo / bank id $txnId / Rs $amount — check and refund by hand.");
-        }
-        // Signed but not ours to match: 'orphan' so the webhook still answers 200 (no retry storm).
+        icici_admin_alert(null, 'ICICI: money for an unknown booking',
+            "txn $txnNo / bank id $txnId / Rs $amount — check and refund by hand.", true);
         return ['state' => 'orphan', 'booking' => null, 'message' => 'Booking not found.'];
     }
+    $it = PayIntents::byRef($txnNo);
+    if ($it !== null && (int) ($it['booking_id'] ?? 0) !== (int) $booking['id']) {
+        icici_log($source . '_NOT_OUR_ATTEMPT', ['txn' => $txnNo]);
+        return ['state' => 'invalid', 'booking' => null, 'message' => 'Not our attempt.'];
+    }
     $pnr = (string) $booking['pnr'];
-
-    if (in_array($code, ICICI_PENDING_CODES, true)) {
-        icici_log($source . '_PENDING', ['pnr' => $pnr, 'txn' => $txnNo, 'code' => $code]);
-        return ['state' => 'pending', 'booking' => $booking, 'message' => (string) ($data['respDescription'] ?? '')];
-    }
     if (!in_array($code, ICICI_SUCCESS_CODES, true)) {
-        icici_log($source . '_FAILED', ['pnr' => $pnr, 'txn' => $txnNo, 'code' => $code, 'desc' => $data['respDescription'] ?? '']);
-        PayEvents::log((int) $booking['id'], $pnr, 'icici_fail');
-        return ['state' => 'failed', 'booking' => $booking, 'message' => (string) ($data['respDescription'] ?? '')];
+        return ['state' => 'pending', 'booking' => $booking, 'message' => ''];
     }
 
-    // ---- success from here: the bank says money was taken ----
-    $utr = 'ICICI-' . ($txnId !== '' ? $txnId : $txnNo);
-    $p   = $booking['_payment'] ?? null;
-
-    // Already recorded (return + webhook both land here) — nothing to do.
-    if ($p !== null && (string) ($p['utr_number'] ?? '') === $utr) {
-        return ['state' => 'success', 'booking' => $booking, 'message' => 'already recorded'];
-    }
-
+    // ---- success from here: the bank's own Status Check says money was taken ----
+    $utr      = 'ICICI-' . ($txnId !== '' ? $txnId : $txnNo);
+    $p        = $booking['_payment'] ?? null;
     $expected = icici_amount_for($booking);
-    if ($amount !== '' && abs((float) $amount - (float) $expected) > 0.009) {
-        icici_log($source . '_AMOUNT_MISMATCH', ['pnr' => $pnr, 'paid' => $amount, 'expected' => $expected, 'txn' => $txnNo]);
-        icici_admin_alert((int) $booking['id'], 'ICICI amount mismatch · ' . $pnr,
-            "Paid Rs $amount but booking is Rs $expected (bank id $txnId). Check by hand.");
-        return ['state' => 'failed', 'booking' => $booking, 'message' => 'Amount mismatch — our office will contact you.'];
+    if ($amount === '' && $it !== null) {
+        $amount = number_format((float) $it['amount'], 2, '.', '');   // the amount WE sent the bank for this attempt
+    }
+    $already = $p !== null && (string) ($p['utr_number'] ?? '') === $utr;
+
+    if ($already) {
+        /* return + advice + the sheet's Status Check all land here. pg2: while the booking is still
+           pending in production, PayAuto gets its chance now (the first signal may have been left
+           for a person because the bank had not said SUC yet). */
+        icici_intent_paid($it, $booking, $code);
+        if ((string) $booking['status'] !== 'pending' || icici_is_uat()) {
+            return ['state' => 'success', 'booking' => $booking, 'message' => 'already recorded'];
+        }
+    } else {
+        if ($amount !== '' && abs((float) $amount - (float) $expected) > 0.009) {
+            icici_log($source . '_AMOUNT_MISMATCH', ['pnr' => $pnr, 'paid' => $amount, 'expected' => $expected, 'txn' => $txnNo]);
+            icici_admin_alert((int) $booking['id'], 'ICICI amount mismatch · ' . $pnr,
+                "Paid Rs $amount but booking is Rs $expected (bank id $txnId). Check by hand.", true);
+            icici_intent_paid($it, $booking, 'HELD');
+            return ['state' => 'held', 'booking' => $booking, 'message' => 'Amount mismatch — our office will contact you.'];
+        }
+
+        $tag = icici_is_uat() ? 'ICICI UAT TEST (not real money)' : 'ICICI PG';
+        try {
+            BookingService::submitPaymentProof($pnr, [
+                'utr'       => $utr,
+                'payerName' => $tag,
+                'method'    => 'bank',
+            ]);
+        } catch (Throwable $e) {
+            // Money taken but the booking cannot hold it (cancelled/expired/...).
+            icici_log($source . '_PROOF_REJECTED', ['pnr' => $pnr, 'txn' => $txnNo, 'e' => $e->getMessage()]);
+            icici_admin_alert((int) $booking['id'], 'ICICI paid but booking closed · ' . $pnr,
+                "Rs $amount paid (bank id $txnId) — " . $e->getMessage() . ' Refund or rebook by hand.', true);
+            icici_intent_paid($it, $booking, 'HELD');
+            return ['state' => 'held', 'booking' => $booking, 'message' => $e->getMessage()];
+        }
+
+        // Mark the row so staff can see it came signed from the bank.
+        Database::query(
+            'UPDATE payments SET match_hint = :h, match_note = :n, gateway_payload = :g
+              WHERE booking_id = :b AND utr_number = :u',
+            [
+                'h' => icici_is_uat() ? 'icici_uat_test' : 'icici_paid',
+                'n' => mb_substr($tag . ' · bank txn ' . $txnId . ' · Rs ' . $amount . ' · via ' . strtolower($source), 0, 255),
+                'g' => json_encode(['source' => $source, 'env' => ICICI_ENVIRONMENT, 'data' => $data], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                'b' => $booking['id'],
+                'u' => $utr,
+            ]
+        );
+        PayEvents::log((int) $booking['id'], $pnr, 'icici_paid');
+        icici_log($source . '_RECORDED', ['pnr' => $pnr, 'txn' => $txnNo, 'bankTxn' => $txnId, 'amount' => $amount, 'env' => ICICI_ENVIRONMENT]);
+        if ($it === null) {
+            PayEvents::log((int) $booking['id'], $pnr, 'pl_paid');
+        }
+        icici_intent_paid($it, $booking, $code);
     }
 
-    $tag = icici_is_uat() ? 'ICICI UAT TEST (not real money)' : 'ICICI PG';
-    try {
-        BookingService::submitPaymentProof($pnr, [
-            'utr'       => $utr,
-            'payerName' => $tag,
-            'method'    => 'bank',
-        ]);
-    } catch (Throwable $e) {
-        // Money taken but the booking cannot hold it (cancelled/expired/...).
-        icici_log($source . '_PROOF_REJECTED', ['pnr' => $pnr, 'txn' => $txnNo, 'e' => $e->getMessage()]);
-        icici_admin_alert((int) $booking['id'], 'ICICI paid but booking closed · ' . $pnr,
-            "Rs $amount paid (bank id $txnId) — " . $e->getMessage() . ' Refund or rebook by hand.');
-        return ['state' => 'failed', 'booking' => $booking, 'message' => $e->getMessage()];
-    }
-
-    // Mark the row so staff can see it came signed from the bank.
-    Database::query(
-        'UPDATE payments SET match_hint = :h, match_note = :n, gateway_payload = :g
-          WHERE booking_id = :b AND utr_number = :u',
-        [
-            'h' => icici_is_uat() ? 'icici_uat_test' : 'icici_paid',
-            'n' => mb_substr($tag . ' · bank txn ' . $txnId . ' · Rs ' . $amount . ' · via ' . strtolower($source), 0, 255),
-            'g' => json_encode(['source' => $source, 'env' => ICICI_ENVIRONMENT, 'data' => $data], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            'b' => $booking['id'],
-            'u' => $utr,
-        ]
-    );
-    PayEvents::log((int) $booking['id'], $pnr, 'icici_paid');
-    icici_log($source . '_RECORDED', ['pnr' => $pnr, 'txn' => $txnNo, 'bankTxn' => $txnId, 'amount' => $amount, 'env' => ICICI_ENVIRONMENT]);
-
-    /* 19 Nov 2026 (owner: auto-confirm only on an authenticated provider success): the secure
-       hash and merchant id were verified above, the booking id is bound into merchantTxnNo and
-       the amount equals bookings.total_amount. In PRODUCTION only, PayAuto confirms the booking
-       (same gate a person uses; one ticket). UAT / any mismatch: stays in Verify Payments. */
-    /* 25 Nov 2026 (mp1, icici_strict_fields_on, default on): a signed payload that leaves out
-       the amount or the merchant id is never auto-confirmed - the checks above skip a missing
-       field, so PayAuto would have been handed the EXPECTED amount. Both must be present AND
-       equal (ours / the booking's). The currency is checked only when ICICI sends one (nothing
-       shows the PG always returns it): present = INR (or ISO 356), else left for a person.
-       The proof is already recorded; a person approves it in Verify Payments. */
+    /* 19 Nov 2026 (owner: auto-confirm only on an authenticated provider success): PRODUCTION
+       only, PayAuto confirms the booking (same gate a person uses; one ticket). UAT / any
+       mismatch: stays in Verify Payments. pg2: this point is reached only with the bank's own
+       Status Check SUC for this reference (kit 2.2 "confirm independently using the STATUS API"). */
+    /* 25 Nov 2026 (mp1, icici_strict_fields_on, default on): the amount and the merchant id must
+       be present AND equal (ours / the booking's); a currency, when sent, INR (or ISO 356). */
     $curGiven = strtoupper(trim((string) ($data['currencyCode'] ?? $data['currency'] ?? '')));
     if (Settings::getBool('icici_strict_fields_on', true)
         && ($amount === '' || $mid === '' || $mid !== ICICI_MERCHANT_ID || abs((float) $amount - (float) $expected) > 0.009
             || ($curGiven !== '' && $curGiven !== 'INR' && $curGiven !== '356'))) {
         icici_log($source . '_AUTOCONFIRM', ['pnr' => $pnr, 'ok' => false, 'why' => 'missing amount / merchant id, or a currency other than INR - left for a person']);
-        return ['state' => 'success', 'booking' => icici_load_booking(null, (int) $booking['id']), 'message' => ''];
-    }
-    /* pg1 (30 Nov 2026, ICICI kit section 2.2: "the final transaction status should always be
-       confirmed independently using the STATUS API rather than relying solely on the return
-       redirect"): in PRODUCTION the bank's own Status Check must say SUC for this very amount
-       before PayAuto may confirm. No answer / pending / another amount = the proof stays for a
-       person in Verify Payments (nothing is lost - it is already recorded above). */
-    if (!icici_is_uat() && !$statusConfirmed && Settings::getBool('icici_status_gate_on', true)) {
-        $st = icici_status_check($txnNo);
-        if ($st['state'] !== 'success' || ($st['amount'] !== '' && abs((float) $st['amount'] - (float) $expected) > 0.009)) {
-            icici_log($source . '_AUTOCONFIRM', ['pnr' => $pnr, 'ok' => false, 'why' => 'status check said ' . $st['state'] . ' ' . $st['code'] . ' - left for a person']);
-            return ['state' => 'success', 'booking' => icici_load_booking(null, (int) $booking['id']), 'message' => ''];
-        }
+        return ['state' => 'success', 'booking' => icici_load_booking(null, (int) $booking['id']), 'message' => $already ? 'already recorded' : ''];
     }
     try {
         require_once INCLUDE_PATH . '/payauto.php';
@@ -530,20 +780,39 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
         icici_log($source . '_AUTOCONFIRM_ERROR', ['pnr' => $pnr, 'e' => $e->getMessage()]);
     }
 
-    return ['state' => 'success', 'booking' => icici_load_booking(null, (int) $booking['id']), 'message' => ''];
+    return ['state' => 'success', 'booking' => icici_load_booking(null, (int) $booking['id']), 'message' => $already ? 'already recorded' : ''];
 }
 
 /**
- * pg1: a signed Status Check that said SUC for $ref is recorded exactly like the bank's own
- * advice (idempotent with the return page and the webhook - the same ICICI-<txnID> proof).
+ * pg1: a signed Status Check for $ref, applied. pg2: the ONLY way ICICI money is recorded -
+ * SUC goes to icici_apply_verified (idempotent: the same ICICI-<txnID> proof whoever asks),
+ * a decline closes the attempt, "not found" after the attempt's window closes it as expired.
  *
  * @param array<string, mixed> $st icici_status_check($ref)
  * @return array{state:string, booking:?array, message:string}
  */
 function icici_apply_status(string $ref, array $st, string $source = 'STATUS'): array
 {
-    if (($st['state'] ?? '') !== 'success' || empty($st['verified'])) {
-        return ['state' => ($st['state'] ?? '') === 'failed' ? 'failed' : 'pending', 'booking' => null, 'message' => (string) ($st['desc'] ?? '')];
+    if (empty($st['verified'])) {
+        return ['state' => 'pending', 'booking' => null, 'message' => ''];
+    }
+    $state = (string) ($st['state'] ?? '');
+    if ($state === 'failed') {
+        $bid = icici_booking_id_from_txn($ref);
+        $b   = $bid !== null ? icici_load_booking(null, $bid) : null;
+        if ($b !== null) {
+            return icici_note_failed($b, $ref, (string) ($st['code'] ?? '') !== '' ? (string) $st['code'] : (string) ($st['txnCode'] ?? ''), $source, (string) ($st['desc'] ?? ''));
+        }
+        return ['state' => 'failed', 'booking' => null, 'message' => (string) ($st['desc'] ?? '')];
+    }
+    if ($state !== 'success') {
+        if (!empty($st['notFound'])) {
+            $it = PayIntents::byRef($ref);
+            if ($it !== null && strtotime((string) $it['expires_at']) < time()) {
+                PayIntents::finish((int) $it['id'], 'expired', (string) ($st['code'] ?? 'NOTFOUND'));
+            }
+        }
+        return ['state' => 'pending', 'booking' => null, 'message' => (string) ($st['desc'] ?? '')];
     }
     $d = (array) ($st['data'] ?? []);
     $data = [
@@ -551,13 +820,61 @@ function icici_apply_status(string $ref, array $st, string $source = 'STATUS'): 
         'merchantTxnNo'   => $ref,
         'txnID'           => (string) ($st['txnID'] ?? ''),
         'amount'          => (string) ($st['amount'] ?? ''),
-        'merchantId'      => (string) ($d['merchantId'] ?? ICICI_MERCHANT_ID),
+        /* pg2: the bank's own reply must carry our merchant id (mp1 strict rule: a missing one is left for a person) */
+        'merchantId'      => (string) ($d['merchantId'] ?? $d['merchantID'] ?? ''),
         'respDescription' => (string) ($st['desc'] ?? ''),
     ];
     if (isset($d['currencyCode'])) {
         $data['currencyCode'] = (string) $d['currencyCode'];
     }
     return icici_apply_verified($data, $source, true);
+}
+
+/**
+ * pg2 (cron/expire.php, every 5 min): ask the bank about the online attempts nobody is
+ * watching - a customer who paid and closed the page, a QR paid at 14:59, a payment that lands
+ * after the hold ran out (then the office gets the "paid but booking closed" alert instead of
+ * silence). At most $limit bank questions a run, one per attempt a minute; stops at the first
+ * silence. Attempts past their window + 30 min are closed as expired.
+ *
+ * @return array{asked:int, paid:int, held:int, failed:int, expired:int}
+ */
+function icici_sweep_intents(int $limit = 10): array
+{
+    $out = ['asked' => 0, 'paid' => 0, 'held' => 0, 'failed' => 0, 'expired' => 0];
+    if (!PayIntents::ready()) {
+        return $out;
+    }
+    try {
+        $out['expired'] = (int) Database::run(
+            "UPDATE pay_intents SET state = 'expired' WHERE state = 'open' AND provider = 'icici' AND expires_at < NOW() - INTERVAL 30 MINUTE"
+        );
+        $rows = Database::fetchAll(
+            "SELECT id, ref FROM pay_intents
+              WHERE state = 'open' AND provider = 'icici' AND booking_id IS NOT NULL AND kind IN ('sale', 'upi_qr')
+                AND created_at < NOW() - INTERVAL 60 SECOND
+                AND (last_check_at IS NULL OR last_check_at < NOW() - INTERVAL 60 SECOND)
+              ORDER BY id DESC LIMIT " . max(1, min(50, $limit))
+        );
+    } catch (Throwable $e) {
+        return $out;
+    }
+    foreach ($rows as $r) {
+        if (!PayIntents::claimCheck((int) $r['id'], 60)) {
+            continue;
+        }
+        $st = icici_status_check((string) $r['ref'], 10);
+        $out['asked']++;
+        PayIntents::note((int) $r['id'], $st['code'] !== '' ? $st['code'] : $st['state']);
+        $res = icici_apply_status((string) $r['ref'], $st, 'SWEEP');
+        if (isset($out[$res['state'] === 'success' ? 'paid' : $res['state']])) {
+            $out[$res['state'] === 'success' ? 'paid' : $res['state']]++;
+        }
+        if (!$st['verified'] && $st['code'] === '') {
+            break;                                        // the bank is not answering - next run
+        }
+    }
+    return $out;
 }
 
 /** Small self-contained result page (the old redirect targets never existed). */

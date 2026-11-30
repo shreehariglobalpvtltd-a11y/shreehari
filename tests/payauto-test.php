@@ -10,7 +10,7 @@
  *
  *   A production, signed success, exact INR amount  → confirmed once, one booking.confirm
  *   B the same callback again (webhook after return)  → no second confirm, no second ticket
- *   C wrong amount                                    → stays pending, office alert
+ *   C wrong amount                                    → stays pending, office alert (pg2: state held)
  *   D bad signature                                   → rejected, stays pending
  *   E wrong currency (USD 840)                        → proof recorded, stays pending
  *   F UAT (test money)                                → proof recorded, stays pending
@@ -40,6 +40,7 @@ if (($argv[1] ?? '') === '--child') {
     } else {
         $data['secureHash'] = str_repeat('a', 64);
     }
+    putenv('SHG_ICICI_ECHO=' . json_encode(array_intersect_key($in['data'], array_flip(['txnID', 'amount', 'currencyCode', 'merchantId']))));
     $r = icici_apply_result($data, $in['source'] ?? 'WEBHOOK');
     echo json_encode(['state' => $r['state'], 'message' => $r['message']]);
     exit(0);
@@ -91,6 +92,14 @@ function icici_test_transport(string $url, string $body, string $type): ?string 
     $r = $mode === 'PENDING'
         ? ['responseCode' => 'P0030', 'respDescription' => 'Awaiting user action', 'merchantId' => ICICI_MERCHANT_ID, 'merchantTxnNo' => $orig]
         : ['responseCode' => '000', 'txnResponseCode' => '0000', 'txnStatus' => 'SUC', 'merchantId' => ICICI_MERCHANT_ID, 'merchantTxnNo' => $orig, 'txnID' => 'T' . substr(md5($orig), 0, 10)];
+    /* pg2: the Status Check is the authority - it reports what the bank holds for that txn (the
+       child echoes the advice's own txnID / amount / currency / merchant id: SHG_ICICI_ECHO) */
+    $echo = json_decode((string) getenv('SHG_ICICI_ECHO'), true);
+    if (is_array($echo) && $mode !== 'PENDING') {
+        foreach (['txnID', 'amount', 'currencyCode', 'merchantId'] as $f) {
+            if (array_key_exists($f, $echo)) { $r[$f] = (string) $echo[$f]; } elseif ($f !== 'txnID') { unset($r[$f]); }
+        }
+    }
     $r['secureHash'] = icici_generate_secure_hash($r);
     return (string) json_encode($r);
 }
@@ -174,7 +183,7 @@ check('B still one booking.confirm and one auto-confirm', $count('booking.confir
 // C wrong amount
 $c = $mk();
 $r = $cb('production', $payload($c, 'BANK' . random_int(100000000, 999999999), number_format((float) $c['total_amount'] - 50, 2, '.', '')));
-check('C wrong amount → stays pending', $r['state'] === 'failed' && $status($c) === 'pending', json_encode($r));
+check('C wrong amount → stays pending (pg2: held - paid at the bank, the office settles it)', $r['state'] === 'held' && $status($c) === 'pending', json_encode($r));
 check('C office alert raised', (int) Database::scalar("SELECT COUNT(*) FROM notifications WHERE booking_id = :b AND title LIKE 'ICICI amount mismatch%'", ['b' => (int) $c['id']], 0) === 1);
 
 // D bad signature

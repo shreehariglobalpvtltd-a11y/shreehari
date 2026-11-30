@@ -14,10 +14,18 @@
  * the way back from the bank). The result is still recorded here first, exactly
  * as before; then the throw-away session is dropped (no Set-Cookie) and the
  * browser goes on with a GET (303) - which carries the customer's own cookie
- * again - to the animated pay page with the keyed link:
+ * again - to the animated pay page:
  *   success → the tick is drawn and the ticket opens (or "being confirmed"),
  *   pending → the page keeps asking the bank (Status Check) by itself,
- *   failed  → a short shake and "try again".
+ *   failed  → a short shake and "try again",
+ *   held    → (pg2) the bank took the money but the booking could not take it
+ *             (amount changed / booking closed): "do not pay again - the office
+ *             contacts you", no retry.
+ *
+ * pg2: the bank's signed POST proves nothing about WHICH browser carries it, so
+ * the way back never carries the ticket key (k): smartpay.php opens for the
+ * customer's own session (initiate_payment.php remembered the PNR there), and the
+ * result itself is recorded only after the bank's Status Check (icici_apply_result).
  */
 
 declare(strict_types=1);
@@ -33,7 +41,7 @@ if ($responseData === []) {
 
 icici_log('RETURN_RECEIVED', $responseData);
 
-$r   = icici_apply_result($responseData, 'RETURN');
+$r   = icici_apply_result($responseData, 'RETURN', null);
 $pnr = (string) ($r['booking']['pnr'] ?? '');
 
 /* never let the bank's cookie-less POST replace the customer's own session cookie */
@@ -44,10 +52,10 @@ if (!headers_sent()) {
     header_remove('Set-Cookie');
 }
 
-if ($pnr !== '' && in_array($r['state'], ['success', 'pending', 'failed'], true)) {
-    $pg = ['success' => 'ok', 'pending' => 'wait', 'failed' => 'fail'][$r['state']];
+if ($pnr !== '' && in_array($r['state'], ['success', 'pending', 'failed', 'held'], true)) {
+    $pg = ['success' => 'ok', 'pending' => 'wait', 'failed' => 'fail', 'held' => 'held'][$r['state']];
     header('Cache-Control: no-store');
-    header('Location: /smartpay.php?pnr=' . rawurlencode($pnr) . '&k=' . rawurlencode(Ticket::downloadToken($pnr)) . '&pg=' . $pg, true, 303);
+    header('Location: /smartpay.php?pnr=' . rawurlencode($pnr) . '&pg=' . $pg, true, 303);
     exit;
 }
 if ($r['state'] === 'orphan' && $r['message'] === 'lab') {

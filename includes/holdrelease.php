@@ -83,6 +83,25 @@ final class HoldRelease
     /** Minutes the bank's payment page keeps an unpaid hold alive. */
     public const GATEWAY_MIN = 20;
 
+    /** pg2: minutes an open online attempt (pay_intents) keeps the seat past its own window. */
+    public const INTENT_GRACE_MIN = 5;
+
+    /**
+     * pg2: "an open online attempt for booking <$col> is still inside its window + grace" as a
+     * subquery ('' while the pay_intents table is not there yet).
+     */
+    public static function intentClause(string $col): string
+    {
+        if (!class_exists('PayIntents')) {
+            require_once __DIR__ . '/payintents.php';
+        }
+        if (!PayIntents::ready()) {
+            return '';
+        }
+        return "SELECT 1 FROM pay_intents pi WHERE pi.booking_id = {$col} AND pi.state = 'open'"
+            . " AND pi.kind IN ('sale', 'upi_qr') AND pi.expires_at > NOW() - INTERVAL " . self::INTENT_GRACE_MIN . ' MINUTE';
+    }
+
     /**
      * The customer has just opened the ICICI bank page. Starting a gateway
      * payment writes no payments row, so the sweep cannot see it; with the
@@ -170,6 +189,12 @@ final class HoldRelease
         $limit = max(1, min(2000, $limit));
         $ids   = array_values(array_filter(array_map('intval', $onlyIds), static fn(int $i): bool => $i > 0));
         $extra = $ids !== [] ? ' AND b.id IN (' . implode(',', $ids) . ')' : '';
+        /* pg2 (30 Nov 2026, owner: "never lose the seat while paying"): an ONLINE attempt that is
+           still open (pay_intents: the ICICI bank page / the in-page UPI QR) keeps the seat until
+           that attempt's own window + 5 minutes. Bounded: every attempt is created no longer than
+           the booking's hold (keepForGateway's cap), so nothing is held for ever. */
+        $live = self::intentClause('b.id');
+        $extra .= $live !== '' ? ' AND NOT EXISTS (' . $live . ')' : '';
 
         /* Never sweep a booking the customer has already paid for. BookingService
            clears expires_at the moment proof arrives, so this NOT EXISTS pair is
@@ -207,9 +232,11 @@ final class HoldRelease
                         "SELECT GROUP_CONCAT(seat_no ORDER BY seat_no SEPARATOR ' ') FROM booking_seats WHERE booking_id = :b",
                         ['b' => (int) $b['id']], ''
                     );
+                    $live = self::intentClause('bookings.id');
                     $hit = Database::update('bookings',
                         ['status' => 'expired', 'cancel_reason' => 'Payment window elapsed'],
-                        'id = :id AND status = :s AND expires_at IS NOT NULL AND expires_at < NOW()',
+                        'id = :id AND status = :s AND expires_at IS NOT NULL AND expires_at < NOW()'
+                            . ($live !== '' ? ' AND NOT EXISTS (' . $live . ')' : ''),
                         ['id' => (int) $b['id'], 's' => 'pending']
                     );
                     if ($hit < 1) {

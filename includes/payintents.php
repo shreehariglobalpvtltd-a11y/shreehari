@@ -145,16 +145,83 @@ final class PayIntents
         }
     }
 
-    /** paid | failed | expired - only an open row moves. */
-    public static function finish(int $id, string $state, string $code = ''): void
+    /**
+     * paid | failed | expired - only an open row moves. true = this call moved it (so a
+     * "paid" event / office alert fires once, however many tabs or callers saw the result).
+     * pg2: last_code HELD on a paid row = the bank took the money but the booking could not
+     * take it (amount changed, booking closed) - the office settles it by hand.
+     */
+    public static function finish(int $id, string $state, string $code = ''): bool
     {
         if (!self::ready() || $id <= 0 || !in_array($state, ['paid', 'failed', 'expired'], true)) {
-            return;
+            return false;
         }
         try {
-            Database::run(
+            return Database::run(
                 "UPDATE pay_intents SET state = :s, last_code = :c WHERE id = :i AND state = 'open'",
                 ['s' => $state, 'c' => substr($code, 0, 20), 'i' => $id]
+            ) === 1;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** pg2: the newest attempt on a booking, whatever its state (the sheet shows a decline). */
+    public static function latestFor(int $bookingId): ?array
+    {
+        if (!self::ready() || $bookingId <= 0) {
+            return null;
+        }
+        return Database::fetch('SELECT * FROM pay_intents WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bookingId]);
+    }
+
+    /** pg2: open attempts of one kind still inside their window (a cap on new hosted sales). */
+    public static function openCount(int $bookingId, string $kind): int
+    {
+        if (!self::ready() || $bookingId <= 0) {
+            return 0;
+        }
+        return (int) Database::scalar(
+            "SELECT COUNT(*) FROM pay_intents WHERE booking_id = :b AND kind = :k AND state = 'open' AND expires_at > NOW()",
+            ['b' => $bookingId, 'k' => $kind], 0
+        );
+    }
+
+    /**
+     * pg2: the bank took the money for this booking (a paid row): 'paid' | 'held' (paid at
+     * the bank, the booking could not take it - the office settles it) | '' (nothing yet).
+     */
+    public static function moneyState(int $bookingId): string
+    {
+        if (!self::ready() || $bookingId <= 0) {
+            return '';
+        }
+        $codes = Database::fetchAll("SELECT last_code FROM pay_intents WHERE booking_id = :b AND state = 'paid' ORDER BY id DESC LIMIT 5", ['b' => $bookingId]);
+        if ($codes === []) {
+            return '';
+        }
+        foreach ($codes as $c) {
+            if ((string) ($c['last_code'] ?? '') !== 'HELD') {
+                return 'paid';
+            }
+        }
+        return 'held';
+    }
+
+    /**
+     * pg2: keep an open attempt payable a little longer (the hold was just extended) - only
+     * later, never past $until, and never past $cap (the bank QR's own window).
+     */
+    public static function extend(int $id, int $until, int $cap): void
+    {
+        if (!self::ready() || $id <= 0) {
+            return;
+        }
+        $to = min($until, $cap);
+        try {
+            Database::run(
+                "UPDATE pay_intents SET expires_at = :t WHERE id = :i AND state = 'open' AND (expires_at IS NULL OR expires_at < :t2)",
+                ['t' => date('Y-m-d H:i:s', $to), 't2' => date('Y-m-d H:i:s', $to), 'i' => $id]
             );
         } catch (Throwable $e) {
         }
