@@ -73,6 +73,63 @@ final class SmartBook
     public const MODES = ['customer', 'agent', 'counter', 'admin'];
 
     /**
+     * pg3-01 (30 Nov 2026): why a request was marked failed (smartbook_requests.fail_code,
+     * database/upgrade-2026-11-30-pg3-pay-meta.sql). Before this nothing was stored, and the
+     * live table showed 29 of 74 customer submits "failed" with no way to tell a typo from an
+     * outage. VALIDATION = the server refused the request with a message the card shows (the
+     * customer can correct it) - reported apart, never counted as a system failure. SYSTEM =
+     * our fault: the database, a time-out, an unexpected exception.
+     */
+    public const FAIL_VALIDATION = ['seat_taken', 'phone_invalid', 'in_progress', 'fare_changed', 'trip_closed', 'validation_other'];
+    public const FAIL_SYSTEM     = ['db', 'timeout', 'exception'];
+
+    /** Test seam: called inside book()'s guarded block, before the sale. null in production. */
+    public static ?Closure $testFault = null;
+
+    /** One of FAIL_VALIDATION / FAIL_SYSTEM for an exception that stopped a sale. */
+    public static function failCode(Throwable $e): string
+    {
+        $msg = $e->getMessage();
+        if ($e instanceof PDOException) {
+            return preg_match('/lock wait timeout|timed? ?out|gone away|lost connection/i', $msg) === 1 ? 'timeout' : 'db';
+        }
+        if (preg_match('/\btimed out\b|timeout exceeded|maximum execution time/i', $msg) === 1) {
+            return 'timeout';
+        }
+        if ($e instanceof SmartBookKeyReused) {
+            return 'in_progress';
+        }
+        if (!($e instanceof RuntimeException)) {
+            return 'exception';   // Error / TypeError / LogicException: never a message meant for the card
+        }
+        if (preg_match('/being made|बुकिङ हुँदैछ/u', $msg) === 1) {
+            return 'in_progress';
+        }
+        if (preg_match('/pay-at-boarding seats|Cash सिट मात्र/u', $msg) === 1) {
+            return 'validation_other';   // the cash cap per mobile: neither a seat nor a phone problem
+        }
+        if (preg_match('/just (been )?taken|not free|out of service|reserved for|no berths|not enough .*free|बिक्यो|खाली छैन/iu', $msg) === 1) {
+            return 'seat_taken';
+        }
+        if (preg_match('/price or date changed|भाडा वा मिति/iu', $msg) === 1) {
+            return 'fare_changed';
+        }
+        if (preg_match('/booking (is )?(closed|paused)|booking opens|open up to|no service ran|already departed|no longer available|not running|cancelled for the day|cut-?off|is closed|बुकिङ बन्द/iu', $msg) === 1) {
+            return 'trip_closed';
+        }
+        if (preg_match('/mobile|phone|मोबाइल/iu', $msg) === 1) {
+            return 'phone_invalid';
+        }
+        return 'validation_other';
+    }
+
+    /** Is this fail_code our fault (counts as a system failure)? */
+    public static function isSystemFail(string $code): bool
+    {
+        return in_array($code, self::FAIL_SYSTEM, true);
+    }
+
+    /**
      * What the Online popup shows for a pending booking: amount, the UPI QR
      * (amount + PNR filled in), the UPI app link, eSewa, and any gateway
      * button - the same adapters smartpay.php uses. Nothing here confirms.
@@ -1366,10 +1423,14 @@ final class SmartBook
         }
 
         try {
+            if (self::$testFault !== null) {
+                (self::$testFault)();
+            }
             $out = self::bookNow($in, $pay, $mode, $seller, $idemKey);
         } catch (Throwable $e) {
             // Only a request that created NOTHING is marked failed (bookNow stamps booking_id the moment create() commits).
             Database::run("UPDATE smartbook_requests SET state = 'failed' WHERE idem_key = :k AND booking_id IS NULL", ['k' => $idemKey]);
+            self::noteFail($idemKey, $mode, $e);
             $bid = (int) Database::scalar('SELECT booking_id FROM smartbook_requests WHERE idem_key = :k', ['k' => $idemKey], 0);
             if ($bid > 0) {
                 // The sale is made; only the answer failed. Answer from the booking.
@@ -1385,6 +1446,37 @@ final class SmartBook
             ['b' => (int) $out['bookingId'], 'p' => (string) $out['pnr'], 'r' => $json === false ? null : $json, 'k' => $idemKey]
         );
         return $out;
+    }
+
+    /**
+     * pg3-01: store WHY a request failed (fail_code) on the row just marked failed. A system
+     * failure is also logged - its class, file:line and SQLSTATE only, never the message, which
+     * can carry what the customer typed. Never throws: before the migration (no fail_code
+     * column) the failure path is exactly as before.
+     */
+    private static function noteFail(string $idemKey, string $mode, Throwable $e): void
+    {
+        $code = self::failCode($e);
+        try {
+            Database::run(
+                "UPDATE smartbook_requests SET fail_code = :c WHERE idem_key = :k AND state = 'failed' AND booking_id IS NULL",
+                ['c' => $code, 'k' => $idemKey]
+            );
+        } catch (Throwable $ignored) {
+            // the column arrives with upgrade-2026-11-30-pg3-pay-meta.sql
+        }
+        if (self::isSystemFail($code)) {
+            try {
+                Logger::warning('smartbook: sale failed', [
+                    'fail_code' => $code,
+                    'mode'      => $mode,
+                    'class'     => get_class($e),
+                    'at'        => basename($e->getFile()) . ':' . $e->getLine(),
+                    'sqlstate'  => $e instanceof PDOException ? (string) $e->getCode() : '',
+                ], 'smartbook');
+            } catch (Throwable $ignored) {
+            }
+        }
     }
 
     /** What a booking request asked for - same key + different request = refused. */

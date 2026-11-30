@@ -280,6 +280,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     }
                     $upd['default_driver_id'] = $dd > 0 ? $dd : null;
                 }
+                /* crew1 (owner 30 Nov): the phone that rides WITH this coach - the customer
+                   home lists it at the very top ("Our buses"). Each column only when the
+                   migration added it (database/upgrade-2026-11-30-crew1-bus-phones.sql). */
+                if (array_key_exists('public_phone', $_POST) && CounterDesk::hasColumn('buses', 'public_phone')) {
+                    $pp = trim(Security::clean($_POST['public_phone'] ?? '', 20));
+                    if ($pp !== '' && CounterDesk::firstDial($pp, 'IN') === '') {
+                        throw new RuntimeException('बस फोन मिलेन · Bus phone: type a 10-digit mobile (or +91 / +977 …).');
+                    }
+                    $upd['public_phone'] = $pp !== '' ? $pp : null;
+                }
+                if (array_key_exists('public_wa', $_POST) && CounterDesk::hasColumn('buses', 'public_wa')) {
+                    $pw = trim(Security::clean($_POST['public_wa'] ?? '', 20));
+                    if ($pw !== '' && CounterDesk::firstDial($pw, 'IN') === '') {
+                        throw new RuntimeException('WhatsApp नम्बर मिलेन · WhatsApp: type a 10-digit mobile (or +91 / +977 …).');
+                    }
+                    $upd['public_wa'] = $pw !== '' ? $pw : null;
+                }
+                if (array_key_exists('public_phone', $_POST) && CounterDesk::hasColumn('buses', 'show_public')) {
+                    $upd['show_public'] = !empty($_POST['show_public']) ? 1 : 0;
+                }
+                if (array_key_exists('public_code', $_POST) && CounterDesk::hasColumn('buses', 'public_code')) {
+                    $pc = substr((string) preg_replace('/[^A-Z0-9-]/', '', strtoupper((string) ($_POST['public_code'] ?? ''))), 0, 12);
+                    $upd['public_code'] = $pc !== '' ? $pc : null;
+                }
+                if (array_key_exists('public_sort', $_POST) && CounterDesk::hasColumn('buses', 'public_sort')) {
+                    $upd['public_sort'] = max(-999, min(999, (int) $_POST['public_sort']));
+                }
                 Database::update('buses', $upd, 'id=:id', ['id' => $busId]);
 
                 // Also update any linked routes/schedules crew info if provided
@@ -694,6 +721,12 @@ if ($todayBus === null) {
                 'permit_exp'   => $bus['permit_exp'] ?? '',
                 'fitness_exp'  => $bus['fitness_exp'] ?? '',
                 'default_driver_id' => (int) ($bus['default_driver_id'] ?? 0),
+                // crew1 (30 Nov): the customer-facing bus phone
+                'public_phone' => (string) ($bus['public_phone'] ?? ''),
+                'public_wa'    => (string) ($bus['public_wa'] ?? ''),
+                'show_public'  => (int) ($bus['show_public'] ?? 0),
+                'public_sort'  => (int) ($bus['public_sort'] ?? 0),
+                'public_code'  => (string) ($bus['public_code'] ?? ''),
               ]), ENT_QUOTES) ?>)">✏️ Edit</button>
 
       <!-- Toggle -->
@@ -944,6 +977,25 @@ if ($todayBus === null) {
             <?php endif; ?>
           </div>
         </div>
+        <?php if (CounterDesk::hasColumn('buses', 'public_phone')): ?>
+        <!-- crew1 (owner 30 Nov): the bus staff phone customers see at the very top of the app -->
+        <div class="form-section">
+          <h3>📞 बसको फोन · Bus phone for customers</h3>
+          <div class="form-grid">
+            <div class="form-group"><label>बस फोन · Bus phone (customers see it) - नेपाली SIM: +977 सहित · Nepal SIM: type +977</label><input type="tel" name="public_phone" id="editPubPhone" maxlength="20" placeholder="+977 98XXXXXXXX / +91 9XXXXXXXXX"></div>
+            <div class="form-group"><label>WhatsApp (खाली = माथिकै नम्बर · empty = same)</label><input type="tel" name="public_wa" id="editPubWa" maxlength="20"></div>
+            <?php if (CounterDesk::hasColumn('buses', 'show_public')): ?>
+            <div class="form-group"><label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="show_public" value="1" id="editShowPub" style="width:22px;height:22px"> वेबसाइटमा देखाउने · Show on website</label></div>
+            <?php endif; ?>
+            <?php if (CounterDesk::hasColumn('buses', 'public_code')): ?>
+            <div class="form-group"><label>कोड · Code (e.g. JAE-01)</label><input type="text" name="public_code" id="editPubCode" maxlength="12" placeholder="JAE-01" style="text-transform:uppercase"></div>
+            <?php endif; ?>
+            <?php if (CounterDesk::hasColumn('buses', 'public_sort')): ?>
+            <div class="form-group"><label>क्रम · Sort (सानो पहिले · small first)</label><input type="number" name="public_sort" id="editPubSort" min="-999" max="999" step="1" value="0"></div>
+            <?php endif; ?>
+          </div>
+        </div>
+        <?php endif; ?>
         <div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end">
           <button type="button" class="btn btn-ghost" onclick="closeModal('editModal')">Cancel</button>
           <button type="submit" class="btn btn-ok">💾 Save Changes</button>
@@ -992,6 +1044,12 @@ function openEditModal(bus) {
   document.getElementById('editFit').value       = bus.fitness_exp;
   var dd = document.getElementById('editDefDriver');   // 19 Nov 2026 (WA-5)
   if (dd) dd.value = String(bus.default_driver_id || 0);
+  /* crew1 (30 Nov): the customer-facing bus phone */
+  var pp = document.getElementById('editPubPhone'); if (pp) pp.value = bus.public_phone || '';
+  var pw = document.getElementById('editPubWa');    if (pw) pw.value = bus.public_wa || '';
+  var sp = document.getElementById('editShowPub');  if (sp) sp.checked = Number(bus.show_public) === 1;
+  var ps = document.getElementById('editPubSort');  if (ps) ps.value = String(bus.public_sort || 0);
+  var pc = document.getElementById('editPubCode');  if (pc) pc.value = bus.public_code || '';
 
   /* ── Legacy-model fallback ──
      If this bus's stored seat_model isn't one of the known presets

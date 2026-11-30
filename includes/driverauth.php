@@ -97,6 +97,15 @@ final class DriverAuth
             Database::update('drivers', ['pin_hash' => Security::hashPassword($pin)],
                 'id = :id AND pin_hash = :old', ['id' => (int) $d['id'], 'old' => (string) $d['pin_hash']]);
         }
+        /* crew1 (owner 30 Nov): a crew member still on the default FirstName@2026 with NO PIN
+           (every new driver, everyone the office reset) got a token here that current() and
+           issue() then refused (they need pin_hash IS NOT NULL) - the native app went back to
+           the login screen for ever. Like pairRedeem: a random hash nobody knows. The default
+           password keeps working while pw_is_default = 1; the office can set a real PIN later. */
+        if ((string) ($d['pin_hash'] ?? '') === '') {
+            Database::run('UPDATE drivers SET pin_hash = :h WHERE id = :id AND pin_hash IS NULL',
+                ['h' => Security::hashPassword(bin2hex(random_bytes(8))), 'id' => (int) $d['id']]);
+        }
         $token = bin2hex(random_bytes(24));
         $id    = Database::insert('driver_devices', [
             'driver_id'  => (int) $d['id'],

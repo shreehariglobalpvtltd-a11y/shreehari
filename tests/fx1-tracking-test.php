@@ -719,7 +719,7 @@ $browser('driver web app: SOS tapped on a weak link (fake browser)', 'sos', $tmp
 $browser('SHARI NAV "My bus" (fake browser, no map library)', 'nav', $ROOT . '/assets/nav/nav-live.js');
 /* the office Live Map script as PHP prints it (the page itself needs an admin sign-in): its template values are given here */
 $renderMap = static function (int $stale) use ($map, $a, $b): string {
-    $jsRoutes = []; $company = 'FX1T Co'; $phone = '+91 00000 00000'; $base = ''; $replay = null; $fleetBar = ['counts' => [], 'sets' => []];
+    $jsRoutes = []; $company = 'FX1T Co'; $phone = '+91 00000 00000'; $base = ''; $replay = null; $fleetBar = ['counts' => [], 'sets' => []]; $lmAgentsOn = false; /* crew1: agent pins off in this render */
     $seg = str_replace("\$lmStale = Settings::getInt('track_stale_sec', 60);", '$lmStale = ' . $stale . ';', substr($map, (int) $a, (int) $b - (int) $a), $n);
     if ($n !== 1) { return ''; }
     ob_start();

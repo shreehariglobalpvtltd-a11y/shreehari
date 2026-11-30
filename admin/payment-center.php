@@ -622,6 +622,10 @@ $urlsCard = static function () use ($e): void {
     if (Auth::isSuperadmin() && is_file(__DIR__ . '/pay-lab.php')) {
         echo '<a class="btn" href="/admin/pay-lab.php" style="margin-top:4px">🧪 ICICI Pay Lab — जाँच, ₹1 test, production key</a>';
     }
+    /* pg3-00 (30 Nov 2026): today's UPI link vs the ICICI eazypay QR, the real-fare O0 results */
+    if (Auth::isSuperadmin() && is_file(__DIR__ . '/pay-linkcheck.php')) {
+        echo ' <a class="btn" href="/admin/pay-linkcheck.php" style="margin-top:4px">🔗 UPI लिंक जाँच · UPI link check (O0)</a>';
+    }
     echo '</div>';
 };
 $bankAcctCard = static function (string $country) use ($e): void {

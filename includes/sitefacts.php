@@ -332,6 +332,7 @@ final class SiteFacts
             'brand'     => $brand,
             'ceo'       => $ceo,
             'head'      => $head,
+            'buses'     => self::busLines(),       // crew1 (30 Nov 2026): bus staff phones, top of the customer home
             'offices'   => $offices,
             'places'    => self::pickupPlaces(),   // 25 Nov 2026 (wx1-c1): home "main pickup points" map links
             'expanding' => true,
@@ -431,7 +432,10 @@ final class SiteFacts
      * per town; nothing typed here, nothing guessed: a stop with no pin is
      * simply not listed. Switch home_pickup_maps_on OFF = an empty list.
      *
-     * @return list<array{name:string,nameNe:string,kind:string,town:string,map:string,phone:string,tel:string,wa:string}>
+     * crew1 (30 Nov 2026): each row also carries photo ('/uploads/…' or '') and
+     * photoKind ('photo' | 'satellite' | '') - the page labels a satellite view.
+     *
+     * @return list<array{name:string,nameNe:string,kind:string,town:string,map:string,phone:string,tel:string,wa:string,photo:string,photoKind:string}>
      */
     public static function pickupPlaces(): array
     {
@@ -445,6 +449,8 @@ final class SiteFacts
             $out  = [];
             $seen = [];
             $placeWords = [];
+            // crew1 (30 Nov): a small picture per pickup row - same switches as the office photos
+            $photos = Settings::getBool('home_office_photo_on', true) && Settings::getBool('home_office_photo_fallback_on', true);
             $dup  = static function (string $label, string $town) use (&$seen, $key): bool {
                 $t = $key($town);
                 $l = $key($label);
@@ -469,8 +475,11 @@ final class SiteFacts
                     $country = (bool) preg_match('/nepal|banke|\+977/i', $p['town'] . ' ' . $p['address'] . ' ' . $p['phone']) ? 'NP' : 'IN';
                     $tel = CounterDesk::firstDial((string) $p['phone'], $country);
                     $wa  = CounterDesk::firstDial((string) $p['whatsapp'], $country);
+                    // crew1 (30 Nov): the place's own photo, else its saved satellite view (labelled on the page)
+                    [$pic, $picKind] = $photos ? CounterDesk::placePicture($p) : ['', ''];
                     $out[] = ['name' => (string) $p['name'], 'nameNe' => (string) $p['nameNe'], 'kind' => (string) $p['kind'],
-                              'town' => $town, 'map' => $map, 'phone' => (string) $p['phone'], 'tel' => $tel, 'wa' => $wa];
+                              'town' => $town, 'map' => $map, 'phone' => (string) $p['phone'], 'tel' => $tel, 'wa' => $wa,
+                              'photo' => $pic !== '' ? '/' . $pic : '', 'photoKind' => $pic !== '' ? $picKind : ''];
                     $seen[] = $key($first($town !== '' ? $town : (string) $p['name']));
                     /* only the spot words - after the first dash, before any comma: "Surat — Kamrej Char Rasta"
                        covers a "Kamrej" stop, but the city of "S Hari Parking — Nana Chiloda, Ahmedabad" (or
@@ -494,7 +503,7 @@ final class SiteFacts
                     continue;
                 }
                 $stops = Database::fetchAll(
-                    "SELECT stop_name, latitude, longitude FROM route_stops
+                    "SELECT id, stop_name, latitude, longitude FROM route_stops
                       WHERE route_id = :r AND stop_type = 'boarding' AND latitude IS NOT NULL AND longitude IS NOT NULL"
                     . Boarding::activeSql() . ' ORDER BY sort_order, id',
                     ['r' => (int) $r['id']]
@@ -513,9 +522,21 @@ final class SiteFacts
                     if ($dedupe && (isset($placeWords[$key($town)]) || isset($placeWords[$key($name)]))) {
                         continue;
                     }
+                    /* crew1 (30 Nov): the stop's own saved satellite view (locmap_stop_<id>, Admin -> Locations
+                       "Make all satellite maps"), else the picture of our office in that town */
+                    $pic = '';
+                    $picKind = '';
+                    if ($photos) {
+                        $sat = CounterDesk::savedSatellite('locmap_stop_' . (int) $s['id']);
+                        if ($sat !== '') {
+                            [$pic, $picKind] = ['/' . $sat, 'satellite'];
+                        } else {
+                            [$pic, $picKind] = CounterDesk::officePictureForTown($town);
+                        }
+                    }
                     $out[] = ['name' => $name, 'nameNe' => '', 'kind' => 'pickup', 'town' => $town,
                               'map' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode(sprintf('%.6f,%.6f', $lat, $lng)),
-                              'phone' => '', 'tel' => '', 'wa' => ''];
+                              'phone' => '', 'tel' => '', 'wa' => '', 'photo' => $pic, 'photoKind' => $pic !== '' ? $picKind : ''];
                     $seen[] = $key($town);
                 }
             }
@@ -523,6 +544,72 @@ final class SiteFacts
         } catch (Throwable $e) {
             return [];   // never break the boot on the places
         }
+    }
+
+    /**
+     * crew1 (owner 30 Nov 2026: "4 ota bus ko staff ko phone number customer app ko
+     * sabai bhanda mathi"): the buses the office ticked "Show on website" in
+     * Admin -> Buses with a bus phone typed, sorted by public_sort then id.
+     * number = the registration only when it looks real (never "XXXX-02" /
+     * "BUS-04"). tel / wa = country code + digits (CounterDesk::firstDial; a
+     * Nepal SIM is typed with +977). [] when home_bus_lines_on is OFF, before
+     * the migration, or on any error - never breaks the boot.
+     *
+     * @return list<array{name:string,number:string,phone:string,tel:string,wa:string}>
+     */
+    public static function busLines(): array
+    {
+        try {
+            if (!Settings::getBool('home_bus_lines_on', true)
+                || !CounterDesk::hasColumn('buses', 'show_public') || !CounterDesk::hasColumn('buses', 'public_phone')) {
+                return [];
+            }
+            $waCol = CounterDesk::hasColumn('buses', 'public_wa') ? 'public_wa' : "''";
+            $sort  = CounterDesk::hasColumn('buses', 'public_sort') ? 'public_sort, ' : '';
+            $codeCol = CounterDesk::hasColumn('buses', 'public_code') ? 'public_code' : "''";
+            $rows  = Database::fetchAll(
+                "SELECT id, bus_name, bus_number, public_phone, {$waCol} AS public_wa, {$codeCol} AS public_code FROM buses
+                  WHERE is_active = 1 AND show_public = 1 AND public_phone IS NOT NULL AND public_phone <> ''
+                  ORDER BY {$sort}id LIMIT 8"
+            );
+            $out = [];
+            foreach ($rows as $r) {
+                $phone = trim((string) $r['public_phone']);
+                $tel   = CounterDesk::firstDial($phone, 'IN');
+                if ($tel === '') {
+                    continue;   // a typo never shows as a dead Call button
+                }
+                $wa = CounterDesk::firstDial(trim((string) ($r['public_wa'] ?? '')), 'IN');
+                $out[] = [
+                    /* crew1 (owner's table): 'JAE-01' - capitals, digits and '-' only */
+                    'code'   => substr((string) preg_replace('/[^A-Z0-9-]/', '', strtoupper((string) ($r['public_code'] ?? ''))), 0, 12),
+                    'name'   => trim((string) $r['bus_name']),
+                    'number' => self::realBusNumber((string) $r['bus_number']),
+                    'phone'  => $phone,
+                    'tel'    => $tel,
+                    'wa'     => $wa !== '' ? $wa : $tel,
+                ];
+            }
+            return $out;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * crew1: a bus number as customers may see it - only a real-looking
+     * registration (GJ-02-T-4127, Lu 1 Kha 1234, लु १ ख १२३४); a placeholder
+     * such as "XXXX-02", "BUS-04" or "TEST-1" gives ''.
+     */
+    public static function realBusNumber(string $n): string
+    {
+        $n = trim($n);
+        if ($n === '' || preg_match('/x{2,}/i', $n) === 1 || preg_match('/^(?:bus|coach|test|tmp|temp|new|demo|dummy)\b/i', $n) === 1) {
+            return '';
+        }
+        $letters = (int) preg_match_all('/\p{L}/u', $n);
+        $digits  = (int) preg_match_all('/\p{Nd}/u', $n);
+        return $letters >= 2 && $digits >= 4 ? $n : '';
     }
 
     /** "₹2,200" — money as the site prints it. */
