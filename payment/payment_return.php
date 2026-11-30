@@ -7,8 +7,17 @@
  * URL: https://www.shreehariglobal.in/payment/payment_return.php
  *
  * The booking is found from merchantTxnNo (no session: the site cookie is
- * SameSite=Lax, so it is not sent on the bank's cross-site POST). The
- * result is shown on this page itself.
+ * SameSite=Lax, so it is not sent on the bank's cross-site POST).
+ *
+ * pg1 (30 Nov 2026): that cookie-less POST made PHP open a NEW session, and its
+ * Set-Cookie replaced the customer's own one (signed out, "my bookings" lost on
+ * the way back from the bank). The result is still recorded here first, exactly
+ * as before; then the throw-away session is dropped (no Set-Cookie) and the
+ * browser goes on with a GET (303) - which carries the customer's own cookie
+ * again - to the animated pay page with the keyed link:
+ *   success → the tick is drawn and the ticket opens (or "being confirmed"),
+ *   pending → the page keeps asking the bank (Status Check) by itself,
+ *   failed  → a short shake and "try again".
  */
 
 declare(strict_types=1);
@@ -26,31 +35,29 @@ icici_log('RETURN_RECEIVED', $responseData);
 
 $r   = icici_apply_result($responseData, 'RETURN');
 $pnr = (string) ($r['booking']['pnr'] ?? '');
-$pnrLine = $pnr !== '' ? '<p>बुकिङ नं.: <code>' . icici_h($pnr) . '</code></p>' : '';
-$test    = icici_is_uat() ? '<p class="test">UAT TEST — यो परीक्षण भुक्तानी हो, असली पैसा होइन।</p>' : '';
 
-switch ($r['state']) {
-    case 'success':
-        icici_render_page('✅ भुक्तानी प्राप्त भयो',
-            $pnrLine
-            . '<p>तपाईंको भुक्तानी बैंकबाट प्राप्त भयो। हाम्रो कार्यालयले पुष्टि गरेपछि टिकट WhatsApp मा पठाइन्छ।</p>'
-            . '<p>Payment received. Your ticket will be sent on WhatsApp once our office confirms it.</p>' . $test);
-        break;
-    case 'pending':
-        icici_render_page('⏳ भुक्तानी प्रक्रियामा छ',
-            $pnrLine
-            . '<p>बैंकले भुक्तानी अझै प्रक्रिया गर्दैछ। फेरि भुक्तानी नगर्नुहोस् — पुष्टि भएपछि हामी खबर गर्छौं।</p>'
-            . '<p>The bank is still processing this payment. Please do not pay again.</p>' . $test, 'wait');
-        break;
-    case 'failed':
-        $retry = $pnr !== '' ? '<p><a href="initiate_payment.php?pnr=' . rawurlencode($pnr) . '">फेरि प्रयास गर्नुहोस् · Try again</a></p>' : '';
-        icici_render_page('❌ भुक्तानी सफल भएन',
-            $pnrLine
-            . '<p>' . icici_h($r['message'] !== '' ? $r['message'] : 'Payment was not completed.') . '</p>'
-            . '<p>पैसा काटिएको भए हाम्रो कार्यालयलाई WhatsApp गर्नुहोस्।</p>' . $retry . $test, 'bad');
-        break;
-    default:
-        http_response_code(400);
-        icici_render_page('❌ भुक्तानी जाँच असफल',
-            '<p>We could not verify this payment response. If money was taken, please contact our office on WhatsApp.</p>', 'bad');
+/* never let the bank's cookie-less POST replace the customer's own session cookie */
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_abort();
 }
+if (!headers_sent()) {
+    header_remove('Set-Cookie');
+}
+
+if ($pnr !== '' && in_array($r['state'], ['success', 'pending', 'failed'], true)) {
+    $pg = ['success' => 'ok', 'pending' => 'wait', 'failed' => 'fail'][$r['state']];
+    header('Cache-Control: no-store');
+    header('Location: /smartpay.php?pnr=' . rawurlencode($pnr) . '&k=' . rawurlencode(Ticket::downloadToken($pnr)) . '&pg=' . $pg, true, 303);
+    exit;
+}
+if ($r['state'] === 'orphan' && $r['message'] === 'lab') {
+    /* a Pay Lab test (UAT): back to the lab page, which asks the bank itself */
+    header('Location: /admin/pay-lab.php?ref=' . rawurlencode((string) ($responseData['merchantTxnNo'] ?? '')), true, 303);
+    exit;
+}
+
+$test = icici_is_uat() ? '<p class="test">UAT TEST — यो परीक्षण भुक्तानी हो, असली पैसा होइन।</p>' : '';
+http_response_code($r['state'] === 'invalid' ? 400 : 200);
+icici_render_page('❌ भुक्तानी जाँच असफल',
+    '<p>We could not verify this payment response. If money was taken, please contact our office on WhatsApp.</p>'
+    . '<p>भुक्तानी जाँच्न सकिएन। पैसा काटिएको भए हाम्रो कार्यालयलाई WhatsApp गर्नुहोस्।</p>' . $test, 'bad');

@@ -82,6 +82,18 @@ function icici_verify_secure_hash(array $r): bool {
     $h = $r['secureHash'] ?? ''; if ($h === '') return false; unset($r['secureHash']);
     return hash_equals(icici_generate_secure_hash($r), strtolower($h));
 }
+/* pg1: the bank's Status Check answered locally - SUC for every txn (SHG_ICICI_TEST_STATUS=PENDING / NONE changes it) */
+function icici_test_transport(string $url, string $body, string $type): ?string {
+    $mode = (string) getenv('SHG_ICICI_TEST_STATUS');
+    if ($mode === 'NONE') { return null; }
+    $req = json_decode($body, true) ?: [];
+    $orig = (string) ($req['originalTxnNo'] ?? '');
+    $r = $mode === 'PENDING'
+        ? ['responseCode' => 'P0030', 'respDescription' => 'Awaiting user action', 'merchantId' => ICICI_MERCHANT_ID, 'merchantTxnNo' => $orig]
+        : ['responseCode' => '000', 'txnResponseCode' => '0000', 'txnStatus' => 'SUC', 'merchantId' => ICICI_MERCHANT_ID, 'merchantTxnNo' => $orig, 'txnID' => 'T' . substr(md5($orig), 0, 10)];
+    $r['secureHash'] = icici_generate_secure_hash($r);
+    return (string) json_encode($r);
+}
 function icici_log(string $c, array $d): void { }
 PHP);
 }

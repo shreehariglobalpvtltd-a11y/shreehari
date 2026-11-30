@@ -28,6 +28,8 @@ require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/boarding.php';
 require_once INCLUDE_PATH . '/sitefacts.php';
 require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/payintents.php';
+require_once INCLUDE_PATH . '/paysheet.php';
 
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');
@@ -50,11 +52,17 @@ $owns    = $booking !== null && (
     || ($me !== null && !isPlaceholderPhone((string) $booking['contact_phone']) && normalisePhone((string) ($me['phone'] ?? '')) === normalisePhone((string) $booking['contact_phone']))
     || ($key !== '' && Ticket::checkDownloadToken($pnr, $key))
 );
+/* pg1: ?pg=ok|wait|fail - the way back from the bank's page (payment/payment_return.php) */
+$pg = in_array((string) ($_GET['pg'] ?? ''), ['ok', 'wait', 'fail'], true) ? (string) $_GET['pg'] : '';
+$paidDest = '';
 if ($booking !== null && (string) $booking['status'] === 'confirmed' && $owns) {
     // the browser that booked opens the ticket on the home page; a keyed link (an agent's customer) gets the ticket itself
     $dest = in_array($pnr, Auth::ownPnrs(), true) ? '/#/?ticket=' . rawurlencode($pnr) : Ticket::imageUrl($pnr) . '&view=1';
-    header('Location: ' . $dest, true, 302);
-    exit;
+    if ($pg !== 'ok') {
+        header('Location: ' . $dest, true, 302);
+        exit;
+    }
+    $paidDest = $dest;   // just paid at the bank: the tick + confetti first, then the ticket
 }
 
 $F       = SiteFacts::all();
@@ -89,6 +97,16 @@ if ($booking === null || !$owns) {
     foreach (PaymentAdapters::all() as $a) {
         $methods[] = ['key' => $a->key(), 'label' => $a->label(), 'data' => $a->start($booking, $due)];
     }
+    if ($paidDest !== '') {
+        $state = 'paid';
+        $due   = (float) $booking['total_amount'];
+    }
+}
+/* pg1: was the last online attempt a bank TEST (UAT)? - the sheet then says so plainly */
+$pgUat = false;
+if ($booking !== null && $owns && PayIntents::ready()) {
+    $lastEnv = Database::scalar('SELECT env FROM pay_intents WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $booking['id']], null);
+    $pgUat   = $lastEnv !== null && (string) $lastEnv !== 'production';
 }
 $csrf  = Security::csrfToken();
 $npr   = round($due * (float) $F['npr']);
@@ -106,6 +124,13 @@ if ($booking !== null && $owns) {
         }
     }
 }
+/* pg1 (30 Nov 2026): Instant UPI - ICICI's dynamic UPI QR / the UPI apps opened directly, then the
+   animated sheet asks the bank until the money is in. Only when the owner switched ICICI on
+   (payment_gateway has "icici"), for an India sale, nothing part-paid, not cash-on-boarding. */
+$instant = $state === 'pay' && !$npFirst && $booking !== null && $owns
+    && in_array('icici', PaymentAdapters::enabledKeys(), true) && Settings::getBool('icici_upi_qr_on', true)
+    && PayIntents::ready() && is_file(ROOT_PATH . '/payment/icici_config.php')
+    && (int) ($booking['is_cod'] ?? 0) === 0 && $due > 0 && abs($due - (float) $booking['total_amount']) < 0.01;
 $brand = (string) $F['brand']['name'];
 $help  = (string) $F['support']['phone'];
 $helpT = (string) $F['support']['tel'];
@@ -152,7 +177,9 @@ input[type=file]{width:100%;font:inherit;color:var(--muted)}
 .err{color:var(--err);font-weight:700;font-size:13px;min-height:18px}
 .steps{display:flex;gap:6px;font-size:12px;color:var(--muted);margin:10px 0 0}.steps i{flex:1;height:4px;border-radius:4px;background:var(--line)}.steps i.on{background:var(--ok)}
 a{color:var(--primary)}
+.other-h{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:4px 4px 8px}
 </style>
+<?= PaySheet::css() ?>
 </head>
 <body>
 <div class="top"><div><b><?= $e(strtoupper($brand)) ?></b><small>INDIA ⇄ NEPAL · SMARTBOOK</small></div>
@@ -182,6 +209,24 @@ a{color:var(--primary)}
   </div>
 
   <?php if ($state === 'pay'): ?>
+  <?php if ($instant): ?>
+  <div class="card ps-hero" id="instant">
+    <div class="ps-h"><span class="ps-bolt" aria-hidden="true">⚡</span>
+      <div><b data-t="instT">Instant UPI — ticket in seconds</b><small data-t="instS">Pay in your UPI app; the bank confirms it here by itself.</small></div></div>
+    <div class="ps-apps" id="psApps" hidden>
+      <a href="#" data-app="gpay"><span style="background:#1a73e8">G</span>GPay</a>
+      <a href="#" data-app="phonepe"><span style="background:#5f259f">Pe</span>PhonePe</a>
+      <a href="#" data-app="paytm"><span style="background:#00b9f1">Pt</span>Paytm</a>
+      <a href="#" data-app="bhim"><span style="background:#f47920">B</span>BHIM</a>
+    </div>
+    <div class="ps-act">
+      <button type="button" class="pri" id="psAny">⚡ <span data-t="instAny">Pay with any UPI app</span> · ₹<?= $e(number_format($due)) ?></button>
+      <button type="button" id="psScan" data-t="instQr">Show QR to scan</button>
+    </div>
+    <p class="ps-err" id="psErr" role="alert"></p>
+  </div>
+  <p class="other-h" data-t="otherWays">Other ways to pay</p>
+  <?php endif; ?>
   <div class="card">
     <?php $hasUpi = false; $hasEsewa = false; $gw = [];
       foreach ($methods as $m) {
@@ -240,6 +285,10 @@ a{color:var(--primary)}
     <p class="err" id="err" role="alert"></p>
     <button type="submit" class="btn ok" data-t="send">Send for verification</button>
   </form>
+  <?php elseif ($state === 'paid'): ?>
+  <div class="card state" id="paidok"><div class="big">✅</div>
+    <p><b data-t="paidT">Payment successful</b></p>
+    <a class="btn ok" href="<?= $e($paidDest) ?>" data-t="openT">Open ticket</a></div>
   <?php elseif ($state === 'verifying'): ?>
   <div class="card state" id="verifying"><div class="big">⏳</div>
     <p><b data-t="verifying">Payment verify hudai chha</b></p>
@@ -255,6 +304,8 @@ a{color:var(--primary)}
   <p class="note" style="text-align:center"><span data-t="help">Help</span>: <a href="tel:+<?= $e($helpT) ?>"><?= $e($help) ?></a> · <a href="/#/" data-t="home">Home</a></p>
 <?php endif; ?>
 </main>
+<?= PaySheet::markup() ?>
+<?= PaySheet::js() ?>
 <script>
 (function () {
   var W = {
@@ -264,13 +315,15 @@ a{color:var(--primary)}
       amtNpr: 'राशि (NPR)', esewaNote: 'eSewa ऐप से यह राशि भेजें, remarks में PNR लिखें।', copyEsewa: 'eSewa ID कॉपी करें', gwNote: 'बैंक पेज के बाद आप यहीं लौटेंगे। टिकट ऑफिस पक्का करता है।',
       paid: 'भुगतान किया? बताइए', utr: 'UTR / ट्रांज़ैक्शन नंबर', shot: 'या स्क्रीनशॉट', send: 'जाँच के लिए भेजें', verifying: 'भुगतान की जाँच हो रही है',
       verifyNote: 'ऑफिस जाँचता है, आमतौर पर', leave: 'आप यह पेज छोड़ सकते हैं — टिकट WhatsApp और My Bookings में आएगा।', rejected: 'भुगतान सत्यापित नहीं हुआ। कृपया ऑफिस को फ़ोन करें।',
-      over: 'समय खत्म — बर्थ फिर बिक्री में। आपकी जानकारी बुकिंग कार्ड में है।', late: 'होल्ड का समय खत्म — भुगतान कर दिया हो तो अभी UTR भेजें।', again: 'फिर बुक करें', help: 'मदद', home: 'होम', copied: 'कॉपी हुआ', need: 'UTR लिखें या स्क्रीनशॉट जोड़ें' },
+      over: 'समय खत्म — बर्थ फिर बिक्री में। आपकी जानकारी बुकिंग कार्ड में है।', late: 'होल्ड का समय खत्म — भुगतान कर दिया हो तो अभी UTR भेजें।', again: 'फिर बुक करें', help: 'मदद', home: 'होम', copied: 'कॉपी हुआ', need: 'UTR लिखें या स्क्रीनशॉट जोड़ें',
+      paidT: 'भुगतान सफल', openT: 'टिकट खोलें', instT: 'Instant UPI — सेकंडों में टिकट', instS: 'UPI ऐप में भुगतान करें; बैंक यहीं अपने आप पक्का करता है।', instAny: 'किसी भी UPI ऐप से भुगतान', instQr: 'स्कैन के लिए QR दिखाएँ', otherWays: 'भुगतान के दूसरे तरीके' },
     ne: { who: 'यो पेज बुकिङ गरेको फोनबाट खोल्नुहोस्, वा मोबाइलले My Bookings मा हेर्नुहोस्।', myB: 'My Bookings', pay: 'तिर्नुपर्ने रकम', held: 'बर्थ राखिएको छ', card: 'कार्ड / बैंक',
       scan: 'GPay / PhonePe / Paytm / BHIM ले स्क्यान गर्नुहोस् — रकम र PNR भरिएको छ।', payee: 'पाउने', copyUpi: 'UPI ID कपी', openUpi: 'UPI एप खोल्नुहोस्',
       amtNpr: 'रकम (NPR)', esewaNote: 'eSewa एपबाट यो रकम पठाउनुहोस्, remarks मा PNR लेख्नुहोस्।', copyEsewa: 'eSewa ID कपी', gwNote: 'बैंक पेजपछि यहीँ फर्किनुहुन्छ। टिकट अफिसले पक्का गर्छ।',
       paid: 'तिर्नुभयो? भन्नुहोस्', utr: 'UTR / कारोबार नम्बर', shot: 'वा स्क्रिनसट', send: 'जाँचका लागि पठाउनुहोस्', verifying: 'भुक्तानी जाँच हुँदैछ',
       verifyNote: 'अफिसले जाँच्छ, प्रायः', leave: 'यो पेज छोड्न सक्नुहुन्छ — टिकट WhatsApp र My Bookings मा आउँछ।', rejected: 'भुक्तानी पुष्टि भएन। कृपया अफिसमा फोन गर्नुहोस्।',
-      over: 'समय सकियो — बर्थ फेरि बिक्रीमा। तपाईंको विवरण बुकिङ कार्डमा छ।', late: 'होल्ड समय सकियो — तिरिसक्नुभएको भए अहिले UTR पठाउनुहोस्।', again: 'फेरि बुक गर्नुहोस्', help: 'सहयोग', home: 'होम', copied: 'कपी भयो', need: 'UTR लेख्नुहोस् वा स्क्रिनसट थप्नुहोस्' }
+      over: 'समय सकियो — बर्थ फेरि बिक्रीमा। तपाईंको विवरण बुकिङ कार्डमा छ।', late: 'होल्ड समय सकियो — तिरिसक्नुभएको भए अहिले UTR पठाउनुहोस्।', again: 'फेरि बुक गर्नुहोस्', help: 'सहयोग', home: 'होम', copied: 'कपी भयो', need: 'UTR लेख्नुहोस् वा स्क्रिनसट थप्नुहोस्',
+      paidT: 'भुक्तानी सफल', openT: 'टिकट खोल्नुहोस्', instT: 'Instant UPI — सेकेन्डमै टिकट', instS: 'UPI एपमा तिर्नुहोस्; बैंकले यहीँ आफैँ पक्का गर्छ।', instAny: 'जुनसुकै UPI एपबाट तिर्नुहोस्', instQr: 'स्क्यान गर्न QR देखाउनुहोस्', otherWays: 'तिर्ने अरू तरिका' }
   };
   var EN = {}; document.querySelectorAll('[data-t]').forEach(function (el) { EN[el.getAttribute('data-t')] = el.textContent; });
   var lang = 'ne'; try { lang = localStorage.getItem('shg:lang') || 'ne'; } catch (e) {}
@@ -320,25 +373,77 @@ a{color:var(--primary)}
     var fd = new FormData(form);
     fetch('/api/payment.php', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': fd.get('<?= $e(CSRF_TOKEN_NAME) ?>') }, body: fd })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j && j.ok) location.reload(); else { err.textContent = (j && j.error) || 'Error'; btn.disabled = false; } })
+      .then(function (j) {
+        if (j && j.ok) {
+          if (!window.PaySheet) { location.reload(); return; }
+          PaySheet.open('verify', { amount: <?= json_encode((float) $due) ?>, onClose: function () { location.reload(); } });
+          watch(false);
+        } else { err.textContent = (j && j.error) || 'Error'; btn.disabled = false; }
+      })
       .catch(function () { err.textContent = 'Network error'; btn.disabled = false; });
   });
 
-  // While the office verifies: watch the status; confirmed → the ticket on the home page.
-  if (document.getElementById('verifying') || timer) {
-    var poll = function () {
-      fetch('/api/smartbook.php', { method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': <?= json_encode($csrf) ?> },
-        body: JSON.stringify({ action: 'status', pnr: <?= json_encode($pnr) ?>, k: <?= json_encode($key) ?> }) })
+  /* pg1: one watcher for every way the money can arrive (office check, bank e-mail bot, ICICI
+     status) - the animated sheet shows it the moment the server knows. */
+  var PNR = <?= json_encode($pnr) ?>, KEY = <?= json_encode($key) ?>, CSRF = <?= json_encode($csrf) ?>;
+  function watch(fast) {
+    if (!window.PaySheet) return;
+    PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: fast,
+      onPaid: function (d) {
+        if (d.status === 'confirmed') { PaySheet.success({ amount: <?= json_encode((float) $due) ?>, href: location.href.split('#')[0] }); return; }
+        /* the bank says paid, the ticket is still being confirmed (UAT test, or a person checks it) */
+        PaySheet.success({ amount: <?= json_encode((float) $due) ?>, bankOnly: true, uat: !!d.uat, stay: true });
+        if (!d.uat) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: false, confirmedOnly: true, onPaid: function () { location.reload(); } }); }
+      },
+      onOver: function () { location.reload(); } });
+  }
+  var PG = <?= json_encode($pg) ?>, PGUAT = <?= json_encode($pgUat) ?>, AMT = <?= json_encode((float) $due) ?>;
+  if (document.getElementById('paidok')) {
+    PaySheet.success({ amount: AMT, href: <?= json_encode($paidDest) ?> });
+  } else if (PG === 'ok' && window.PaySheet) {
+    /* back from the bank: money received, the ticket is being confirmed (or a UAT test) */
+    PaySheet.success({ amount: AMT, bankOnly: true, uat: PGUAT, stay: true });
+    if (!PGUAT) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: true, confirmedOnly: true, onPaid: function () { location.reload(); } }); }
+  } else if (PG === 'wait' && window.PaySheet) {
+    PaySheet.open('wait', { amount: AMT, uat: PGUAT });
+    watch(true);
+  } else if (PG === 'fail' && window.PaySheet) {
+    PaySheet.fail({ uat: PGUAT, retry: function () { location.href = '/payment/initiate_payment.php?pnr=' + encodeURIComponent(PNR); } });
+  } else if (document.getElementById('verifying')) {
+    PaySheet.open('verify', { amount: AMT });
+    watch(false);
+  } else if (timer) {
+    watch(false);
+  }
+
+  /* pg1: Instant UPI */
+  var hero = document.getElementById('instant');
+  if (hero && window.PaySheet) {
+    var upi = null, perr = document.getElementById('psErr');
+    if (PaySheet.touch) document.getElementById('psApps').hidden = false;
+    var getUpi = function () {
+      if (upi) return Promise.resolve(upi);
+      return fetch('/api/paylive.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
+        body: JSON.stringify({ action: 'upi', pnr: PNR, k: KEY }) })
         .then(function (r) { return r.json(); })
-        .then(function (j) {
-          var s = j && j.ok && j.data ? j.data.status : '';
-          if (s === 'confirmed') { location.href = '/#/?ticket=' + encodeURIComponent(<?= json_encode($pnr) ?>); return; }
-          if (s === 'expired' || s === 'cancelled' || s === 'rejected') { location.reload(); return; }
-          setTimeout(poll, 10000);
-        }).catch(function () { setTimeout(poll, 15000); });
+        .then(function (j) { if (!j || !j.ok) throw new Error((j && j.error) || 'Error'); upi = j.data; return upi; });
     };
-    setTimeout(poll, 8000);
+    var start = function (app, showQr) {
+      perr.textContent = '';
+      hero.style.opacity = '.75';
+      getUpi().then(function (u) {
+        hero.style.opacity = '';
+        var open = function () { location.href = app ? PaySheet.appLink(u.upi, app) : u.upi; };
+        PaySheet.open('wait', { amount: u.amount, seconds: u.expiresIn, uat: u.uat, qr: u.qr, showQr: showQr || !PaySheet.touch,
+          again: PaySheet.touch ? open : null });
+        watch(true);
+        if (PaySheet.touch && !showQr) setTimeout(open, 260);
+      }).catch(function (e) { hero.style.opacity = ''; perr.textContent = e.message || 'Error'; });
+    };
+    document.querySelectorAll('#psApps a').forEach(function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); start(a.getAttribute('data-app'), false); }); });
+    document.getElementById('psAny').addEventListener('click', function () { start('', false); });
+    document.getElementById('psScan').addEventListener('click', function () { start('', true); });
+    if (location.hash === '#upi') { history.replaceState(null, '', location.pathname + location.search); start('', true); }
   }
 })();
 </script>

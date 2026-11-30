@@ -33,43 +33,31 @@ if (icici_booking_id_from_txn($merchantTxnNo) === null && !preg_match('/^[A-Za-z
     exit;
 }
 
-$requestData = [
-    'aggregatorID'    => ICICI_AGGREGATOR_ID,
-    'merchantId'      => ICICI_MERCHANT_ID,
-    'merchantTxnNo'   => $merchantTxnNo,
-    'originalTxnNo'   => $merchantTxnNo,
-    'transactionType' => 'STATUS',
-    'txnDate'         => date('YmdHis'),
-];
-$requestData['secureHash'] = icici_generate_secure_hash($requestData);
-
-icici_log('STATUS_CHECK_REQUEST', ['merchantTxnNo' => $merchantTxnNo]);
-
-$response = icici_api_post(ICICI_URL_COMMAND . '?reqType=JSON', $requestData);
-if (!$response) {
-    icici_log('STATUS_CHECK_ERROR', ['merchantTxnNo' => $merchantTxnNo]);
+/* pg1 (30 Nov 2026): the kit's own Status Check form (a new request number, originalTxnNo = the
+   sale; no txnDate). The old form here - the same number twice plus txnDate - was refused on
+   UAT with P1006 "Secure hash does not match". Still read-only: nothing on the booking changes. */
+$st = icici_status_check($merchantTxnNo);
+if ($st['data'] === []) {
     http_response_code(502);
     echo json_encode(['error' => 'API call failed']);
     exit;
 }
 
-icici_log('STATUS_CHECK_RESPONSE', ['merchantTxnNo' => $merchantTxnNo] + $response);
-
-$responseCode = (string) ($response['responseCode'] ?? '');
-$status = in_array($responseCode, ICICI_SUCCESS_CODES, true) ? 'SUCCESS'
-        : (in_array($responseCode, ICICI_PENDING_CODES, true) ? 'PENDING' : 'FAILED');
+$status = ['success' => 'SUCCESS', 'pending' => 'PENDING', 'failed' => 'FAILED'][$st['state']] ?? 'UNKNOWN';
 
 $bid = icici_booking_id_from_txn($merchantTxnNo);
 $pnr = $bid !== null ? (string) Database::scalar('SELECT pnr FROM bookings WHERE id = :i', ['i' => $bid], '') : '';
 
 echo json_encode([
     'status'        => $status,
+    'signed'        => $st['verified'],
     'environment'   => ICICI_ENVIRONMENT,
     'pnr'           => $pnr,
-    'responseCode'  => $responseCode,
-    'description'   => $response['respDescription'] ?? '',
+    'responseCode'  => $st['code'],
+    'txnStatus'     => $st['txnStatus'],
+    'description'   => $st['desc'],
     'merchantTxnNo' => $merchantTxnNo,
-    'txnID'         => $response['txnID'] ?? '',
-    'amount'        => $response['amount'] ?? '',
-    'paymentMode'   => $response['paymentMode'] ?? '',
+    'txnID'         => $st['txnID'],
+    'amount'        => $st['amount'],
+    'paymentMode'   => (string) ($st['data']['paymentMode'] ?? ''),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
