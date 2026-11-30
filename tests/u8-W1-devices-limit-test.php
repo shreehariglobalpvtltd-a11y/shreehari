@@ -386,7 +386,8 @@ try {
         Database::run("DELETE FROM rate_limits WHERE identifier IN ('127.0.0.1', '::1') AND bucket IN ('admin_login', 'quick_unlock', 'code_login_try')");
         asDevice('A', $UA_A);
         signIn($PFX . 'counter');
-        $r1 = $http('GET', '/admin/login.php');
+        // 29/30 Nov 2026 (fx7): a plain GET is the easy door now (login_easy_on, no lock screen); the remembered-phone lock screen lives on the old door at ?step=start
+        $r1 = $http('GET', '/admin/login.php?step=start');
         check('HTTP remembered phone: the door opens on its lock screen', str_contains($r1['body'], 'value="c_unlock"') && !str_contains($r1['body'], 'value="dev_force"'));
         $r2 = $http('POST', '/admin/login.php', [CSRF_TOKEN_NAME => $csrfOf($r1['body']), 'mode' => 'c_unlock', 'qk_kind' => 'pin', 'qk_val' => $PIN]);
         check('…the right PIN on one device too many shows the device step', str_contains($r2['body'], 'value="dev_force"'));

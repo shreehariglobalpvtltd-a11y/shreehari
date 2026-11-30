@@ -285,7 +285,9 @@ try {
     $li = req($a, 'POST', '/admin/login.php', ['form' => ['shg_csrf' => csrfOf($lp['body']), 'classic' => '1', 'username' => CH_AGENT, 'password' => $pw]]);
     check('agent signs in', $li['code'] === 302 && !str_contains($li['location'], 'login.php') && !str_contains($li['location'], 'pin-setup'), 'HTTP ' . $li['code'] . ' → ' . $li['location']);
     $ah = req($a, 'GET', '/admin/agent.php');
-    check('agent panel "+ New Booking" points at counter mode', str_contains($ah['body'], 'href="/index.php?counter=1#/"'), 'HTTP ' . $ah['code']);
+    // 29/30 Nov 2026 (fx7): the 8-hub menu (fx1, admin_hub_menu_on) draws hubs, not the flat "+ New Booking" row - counter mode is the Book hub's "Counter booking" page in the menu search (SHG_MENU_FIND); the old tree (switch off) still draws the href.
+    check('agent panel menu reaches counter mode (hub menu search entry, or the old tree "+ New Booking" row)',
+        str_contains($ah['body'], 'href="/index.php?counter=1#/"') || str_contains($ah['body'], '"u":"/index.php?counter=1#/"'), 'HTTP ' . $ah['code']);
     check('agent panel "Sell seats" links carry from/to/date', preg_match('~/index\.php\?counter=1&amp;from=[^"]+&amp;to=[^"]+&amp;date=\d{4}-\d{2}-\d{2}#/~', $ah['body']) === 1 || str_contains($ah['body'], 'No upcoming trips'));
     $nb = req($a, 'GET', '/admin/new-booking.php?route=' . $rid . '&date=' . $D);
     check('new-booking.php redirects to counter mode with route + date', $nb['code'] === 302 && str_contains($nb['location'], 'counter=1') && str_contains($nb['location'], 'date=' . $D), 'HTTP ' . $nb['code'] . ' → ' . $nb['location']);

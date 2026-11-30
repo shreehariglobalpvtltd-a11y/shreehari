@@ -154,7 +154,9 @@ try {
     $mig = (string) @file_get_contents(dirname(__DIR__) . '/database/upgrade-2026-11-16d-Y5-agents.sql');
     foreach (['agent_followups_on' => ['bool', 'agent'], 'helpdesk_cancel_escalate_inr' => ['int', 'helpdesk'], 'wa_agent_settle_cod_on' => ['bool', 'ai']] as $k => [$t, $g]) {
         $row = Database::fetch('SELECT svalue, stype, sgroup, label FROM settings WHERE skey = :k', ['k' => $k]);
-        check("migration seeds $k OFF (0, $t, $g, bilingual label)", $row !== null && (string) $keep[$k]['svalue'] === '0'
+        // 29/30 Nov 2026 (fx7): the OFF seed is read from the migration file, not the shared DB value (INSERT IGNORE keeps whatever u11-F1 / Y2 / the office stored later)
+        $seed0 = $mig !== '' && (bool) preg_match("/\\('" . preg_quote($k, '/') . "', '0', '" . $t . "', '" . $g . "', /", $mig);
+        check("migration seeds $k OFF (0, $t, $g, bilingual label)", $row !== null && $seed0
             && $row['stype'] === $t && $row['sgroup'] === $g && str_contains((string) $row['label'], ' · ') && mb_strlen((string) $row['label']) <= 191,
             $row === null ? 'missing — apply the migration' : $row['svalue'] . '/' . $row['stype'] . '/' . $row['sgroup']);
     }

@@ -74,10 +74,30 @@ setKeep('wa_local_first', '1', 'bool', 'whatsapp');
 setKeep('wa_booking_on', '1', 'bool', 'whatsapp');
 foreach (['whatsapp_notify_customer' => '0', 'whatsapp_notify_admin' => '0', 'email_enabled' => '0'] as $k => $v) { setKeep($k, $v, 'bool', 'notify'); }
 
-$agents = array_values(array_filter(AgentWallet::sellableAgents(), static fn(array $a): bool => ($a['type'] ?? '') !== 'staff' && empty($a['co'])));
-$code = (string) ($agents[0]['code'] ?? '');
+/* 29/30 Nov 2026 (fx7): the 29 Nov audit dropped stale agent_codes entries (now {"2":2}, a company code), so no sellable
+   test agent was left - the suite issues its own throwaway agent + code; the code map and the account go back at the end */
+$tmpAgentId = (int) Database::scalar("SELECT id FROM admins WHERE username = 'zz-waform-agent'", [], 0);
+if ($tmpAgentId === 0) {
+    $tmpAgentId = (int) Database::insert('admins', ['username' => 'zz-waform-agent', 'password_hash' => password_hash('x', PASSWORD_DEFAULT),
+        'full_name' => 'ZZ WA Form Agent', 'role' => 'agent', 'is_active' => 1, 'must_change_pw' => 0]);
+} else {
+    Database::update('admins', ['role' => 'agent', 'is_active' => 1, 'locked_until' => null], 'id = :i', ['i' => $tmpAgentId]);
+}
+register_shutdown_function(static function () use ($tmpAgentId): void {   // runs after cleanup(): its bookings are gone first
+    try { Database::delete('admins', 'id = :i', ['i' => $tmpAgentId]); }
+    catch (Throwable $e) { try { Database::update('admins', ['is_active' => 0], 'id = :i', ['i' => $tmpAgentId]); } catch (Throwable $e2) {} }
+});
+$codeMap = Settings::getArray('agent_codes', []);
+$tmpCode = 0;
+for ($n = 997; $n > max(10, Settings::getInt('agent_company_max_code', 10)); $n--) {
+    if (AgentWallet::adminForAgentCode($n) === null) { $tmpCode = $n; break; }
+}
+$codeMap[(string) $tmpAgentId] = $tmpCode;
+setKeep('agent_codes', (string) json_encode($codeMap), 'json', 'agent');
+setKeep('agent_kyc_required', '0', 'bool', 'agent');
+$code = AgentWallet::agentCodeLabel($tmpAgentId);
 $agentId = $code !== '' ? (int) AgentWallet::resolveAgentCodeFromString($code) : 0;
-check('a test agent code exists', $agentId > 0, $code);
+check('a test agent code exists', $agentId > 0 && $agentId === $tmpAgentId, $code);
 $tom = date('d/m/Y', strtotime(todayISO() . ' +1 day'));
 $run = static function (string $agentLine, int $n) use (&$phones, $tom): ?array {
     $from  = '+97798777' . sprintf('%05d', 51000 + $n);

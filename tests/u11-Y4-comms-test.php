@@ -189,12 +189,15 @@ window.addEventListener('load', function () { setTimeout(function () {
   r.idle = a ? shown(a) : null;
   __SHOW__
   window.scrollTo(0, 600);
-  var vh = document.documentElement.clientHeight, b0 = bar.getBoundingClientRect();
-  r.pinned = window.scrollY > 0 && b0.top >= 0 && b0.bottom <= vh && b0.bottom >= vh - 60;
-  if (!r.pinned) { window.scrollBy(0, b0.bottom - (vh - 12)); }
+  // 29/30 Nov 2026 (fx7): fx4's phone bottom bar (.hm-bar, fixed) sets --mnav-h 66px, so a sticky bar rests on ITS top, not the screen edge
+  var hm = document.querySelector('.hm-bar'), vh = document.documentElement.clientHeight;
+  var fl = hm && getComputedStyle(hm).display !== 'none' ? Math.round(hm.getBoundingClientRect().top) : vh, b0 = bar.getBoundingClientRect();
+  r.floor = fl;
+  r.pinned = window.scrollY > 0 && b0.top >= 0 && b0.bottom <= fl && b0.bottom >= fl - 60;
+  if (!r.pinned) { window.scrollBy(0, b0.bottom - (fl - 12)); }
   var gb = go.getBoundingClientRect(), bb = bar.getBoundingClientRect();
   r.btn = box(go); r.bar = box(bar); r.scrollY = Math.round(window.scrollY);
-  r.inCorner = bb.top >= 0 && bb.bottom <= vh && bb.bottom >= vh - 60;
+  r.inCorner = bb.top >= 0 && bb.bottom <= fl && bb.bottom >= fl - 60;
   var rad = Math.min(parseFloat(getComputedStyle(go).borderTopLeftRadius) || 0, gb.height / 2, gb.width / 2);
   function inShape(x, y) {   // inside the button's rounded outline (hit-testing follows border-radius)
     if (rad < 3) { return true; }
@@ -533,9 +536,10 @@ try {
             check('360 px, ' . $what . ': the browser measured the page at phone width', $g !== null && (int) $g['vw'] >= 340 && (int) $g['vw'] <= 360,
                 $g === null ? 'no result from ' . basename($browser) : 'viewport ' . $g['vw'] . 'x' . $g['vh']);
             if ($g === null) { continue; }
-            $info = 'scrollY ' . $g['scrollY'] . ' bar ' . json_encode($g['bar']) . ' button ' . json_encode($g['btn']) . ' link ' . json_encode($g['link'] ?? null);
+            // 29/30 Nov 2026 (fx7): print the floor the bar is measured against (top of the fx4 phone bottom bar, else the screen bottom)
+            $info = 'scrollY ' . $g['scrollY'] . ' bar ' . json_encode($g['bar']) . ' button ' . json_encode($g['btn']) . ' link ' . json_encode($g['link'] ?? null) . ' floor ' . ($g['floor'] ?? '-');
             check('  …no bar up: the 🤖 AI link is shown', $g['idle'] === true);
-            check($sticky ? '  …the bar is sticky-pinned to the screen bottom mid-list (the reviewed case)' : '  …the bar is scrolled into the link\'s corner',
+            check($sticky ? '  …the bar is sticky-pinned to the bottom (above the phone menu bar) mid-list (the reviewed case)' : '  …the bar is scrolled into the link\'s corner',
                 ($sticky ? $g['pinned'] === true : true) && $g['inCorner'] === true, $info);
             check('  …the old rule would cover it: link forced visible overlaps the bar and takes the tap there',
                 (int) ($g['overlap'] ?? 0) > 0 && ($g['forcedHit'] ?? '') === 'admAiGo', 'overlap ' . ($g['overlap'] ?? 0) . 'px², hit ' . ($g['forcedHit'] ?? '-'));

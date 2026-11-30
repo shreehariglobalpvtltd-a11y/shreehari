@@ -465,8 +465,9 @@ echo "\n=== TEST 4 — ADMIN signs in and fetches the new ticket ===\n";
    one "mobile or ID" box while login_code_first_on is switched off) - it
    still renders with its CSRF token; the password sign-in is ?classic=1. */
 $door = req('GET', '/admin/login.php', ['jar' => $adminJar]);
-check('the staff door renders (the code box, or the one-door box, + CSRF)',
-    $door['code'] === 200 && (str_contains($door['body'], 'name="code"') || str_contains($door['body'], 'name="who"')) && csrfOfPage($door['body']) !== '',
+// 29/30 Nov 2026 (fx7): the bare door is the easy door now (login_easy_on default ON, 25 Nov): its code-or-mobile box is name="euser".
+check('the staff door renders (the easy door, the code box, or the one-door box, + CSRF)',
+    $door['code'] === 200 && (str_contains($door['body'], 'name="euser"') || str_contains($door['body'], 'name="code"') || str_contains($door['body'], 'name="who"')) && csrfOfPage($door['body']) !== '',
     'HTTP ' . $door['code']);
 [$lp, $li] = staffSignIn($adminJar, E2E_ADMIN_USER, $E2E_ADMIN_PW);
 $loginCsrf = csrfOfPage($lp['body']);

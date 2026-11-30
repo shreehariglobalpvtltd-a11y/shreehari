@@ -403,10 +403,13 @@ try {
         // the endpoint
         $r = call(['admin' => $super, 'method' => 'GET', 'json' => true]);
         check('endpoint: GET refused (405)', $r['http'] === '405' && ($r['json']['ok'] ?? true) === false);
-        $r = call(['admin' => $super, 'json' => true, 'csrf' => 'bad', 'post' => ['do' => '4h', 'key' => 'pay']]);
-        check('endpoint: bad CSRF refused (419), nothing stored', $r['http'] === '419' && !isset(AiWatch::state()['pay']));
-        $r = call(['admin' => $super, 'json' => true, 'role' => 'agent', 'post' => ['do' => '4h', 'key' => 'pay']]);
-        check('endpoint: a login without dashboard.view refused', in_array($r['http'], ['401', '403'], true) && ($r['json']['ok'] ?? false) !== true && !isset(AiWatch::state()['pay']), $r['http']);
+        // 29/30 Nov 2026 (fx7): 'pay' is the first card on a DB with pending payments and the test put it off above ($c1), so it was never "nothing stored" - use keys nothing holds, re-read after the child
+        $r = call(['admin' => $super, 'json' => true, 'csrf' => 'bad', 'post' => ['do' => '4h', 'key' => 'zz-badcsrf']]);
+        Settings::flush();
+        check('endpoint: bad CSRF refused (419), nothing stored', $r['http'] === '419' && !isset(AiWatch::state()['zz-badcsrf']), $r['http']);
+        $r = call(['admin' => $super, 'json' => true, 'role' => 'agent', 'post' => ['do' => '4h', 'key' => 'zz-noperm']]);
+        Settings::flush();
+        check('endpoint: a login without dashboard.view refused', in_array($r['http'], ['401', '403'], true) && ($r['json']['ok'] ?? false) !== true && !isset(AiWatch::state()['zz-noperm']), $r['http']);
         $r = call(['admin' => $super, 'json' => true, 'csrf' => 'header', 'post' => ['do' => 'tomorrow', 'key' => 'zz-card']]);
         Settings::flush();
         check('endpoint: Later tomorrow (X-CSRF-Token) → JSON ok, stored until 08:00', ($r['json']['ok'] ?? false) === true && ($r['json']['status'] ?? '') === 'later'

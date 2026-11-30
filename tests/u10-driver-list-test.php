@@ -20,7 +20,18 @@ require_once INCLUDE_PATH . '/driverlist.php';
 
 echo "\n=== u10 · Driver passenger list (dry) ===\n\n";
 try {
-    /* ---- decide(), pure ---- */
+    $s  = u10_seed();
+    $st = $s['state'];
+    $sid = $s['sid'];
+    foreach (['driver_list_phones', 'driver_list_on'] as $k) { u10_keep_setting($st, $k); }
+    // 29/30 Nov 2026 (fx7): decide() reads these four from the shared DB (a saved driver_list_min_pax above 5 failed "5 pax → first"); pin the code defaults, u10_cleanup restores them
+    foreach (['driver_list_min_pax' => 5, 'driver_list_step' => 5, 'driver_list_final_hours' => 2, 'driver_list_window_hours' => 24] as $k => $v) {
+        u10_keep_setting($st, $k);
+        Settings::set($k, $v, 'int', 'whatsapp', false);
+    }
+    Settings::flush();
+
+    /* ---- decide() ---- */
     $dep = strtotime('2030-01-10 13:00:00');
     $h   = 3600;
     check('decide: 4 pax → nothing', DriverList::decide(null, 4, $dep, $dep - 10 * $h) === null);
@@ -31,11 +42,6 @@ try {
     check('decide: final only once', DriverList::decide(['n' => 10, 'final' => true], 12, $dep, $dep - $h / 2) === null);
     check('decide: after departure → nothing', DriverList::decide(null, 20, $dep, $dep + 60) === null);
     check('decide: 30 h out (outside the 24 h window) → nothing', DriverList::decide(null, 20, $dep, $dep - 30 * $h) === null);
-
-    $s  = u10_seed();
-    $st = $s['state'];
-    $sid = $s['sid'];
-    foreach (['driver_list_phones', 'driver_list_on'] as $k) { u10_keep_setting($st, $k); }
     $busId = (int) Database::scalar('SELECT COALESCE(s.bus_id, r.bus_id) FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :s', ['s' => $sid], 0);
     $hasBusCol = CounterDesk::hasColumn('buses', 'default_driver_id');
     if ($busId > 0 && $hasBusCol) { $st['buses'][$busId] = Database::scalar('SELECT default_driver_id FROM buses WHERE id = :i', ['i' => $busId]); }

@@ -58,7 +58,9 @@ echo "\n=== WhatsApp assistant — the tools, the gates, the audit ===\n\n";
 $PINNED = ['wa_agent_on', 'wa_agent_sell', 'wa_agent_oneshot', 'wa_agent_rewrite', 'wa_agent_admin_write',
            'daily_service_on', 'allow_cod', 'quick_ticket_customer_on', 'quick_ticket_customer_boarding',
            'quick_ticket_max_open', 'whatsapp_driver', 'whatsapp_notify_customer', 'whatsapp_notify_admin',
-           'wa_ai_cancel_mode'];
+           'wa_ai_cancel_mode',
+           // 29/30 Nov 2026 (fx7): the step-up gate and fx1's every-channel cancel-request switch are pinned too (restored as found)
+           'wa_ops_stepup_on', 'ai_cancel_request_all_on'];
 $prior = [];
 foreach ($PINNED as $k) {
     $prior[$k] = Database::fetch('SELECT svalue, stype, sgroup, is_public FROM settings WHERE skey = :k', ['k' => $k]);
@@ -93,6 +95,8 @@ Settings::set('quick_ticket_max_open', 6, 'int', 'booking', false);
 Settings::set('whatsapp_driver', 'click_to_chat', 'string', 'notify', false);   // journal only, no network
 Settings::set('whatsapp_notify_customer', true, 'bool', 'notify', false);
 Settings::set('whatsapp_notify_admin', false, 'bool', 'notify', false);
+// 29/30 Nov 2026 (fx7): a local run can leave wa_ops_stepup_on = 1; agent_day is on its default list, so the gate answered with no figures
+Settings::set('wa_ops_stepup_on', false, 'bool', 'ai', false);
 Settings::flush();
 
 /* ---- a route to sell on ---------------------------------------------- */
@@ -358,7 +362,22 @@ try {
         str_starts_with($descOf(AiTools::catalogue($agent), 'cancel_ticket'), 'CANCEL a booking')
         && str_starts_with($descOf(AiTools::catalogue($boss), 'cancel_ticket'), 'CANCEL a booking'));
     $asReq = new ReflectionMethod('AiTools', 'cancelAsRequest');
-    check('  request mode is for a WhatsApp passenger only (not the website, Messenger, staff or office)',
+    // 29/30 Nov 2026 (fx7): fx1 added ai_cancel_request_all_on (default 1 = a request on EVERY channel); the WhatsApp-only rule is its 0
+    Settings::set('ai_cancel_request_all_on', false, 'bool', 'whatsapp', false);
+    Settings::flush();
+    check('  ai_cancel_request_all_on = 1: the website / Messenger passenger only requests too; staff and office never',
+        (static function () use ($asReq): bool {
+            Settings::set('ai_cancel_request_all_on', true, 'bool', 'whatsapp', false);
+            Settings::flush();
+            $ok = $asReq->invoke(null, ['role' => 'customer', 'channel' => 'web', 'verified' => true]) === true
+                && $asReq->invoke(null, ['role' => 'customer', 'channel' => 'web', 'via' => 'facebook']) === true
+                && $asReq->invoke(null, ['role' => 'staff', 'channel' => 'whatsapp']) === false
+                && $asReq->invoke(null, ['role' => 'admin', 'channel' => 'whatsapp']) === false;
+            Settings::set('ai_cancel_request_all_on', false, 'bool', 'whatsapp', false);
+            Settings::flush();
+            return $ok;
+        })());
+    check('  ai_cancel_request_all_on = 0: request mode is for a WhatsApp passenger only (not the website, Messenger, staff or office)',
         $asReq->invoke(null, ['role' => 'customer', 'channel' => 'whatsapp']) === true
         && $asReq->invoke(null, ['role' => 'customer']) === true
         && $asReq->invoke(null, ['role' => 'customer', 'channel' => 'web', 'verified' => true]) === false
@@ -440,7 +459,8 @@ try {
     check('  and is filed as an agent sale, not a counter sale', $soldRow !== null && (string) $soldRow['source'] === 'agent', (string) ($soldRow['source'] ?? ''));
 
     $day = AiTools::run('agent_day', [], $ctxFor(WA_AGENT, 3));
-    check('agent_day counts the agent\'s own tickets', $day['ok'] === true && (int) $day['data']['tickets'] >= 1, (string) $day['data']['tickets']);
+    // 29/30 Nov 2026 (fx7): a refusal (no 'tickets') is reported as a FAIL with its reason, not an aborted suite
+    check('agent_day counts the agent\'s own tickets', $day['ok'] === true && (int) ($day['data']['tickets'] ?? 0) >= 1, (string) ($day['data']['tickets'] ?? $day['say']));
     check('  and keeps commission and cash apart', isset($day['data']['commissionDue'], $day['data']['cashDue']));
 
     $pax = AiTools::run('agent_passengers', ['date' => $D2], $ctxFor(WA_AGENT, 4));

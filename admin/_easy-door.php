@@ -57,6 +57,10 @@ $csrf = Security::csrfField();
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>लगइन · Sign in — S Hari Global</title>
+<?php /* 29/30 Nov 2026 (fx7): the same staff manifest + guarded service worker as the old door (admin/login.php, P2-1g),
+         so Chrome can still offer "Install app" from the easy door. Fail-safe: no serviceWorker = nothing happens. */ ?>
+<link rel="manifest" href="/admin/app-manifest.php"><meta name="theme-color" content="#0B1220">
+<script>(function(){try{if(!('serviceWorker' in navigator))return;var go=function(){try{navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});}catch(e){}};if(document.readyState==='complete')go();else window.addEventListener('load',go);}catch(e){}})();</script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(120% 80% at 50% 0%,#1d3f86 0%,#0b1f4d 60%,#071636 100%);color:#13244A;display:flex;align-items:flex-start;justify-content:center;padding:max(18px,env(safe-area-inset-top)) 14px 28px}
