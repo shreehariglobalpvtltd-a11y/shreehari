@@ -75,6 +75,72 @@ final class AgentDeposits
         self::$ready = null;
     }
 
+    /* =================================================================
+     *  bank2 (30 Nov 2026, owner: "Yes, merge them") - ONE pay-the-company system.
+     *  The /me/ "Pay company" sheet, the WhatsApp member "jama <amount> UTR …" and the office's
+     *  WhatsApp deposits / jama ok / jama no all go to agent_deposits here; the office confirms in
+     *  one place (admin/agent-deposits.php, or the same row from WhatsApp). The older
+     *  ap_deposit_requests queue is kept read-only (a legacy row still open can be decided on the
+     *  Team page). Rollback: setting ap_deposit_legacy_on = 1 brings the old write path back exactly.
+     * ================================================================= */
+
+    /** The rollback switch (ap_deposit_legacy_on, default 0): 1 = members' reports go to the old ap_deposit_requests again. */
+    public static function legacyOn(): bool
+    {
+        try {
+            return Settings::getBool('ap_deposit_legacy_on', false);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** Every member report goes here (the migration ran and the rollback switch is off). */
+    public static function merged(): bool
+    {
+        return !self::legacyOn() && self::ready();
+    }
+
+    /**
+     * May this person report money they paid to the company? The members who could use the old
+     * "Pay company" (the /me/ wallet): an agent, a counter, or a staff member who holds company cash
+     * (has agent-ledger rows). Never a super-admin (the company itself), never an empty / unknown login.
+     */
+    public static function mayPay(int $adminId): bool
+    {
+        if ($adminId <= 0) {
+            return false;
+        }
+        try {
+            $role = (string) Database::scalar('SELECT role FROM admins WHERE id = :a', ['a' => $adminId], '');
+            if ($role === 'agent' || $role === 'counter') {
+                return true;
+            }
+            if ($role === '' || in_array($role, ['superadmin', 'super_admin'], true)) {
+                return false;
+            }
+            return Database::exists('SELECT 1 FROM agent_ledger WHERE agent_admin_id = :a LIMIT 1', ['a' => $adminId]);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** "AGD-12": the reference a member and the office both use for one deposit. */
+    public static function refOf(int $id): string
+    {
+        return self::LEDGER_PREFIX . $id;
+    }
+
+    /** One member's deposits still waiting for the office (oldest first). @return list<array<string,mixed>> */
+    public static function pendingFor(int $agentId): array
+    {
+        if (!self::ready() || $agentId <= 0) {
+            return [];
+        }
+        return Database::fetchAll(
+            "SELECT d.*, a.full_name AS member_name FROM agent_deposits d LEFT JOIN admins a ON a.id = d.agent_admin_id
+              WHERE d.agent_admin_id = :a AND d.status = 'pending' ORDER BY d.id ASC LIMIT 50", ['a' => $agentId]);
+    }
+
     private static function boot(): void
     {
         foreach (['agentwallet.php', 'counterdesk.php', 'payqr.php', 'companybank.php', 'paycredits.php'] as $f) {
@@ -431,8 +497,9 @@ final class AgentDeposits
             throw new RuntimeException('Migration upgrade-2026-11-30-bank1-agent-deposits.sql बाँकी · not set up yet');
         }
         self::boot();
-        if ($agentId <= 0 || !AgentWallet::isAgentRow($agentId)) {
-            throw new RuntimeException('एजेन्ट मात्र · agents only');
+        /* bank2: the same members as the old "Pay company" (agent, counter, staff holding company cash) */
+        if ($agentId <= 0 || !self::mayPay($agentId)) {
+            throw new RuntimeException('एजेन्ट / सदस्य मात्र · agents and members holding company cash only');
         }
         $c      = self::countryFor($agentId);
         $cur    = $c['currency'];

@@ -116,6 +116,9 @@ $decideDeposit = static function (int $id, string $decision, int $by, string $no
         throw new RuntimeException('That payment entry no longer exists.');
     }
     $aid = (int) $pre['admin_id'];
+    if ($aid === $by) {
+        throw new RuntimeException('आफ्नै भुक्तानी आफैं निर्णय गर्न मिल्दैन · you cannot decide your own payment.');
+    }
     $row = Database::transaction(static function () use ($id, $aid, $decision, $by, $note): array {
         Database::fetch('SELECT id FROM admins WHERE id = :a FOR UPDATE', ['a' => $aid]);
         $row = Database::fetch('SELECT * FROM ap_deposit_requests WHERE id = :i FOR UPDATE', ['i' => $id]);
@@ -719,7 +722,10 @@ $tabLabel = ['approvals' => ['Approvals', $counts['applications']], 'agents' => 
 
 <?php elseif ($tab === 'money'):
     $wds = AgentWallet::openPayoutRequests();
-    $deps = AgentPro::openDeposits();
+    $deps = AgentPro::openDeposits();   // the older ap_deposit_requests: only ever a legacy row still open (bank2)
+    require_once INCLUDE_PATH . '/agentdeposits.php';
+    $agdOn = AgentDeposits::ready();    // bank2: the one pay-the-company queue (agent_deposits) is shown first
+    $agdMerged = AgentDeposits::merged();   // ap_deposit_legacy_on = 1: the old queue is the members' again
     $mf = (int) ($_GET['m'] ?? 0);
     $_SESSION['tp_adj_nonce'] = bin2hex(random_bytes(12));
     $hp = $mf > 0 ? ['m' => $mf] : [];
@@ -757,7 +763,27 @@ $tabLabel = ['approvals' => ['Approvals', $counts['applications']], 'agents' => 
         </div>
       <?php endforeach; ?>
     </div></section>
-    <section class="panel"><h2><svg class="a-ic"><use href="#a-rupee"/></svg> Payments in — match in the bank (<?= count($deps) ?>)</h2><div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
+    <?php /* bank2 (30 Nov 2026, owner: "Yes, merge them"): ONE pay-the-company queue. Every report (the agent card,
+             /me/ "Pay company", WhatsApp "jama … UTR …") is an agent_deposits row, checked against the bank and
+             confirmed on admin/agent-deposits.php (or "jama ok AGD-12" + CONFIRM on WhatsApp). Shown here read-only. */
+          if ($agdOn):
+            $agdRows = AgentDeposits::listOffice('pending', 20);
+            $agdN = AgentDeposits::pendingCount(); ?>
+    <section class="panel" id="agd"><h2><svg class="a-ic"><use href="#a-rupee"/></svg> 🏦 कम्पनीलाई तिरेको · Payments in — one queue (<?= (int) $agdN ?>)</h2><div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
+      <p class="ph-sub" style="margin:0">एजेन्ट कार्ड, /me/ "Pay company" र WhatsApp "jama … UTR …" — सबै एउटै सूचीमा। बैंकमा हेरेर Confirm / Reject यहाँ गर्नुहोस् · every report from the agent card, /me/ and WhatsApp is in one list: check the bank and decide on the Agent deposits page.</p>
+      <?php if ($agdRows === []) { echo admin_empty('जाँच्न बाँकी छैन · Nothing to check', 'Members report from /me/ "Pay company", the agent card, or WhatsApp "jama 1500 UTR …".', '🏦'); } ?>
+      <?php foreach ($agdRows as $g): $gName = (string) (($g['full_name'] ?? '') !== '' ? $g['full_name'] : ($g['username'] ?? '')); ?>
+        <div class="tp-req" style="flex-wrap:wrap">
+          <span class="amt"><?= $e(AgentDeposits::money((string) $g['currency'], (float) $g['amount'])) ?></span>
+          <span class="who"><b><?= $e($gName) ?> <span class="code ap-mono" style="font-size:12px"><?= $e(AgentDeposits::refOf((int) $g['id'])) ?></span></b>
+            <small>UTR <span class="ap-mono" style="overflow-wrap:anywhere"><?= $e(AgentDeposits::displayUtr((string) $g['utr'])) ?></span> · <?= $e((string) ($g['paid_on'] ?? '')) ?><?= $g['bank_credit_id'] !== null ? ' · 🏦 बैंकमा देखियो · seen in bank' : '' ?><?= (string) ($g['proof_file'] ?? '') !== '' ? ' · <a href="/admin/team-doc.php?agd=' . (int) $g['id'] . '" target="_blank" rel="noopener">screenshot</a>' : '' ?> · <?= $e(timeAgo((string) $g['created_at'])) ?></small></span>
+        </div>
+      <?php endforeach; ?>
+      <p style="margin:0"><a class="btn ok" style="min-height:44px" href="/admin/agent-deposits.php">🏦 जाँच्नुहोस् · Check &amp; confirm (<?= (int) $agdN ?>) →</a></p>
+    </div></section>
+    <?php endif; ?>
+    <?php if (!$agdMerged || $deps !== []): ?>
+    <section class="panel"><h2><svg class="a-ic"><use href="#a-rupee"/></svg> <?= $agdMerged ? 'पुरानो "मैले तिरेँ" · Older "I paid" requests' : 'Payments in — match in the bank' ?> (<?= count($deps) ?>)</h2><div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
       <?php if ($deps === []) { echo admin_empty('Nothing to match', 'Members send "jama 1500 UTR …" on WhatsApp or use Pay company in /me/.', '💵'); } ?>
       <?php foreach ($deps as $d): $held = AgentWallet::balances((int) $d['admin_id'])['cash']; ?>
         <div class="tp-req" style="flex-wrap:wrap">
@@ -773,6 +799,7 @@ $tabLabel = ['approvals' => ['Approvals', $counts['applications']], 'agents' => 
         </div>
       <?php endforeach; ?>
     </div></section>
+    <?php endif; ?>
   </div>
 
   <?php if ($canPay): ?>

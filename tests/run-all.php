@@ -221,6 +221,7 @@ const CORE_SUITES = [
     'aisensy-auto-test.php'           => 'AiSensy plan switches both ways on by itself (probe 200) and back to Meta only when it stops; hand choices kept',
     'qa1-nepal-pay-test.php'          => 'Nepal sale pays the Nepal QR only (Fonepay, रू, PNR in remarks) on WhatsApp / pay-image / pay.php / SmartPay; an India sale never gets the Nepal terminal; AiSensy ticket queue via fits, parked tickets released when AiSensy turns on (qa1, 30 Nov)',
     'bank1-portals-test.php'          => 'banking in both portals: agent "Pay the company" deposit (UTR unique, own data only), office Confirm = exactly one cash handover, Reject; a bank credit with the AGT code only suggests; bank URLs always https; customer pay box INR / NPR (bank1, 30 Nov)',
+    'bank2-merge-test.php'            => 'ONE pay-the-company system: /me/ Pay company + WhatsApp "jama … UTR" write agent_deposits (AGD-<id>), office WhatsApp CONFIRM = one handover + audit, own never, UTR dedupe across paths; ap_deposit_legacy_on = 1 restores the old path; team.php one queue + legacy rows (bank2, 30 Nov)',
     'social-posts-test.php'           => 'Facebook post queue: drafts, approve, publish only approved + switch ON, permission error marks failed',
     'u8-W6-facebook-pages-test.php'   => 'FB posts page + nav entry, support inbox shows Facebook source',
     // 16 Nov 2026 (mv3, units X1..X5): the last owner-decision items, every one switched OFF / 0.

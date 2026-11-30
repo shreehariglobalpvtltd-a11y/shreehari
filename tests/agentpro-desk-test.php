@@ -79,7 +79,10 @@ $set = static function (string $k, string $v, string $type = 'string') use (&$ke
 foreach (['whatsapp_driver' => ['click_to_chat', 'string'], 'ap_wa_on' => ['1', 'bool'], 'ap_wa_sell' => ['1', 'bool'], 'ap_wa_admin_on' => ['1', 'bool'],
           'ap_ai_on' => ['0', 'bool'], 'ap_ai_base' => ['http://127.0.0.1:11557', 'string'], 'ap_ai_model' => ['', 'string'], 'ap_ai_ack' => ['1', 'bool'],
           'ap_wa_ai_answers' => ['0', 'bool'], 'agent_kyc_required' => ['0', 'bool'], 'daily_service_on' => ['1', 'bool'], 'ap_ai_timeout' => ['30', 'int'],
-          'helpdesk_on' => ['1', 'bool'], 'helpdesk_ack' => ['0', 'bool'], 'helpdesk_office_alert' => ['0', 'bool']] as $k => [$v, $type]) {
+          'helpdesk_on' => ['1', 'bool'], 'helpdesk_ack' => ['0', 'bool'], 'helpdesk_office_alert' => ['0', 'bool'],
+          // bank2 (30 Nov 2026): this suite covers the OLDER ap_deposit_requests desk = the rollback path; the merged
+          // agent_deposits path (the default) is tests/bank2-merge-test.php
+          'ap_deposit_legacy_on' => ['1', 'bool']] as $k => [$v, $type]) {
     $set($k, $v, $type);
 }
 Settings::flush();

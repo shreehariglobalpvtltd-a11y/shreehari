@@ -87,7 +87,9 @@ $OVR = ['whatsapp_driver' => 'click_to_chat', 'wa_cloud_fallback_on' => '0', 'ai
     'wa_agent_on' => '0', 'wa_ai_enabled' => '0', 'ap_ai_on' => '0', 'ai_manager_enabled' => '0', 'ai_manager_whatsapp' => '0',
     'gemini_api_key' => '', 'anthropic_api_key' => '', 'openai_api_key' => '', 'grok_api_key' => '', 'openrouter_api_key' => '', 'cerebras_api_key' => '',
     'wa_faq_on' => '0', 'ap_wa_on' => '1', 'ap_wa_sell' => '1', 'ap_wa_admin_on' => '1', 'ap_wa_dir_agents' => '0', 'agent_kyc_required' => '0',
-    'helpdesk_on' => '1', 'helpdesk_ack' => '0', 'helpdesk_office_alert' => '0', 'helpdesk_autoassign' => '0', 'ap_learn_fast' => '0'];
+    'helpdesk_on' => '1', 'helpdesk_ack' => '0', 'helpdesk_office_alert' => '0', 'helpdesk_autoassign' => '0', 'ap_learn_fast' => '0',
+    // bank2 (30 Nov 2026): these sims cover the OLDER ap_deposit_requests desk = the rollback path (merged: bank2-merge-test.php)
+    'ap_deposit_legacy_on' => '1'];
 function applyOverrides(): void {
     global $OVR;
     Settings::get('company_name');

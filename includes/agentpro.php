@@ -3341,7 +3341,9 @@ final class AgentPro
         return [
             'applications' => $ap ? $q("SELECT COUNT(*) FROM ap_applications WHERE status = 'submitted'") : 0,
             'withdrawals'  => $q("SELECT COUNT(*) FROM agent_payout_requests r JOIN admins a ON a.id = r.agent_admin_id WHERE r.status = 'open'"),   // 31 Oct 2026: not a purged member's
-            'deposits'     => $ap ? $q("SELECT COUNT(*) FROM ap_deposit_requests WHERE status = 'open'") : 0,
+            // bank2 (30 Nov 2026): one pay-the-company queue - agent_deposits waiting + any older "I paid" request still open
+            'deposits'     => ($ap ? $q("SELECT COUNT(*) FROM ap_deposit_requests WHERE status = 'open'") : 0)
+                              + $q("SELECT COUNT(*) FROM agent_deposits WHERE status = 'pending'"),
             'agents'       => $q("SELECT COUNT(*) FROM admins WHERE role = 'agent' AND is_active = 1"),
             'staff'        => $q("SELECT COUNT(*) FROM admins WHERE role <> 'agent' AND is_active = 1"),
             'kycWaiting'   => $q("SELECT COUNT(*) FROM admin_profiles WHERE kyc_status = 'submitted'"),

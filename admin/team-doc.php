@@ -1,6 +1,8 @@
 <?php
 /**
- * admin/team-doc.php?app=<id>&f=front|back|selfie|thumb|extra[&i=n][&deposit=<id>]
+ * admin/team-doc.php?app=<id>&f=front|back|selfie|thumb|extra[&i=n][&deposit=<id>][&agd=<id>]
+ * (bank2, 30 Nov 2026: agd=<id> = an agent_deposits screenshot - the one pay-the-company queue -
+ * for the office that may see deposits: commissions.view or a super-admin; never an agent.)
  * Streams one private file of a join application (or a payment proof) to
  * the office. Same rules as admin/agent-kyc-file.php: never a public URL,
  * the stored path must be inside uploads/agents-kyc/, real MIME from the
@@ -27,10 +29,20 @@ if (!(Auth::can('staff.manage') || Auth::can('commissions.view'))) {
 $kycOk = Auth::isSuperadmin() || (string) (Auth::admin()['role'] ?? '') === 'manager';
 $rel = '';
 $what = '';
-if (!isset($_GET['deposit']) && !$kycOk) {
+if (!isset($_GET['deposit']) && !isset($_GET['agd']) && !$kycOk) {
     $deny(403, 'KYC documents are shown to a super-admin or a manager only.');
 }
-if (isset($_GET['deposit'])) {
+if (isset($_GET['agd'])) {
+    /* bank2: the same rule as admin/agent-deposits.php?proof= for the office - commissions.view
+       (or super-admin), never an agent / counter-agent login, the stored path checked by privateAbs */
+    if (Auth::isCounterAgent() || !(Auth::isSuperadmin() || Auth::can('commissions.view'))) {
+        $deny(403, 'You may not view this document.');
+    }
+    require_once INCLUDE_PATH . '/agentdeposits.php';
+    $row = AgentDeposits::get((int) $_GET['agd']);
+    $rel = (string) ($row['proof_file'] ?? '');
+    $what = 'agent-deposit#' . (int) ($row['id'] ?? 0);
+} elseif (isset($_GET['deposit'])) {
     $row = Database::fetch('SELECT id, admin_id, proof_path FROM ap_deposit_requests WHERE id = :i', ['i' => (int) $_GET['deposit']]);
     $rel = (string) ($row['proof_path'] ?? '');
     $what = 'deposit#' . (int) ($row['id'] ?? 0);

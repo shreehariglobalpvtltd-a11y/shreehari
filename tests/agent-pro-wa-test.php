@@ -64,7 +64,8 @@ if (!AgentPro::available()) {
 $keep = [];
 foreach (['whatsapp_driver' => 'click_to_chat', 'ap_wa_on' => '1', 'ap_wa_sell' => '1', 'ap_ai_on' => '0', 'ap_ai_base' => 'http://127.0.0.1:11555',
           'ap_ai_model' => '', 'ap_ai_vision_model' => '', 'ap_ai_ack' => '0', 'ap_ai_customers' => '1', 'ap_ai_replace_cloud' => '1',
-          'ap_wa_dir_agents' => '0', 'wa_agent_rewrite' => '1', 'agent_kyc_required' => '0', 'daily_service_on' => '1', 'ap_ai_timeout' => '30'] as $k => $v) {
+          'ap_wa_dir_agents' => '0', 'wa_agent_rewrite' => '1', 'agent_kyc_required' => '0', 'daily_service_on' => '1', 'ap_ai_timeout' => '30',
+          'ap_deposit_legacy_on' => '1'] as $k => $v) {   // bank2: the pay-in checks below are the older (rollback) path
     $keep[$k] = Database::scalar('SELECT svalue FROM settings WHERE skey = :k', ['k' => $k], null);
     Settings::set($k, $v, in_array($v, ['0', '1'], true) && $k !== 'ap_ai_timeout' ? 'bool' : 'string', 'agentpro', false);
 }

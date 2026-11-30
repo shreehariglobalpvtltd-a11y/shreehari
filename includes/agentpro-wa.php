@@ -75,7 +75,7 @@ final class ApWa
 
     /* Round 4 (R1): a typed office DECLINE with its request number ("reject 12 …", "jama no 12 bank ma nahi aayo") is itself the
        decision — its "nahi" is the reason, not a pause. ("jama 700 UTR … abhi nahi" is no request number: it is held.) */
-    private const NEG_DECISION = '/^\s*(?:(?:reject|rejct|rejet|rject|decline|declin|wd\s*reject)\s*#?\d{1,9}|(?:jama|jamma|deposit|dep)\s*(?:no|reject|decline|hoina)\s*#?\d{1,9})(?!\d)/iu';
+    private const NEG_DECISION = '/^\s*(?:(?:reject|rejct|rejet|rject|decline|declin|wd\s*reject)\s*#?\d{1,9}|(?:jama|jamma|deposit|dep)\s*(?:no|reject|decline|hoina)\s*(?:#|agd[\s-]?)?\d{1,9})(?!\d)/iu';
     private const YES = '/^(ho|hoo|ha+|haan|han|yes|y|yeah|ok|okay|okk|confirm|confirmed|done|thik\s*cha|thik\s*xa|theek\s*hai|hunchha|huncha|hunxa|हो|हुन्छ|हाँ|हां|ठीक\s*छ|ठिक\s*छ|ठीक\s*है|पक्का|कन्फर्म)[\s.!।]*$/iu';
     /* 31 Oct 2026 (desk sims: "nahi" / "pardaina" / "mat karo" became the passenger's name and the quote stayed
        ready for a "ha"): romanised Hindi and Nepali refusals are a NO, the same as "no" and "नहीं". */
@@ -253,6 +253,11 @@ final class ApWa
                         self::setPending($phone, 'sale', ['sale' => $sale] + (is_array($p['learn'] ?? null) ? ['learn' => $p['learn']] : []));
                     }
                     return self::out(self::t($ask === 'names' ? 'sale_names_first' : 'sale_ask_first', $lang, ['q' => self::askLine($sale, $ask, $lang)]));
+                } elseif ($yes && ($p['kind'] ?? '') === 'dep_confirm' && !empty($p['agd'])
+                    && preg_match('/^\s*\*?(?:confirm|confirmed|कन्फर्म)\*?[\s.!।]*$/iu', $text) !== 1) {
+                    /* bank2 (30 Nov 2026): an agent deposit is confirmed only by the typed word CONFIRM - it stands for
+                       "I checked the bank" (the page's tick); a plain "ho" / "ok" is not enough. Nothing is written. */
+                    return self::out(self::t('agd_type_confirm', $lang));
                 } elseif ($yes) {
                     if (!self::claimPending($phone, (string) $state['raw'])) {
                         return self::out(self::t('nothing_pending', $lang));     // the other CONFIRM took it
@@ -929,10 +934,10 @@ final class ApWa
         if (preg_match('/^(?:deposits|payments|jama\s*list|jama\s*check|भुक्तानी\s*जाँच|जम्मा\s*सूची)$/u', $l) && self::isOffice($ctx)) {
             return self::adminDeposits($lang);
         }
-        if (preg_match('/^(?:jama|jamma|जम्मा|deposit|dep)\s*(?:ok|okay|confirm|approve|yes|ho|हो)\s*#?(\d{1,9})\s*[:#-]?\s*(.*)$/iu', self::asciiDigits($text), $m)) {
+        if (preg_match('/^(?:jama|jamma|जम्मा|deposit|dep)\s*(?:ok|okay|confirm|approve|yes|ho|हो)\s*(?:#|agd[\s-]?)?(\d{1,9})\s*[:#-]?\s*(.*)$/iu', self::asciiDigits($text), $m)) {
             return self::isOffice($ctx) ? self::adminDepositPreview((int) $m[1], 'confirmed', trim($m[2]), $ctx, $lang) : self::out(self::t('no_permission', $lang));
         }
-        if (preg_match('/^(?:jama|jamma|जम्मा|deposit|dep)\s*(?:no|reject|decline|hoina|होइन)\s*#?(\d{1,9})\s*[:#-]?\s*(.*)$/iu', self::asciiDigits($text), $m)) {
+        if (preg_match('/^(?:jama|jamma|जम्मा|deposit|dep)\s*(?:no|reject|decline|hoina|होइन)\s*(?:#|agd[\s-]?)?(\d{1,9})\s*[:#-]?\s*(.*)$/iu', self::asciiDigits($text), $m)) {
             return self::isOffice($ctx) ? self::adminDepositPreview((int) $m[1], 'declined', trim($m[2]), $ctx, $lang) : self::out(self::t('no_permission', $lang));
         }
 
@@ -1482,7 +1487,7 @@ final class ApWa
         $l = mb_strtolower(self::asciiDigits(trim($text)));
         // the typed commands with a request number (approve 12 …, jama ok 12 …) and PNR lines are read as typed
         if (preg_match('/^(?:approve|aprove|aproove|approv\w*|apprve|aprv|apporve|wd\s*pay|wd\s*approve|reject|rejct|rejet|rject|reejct|decline|declin|wd\s*reject)\s*#?\d{1,9}(?!\d)/u', $l) === 1
-            || preg_match('/^(?:jama|jamma|जम्मा|deposit|dep)\s*(?:ok|okay|confirm|approve|yes|ho|हो|no|reject|decline|hoina|होइन)\s*#?\d/u', $l) === 1
+            || preg_match('/^(?:jama|jamma|जम्मा|deposit|dep)\s*(?:ok|okay|confirm|approve|yes|ho|हो|no|reject|decline|hoina|होइन)\s*(?:#|agd[\s-]?)?\d/u', $l) === 1
             || preg_match('/shg-?\s?\d{4}-?\s?\d{3,6}/u', $l) === 1) {
             return null;
         }
@@ -1638,11 +1643,11 @@ final class ApWa
         $lines = [];
         foreach (array_slice($hits, 0, 3) as $h) {
             $aid = (int) $h['id'];
-            $deps = AgentPro::openDeposits($aid);
+            $deps = self::openDeps($aid);
             $wds = AgentWallet::openPayoutRequests($aid);
             $bits = [];
             foreach (array_slice($deps, 0, 3) as $d) {
-                $bits[] = '💵 #' . (int) $d['id'] . ' ' . inr((float) $d['amount']) . ((string) ($d['utr'] ?? '') !== '' ? ' (UTR …' . substr((string) $d['utr'], -4) . ')' : '');
+                $bits[] = '💵 ' . ($d['agd'] ? AgentDeposits::refOf((int) $d['id']) : '#' . (int) $d['id']) . ' ' . (string) $d['shown'] . ((string) ($d['utr'] ?? '') !== '' ? ' (UTR …' . substr((string) $d['utr'], -4) . ')' : '');
             }
             foreach (array_slice($wds, 0, 3) as $w) {
                 $bits[] = '💸 #' . (int) $w['id'] . ' ' . inr((float) $w['amount']);
@@ -1658,7 +1663,7 @@ final class ApWa
     {
         if (count($hits) > 1) {
             // two "Ramesh"es: the one with an open payment / withdrawal (of that amount) is meant
-            $openOf = static fn(array $h): array => $deposit ? AgentPro::openDeposits((int) $h['id']) : AgentWallet::openPayoutRequests((int) $h['id']);
+            $openOf = static fn(array $h): array => $deposit ? self::openDeps((int) $h['id']) : AgentWallet::openPayoutRequests((int) $h['id']);
             $open = array_values(array_filter($hits, static function (array $h) use ($openOf, $amount): bool {
                 foreach ($openOf($h) as $r) {
                     if ($amount <= 0 || abs((float) $r['amount'] - $amount) < 0.01) {
@@ -1682,18 +1687,18 @@ final class ApWa
             foreach (array_slice($hits, 0, 5) as $i => $r) {
                 $lines[] = ($i + 1) . '. ' . ($r['idNo'] !== '' ? $r['idNo'] . ' · ' : '') . $r['name'];
             }
-            return self::out(implode("\n", $lines) . "\n\n" . self::t($deposit ? 'adm_dep_tail' : 'adm_wd_tail', $lang, ['link' => appUrl('admin/team.php?tab=money')]));
+            return self::out(implode("\n", $lines) . "\n\n" . self::t($deposit ? 'adm_dep_tail' : 'adm_wd_tail', $lang, ['link' => $deposit ? self::depLink() : appUrl('admin/team.php?tab=money')]));
         }
         $aid = (int) $hits[0]['id'];
         $who = ['name' => (string) $hits[0]['name'], 'code' => self::codeOf($aid)];
         if ($deposit) {
-            $open = AgentPro::openDeposits($aid);
+            $open = self::openDeps($aid);
             $fit = $utr !== '' ? array_values(array_filter($open, static fn(array $d): bool => self::refKey((string) ($d['utr'] ?? '')) === self::refKey($utr))) : [];
             if ($fit === []) {
                 $fit = $amount > 0 ? array_values(array_filter($open, static fn(array $d): bool => abs((float) $d['amount'] - $amount) < 0.01)) : $open;
             }
             if (count($fit) !== 1) {
-                return self::out(self::t($fit === [] ? 'adm_dep_none_for' : 'adm_dep_tail', $lang, $who + ['v' => $amount > 0 ? inr($amount) : '', 'link' => appUrl('admin/team.php?tab=money')]));
+                return self::out(self::t($fit === [] ? 'adm_dep_none_for' : 'adm_dep_tail', $lang, $who + ['v' => $amount > 0 ? inr($amount) : '', 'link' => self::depLink()]));
             }
             return self::adminDepositPreview((int) $fit[0]['id'], 'confirmed', '', $ctx, $lang);
         }
@@ -2000,30 +2005,119 @@ final class ApWa
 
     private static function adminDeposits(string $lang): array
     {
-        $rows = AgentPro::openDeposits(null);
+        // bank2 (30 Nov 2026): merged = the agent_deposits queue (the same rows as admin/agent-deposits.php)
+        $rows = self::openDeps(null);
         $lines = [self::t('adm_dep_head', $lang, ['n' => (string) count($rows)])];
         foreach (array_slice($rows, 0, 20) as $d) {
             $aid = (int) $d['admin_id'];
             $code = self::codeOf($aid);
             $sec = (string) $d['purpose'] === 'security';
-            $lines[] = '💵 #' . (int) $d['id'] . ' · ' . ((string) ($d['member_name'] ?? '') !== '' ? (string) $d['member_name'] : 'member #' . $aid)
-                . ($code !== '' ? ' (' . $code . ')' : '') . ' · *' . inr((float) $d['amount']) . '*'
-                . ' · ' . strtoupper((string) $d['method']) . ((string) ($d['utr'] ?? '') !== '' ? ' ' . $d['utr'] : '')
+            $lines[] = ($d['agd'] ? '🏦 ' . AgentDeposits::refOf((int) $d['id']) : '💵 #' . (int) $d['id']) . ' · ' . ((string) ($d['member_name'] ?? '') !== '' ? (string) $d['member_name'] : 'member #' . $aid)
+                . ($code !== '' ? ' (' . $code . ')' : '') . ' · *' . (string) $d['shown'] . '*'
+                . ' · ' . (string) $d['method'] . ((string) ($d['utr'] ?? '') !== '' ? ' ' . $d['utr'] : '')
                 . ' · ' . formatDate(substr((string) $d['created_at'], 0, 10), 'j M')
                 . "\n    " . ($sec ? self::t('adm_dep_security', $lang) : self::t('adm_dep_held', $lang, ['v' => inr(AgentWallet::balances($aid)['cash'])]))
-                . (!empty($d['proof_path']) ? ' · 📎' : '');
+                . ($d['seen'] ? ' · ' . self::t('agd_seen', $lang) : '')
+                . ($d['proof'] ? ' · 📎' : '');
         }
         if ($rows === []) {
             $lines[] = self::t('dir_none', $lang);
         }
         $lines[] = '';
-        $lines[] = self::t('adm_dep_tail', $lang, ['link' => appUrl('admin/team.php?tab=money')]);
+        $lines[] = self::t('adm_dep_tail', $lang, ['link' => self::depLink()]);
         return self::out(implode("\n", $lines));
+    }
+
+    /** Where the office sees the screenshots and decides deposits: the one queue (bank2), else the Team page. */
+    private static function depLink(): string
+    {
+        return self::depMerged() ? appUrl('admin/agent-deposits.php') : appUrl('admin/team.php?tab=money');
+    }
+
+    /**
+     * bank2: "jama ok 12" / "jama no 12 why" on an agent_deposits row - a preview; the decision is written
+     * only on the typed CONFIRM, and the confirm preview says plainly that CONFIRM = "I checked the bank
+     * myself" (the page's "I checked the bank" tick). Nobody decides their own; amounts above the cash held
+     * (a part credit) go to the page, never from here.
+     */
+    private static function agdPreview(int $id, string $decision, string $note, array $ctx, string $lang): array
+    {
+        try {
+            AgentDeposits::linkBank($id);   // what the bank ledger shows right now (a suggestion only)
+        } catch (Throwable $e) {
+        }
+        $d = AgentDeposits::get($id);
+        if ($d === null || (string) $d['status'] !== 'pending') {
+            return self::out(self::t('adm_dep_notopen', $lang, ['id' => AgentDeposits::refOf($id), 's' => strtoupper((string) ($d['status'] ?? '—'))]));
+        }
+        $note = Security::clean($note, 200);
+        if ($decision === 'declined' && mb_strlen($note) < 3) {
+            return self::out(self::t('adm_dep_needwhy', $lang, ['id' => (string) $id]));
+        }
+        $aid = (int) $d['agent_admin_id'];
+        if ((int) ($ctx['adminId'] ?? 0) === $aid) {
+            return self::out(self::t('agd_own', $lang));
+        }
+        $held = round(max(0.0, (float) AgentWallet::balances($aid)['cash']), 2);
+        if ($decision === 'confirmed' && (float) $d['amount_inr'] > $held + 0.004) {
+            return self::out(self::t('agd_toomuch', $lang, ['id' => AgentDeposits::refOf($id), 'v' => inr($held), 'link' => appUrl('admin/agent-deposits.php')]));
+        }
+        self::setPending($ctx['phone'], $decision === 'confirmed' ? 'dep_confirm' : 'dep_decline',
+            ['id' => $id, 'decision' => $decision, 'note' => $note, 'amount' => (float) $d['amount_inr'], 'agd' => 1]);
+        $name = (string) Database::scalar('SELECT COALESCE(NULLIF(full_name, \'\'), username) FROM admins WHERE id = :a', ['a' => $aid], '');
+        $vars = ['id' => AgentDeposits::refOf($id), 'name' => $name, 'code' => self::codeOf($aid),
+                 'v' => AgentDeposits::money((string) $d['currency'], (float) $d['amount']) . ((string) $d['currency'] !== 'INR' ? ' = ' . inr((float) $d['amount_inr']) : ''),
+                 'utr' => AgentDeposits::displayUtr((string) $d['utr']), 'paid' => (string) ($d['paid_on'] ?? ''),
+                 'seen' => $d['bank_credit_id'] !== null ? self::t('agd_seen', $lang) : self::t('agd_not_seen', $lang), 'note' => $note !== '' ? $note : '—'];
+        return self::out(self::t($decision === 'confirmed' ? 'agd_confirm' : 'agd_decline', $lang, $vars));
+    }
+
+    /** bank2: the typed CONFIRM - AgentDeposits::confirm / reject as this office member (locks, one handover, audit). */
+    private static function agdDo(array $p, array $member, array $ctx, string $lang): array
+    {
+        $id = (int) ($p['id'] ?? 0);
+        $decision = (string) ($p['decision'] ?? '') === 'confirmed' ? 'confirmed' : 'declined';
+        $note = Security::clean((string) ($p['note'] ?? ''), 200);
+        $by = (int) $member['id'];
+        $d = AgentDeposits::get($id);
+        if ($d === null) {
+            return self::out(self::t('adm_dep_notopen', $lang, ['id' => AgentDeposits::refOf($id), 's' => '—']));
+        }
+        if ((string) $d['status'] === 'pending' && abs((float) $d['amount_inr'] - (float) ($p['amount'] ?? -1)) > 0.009) {
+            return self::out(self::t('adm_wd_changed', $lang, ['id' => AgentDeposits::refOf($id)]));
+        }
+        $aid = (int) $d['agent_admin_id'];
+        try {
+            if ($decision === 'confirmed') {
+                $lid = AgentDeposits::confirm($id, $by, null, mb_substr('WhatsApp desk · बैंक जाँचेँ · bank checked' . ($note !== '' ? ' · ' . $note : ''), 0, 200));
+            } else {
+                AgentDeposits::reject($id, $by, $note);
+                $lid = 0;
+            }
+        } catch (RuntimeException $e) {
+            $msg = $e->getMessage();
+            return self::out(preg_match('/^(?:⚠|✍)/u', $msg) === 1 ? $msg : '⚠️ ' . $msg);
+        }
+        Logger::audit('agent.deposit_wa_' . $decision, 'admin', (string) $aid, ['deposit' => $id, 'status' => 'pending'],
+            ['deposit' => $id, 'status' => $decision, 'ledger' => $lid > 0 ? $lid : null, 'bank_checked' => $decision === 'confirmed',
+             'how' => 'typed CONFIRM after the "I checked the bank" preview', 'note' => $note, 'by' => $by, 'wa' => $ctx['phone']],
+            'Agent deposit ' . AgentDeposits::refOf($id) . ' ' . $decision . ' from the WhatsApp desk by admin #' . $by);
+        $money = AgentDeposits::money((string) $d['currency'], (float) $d['amount']);
+        $told = self::tellMemberSent($aid, $decision === 'confirmed'
+            ? '✅ ' . $money . ' प्राप्त भयो, धन्यवाद। / received, thank you. ' . AgentDeposits::refOf($id) . ' · UTR ' . AgentDeposits::displayUtr((string) $d['utr'])
+            : '⚠️ ' . $money . ' (' . AgentDeposits::refOf($id) . ') भुक्तानी मिलेन / not matched: ' . $note);
+        $text = self::t($decision === 'confirmed' ? 'adm_dep_done' : 'adm_dep_declined', $lang, ['id' => AgentDeposits::refOf($id), 'v' => $money,
+            'told' => self::t($told ? 'told_yes' : 'told_no', $lang)]);
+        self::markDone($ctx['phone'], 'dep_' . $decision, $text);
+        return self::out($text);
     }
 
     /** "jama ok 12" / "jama no 12 not in the bank": show what will happen, then wait for CONFIRM. */
     private static function adminDepositPreview(int $id, string $decision, string $note, array $ctx, string $lang): array
     {
+        if (self::depMerged()) {
+            return self::agdPreview($id, $decision, $note, $ctx, $lang);   // bank2: the one queue (agent_deposits)
+        }
         $d = Database::fetch('SELECT d.*, a.full_name AS member_name FROM ap_deposit_requests d LEFT JOIN admins a ON a.id = d.admin_id WHERE d.id = :i', ['i' => $id]);
         if ($d === null || (string) $d['status'] !== 'open') {
             return self::out(self::t('adm_dep_notopen', $lang, ['id' => (string) $id, 's' => strtoupper((string) ($d['status'] ?? '—'))]));
@@ -2055,6 +2149,9 @@ final class ApWa
     {
         if ($member === null || !self::isOffice($ctx)) {
             return self::out(self::t('no_permission', $lang));
+        }
+        if (!empty($p['agd'])) {
+            return self::agdDo($p, $member, $ctx, $lang);   // bank2: an agent_deposits row (previewed as such)
         }
         $id = (int) ($p['id'] ?? 0);
         $decision = (string) ($p['decision'] ?? '') === 'confirmed' ? 'confirmed' : 'declined';
@@ -2520,7 +2617,7 @@ final class ApWa
         $b = AgentWallet::balances($id);
         $s = AgentWallet::summary($id);
         $open = AgentWallet::openPayoutRequests($id);
-        $dep = AgentPro::openDeposits($id);
+        $dep = self::openDeps($id);
         $who = ['name' => (string) $member['full_name'], 'code' => self::codeOf($id)];
         $lines = [self::t('bal_head', $lang, $who)];
         $lines[] = self::t($forOffice ? 'bal_commission_o' : 'bal_commission', $lang, $who + ['v' => inr($b['commission'])]);
@@ -2530,7 +2627,7 @@ final class ApWa
             $lines[] = self::t('bal_open', $lang, ['v' => inr((float) $open[0]['amount']), 'd' => formatDate(substr((string) $open[0]['created_at'], 0, 10), 'j M')]);
         }
         if ($dep !== []) {
-            $lines[] = self::t('bal_dep', $lang, ['n' => (string) count($dep), 'v' => inr(array_sum(array_map(static fn($d) => (float) $d['amount'], $dep)))]);
+            $lines[] = self::t('bal_dep', $lang, ['n' => (string) count($dep), 'v' => inr(array_sum(array_map(static fn($d) => (float) $d['amount_inr'], $dep)))]);
         }
         $lines[] = '';
         $lines[] = self::t($forOffice ? 'bal_tail_o' : 'bal_tail', $lang, $who);
@@ -2644,6 +2741,27 @@ final class ApWa
         $utr = WaPayProof::refFrom($t, (string) ($ctx['phone'] ?? ''));
         $amount = (float) self::amountIn(mb_strtolower($t), $utr);
         $held = AgentWallet::balances($id)['cash'];
+        if ($amount > 0 && $utr !== '' && self::depMerged()) {
+            /* bank2 (30 Nov 2026, owner: "Yes, merge them"): the same checks as the agent card, BEFORE the "ho"
+               (who may pay, a believable UTR for the country, never used anywhere), so the "ho" files at once */
+            $u = AgentDeposits::normUtr($utr);
+            if (!AgentDeposits::mayPay($id)) {
+                return self::out(self::t('agd_not_member', $lang));
+            }
+            $c = AgentDeposits::countryFor($id);
+            $why = AgentDeposits::utrProblem($u, $c['country']);
+            if ($why === '') {
+                $why = AgentDeposits::utrUsedElsewhere($u);
+            }
+            if ($why !== '') {
+                return self::out('⚠️ ' . $why . "\n" . self::t('agd_nothing', $lang));
+            }
+            if (($ctx['phone'] ?? '') === '') {
+                return self::out(self::t('error', $lang));
+            }
+            self::setPending((string) $ctx['phone'], 'deposit', ['amount' => $amount, 'utr' => $u, 'agd' => 1]);
+            return self::out(self::t('pay_confirm', $lang, ['v' => AgentDeposits::money($c['currency'], $amount), 'utr' => $u, 'who' => self::payerLabel($member)]));
+        }
         if ($amount > 0 && $utr !== '') {
             if (Database::exists("SELECT 1 FROM ap_deposit_requests WHERE utr = :u AND status <> 'declined'", ['u' => $utr])) {
                 return self::out(self::t('pay_ref_used', $lang, ['utr' => $utr]));
@@ -2676,7 +2794,78 @@ final class ApWa
             $media = appUrl('api/agentpro-card.php?pay=' . number_format($amt, 2, '.', '') . '&m=' . $id . '&e=' . $exp
                 . '&k=' . ApCard::sig($id, 'pay' . number_format($amt, 2, '.', ''), $exp));
         }
-        return self::out(self::t('pay_how', $lang, ['held' => inr($held), 'v' => inr($amt), 'upi' => $upi !== '' ? $upi : '—']), $media);
+        $how = self::t('pay_how', $lang, ['held' => inr($held), 'v' => inr($amt), 'upi' => $upi !== '' ? $upi : '—']);
+        if (self::depMerged() && AgentDeposits::mayPay($id)) {
+            // bank2: the member's bank reference (AGT…) in the note / remarks, so the bank alert names them
+            $how .= "\n\n" . self::t('agd_ref_line', $lang, ['ref' => AgentDeposits::refFor($id)]);
+        }
+        return self::out($how, $media);
+    }
+
+    /**
+     * bank2: the member's "ho" on "jama <amount> UTR …" - AgentDeposits::create (the agent card's checks:
+     * who may pay, UTR shape + never used anywhere, amount / pending limits), the reply carries AGD-<id>.
+     */
+    private static function agdFile(array $member, array $p, array $ctx, string $lang): array
+    {
+        $mid = (int) $member['id'];
+        try {
+            if (!Security::rateLimit('agent_deposit_report', (string) $mid, 12, 3600)) {
+                throw new RuntimeException('धेरै पटक भयो — एक घण्टापछि · too many tries, wait an hour');
+            }
+            $did = AgentDeposits::create($mid, ['amount' => (string) (float) $p['amount'], 'utr' => (string) $p['utr'], 'note' => 'WhatsApp'], null, $mid);
+        } catch (RuntimeException $e) {
+            return self::out('⚠️ ' . $e->getMessage() . "\n" . self::t('agd_nothing', $lang));
+        }
+        $d = AgentDeposits::get($did) ?? ['currency' => 'INR', 'amount' => (float) $p['amount'], 'utr' => (string) $p['utr']];
+        Logger::audit('agent.deposit_wa_reported', 'admin', (string) $mid, null,
+            ['deposit' => $did, 'wa' => (string) ($ctx['phone'] ?? '')], 'Deposit reported from the WhatsApp desk (' . AgentDeposits::refOf($did) . ')');
+        $text = self::t('agd_saved', $lang, ['v' => AgentDeposits::money((string) $d['currency'], (float) $d['amount']), 'utr' => (string) $d['utr'],
+            'ref' => AgentDeposits::refOf($did), 'status' => AgentDeposits::statusLabel('pending')]);
+        self::markDone((string) $ctx['phone'], 'deposit', $text);
+        return self::out($text);
+    }
+
+    /** bank2 (30 Nov 2026): members' "I paid" reports and the office's jama commands use agent_deposits (ap_deposit_legacy_on = 0). */
+    private static function depMerged(): bool
+    {
+        if (!class_exists('AgentDeposits')) {
+            if (!is_file(__DIR__ . '/agentdeposits.php')) {
+                return false;
+            }
+            require_once __DIR__ . '/agentdeposits.php';
+        }
+        return AgentDeposits::merged();
+    }
+
+    /**
+     * The open "I paid" reports of one member (or everyone, $aid null) in ONE shape for the WhatsApp lists:
+     * agent_deposits pending when merged (bank2), else the older ap_deposit_requests. Keys: id, admin_id,
+     * amount (in the report's own money), shown ("₹1,500" / "रू 2,400"), utr, created_at, member_name,
+     * purpose, method, proof (bool), agd (bool), seen (a bank credit seems to be it).
+     * @return list<array<string,mixed>>
+     */
+    private static function openDeps(?int $aid): array
+    {
+        $out = [];
+        if (self::depMerged()) {
+            $rows = $aid !== null ? AgentDeposits::pendingFor($aid) : AgentDeposits::listOffice('pending', 300);
+            foreach ($rows as $d) {
+                $out[] = ['id' => (int) $d['id'], 'admin_id' => (int) $d['agent_admin_id'], 'amount' => (float) $d['amount'],
+                    'shown' => AgentDeposits::money((string) $d['currency'], (float) $d['amount']), 'amount_inr' => (float) $d['amount_inr'],
+                    'utr' => (string) $d['utr'], 'created_at' => (string) $d['created_at'],
+                    'member_name' => (string) ($d['member_name'] ?? $d['full_name'] ?? ''), 'purpose' => 'handover', 'method' => (string) $d['country'] === 'NP' ? 'NP' : 'UPI/BANK',
+                    'proof' => (string) ($d['proof_file'] ?? '') !== '', 'agd' => true, 'seen' => $d['bank_credit_id'] !== null];
+            }
+            return $out;
+        }
+        foreach (AgentPro::openDeposits($aid) as $d) {
+            $out[] = ['id' => (int) $d['id'], 'admin_id' => (int) $d['admin_id'], 'amount' => (float) $d['amount'], 'shown' => inr((float) $d['amount']),
+                'amount_inr' => (float) $d['amount'], 'utr' => (string) ($d['utr'] ?? ''), 'created_at' => (string) $d['created_at'],
+                'member_name' => (string) ($d['member_name'] ?? ''), 'purpose' => (string) $d['purpose'], 'method' => strtoupper((string) $d['method']),
+                'proof' => !empty($d['proof_path']), 'agd' => false, 'seen' => false];
+        }
+        return $out;
     }
 
     /* ---------------- cards and me ---------------- */
@@ -4127,6 +4316,9 @@ final class ApWa
                 if ($member === null) {
                     return self::out(self::t('no_permission', $lang));
                 }
+                if (!empty($p['agd']) && self::depMerged()) {
+                    return self::agdFile($member, $p, $ctx, $lang);   // bank2: one pay-the-company system
+                }
                 try {
                     $rid = AgentPro::requestDeposit((int) $member['id'], (float) $p['amount'], (string) ($p['purpose'] ?? 'handover'), 'upi', (string) $p['utr'], null, 'WhatsApp');
                 } catch (RuntimeException $e) {
@@ -4937,6 +5129,18 @@ final class ApWa
             'adm_wd_none_many' => ['ne' => "ℹ️ {list} — कसैको पनि खुला निकासी अनुरोध छैन। केही रेकर्ड गरिएन।", 'hi' => "ℹ️ {list} — किसी का भी खुला निकासी अनुरोध नहीं। कुछ दर्ज नहीं किया।", 'en' => "ℹ️ {list} — none of them has an open withdrawal request. Nothing was recorded."],
             'adm_dep_none_many' => ['ne' => "ℹ️ {list} — कसैको पनि {v} को खुला भुक्तानी अनुरोध छैन — सूची: *deposits*। केही रेकर्ड गरिएन।", 'hi' => "ℹ️ {list} — किसी का भी {v} का खुला भुगतान अनुरोध नहीं — सूची: *deposits*। कुछ दर्ज नहीं किया।", 'en' => "ℹ️ {list} — none of them has an open payment {v} — list: *deposits*. Nothing was recorded."],
             'pay_need_ref' => ['ne' => "💵 {v} तिर्नुभयो भने बैंक / UPI को UTR (रेफरेन्स) नम्बर पठाउनुहोस्, जस्तै: *jama {n} UTR 430987651234*\nत्यसपछि *ho* भनेपछि मात्र अफिसमा जान्छ। अहिले केही रेकर्ड भएको छैन।", 'hi' => "💵 {v} भर दिए हैं तो बैंक / UPI का UTR (रेफरेंस) नंबर भेजें, जैसे: *jama {n} UTR 430987651234*\nफिर *ha* कहने पर ही ऑफिस जाएगा। अभी कुछ दर्ज नहीं हुआ है।", 'en' => "💵 If you paid {v}, send the bank / UPI reference (UTR), like: *pay {n} UTR 430987651234*\nIt goes to the office only after your *yes*. Nothing is recorded yet."],
+            /* bank2 (30 Nov 2026): one pay-the-company system (agent_deposits, ref AGD-<id>) */
+            'agd_saved'   => ['ne' => "✅ {v} (UTR {utr}) अफिसमा पठाइयो — सन्दर्भ *{ref}*।\nस्थिति: {status}\nअफिसले बैंकमा हेरेर पुष्टि गरेपछि यहीँ सूचना आउँछ।", 'hi' => "✅ {v} (UTR {utr}) ऑफिस भेजा गया — रेफ़रेंस *{ref}*।\nस्थिति: {status}\nऑफिस बैंक में देखकर पुष्टि करेगा तो यहीं सूचना आएगी।", 'en' => "✅ {v} (UTR {utr}) sent to the office — reference *{ref}*.\nStatus: {status}\nYou will hear here once the office checks the bank and confirms."],
+            'agd_type_confirm' => ['ne' => "✍️ बैंकमा आफैं हेर्नुभयो भने *CONFIRM* शब्द नै लेख्नुहोस् (ho / ok पुग्दैन)। रद्द गर्न *no*। अहिले केही रेकर्ड भएको छैन।", 'hi' => "✍️ बैंक में खुद देखा है तो *CONFIRM* शब्द ही लिखें (ha / ok काफ़ी नहीं)। रद्द करने के लिए *no*। अभी कुछ दर्ज नहीं हुआ है।", 'en' => "✍️ If you checked the bank yourself, type the word *CONFIRM* (yes / ok is not enough). *no* to cancel. Nothing is recorded yet."],
+            'agd_nothing' => ['ne' => "केही रेकर्ड गरिएन।", 'hi' => "कुछ दर्ज नहीं किया।", 'en' => "Nothing was recorded."],
+            'agd_not_member' => ['ne' => "⚠️ यो खाताबाट कम्पनीलाई तिरेको रिपोर्ट गर्न मिल्दैन (एजेन्ट / कम्पनीको नगद बोक्ने सदस्य मात्र)। केही रेकर्ड गरिएन।", 'hi' => "⚠️ इस खाते से कंपनी को भुगतान दर्ज नहीं होता (एजेंट / कंपनी का नकद रखने वाले सदस्य ही)। कुछ दर्ज नहीं किया।", 'en' => "⚠️ This account cannot report a payment to the company (agents and members holding company cash only). Nothing was recorded."],
+            'agd_ref_line' => ['ne' => "📝 UPI नोट / बैंक Remarks मा *{ref}* लेख्नुहोस् — बैंकमा तपाईंको पैसा चिनिन्छ।", 'hi' => "📝 UPI नोट / बैंक Remarks में *{ref}* लिखें — बैंक में आपका पैसा पहचाना जाएगा।", 'en' => "📝 Write *{ref}* in the UPI note / bank remarks, so the bank shows it is yours."],
+            'agd_seen'    => ['ne' => "🏦 बैंकमा देखियो (सुझाव)", 'hi' => "🏦 बैंक में दिखा (सुझाव)", 'en' => "🏦 seen in bank (suggestion)"],
+            'agd_not_seen' => ['ne' => "बैंक ledger मा अझै देखिएन — बैंक app मा आफैं हेर्नुहोस्", 'hi' => "बैंक ledger में अभी नहीं दिखा — बैंक ऐप में खुद देखें", 'en' => "not in the bank ledger yet — check the bank app yourself"],
+            'agd_own'     => ['ne' => "⚠️ आफ्नै जम्मा आफैं Confirm / Reject गर्न मिल्दैन। केही रेकर्ड गरिएन।", 'hi' => "⚠️ अपना जमा खुद Confirm / Reject नहीं कर सकते। कुछ दर्ज नहीं किया।", 'en' => "⚠️ You cannot decide your own deposit. Nothing was recorded."],
+            'agd_toomuch' => ['ne' => "⚠️ {id}: यो सदस्यसँग कम्पनीको नगद {v} मात्र छ — आंशिक मात्र लेख्न पेजबाट कारणसहित गर्नुहोस्: {link}", 'hi' => "⚠️ {id}: इस सदस्य के पास कंपनी का नकद सिर्फ़ {v} है — आंशिक जमा पेज से कारण के साथ करें: {link}", 'en' => "⚠️ {id}: this member holds only {v} of company cash — credit part of it on the page, with a reason: {link}"],
+            'agd_confirm' => ['ne' => "🏦 जम्मा प्राप्त भएको रेकर्ड गर्ने?\n{id} · {name} ({code}) · *{v}*\nUTR {utr} · मिति {paid}\n{seen}\n\nतपाईंले आफैं बैंक / app मा यो UTR र रकम हेर्नुभयो भने मात्र *CONFIRM* लेख्नुहोस् — CONFIRM = \"मैले बैंकमा हेरेँ\" (तपाईंको नाममा audit हुन्छ)। नभए *no*।", 'hi' => "🏦 जमा मिलना दर्ज करें?\n{id} · {name} ({code}) · *{v}*\nUTR {utr} · तारीख {paid}\n{seen}\n\nआपने खुद बैंक / ऐप में यह UTR और रकम देखी है तभी *CONFIRM* लिखें — CONFIRM = \"मैंने बैंक में देखा\" (आपके नाम से audit होगा)। नहीं तो *no*।", 'en' => "🏦 Record this deposit as received?\n{id} · {name} ({code}) · *{v}*\nUTR {utr} · paid {paid}\n{seen}\n\nReply *CONFIRM* only if you checked this UTR and amount in the bank / app yourself — CONFIRM = \"I checked the bank\" (audited in your name). Else *no*."],
+            'agd_decline' => ['ne' => "⛔ जम्मा {id} ({name}, {v}, UTR {utr}) अस्वीकार गर्ने?\nकारण: {note}\n\n*CONFIRM* लेख्नुहोस् (नभए *no*)।", 'hi' => "⛔ जमा {id} ({name}, {v}, UTR {utr}) अस्वीकार करें?\nकारण: {note}\n\n*CONFIRM* लिखें (नहीं तो *no*)।", 'en' => "⛔ Reject deposit {id} ({name}, {v}, UTR {utr})?\nReason: {note}\n\nReply *CONFIRM* (or *no*)."],
             'pay_ref_used' => ['ne' => "⚠️ UTR {utr} पहिले नै पठाइसकिएको छ — केही रेकर्ड गरिएन।", 'hi' => "⚠️ UTR {utr} पहले ही भेजा जा चुका है — कुछ दर्ज नहीं किया।", 'en' => "⚠️ UTR {utr} was already sent — nothing was recorded."],
             'cancel_which' => ['ne' => "❌ कुन टिकट? PNR सहित पठाउनुहोस्: *SHG-2026-01234 cancel* (आफ्ना टिकट: *tickets*)। रद्द / फिर्ता अफिसले नै गर्छ।", 'hi' => "❌ कौन सा टिकट? PNR के साथ भेजें: *SHG-2026-01234 cancel* (अपने टिकट: *tickets*)। रद्द / वापसी ऑफिस ही करता है।", 'en' => "❌ Which ticket? Send it with the PNR: *SHG-2026-01234 cancel* (your tickets: *tickets*). The office does cancellations / refunds."],
             'resent_not_sent' => ['ne' => "📲 {pnr} को टिकट WhatsApp मा अहिले जान सकेन — यो टिकट फोटो / PDF लिंक यात्रुलाई फर्वार्ड गर्नुहोस्।", 'hi' => "📲 {pnr} का टिकट WhatsApp पर अभी नहीं जा सका — यह टिकट फोटो / PDF लिंक यात्री को फॉरवर्ड करें।", 'en' => "📲 The ticket for {pnr} did not go through on WhatsApp just now — forward this ticket picture / PDF link to the passenger."],
