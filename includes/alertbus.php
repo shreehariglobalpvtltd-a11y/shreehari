@@ -79,6 +79,18 @@ final class AlertBus
            phone rings ONCE per alert (raised with 'once'), at most 3 alerts a night per proof. */
         'proof_waiting'     => ['भुक्तानी प्रमाण पर्खिरहेको', 'Payment proof waiting', '💳', 'alert', true,
                                 ['superadmin']],
+        /* journey1 (owner 30 Nov 2026, #56a): about pickup_call_minutes before the bus reaches a pickup town
+           (live GPS or the timetable, always labelled), the agent who sold the tickets / the desk of that town
+           / the office is rung to phone the passengers (includes/pickupcalls.php, cron/pickup-calls.php).
+           Owned like a ticket: an agent hears only own tasks, a counter only its desk's.
+           journey1 review (30 Nov): the office roles are NOT on the owned lists (both events are LOUD, so
+           every agent's / desk's list would ring manager / operations / support all night); the lists
+           nobody else covers ring the office as 'pickup_call_office'. The office still SEES every list
+           on admin/pickup-calls.php. */
+        'pickup_call'       => ['यात्रुलाई फोन गर्नुहोस्', 'Call pickup passengers', '📞', 'ring', true,
+                                ['superadmin', 'counter', 'agent']],
+        'pickup_call_office' => ['यात्रुलाई फोन (अफिसको सूची)', 'Call pickup passengers (office list)', '📞', 'ring', true,
+                                ['superadmin', 'manager', 'operations', 'support']],
     ];
 
     /** Roles a row of the matrix may name. 'viewer' is read-only and never gets an alert. */
@@ -95,7 +107,7 @@ final class AlertBus
     private const NEVER_OWNED = ['new_booking', 'driver_sos', 'bus_late', 'report_ready'];
 
     /** Events that ring through quiet hours. */
-    private const LOUD = ['driver_sos'];
+    private const LOUD = ['driver_sos', 'pickup_call', 'pickup_call_office'];   // journey1 (owner 30 Nov): night pickups ring through quiet hours
 
     /**
      * Roles whose "Seen" answers for the whole office (stops the ring for everybody). An agent
@@ -782,6 +794,12 @@ final class AlertBus
         if (str_starts_with((string) ($row['src_key'] ?? ''), 'test:')) {
             return $actor === $id;                         // a test button rings only the person who pressed it
         }
+        /* journey1 (owner 30 Nov): a pickup call list that an agent or a desk owns rings THAT person only -
+           the owner is not woken all night for every list (pickup_call_owner_hears = 1 brings it back);
+           the office-fallback lists ring as 'pickup_call_office'. The page still shows every list. */
+        if ($event === 'pickup_call' && $role === 'superadmin' && $actor !== $id && !Settings::getBool('pickup_call_owner_hears', false)) {
+            return false;
+        }
         if ($role !== 'superadmin') {                      // the owner hears everything; a matrix cannot lock him out
             $roles = ($matrix ?? self::matrix())[$event]['roles'] ?? [];
             if (!in_array($role, $roles, true)) {
@@ -818,6 +836,9 @@ final class AlertBus
         $role = (string) ($admin['role'] ?? '');
         if (str_starts_with((string) ($row['src_key'] ?? ''), 'test:')) {
             return true;                                   // a sample only its sender can see
+        }
+        if ((string) ($row['event'] ?? '') === 'pickup_call') {
+            return false;                                  // journey1: the caller's own list - nobody else's Seen ends it
         }
         if (in_array($role, self::OFFICE, true)) {
             return true;

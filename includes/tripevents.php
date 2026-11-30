@@ -286,6 +286,15 @@ final class TripEvents
             $out['nav'] = self::nav(LiveTrips::find($tripId) ?? $trip, $now);
         } elseif ($kind === 'delay') {
             $out['schedule'] = self::feedDelay((int) ($row['schedule_id'] ?? 0), (int) $minutes, $note, (int) $driver['driverId']);
+            if ($out['schedule'] === true) {
+                // journey1 (owner 30 Nov, #10): a real driver delay tap reaches the passengers at once
+                try {
+                    require_once __DIR__ . '/journeynotify.php';
+                    JourneyNotify::onDelay((int) $row['schedule_id'], $now);
+                } catch (Throwable $e) {
+                    Logger::warning('journey onDelay failed: ' . $e->getMessage(), ['schedule' => (int) ($row['schedule_id'] ?? 0)]);
+                }
+            }
         } elseif ($kind === 'rest_start' || $kind === 'rest_end') {
             $out['rest'] = self::restState($tripId);
         } else {

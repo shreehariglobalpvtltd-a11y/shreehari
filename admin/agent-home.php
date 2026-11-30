@@ -192,6 +192,21 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
   <?php endif; ?>
 
   <?php
+  /* journey1 (owner 30 Nov, #56a): 📞 the passengers this agent must phone before the bus (own sales only;
+     includes/pickupcalls.php). Shown only when the list exists on this server and the agent holds pickups.call. */
+  if ($isOwn && $isAgent && Auth::can('pickups.call') && is_file(INCLUDE_PATH . '/pickupcalls.php')):
+      require_once INCLUDE_PATH . '/pickupcalls.php';
+      if (PickupCalls::enabled()):
+          $pcCount = PickupCalls::openCountFor($admin); ?>
+  <a class="ah-card" id="ahCalls" href="/admin/pickup-calls.php"
+     style="display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);min-height:64px<?= $pcCount > 0 ? ';border-color:#0a8b4b;box-shadow:0 5px 0 -1px #0a8b4b' : '' ?>">
+    <span style="font-size:30px;line-height:1">📞</span>
+    <b style="flex:1 1 auto;min-width:0;font-size:15px">आज फोन गर्नुपर्ने यात्रु<small style="display:block;font-size:12px;font-weight:600;color:var(--mut)">Calls due · बस आउनुभन्दा अगाडि · before the bus</small></b>
+    <span style="min-width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font:900 20px/1 system-ui,sans-serif;<?= $pcCount > 0 ? 'background:#0a8b4b;color:#fff' : 'background:var(--head);color:var(--mut)' ?>"><?= (int) $pcCount ?></span>
+  </a>
+  <?php endif; endif; ?>
+
+  <?php
   /* crew1 (owner 30 Nov): 📍 On duty - share my location. Only the agent's own home, only while they
      choose On duty; the page sends the place, the office map shows it (staff.location). */
   if ($isOwn && $isAgent && StaffLocation::enabled() && StaffLocation::tableReady()):

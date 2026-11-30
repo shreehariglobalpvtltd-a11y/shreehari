@@ -33,4 +33,17 @@ if (EtaAlerts::stepsEnabled()) {
     }
 }
 
+/* journey1 (owner 30 Nov 2026): the journey notifier (includes/journeynotify.php) -
+   started / late / meal-halt / border / near-drop / reached, ONLY from a fresh real GPS
+   fix. Its own switch (journey_notify_on) and its own try: a failure here never undoes
+   the alerts above. */
+try {
+    require_once INCLUDE_PATH . '/journeynotify.php';
+    if (JourneyNotify::enabled()) {
+        $out['journey'] = JourneyNotify::run();
+    }
+} catch (Throwable $e) {
+    $out['journey'] = ['error' => mb_substr($e->getMessage(), 0, 200)];
+}
+
 cron_done($out);

@@ -274,7 +274,13 @@ final class TripNotify
 
         $notified = 0; $failed = 0; $skipped = 0;
 
-        if (Notify::tripEventEnabled($event)) {
+        /* journey1 (owner 30 Nov, #5): the lifecycle cron's TIMETABLE "departed" (adminId 0) is
+           not sent when the journey notifier is on and this departure has a live GPS trip - the
+           passengers hear the real GPS "your bus has started" (JourneyNotify) instead. No GPS
+           trip, or an office click: exactly as before. */
+        if ($event === 'departed' && $adminId <= 0 && self::journeyTakesDeparted($scheduleId)) {
+            $skipped = -2;
+        } elseif (Notify::tripEventEnabled($event)) {
             foreach (self::passengersOn($scheduleId) as $row) {
                 $res = self::deliver($row, $event);
                 if ($res === null)      { $skipped++; }
@@ -298,7 +304,9 @@ final class TripNotify
         $message = self::LABELS[$event] . ' recorded for '
             . $trip['from_city'] . ' → ' . $trip['to_city'] . ' (' . formatDate((string) $trip['travel_date']) . '). ';
 
-        if ($skipped === -1) {
+        if ($skipped === -2) {
+            $message .= 'The bus sends live GPS, so passengers hear "your bus has started" from the GPS instead.';
+        } elseif ($skipped === -1) {
             $message .= 'Passenger messages are switched off in Settings, so nobody was notified.';
         } elseif ($notified === 0 && $failed === 0 && $skipped === 0) {
             $message .= 'No confirmed passengers on this trip yet.';
@@ -504,6 +512,22 @@ final class TripNotify
             self::$enumValues = $vals !== [] ? $vals : ['reminder_12h', 'reminder_2h', 'departed', 'border', 'arrived'];
         }
         return self::$enumValues === ['*'] || in_array($event, self::$enumValues, true);
+    }
+
+    /**
+     * journey1 (owner 30 Nov): the GPS journey notifier speaks for this departure's start -
+     * journey_notify_on + journey_started_on, its table exists and the driver app runs this
+     * trip with a fresh fix. Any doubt (an error, an older database, no fix) = false = old path.
+     */
+    public static function journeyTakesDeparted(int $scheduleId): bool
+    {
+        try {
+            require_once __DIR__ . '/journeynotify.php';
+            return JourneyNotify::enabled() && JourneyNotify::on('started') && JourneyNotify::available()
+                && JourneyNotify::hasLiveTrip($scheduleId);
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
     /** Tests: forget the cached column definition (after an ALTER). */

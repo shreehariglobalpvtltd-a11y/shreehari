@@ -119,6 +119,112 @@ final class WhereIs
             } catch (Throwable $e) {
                 $out['pace'] = null;
             }
+            try {
+                $out = array_merge($out, self::journeyExtras($out));
+            } catch (Throwable $e) {
+                // journey1: an extra for the simple screen - never breaks the live answer
+            }
+        }
+        return $out;
+    }
+
+    /** journey1 (owner 30 Nov): "at a halt" = a live fix within this many road km of the halt... */
+    public const AT_HALT_KM = 2.0;
+
+    /** ...while the coach moves slower than this (km/h). */
+    public const AT_HALT_KMH = 5.0;
+
+    /**
+     * journey1 (owner 30 Nov): what the simple journey screen and its spoken
+     * updates need, read ONLY from the status answer's own timeline (no
+     * query, so the 15 s poll costs nothing more):
+     *
+     *   nextHalt   #11 the first meal / tea / fuel / rest halt not yet passed:
+     *              {name, kind, haltMin, time, dayPlus, km, eta, approx}.
+     *              eta only from a live GPS fix; approx = the time is the
+     *              timetable's (or the halt itself is approximate).
+     *   nextBorder #6 the India-Nepal border row: {name, time, dayPlus, eta,
+     *              at, passed, source}. at = a live fix within AT_HALT_KM of
+     *              it; passed follows the timeline (source tells gps /
+     *              timetable / done, so the page can label it).
+     *   atHalt     the coach is REALLY stopped at a halt: only for a live GPS
+     *              fix, slower than AT_HALT_KMH and within AT_HALT_KM of the
+     *              halt's km - never assumed from the clock. {name, kind,
+     *              haltMin, km} or null.
+     *
+     * @param array<string,mixed> $st  a status() answer with its timeline
+     * @return array{nextHalt:?array, nextBorder:?array, atHalt:?array}
+     */
+    public static function journeyExtras(array $st): array
+    {
+        $out  = ['nextHalt' => null, 'nextBorder' => null, 'atHalt' => null];
+        $tl   = is_array($st['timeline'] ?? null) ? $st['timeline'] : [];
+        if ($tl === []) {
+            return $out;
+        }
+        $pr    = is_array($st['progress'] ?? null) ? $st['progress'] : [];
+        $src   = (string) ($pr['source'] ?? 'none');
+        $done  = $src === 'done' || in_array((string) ($st['state'] ?? ''), ['arrived', 'completed', 'cancelled'], true);
+        $gps   = !empty($st['live']) && $src === 'gps' && ($pr['km'] ?? null) !== null;
+        $posKm = $gps ? (float) $pr['km'] : null;
+        $kmh   = isset($st['kmh']) && $st['kmh'] !== null && is_numeric($st['kmh']) ? (float) $st['kmh'] : null;
+
+        if ($posKm !== null && $kmh !== null && $kmh < self::AT_HALT_KMH && !$done) {
+            $best = null;
+            foreach ($tl as $r) {
+                if (($r['kind'] ?? '') !== 'halt' || !isset($r['km']) || $r['km'] === null) {
+                    continue;
+                }
+                $d = abs((float) $r['km'] - $posKm);
+                if ($d <= self::AT_HALT_KM && ($best === null || $d < $best[0])) {
+                    $best = [$d, $r];
+                }
+            }
+            if ($best !== null) {
+                $h = $best[1];
+                $out['atHalt'] = ['name' => (string) ($h['name'] ?? ''), 'kind' => (string) ($h['halt'] ?? 'rest'),
+                                  'haltMin' => (int) ($h['haltMin'] ?? 0), 'km' => $h['km']];
+            }
+        }
+
+        if (!$done) {
+            foreach ($tl as $r) {
+                if (($r['kind'] ?? '') !== 'halt' || ($r['halt'] ?? '') === 'border' || !empty($r['passed'])) {
+                    continue;
+                }
+                $eta = $gps && isset($r['eta']) && $r['eta'] !== null ? (int) $r['eta'] : null;
+                $out['nextHalt'] = [
+                    'name'    => (string) ($r['name'] ?? ''),
+                    'kind'    => (string) ($r['halt'] ?? 'rest'),
+                    'haltMin' => (int) ($r['haltMin'] ?? 0),
+                    'time'    => (string) ($r['time'] ?? ''),
+                    'dayPlus' => $r['dayPlus'] ?? null,
+                    'km'      => $r['km'] ?? null,
+                    'eta'     => $eta,
+                    'approx'  => $eta === null || !empty($r['approx']),
+                ];
+                break;
+            }
+        }
+
+        foreach ($tl as $i => $r) {
+            /* journey1 review: a border row that is the FIRST row is where a from-Nepal coach starts
+               (Rupaidiha) - its passengers crossed on foot before boarding, so a parked coach there is
+               never "at the border now - keep your ID ready" (the steps card still shows). */
+            if (empty($r['border']) || $i === array_key_first($tl)) {
+                continue;
+            }
+            $at = $posKm !== null && isset($r['km']) && $r['km'] !== null && abs((float) $r['km'] - $posKm) <= self::AT_HALT_KM && !$done;
+            $out['nextBorder'] = [
+                'name'    => (string) ($r['name'] ?? ''),
+                'time'    => (string) ($r['time'] ?? ''),
+                'dayPlus' => $r['dayPlus'] ?? null,
+                'eta'     => $gps && !$at && empty($r['passed']) && isset($r['eta']) && $r['eta'] !== null ? (int) $r['eta'] : null,
+                'at'      => $at,
+                'passed'  => $done || (!empty($r['passed']) && !$at),
+                'source'  => $src,
+            ];
+            break;
         }
         return $out;
     }

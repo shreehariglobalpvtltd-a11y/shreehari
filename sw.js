@@ -606,6 +606,13 @@ self.addEventListener('push', function (event) {
       opts.data.ackToken = data.ackToken;
       opts.data.ackAll = data.ackAll ? 1 : 0;
     }
+    /* journey1 (owner 30 Nov): a big picture under the text - only this site's own /uploads/ or
+       /assets/ files (a real halt / office photo), never another site's address. */
+    if (typeof data.image === 'string' && data.image) {
+      var im = data.image, base = self.location.origin;
+      if (im.indexOf(base + '/') === 0) { im = im.slice(base.length); }
+      if (/^\/(uploads|assets)\/[A-Za-z0-9_\-\/.]+$/.test(im) && im.indexOf('..') === -1) { opts.image = im; }
+    }
   } catch (e) {}
   event.waitUntil(self.registration.showNotification(title, opts));
 });
@@ -628,6 +635,15 @@ self.addEventListener('notificationclick', function (event) {
   }
   if (ack && event.action === 'seen') {
     event.waitUntil(ack());
+    return;
+  }
+  /* journey1 (owner 30 Nov): the big "हेर्नुहोस् · Open" button of a journey notice is a tap -
+     it falls through to the same path below (focus the app on the track page, or open it). */
+  if (event.action === 'open') { /* same as a plain tap */ }
+  /* journey1: a track link on the OTHER public host (.in / .network) cannot be routed by this
+     host's open window - open it directly. */
+  if (!ack && typeof url === 'string' && /^https:\/\//.test(url) && url.indexOf(self.location.origin + '/') !== 0) {
+    event.waitUntil((async function () { try { if (self.clients.openWindow) { await self.clients.openWindow(url); } } catch (e) {} })());
     return;
   }
   /* fx1: a staff link (/admin/...). The old path only focused whatever window was open and posted
