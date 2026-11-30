@@ -60,11 +60,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
         // 2. Quick status update
         } elseif ($act === 'update_live_status') {
+            /* map0 review (30 Nov 2026, P1): this page opens on schedules.view, which counter and agent
+               logins hold - they could set any trip's delay and the company-wide livebus note. Writing
+               a delay is now schedules.manage (or the owner), the old values go into the audit. */
+            if (!Auth::isSuperadmin() && !Auth::can('schedules.manage')) {
+                Logger::audit('map.live_update_refused', 'schedule', (string) (int) ($_POST['schedule_id'] ?? 0), null, null, 'no schedules.manage');
+                http_response_code(403);
+                exit('schedules.manage चाहिन्छ · needs schedules.manage');
+            }
             $sid    = (int) ($_POST['schedule_id'] ?? 0);
             $state  = (string) ($_POST['live_state'] ?? 'on_time');
             $delay  = max(0, (int) ($_POST['delay_minutes'] ?? 0));
             $stop   = trim(Security::clean((string) ($_POST['current_stop'] ?? ''), 120));
             $note   = trim(Security::clean((string) ($_POST['status_note'] ?? ''), 255));
+            $beforeDelay = $sid > 0 ? Database::scalar('SELECT delay_minutes FROM schedules WHERE id = :id', ['id' => $sid], null) : null;
+            $beforeLb    = Database::scalar("SELECT kvalue FROM kv_store WHERE kscope = 'global' AND kkey = 'livebus'", [], null);
             if ($sid > 0) {
                 Database::run("UPDATE schedules SET delay_minutes = :dm WHERE id = :id", ['dm' => $delay, 'id' => $sid]);
             }
@@ -85,7 +95,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'val2' => json_encode($lbData), 'by2' => (string) ($admin['username'] ?? 'admin'),
                 ]
             );
-            Logger::audit('map.live_update', 'schedule', (string) $sid, null, $lbData, 'Live bus status updated');
+            Logger::audit('map.live_update', 'schedule', (string) $sid,
+                ['delay_minutes' => $beforeDelay, 'livebus' => is_string($beforeLb) ? (json_decode($beforeLb, true) ?: $beforeLb) : null],
+                $lbData + ['delay_minutes' => $delay], 'Live bus status updated');
             $flash = ['ok', 'Live bus status updated to: ' . ($stop ?: $state) . ' (delay: ' . $delay . ' min).'];
 
         // 3. Edit boarding stop details
@@ -1450,7 +1462,8 @@ function openStopModal(id, name, time, fare, landmark) {
 <?php elseif ($mapTab === 'status_dispatch'): ?>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
   
-  <!-- QUICK STATUS UPDATE CARD -->
+  <!-- QUICK STATUS UPDATE CARD (map0: schedules.manage / owner only) -->
+  <?php if (Auth::isSuperadmin() || Auth::can('schedules.manage')): ?>
   <div style="background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:18px">
     <h3 style="margin:0 0 14px;font-size:16px;color:#0d3b66;display:flex;align-items:center;gap:8px">📡 Quick Status Dispatcher</h3>
     <form method="post">
@@ -1485,6 +1498,7 @@ function openStopModal(id, name, time, fare, landmark) {
       </div>
     </form>
   </div>
+  <?php endif; ?>
 
   <!-- PASSENGER WHATSAPP SHARE GENERATOR -->
   <div style="background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:18px">
