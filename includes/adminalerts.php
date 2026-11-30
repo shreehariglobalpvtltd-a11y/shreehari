@@ -74,7 +74,17 @@ final class AdminAlerts
                              ['kmh' => ['Above (km/h)', 90]], ['kmh' => 'overspeed_kmh']],
         'route_deviation' => ['Bus off its route', 'A running coach\'s newest position is further than this from the route\'s road line. Routes without a road line are skipped.', true,
                              ['km' => ['More than (km)', 3]], ['km' => 'route_deviation_km']],
+        /* 30 Nov 2026 (pg3-21, night cover). Not part of evaluate(): cron/alert-ring.php runs proofWatch()
+           every minute. Switch alert_proof_waiting_on, number alert_proof_waiting_min. */
+        'proof_waiting'  => ['Payment proof waiting (night cover) 💳', 'A customer sent a payment proof (UTR / screenshot) and nobody has approved or rejected it for this long: the owner\'s phone rings (Ring on this phone) with the PNR\'s last 4 characters and the amount. Again every 30 minutes, at most 3 times a night per proof. It never approves, rejects or cancels anything.', true,
+                             ['min' => ['Waiting more than (minutes)', 10]]],
     ];
+
+    /** pg3-21: a waiting proof rings again after this long … */
+    public const PROOF_REPEAT_SEC = 1800;
+
+    /** … and at most this many times a night (noon to noon) per proof. */
+    public const PROOF_MAX_RINGS = 3;
 
     /** The driver app's SOS / breakdown / delay rows (includes/tripevents.php, TripEvents::TABLE). Tests point it at a fixture. */
     public static string $eventsTable = 'driver_events';
@@ -798,6 +808,136 @@ final class AdminAlerts
             'icon'  => $sos ? '🆘' : '🛠️',
             'new'   => false,
         ];
+    }
+
+    /**
+     * pg3-21 night cover (30 Nov 2026). Live data, 1 Oct - 30 Nov: nobody watches at night, and the
+     * screen promised "1-3 minutes". A customer's payment proof (UTR and / or screenshot - today's
+     * proof form, later pg3-04) on a booking held for the office (BookingService::holdForAdminReview:
+     * status pending, expires_at NULL, payment pending) that has waited alert_proof_waiting_min
+     * minutes (10) rings the owner's phone through the alert bus (event proof_waiting, matrix
+     * default: super admin). The ring carries the PNR's last 4 characters and the amount - no
+     * name, no phone, no UTR. It rings ONCE per alert ('once'), again every PROOF_REPEAT_SEC (counted
+     * from the newest ring of any night), at most PROOF_MAX_RINGS times a night (noon to noon) per
+     * proof. While every role that hears it is inside its quiet hours (Notifications page) nothing
+     * is raised or counted - the push would be skipped - so the rings start when the quiet hours end.
+     * Waiting time is counted from the hold (audit booking.await_review), else from the payment
+     * row's last change.
+     *
+     * Once the office decides (approved: confirmed / verified; rejected), the proof is no longer
+     * waiting: nothing more rings, and a ring still showing is closed.
+     *
+     * It READS bookings / payments / audit and writes only alert rows. It never confirms, rejects,
+     * cancels or refunds anything (refunds and cancels are manual - owner rule).
+     *
+     * @param  list<int>|null $onlyBookingIds tests: look at these bookings only
+     * @return array{waiting: int, rang: int, closed: int, off?: bool, quiet?: bool}
+     */
+    public static function proofWatch(?int $now = null, ?array $onlyBookingIds = null): array
+    {
+        $now ??= time();
+        $out = ['waiting' => 0, 'rang' => 0, 'closed' => 0];
+        try {
+            if (!Settings::getBool('alert_proof_waiting_on', true)) {
+                return $out + ['off' => true];
+            }
+            if (!class_exists('AlertBus') && is_file(INCLUDE_PATH . '/alertbus.php')) {
+                require_once INCLUDE_PATH . '/alertbus.php';
+            }
+            if (!class_exists('AlertBus') || !AlertBus::on()) {
+                return $out + ['off' => true];
+            }
+            $scope = '';
+            if ($onlyBookingIds !== null) {
+                $ids = array_values(array_unique(array_filter(array_map('intval', $onlyBookingIds), static fn(int $i): bool => $i > 0)));
+                if ($ids === []) {
+                    return $out;
+                }
+                $scope = ' AND b.id IN (' . implode(',', $ids) . ')';   // ints only
+            }
+            $after = max(1, min(1440, Settings::getInt('alert_proof_waiting_min', 10))) * 60;
+            $stamp = date('Y-m-d H:i:s', $now);
+
+            /* a ring still showing for a proof the office has decided: close it */
+            foreach (Database::fetchAll(
+                "SELECT e.id, e.booking_id FROM alert_events e
+                  WHERE e.event = 'proof_waiting' AND e.acked_at IS NULL AND e.ring_until > :n
+                    AND NOT EXISTS (SELECT 1 FROM bookings b JOIN payments p ON p.booking_id = b.id
+                                     WHERE b.id = e.booking_id AND b.status = 'pending' AND p.status = 'pending')"
+                . ($scope !== '' ? str_replace('b.id', 'e.booking_id', $scope) : '') . ' LIMIT 50',
+                ['n' => $stamp]
+            ) as $o) {
+                $out['closed'] += Database::run('UPDATE alert_events SET ring_until = :n WHERE id = :i AND acked_at IS NULL', ['n' => $stamp, 'i' => (int) $o['id']]);
+            }
+
+            $rows = Database::fetchAll(
+                "SELECT b.id, b.pnr, b.total_amount, p.id AS pid, p.amount, p.currency, p.updated_at AS p_at,
+                        (SELECT MAX(a.created_at) FROM audit_logs a
+                          WHERE a.action = 'booking.await_review' AND a.entity_type = 'booking' AND a.entity_id = b.pnr) AS held_at
+                   FROM bookings b
+                   JOIN payments p ON p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id)
+                  WHERE b.status = 'pending' AND b.expires_at IS NULL AND p.status = 'pending'
+                    AND (COALESCE(p.utr_number, '') <> '' OR EXISTS (SELECT 1 FROM payment_screenshots s WHERE s.booking_id = b.id))"
+                . $scope . ' ORDER BY b.id LIMIT 50'
+            );
+            $night = date('Ymd', $now - 43200);   // noon to noon: one evening and its morning
+            /* A ring nobody's phone can sound is not one of the 3: while every role that hears proof_waiting
+               (the owner always, plus the matrix) is inside its quiet hours, AlertBus::deliver() would skip
+               the push - so do not raise (or count) it now; it rings once the quiet hours end. */
+            $hear  = array_values(array_unique(array_merge(['superadmin'], AlertBus::matrix()['proof_waiting']['roles'] ?? [])));
+            $prefs = AlertBus::rolePrefs();
+            $allQuiet = true;
+            foreach ($hear as $role) {
+                if (!AlertBus::inQuiet((string) $role, $now, $prefs)) {
+                    $allQuiet = false;
+                    break;
+                }
+            }
+            foreach ($rows as $r) {
+                $since = strtotime((string) (($r['held_at'] ?? '') !== '' && $r['held_at'] !== null ? $r['held_at'] : $r['p_at']));
+                if ($since === false || $now - $since < $after) {
+                    continue;
+                }
+                $out['waiting']++;
+                if ($allQuiet) {
+                    $out['quiet'] = true;
+                    continue;
+                }
+                $base   = 'proofwait:' . (int) $r['pid'] . ':';
+                $prefix = $base . $night . ':';
+                $n      = (int) Database::scalar('SELECT COUNT(*) FROM alert_events WHERE src_key LIKE :k', ['k' => $prefix . '%'], 0);
+                /* the 30-minute gap counts from the newest ring of ANY night (11:59 then 12:00 is not two rings) */
+                $last   = Database::scalar('SELECT MAX(created_at) FROM alert_events WHERE src_key LIKE :k', ['k' => $base . '%'], null);
+                if ($n >= self::PROOF_MAX_RINGS
+                    || ($last !== null && $now - (int) strtotime((string) $last) < self::PROOF_REPEAT_SEC)) {
+                    continue;
+                }
+                $amount = (float) $r['amount'] > 0 ? (float) $r['amount'] : (float) $r['total_amount'];
+                $money  = (string) ($r['currency'] ?? 'INR') === 'NPR' ? 'रू ' . number_format($amount, 0) : inr($amount);
+                $last4  = substr((string) preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $r['pnr'])), -4);
+                $mins   = intdiv($now - $since, 60);
+                $id = AlertBus::raise('proof_waiting', [
+                    'title'      => '💳 भुक्तानी प्रमाण ' . $mins . ' मिनेटदेखि पर्खिरहेको · Payment proof waiting ' . $mins . ' min',
+                    'body'       => 'PNR …' . $last4 . ' · ' . $money . ' · ' . ($n + 1) . '/' . self::PROOF_MAX_RINGS
+                                  . ' — अफिसले Approve / Reject गर्नुहोस् · approve or reject it in Payments',
+                    'link'       => '/admin/payments.php',
+                    'icon'       => '💳',
+                    'booking_id' => (int) $r['id'],
+                    'amount'     => $amount,
+                    'at'         => $now,
+                    'once'       => true,
+                ], $prefix . ($n + 1), $now);
+                if ($id > 0) {
+                    $out['rang']++;
+                }
+            }
+        } catch (Throwable $e) {
+            try {
+                Logger::warning('AdminAlerts::proofWatch failed', ['error' => $e->getMessage()]);
+            } catch (Throwable $ignored) {
+            }
+        }
+        return $out;
     }
 
     /**

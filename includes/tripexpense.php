@@ -339,6 +339,86 @@ final class TripExpense
     }
 
     /**
+     * crew1 (owner 30 Nov 2026): a cost the CREW writes from the driver app (api/driver.php
+     * action=expense) on the trip their own phone runs - "डिजेल हाल्यो, टोल तिर्यो".
+     * The crew is not staff: no admins row, so created_by stays NULL and trip_expenses.driver_id
+     * (crew1 migration) says who wrote it; before that migration the note carries "[crew D<id>]".
+     * The note always starts with "[crew]" so the office sees at a glance what to review on
+     * Trip expenses, where it can change or delete the row like any other (mayChange: office
+     * any row). Same money rules and limits as add(); a trip 3 days back to tomorrow only
+     * (the counter rule). Switches: trip_expenses_on AND driver_expense_on.
+     */
+    public static function addByDriver(int $driverId, int $scheduleId, string $category, float $amount, string $currency = 'INR',
+                                       ?float $litres = null, string $note = ''): int
+    {
+        if (!self::on() || !Settings::getBool('driver_expense_on', true)) {
+            throw new RuntimeException('ट्रिप खर्च बन्द छ · Trip expenses are switched off.');
+        }
+        if ($driverId <= 0) {
+            throw new RuntimeException('तपाईंलाई खर्च लेख्ने अनुमति छैन · You may not record trip expenses.');
+        }
+        $trip = self::trip($scheduleId);
+        if ($trip === null) {
+            throw new RuntimeException('ट्रिप भेटिएन · Trip not found.');
+        }
+        if (!self::mayFileDate(null, (string) $trip['travel_date'])) {
+            throw new RuntimeException('यो मितिको खर्च अफिसले मात्र लेख्छ · Only the office may file costs for that date.');
+        }
+        [$category, $amount, $currency, $litres, $note] = self::clean($category, $amount, $currency, $litres, $note);
+        $rate = self::rate();
+        $inr  = self::toInr($amount, $currency, $rate);
+        self::guardInr($inr);
+
+        $hasDrv = self::hasCol('driver_id');
+        /* review: the phone resends a cost whose answer it never got (weak signal on the road) -
+           the same crew member, trip, kind and amount within 2 minutes is that one row, not a second cost */
+        if ($hasDrv && self::hasSchema()) {
+            $dup = Database::scalar(
+                'SELECT id FROM trip_expenses WHERE driver_id = :d AND schedule_id = :s AND category = :c
+                    AND amount = :a AND currency = :cur AND created_at >= NOW() - INTERVAL 120 SECOND ORDER BY id DESC LIMIT 1',
+                ['d' => $driverId, 's' => (int) $trip['id'], 'c' => $category, 'a' => $amount, 'cur' => $currency]);
+            if ($dup !== null && (int) $dup > 0) {
+                return (int) $dup;
+            }
+        }
+        $tag    = '[crew' . ($hasDrv ? '' : ' D' . $driverId) . ']';
+        $col    = self::CATEGORIES[$category][3];
+        $row = [
+            'route_id'     => (int) $trip['route_id'],
+            'expense_date' => (string) $trip['travel_date'],
+            $col           => $inr,
+            'total'        => $inr,
+            'created_by'   => null,
+        ];
+        if ($hasDrv) {
+            $row['driver_id'] = $driverId;
+        }
+        if (self::hasSchema()) {
+            $row += [
+                'schedule_id' => (int) $trip['id'],
+                'bus_id'      => $trip['bus'],
+                'category'    => $category,
+                'amount'      => $amount,
+                'currency'    => $currency,
+                'note'        => mb_substr(trim($tag . ' ' . $note), 0, 255),
+            ];
+            if (self::hasCol('fx_rate')) {
+                $row['fx_rate'] = $currency === 'NPR' ? $rate : null;
+            }
+            if (self::hasCol('litres')) {
+                $row['litres'] = $litres;
+            }
+        } else {
+            $orig = $currency === 'NPR' ? ' (NPR ' . number_format($amount, 2, '.', '') . ' @ ' . $rate . ')' : '';
+            $row['note'] = mb_substr(trim('[' . $category . '] ' . $tag . ' ' . $note . $orig), 0, 255);
+        }
+        $id = Database::insert('trip_expenses', $row);
+        Logger::audit('trip_expense.add_crew', 'trip_expenses', (string) $id, null, $row,
+            'Trip expense from the driver app: ' . $category . ' ' . $currency . ' ' . $amount . ' on trip #' . (int) $trip['id'] . ' by driver #' . $driverId);
+        return $id;
+    }
+
+    /**
      * Change amount / currency / category / litres / note of a row.
      *
      * @param array<string,mixed> $admin

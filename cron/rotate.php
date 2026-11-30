@@ -166,11 +166,23 @@ try {
     // no tracker tables on this database
 }
 
+// crew1 (owner 30 Nov): field agents' live location (includes/stafflocation.php). An agent with
+// no fix for agent_loc_auto_off_h hours (12) goes Off duty and their last place is emptied; the
+// on-duty trail older than agent_loc_keep_days (7, at least 1) is erased. Only counts are logged.
+$agentLocation = ['on' => false];
+try {
+    require_once INCLUDE_PATH . '/stafflocation.php';
+    $agentLocation = StaffLocation::prune();
+} catch (Throwable $e) {
+    $agentLocation = ['on' => true, 'error' => $e->getMessage()];
+}
+
 cron_done([
     'retention'        => $retention,
     'gpsRetention'     => $gpsRetention,
     'bookedGeo'        => $bookedGeo,
     'fwdGraceCleared'  => $fwdGraceCleared,
+    'agentLocation'    => $agentLocation,
     'logFilesRemoved'  => $logsRemoved,
     'waMediaPurged'    => $mediaPurged,
     'chartsPurged'     => $chartsPurged,

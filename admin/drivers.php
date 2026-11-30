@@ -30,6 +30,28 @@ $base    = '';
 $flash   = null;
 $canEdit = Auth::can('drivers.edit') || Auth::isSuperadmin();
 
+/* crew1 (owner 30 Nov 2026): "कुन बस · Which bus" - the bus this crew member works on. The driver
+   app then starts that bus's trip by itself and the bus's live place comes from this person's own
+   phone (LiveTrips::autoTripFor). Only once database/upgrade-2026-11-30-crew1-crew-tracking.sql ran. */
+$hasBusCol = (static function (): bool {
+    try {
+        return Database::fetch("SHOW COLUMNS FROM `drivers` LIKE 'bus_id'") !== null;
+    } catch (Throwable $e) {
+        return false;
+    }
+})();
+$activeBuses = [];
+if ($hasBusCol) {
+    foreach (Database::fetchAll('SELECT id, bus_number, bus_name FROM buses WHERE is_active = 1 ORDER BY id') as $b) {
+        $activeBuses[(int) $b['id']] = trim((string) $b['bus_name'] . ' · ' . (string) $b['bus_number'], ' ·');
+    }
+}
+/** The posted bus: an active bus id (or the one already on the row - a bus in the garage keeps its crew), else null. */
+$postedBus = static function (int $keep = 0) use ($activeBuses): ?int {
+    $b = (int) ($_POST['bus_id'] ?? 0);
+    return $b > 0 && (isset($activeBuses[$b]) || $b === $keep) ? $b : null;
+};
+
 /* ============================================================
    POST — create / update / toggle / delete.
    ============================================================ */
@@ -56,9 +78,9 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'licence_no'  => $licence !== '' ? $licence : null,
                     'licence_exp' => $licExp !== '' && Security::isValidDate($licExp) ? $licExp : null,
                     'is_active'   => 1,
-                ]);
+                ] + ($hasBusCol ? ['bus_id' => $postedBus()] : []));
                 Logger::audit('driver.create', 'driver', (string) $id, null,
-                    ['name' => $name, 'role' => $role], 'created by admin #' . $admin['id']);
+                    ['name' => $name, 'role' => $role] + ($hasBusCol ? ['bus' => $postedBus()] : []), 'created by admin #' . $admin['id']);
                 $flash = ['ok', 'Driver added.'];
 
             } elseif ($action === 'update') {
@@ -74,6 +96,9 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'licence_no'  => Security::clean((string) ($_POST['licence_no'] ?? ''), 60) ?: null,
                     'licence_exp' => Security::isValidDate((string) ($_POST['licence_exp'] ?? '')) ? (string) $_POST['licence_exp'] : null,
                 ];
+                if ($hasBusCol) {
+                    $upd['bus_id'] = $postedBus((int) ($before['bus_id'] ?? 0));
+                }
                 if ($upd['full_name'] === '') { throw new RuntimeException('Name cannot be empty.'); }
                 Database::update('drivers', $upd, 'id = :id', ['id' => $id]);
                 Logger::audit('driver.update', 'driver', (string) $id, $before, $upd, 'edited by admin #' . $admin['id']);
@@ -141,7 +166,7 @@ if ($search !== '') {
 $whereSql = $where !== [] ? ' WHERE ' . implode(' AND ', $where) : '';
 
 $drivers = Database::fetchAll(
-    "SELECT id, full_name, phone, role, licence_no, licence_exp, is_active, (pin_hash IS NOT NULL) AS has_pin,
+    "SELECT id, full_name, phone, role, licence_no, licence_exp, is_active, (pin_hash IS NOT NULL) AS has_pin," . ($hasBusCol ? ' bus_id,' : '') . "
             (SELECT COUNT(*) FROM schedules WHERE driver_id = drivers.id AND travel_date >= CURDATE()) AS upcoming
        FROM drivers" . $whereSql . "
       ORDER BY is_active DESC, full_name ASC LIMIT 200",
@@ -215,7 +240,24 @@ admin_header('Drivers & Crew', 'drivers');
       </label>
       <label>Licence no. <input type="text" name="licence_no" maxlength="60" value="<?= Security::e((string) ($editing['licence_no'] ?? '')) ?>"></label>
       <label>Licence expiry <input type="date" name="licence_exp" value="<?= Security::e((string) ($editing['licence_exp'] ?? '')) ?>"></label>
+      <?php if ($hasBusCol): ?>
+      <label>कुन बस · Which bus
+        <select name="bus_id">
+          <option value="0">— कुनै छैन · None —</option>
+          <?php $curBus = (int) ($editing['bus_id'] ?? 0);
+                if ($curBus > 0 && !isset($activeBuses[$curBus])): ?>
+            <option value="<?= $curBus ?>" selected>#<?= $curBus ?> (बन्द बस · inactive bus)</option>
+          <?php endif; ?>
+          <?php foreach ($activeBuses as $bid => $blbl): ?>
+            <option value="<?= (int) $bid ?>" <?= (int) ($editing['bus_id'] ?? 0) === $bid ? 'selected' : '' ?>><?= Security::e($blbl) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+      <?php endif; ?>
     </div>
+    <?php if ($hasBusCol): ?>
+      <p class="muted" style="margin:0 0 10px;font-size:12px">📡 बस छान्नुभयो भने यो स्टाफको आफ्नै फोनले त्यो बसको ट्रिप आफैं सुरु गर्छ र बसको लाइभ लोकेसन पठाउँछ · Pick the bus: this person's own phone then starts that bus's trip by itself and sends its live location.</p>
+    <?php endif; ?>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <?php if ($editing): ?><a class="btn ghost" href="<?= $base ?>/admin/drivers.php">Cancel</a><?php endif; ?>
       <button class="btn ok" type="submit"><?= $editing ? '💾 Save changes' : '➕ Add driver' ?></button>
@@ -240,7 +282,11 @@ admin_header('Drivers & Crew', 'drivers');
     <?php else: foreach ($drivers as $d): ?>
       <tr>
         <td><strong><?= Security::e((string) $d['full_name']) ?></strong></td>
-        <td><span class="role-pill rp-<?= Security::e((string) $d['role']) ?>"><?= Security::e(str_replace('-', ' ', (string) $d['role'])) ?></span></td>
+        <td><span class="role-pill rp-<?= Security::e((string) $d['role']) ?>"><?= Security::e(str_replace('-', ' ', (string) $d['role'])) ?></span>
+          <?php if ($hasBusCol && (int) ($d['bus_id'] ?? 0) > 0): ?>
+            <div class="muted" style="font-size:11px;margin-top:3px">🚌 <?= Security::e($activeBuses[(int) $d['bus_id']] ?? ('#' . (int) $d['bus_id'])) ?></div>
+          <?php endif; ?>
+        </td>
         <td class="mono"><?= Security::e((string) ($d['phone'] ?? '—')) ?: '—' ?></td>
         <td class="mono">
           <?= Security::e((string) ($d['licence_no'] ?? '—')) ?: '—' ?>

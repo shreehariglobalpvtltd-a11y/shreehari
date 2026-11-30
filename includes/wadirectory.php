@@ -200,7 +200,8 @@ final class WaDirectory
     }
 
     /**
-     * The people the website itself publishes: the CEO (when wa_dir_ceo_public_on), the Nepal team, the 24×7 line.
+     * The people the website itself publishes: the CEO (when wa_dir_ceo_public_on), the Nepal team,
+     * the bus staff phones (crew1, keys bus1.., before the office), the 24×7 line.
      *
      * @return list<array{key:string,role:string,roleNe:string,name:string,phone:string}>
      */
@@ -214,6 +215,16 @@ final class WaDirectory
             if (self::ceoPublic() && trim((string) ($ceo['name'] ?? '')) !== '') {
                 $out[] = ['key' => 'ceo', 'role' => (string) ($ceo['title'] ?? 'CEO'), 'roleNe' => (string) ($ceo['titleNe'] ?? 'प्रमुख कार्यकारी'),
                     'name' => (string) $ceo['name'], 'phone' => (string) ($ceo['phone'] ?? '')];
+            }
+            /* crew1 (owner 30 Nov 2026): the bus staff phones (Admin -> Buses "Show on website")
+               come before every office line (the Nepal office too), as on the customer home. */
+            $n = 0;
+            foreach ((array) ($f['buses'] ?? []) as $b) {
+                if (!is_array($b) || trim((string) ($b['phone'] ?? '')) === '' || trim((string) ($b['name'] ?? '')) === '') {
+                    continue;
+                }
+                $out[] = ['key' => 'bus' . (++$n), 'role' => 'Bus staff', 'roleNe' => 'बस स्टाफ',
+                    'name' => trim(trim((string) ($b['code'] ?? '')) . ' ' . trim((string) $b['name'])), 'phone' => trim((string) $b['phone'])];
             }
             foreach ((array) ($f['nepal']['team'] ?? []) as $p) {
                 if ((string) ($p['key'] ?? '') === 'ceo' || trim((string) ($p['phone'] ?? '')) === '') {

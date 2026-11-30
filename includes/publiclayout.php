@@ -301,11 +301,41 @@ final class PublicLayout
                 // 25 Nov 2026 (wx5): the office's own photo (building / signboard), same same-origin rule
                 'officePhoto' => preg_match('#^/uploads/[A-Za-z0-9/_.-]+\.(?:webp|jpe?g|png)$#', (string) ($o['officePhoto'] ?? '')) === 1
                     && !str_contains((string) $o['officePhoto'], '..') ? (string) $o['officePhoto'] : '',
+                // crew1 (30 Nov 2026): 'satellite' = a saved satellite view, the card labels it; anything else = a photo
+                'officePhotoKind' => ($o['officePhotoKind'] ?? '') === 'satellite' ? 'satellite' : 'photo',
             ];
         }
         // Head office first, then the order given.
         usort($out, static fn(array $a, array $b): int => ($a['kind'] === 'head' ? 0 : 1) <=> ($b['kind'] === 'head' ? 0 : 1));
         return $cache = $out;
+    }
+
+    /**
+     * crew1 (owner 30 Nov 2026): the bus staff phones (SiteFacts::busLines(),
+     * Admin -> Buses "Show on website"), shaped for the public pages:
+     * {name, number, phone, tel ('tel:+…'), wa (digits)}. [] when none / OFF.
+     *
+     * @return list<array{code:string,name:string,number:string,phone:string,tel:string,wa:string}>
+     */
+    public static function buses(): array
+    {
+        $f = self::facts();
+        $out = [];
+        foreach ((array) ($f['buses'] ?? []) as $b) {
+            if (!is_array($b)) {
+                continue;
+            }
+            $tel = preg_replace('/\D/', '', (string) ($b['tel'] ?? '')) ?? '';
+            $name = trim((string) ($b['name'] ?? ''));
+            if ($tel === '' || $name === '') {
+                continue;
+            }
+            $wa = preg_replace('/\D/', '', (string) ($b['wa'] ?? '')) ?? '';
+            $code = substr((string) preg_replace('/[^A-Z0-9-]/', '', strtoupper((string) ($b['code'] ?? ''))), 0, 12);
+            $out[] = ['code' => $code, 'name' => $name, 'number' => trim((string) ($b['number'] ?? '')), 'phone' => trim((string) ($b['phone'] ?? '')),
+                      'tel' => 'tel:+' . $tel, 'wa' => $wa !== '' ? $wa : $tel];
+        }
+        return $out;
     }
 
     /** @return list<array<string,string>> */
@@ -453,6 +483,11 @@ final class PublicLayout
         }
 
         $offices = '';
+        /* crew1 (owner 30 Nov 2026): the bus staff phones come first, then the offices */
+        foreach (self::buses() as $b) {
+            $offices .= '<li>🚌 ' . ($b['code'] !== '' ? $e($b['code']) . ' · ' : '') . '<b>' . $e($b['name']) . '</b>' . ($b['number'] !== '' ? ' <small>· ' . $e($b['number']) . '</small>' : '')
+                . ' <a href="' . $e($b['tel']) . '">' . $e($b['phone']) . '</a></li>';
+        }
         foreach (self::offices() as $o) {
             $nm = self::officeName($o, $lang);
             $offices .= '<li>' . self::flag($o['country'], 12) . ' <b>' . $e($nm) . '</b>' . ($o['kind'] === 'head' ? ' <small>· ' . $e($w['head']) . '</small>' : '')

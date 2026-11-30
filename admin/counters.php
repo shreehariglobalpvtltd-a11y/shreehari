@@ -136,7 +136,10 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                    signboard) - the same rules as the in-charge photo above, its own file prefix. */
                 $newOffPhoto = '';
                 if ($site !== [] && CounterDesk::hasColumn('counter_locations', 'office_photo')) {
-                    $upOff  = $_FILES['office_photo'] ?? null;
+                    /* crew1 (30 Nov 2026): the phone camera box (office_photo_cam) wins when it carries a file */
+                    $camUp  = $_FILES['office_photo_cam'] ?? null;
+                    $useCam = is_array($camUp) && (int) ($camUp['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+                    $upOff  = $useCam ? $camUp : ($_FILES['office_photo'] ?? null);
                     $offErr = is_array($upOff) ? (int) ($upOff['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
                     if ($offErr === UPLOAD_ERR_INI_SIZE || $offErr === UPLOAD_ERR_FORM_SIZE) {
                         $photoWarn .= ($photoWarn !== '' ? ' ' : '') . 'कार्यालयको फोटो धेरै ठूलो भयो (server limit ' . $photoLimitMb . ' MB) · Office photo too big (server limit ' . $photoLimitMb . ' MB) — the office photo was not changed.';
@@ -174,6 +177,10 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 // old -> new: a desk's rate and company decide money on every later sale
                 Logger::audit('counter.save', 'counter_location', $code, $before, CounterDesk::get($code),
                     'desk saved by admin #' . (int) $admin['id']);
+                if ($newOffPhoto !== '' && is_array($before)) {
+                    // crew1 (30 Nov 2026): the office photo it replaced is not needed any more
+                    CounterDesk::dropOldOfficePhoto((string) ($before['office_photo'] ?? ''), $newOffPhoto);
+                }
                 $flash = $photoWarn !== ''
                     ? ['bad', 'Desk ' . $code . ' saved. ' . $photoWarn]
                     : ['ok', 'Desk ' . $code . ' saved.'];
@@ -512,6 +519,10 @@ $e = static fn($v): string => Security::e((string) $v);
         <small style="display:block;font-weight:400">दुवै फोटो मिलेर <?= (int) $photoTotalMb ?> MB सम्म · Both photos together up to <?= (int) $photoTotalMb ?> MB — bigger? upload one at a time.</small>
         <?php endif; ?>
         <input type="file" name="office_photo" accept="image/png,image/jpeg,image/webp">
+      </label>
+      <!-- crew1 (30 Nov 2026): on a phone, straight from the camera (this box wins when both are filled) -->
+      <label>📷 फोटो खिच्नुहोस् · Take photo (phone camera)
+        <input type="file" name="office_photo_cam" accept="image/jpeg,image/png,image/webp" capture="environment">
       </label>
       <?php if ($offPhoto !== ''): ?>
       <span style="display:flex;align-items:center;gap:10px">

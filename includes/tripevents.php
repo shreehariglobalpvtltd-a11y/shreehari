@@ -148,7 +148,40 @@ final class TripEvents
             'batteryLowPct' => self::BATTERY_LOW_PCT,
             'officePhone'   => Settings::officePhone(),
             'officeTel'     => $tel !== '' ? '+' . $tel : '',
+            /* crew1 (owner 30 Nov): the native app's switches - navigation opens by itself when a
+               trip starts, fares still due on the passenger list, trip costs from the road. */
+            'autoNav'       => Settings::getBool('driver_auto_nav_on', true),
+            'collect'       => self::collectOn(),
+            'expense'       => self::expenseOn(),
+            'expenseCategories' => self::expenseCategories(),
         ];
+    }
+
+    /** crew1: the passenger list shows what is still due + the pay link (never marks anything paid). */
+    public static function collectOn(): bool
+    {
+        return Settings::getBool('driver_collect_on', true);
+    }
+
+    /** crew1: the crew may write a trip cost from the app (both switches: the crew one and trip_expenses_on). */
+    public static function expenseOn(): bool
+    {
+        if (!Settings::getBool('driver_expense_on', true)) {
+            return false;
+        }
+        require_once __DIR__ . '/tripexpense.php';
+        return TripExpense::on();
+    }
+
+    /** @return list<array{key:string, ne:string, en:string}> TripExpense::CATEGORIES for the app's buttons */
+    public static function expenseCategories(): array
+    {
+        require_once __DIR__ . '/tripexpense.php';
+        $out = [];
+        foreach (TripExpense::CATEGORIES as $key => $c) {
+            $out[] = ['key' => (string) $key, 'ne' => (string) $c[1], 'en' => (string) $c[2]];
+        }
+        return $out;
     }
 
     /* ---------------------------------------------------------------
@@ -694,7 +727,7 @@ final class TripEvents
         }
         try {
             if ($trip['schedule_id'] !== null) {
-                $out['manifest'] = self::manifest((int) $trip['schedule_id'], (int) $trip['route_id']);
+                $out['manifest'] = self::manifest((int) $trip['schedule_id'], (int) $trip['route_id'], self::collectOn());
             }
         } catch (Throwable $e) {
             Logger::warning('driver manifest failed', ['trip' => (int) $trip['id'], 'error' => $e->getMessage()]);
@@ -950,12 +983,13 @@ final class TripEvents
      *
      * @return array{groups: list<array{stop: string, pax: list<array<string,mixed>>, booked: int, boarded: int}>, totals: array{booked: int, boarded: int, left: int}}
      */
-    public static function manifest(int $scheduleId, int $routeId): array
+    public static function manifest(int $scheduleId, int $routeId, bool $withPay = false): array
     {
         $emCols = EmergencyContact::available() ? ', b.emergency_name, b.emergency_phone, b.emergency_relation' : '';
+        $payCols = $withPay ? self::payCols() : '';
         $rows = Database::fetchAll(
             "SELECT bp.seat_no, bp.full_name, bp.boarded_at, b.contact_phone, b.contact_country_code,
-                    b.status AS booking_status, bl.boarding_stop{$emCols}
+                    b.status AS booking_status, bl.boarding_stop, b.id AS booking_id{$emCols}{$payCols}
                FROM booking_passengers bp
                JOIN bookings b      ON b.id = bp.booking_id
                JOIN booking_legs bl ON bl.id = bp.leg_id
@@ -967,6 +1001,9 @@ final class TripEvents
             static fn(array $s): bool => $s['type'] === 'boarding'));
         $groups  = [];
         $boarded = 0;
+        $paySeen = [];   // crew1: the pay object rides on the FIRST seat row of each booking only
+        $dueSum  = 0.0;
+        $dueCount = 0;
         foreach ($rows as $r) {
             [$key, $label, $order] = self::pickupOf((string) ($r['boarding_stop'] ?? ''), $pickups);
             $groups[$key] ??= ['stop' => $label, 'order' => $order, 'pax' => [], 'booked' => 0, 'boarded' => 0];
@@ -985,6 +1022,18 @@ final class TripEvents
                     'phone'    => $emTel,
                 ] : null,
             ];
+            $bid = (int) ($r['booking_id'] ?? 0);
+            if ($withPay && $bid > 0 && !isset($paySeen[$bid])) {
+                $paySeen[$bid] = true;
+                $pay = self::payFor($r);
+                if ($pay !== null) {
+                    $groups[$key]['pax'][count($groups[$key]['pax']) - 1]['pay'] = $pay;
+                    if ($pay['due'] > 0) {
+                        $dueSum += $pay['due'];
+                        $dueCount++;
+                    }
+                }
+            }
             $groups[$key]['booked']++;
             if ($on) {
                 $groups[$key]['boarded']++;
@@ -997,7 +1046,95 @@ final class TripEvents
             unset($groups[$i]['order']);
         }
         $booked = count($rows);
-        return ['groups' => $groups, 'totals' => ['booked' => $booked, 'boarded' => $boarded, 'left' => $booked - $boarded]];
+        $totals = ['booked' => $booked, 'boarded' => $boarded, 'left' => $booked - $boarded];
+        if ($withPay) {
+            $totals += ['dueSum' => round($dueSum, 2), 'dueCount' => $dueCount];
+        }
+        return ['groups' => $groups, 'totals' => $totals];
+    }
+
+    /* ---------------------------------------------------------------
+     *  crew1 (owner 30 Nov 2026): "ड्राइभर एपबाटै भाडा उठाउने" - what each
+     *  booking on the bus still owes and the link the passenger pays on.
+     *  READ ONLY: the crew shows the QR / link; the money is confirmed by the
+     *  office (bank Status Check / bank mail) exactly as for any other payment.
+     *  Nothing here - and nothing in the app - ever marks a booking paid.
+     *  dueSum is in INR (due is always INR; dueLabel shows रू for a Nepal sale).
+     * ------------------------------------------------------------- */
+
+    /** The public site the driver app keeps inside its own web view. */
+    public const PAY_BASE = 'https://www.shreehariglobal.in';
+
+    /** @var array<string,bool> */
+    private static array $bookingCols = [];
+
+    /** The bookings columns shg_customer_pay_state / PayQr read, each only when it exists. */
+    private static function payCols(): string
+    {
+        $cols = '';
+        foreach (['pnr', 'total_amount', 'is_cod', 'fx_currency', 'fx_total', 'counter_code', 'entity'] as $c) {
+            if (!array_key_exists($c, self::$bookingCols)) {
+                try {
+                    self::$bookingCols[$c] = Database::fetch('SHOW COLUMNS FROM `bookings` LIKE ' . Database::pdo()->quote($c)) !== null;
+                } catch (Throwable $e) {
+                    self::$bookingCols[$c] = false;
+                }
+            }
+            if (self::$bookingCols[$c]) {
+                $cols .= ', b.' . $c . ' AS pay_' . $c;
+            }
+        }
+        return $cols;
+    }
+
+    /**
+     * One booking's pay object for the crew, or null when nothing is owed / nothing to say.
+     *
+     * @param array<string,mixed> $r a manifest row with the pay_* columns
+     * @return array{pnr:string, due:float, dueLabel:string, state:string, url:string}|null
+     */
+    public static function payFor(array $r): ?array
+    {
+        $pnr = (string) ($r['pay_pnr'] ?? '');
+        $bid = (int) ($r['booking_id'] ?? 0);
+        if ($pnr === '' || $bid <= 0) {
+            return null;
+        }
+        if (!class_exists('Ticket', false) && is_file(__DIR__ . '/ticket.php')) {
+            require_once __DIR__ . '/ticket.php';   // the pay link's ticket key (Ticket::downloadToken)
+        }
+        $detail = [
+            'id'           => $bid,
+            'pnr'          => $pnr,
+            'status'       => (string) ($r['booking_status'] ?? ''),
+            'total_amount' => (float) ($r['pay_total_amount'] ?? 0),
+            'is_cod'       => (int) ($r['pay_is_cod'] ?? 0),
+            'fx_currency'  => $r['pay_fx_currency'] ?? null,
+            'fx_total'     => $r['pay_fx_total'] ?? null,
+            'counter_code' => (string) ($r['pay_counter_code'] ?? ''),
+            'entity'       => (string) ($r['pay_entity'] ?? ''),
+            'payment'      => Database::fetch('SELECT utr_number, status FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bid]) ?? [],
+        ];
+        $st = shg_customer_pay_state($detail);
+        if ($st === null) {
+            return null;
+        }
+        $due   = round((float) ($st['due'] ?? 0), 2);
+        $state = (string) ($st['state'] ?? '');
+        if ($due <= 0 && $state === 'paid') {
+            return null;
+        }
+        $url = (string) ($st['url'] ?? '');
+        if ($url !== '' && preg_match('#^https?://#i', $url) !== 1) {
+            $url = self::PAY_BASE . '/' . ltrim($url, '/');
+        }
+        return [
+            'pnr'      => $pnr,
+            'due'      => $due,
+            'dueLabel' => (string) ($st['dueLabel'] ?? ''),
+            'state'    => $state,
+            'url'      => $url,
+        ];
     }
 
     /**

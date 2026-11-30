@@ -1,0 +1,201 @@
+/* =====================================================================
+   assets/css/pay.css - the payment token layer (pg3 Wave 0, 30 Nov 2026)
+
+   ONE design system for every pay surface (plan pay-pg3 §A4). It sits on
+   fx1-tokens.css (the brand's source of truth) and adds a thin --pay-* layer.
+   Only custom properties on :root - linking this file changes nothing until a
+   rule uses a token. NOT linked anywhere yet: each pay surface (PaySheet,
+   smartpay.php, pay.php, the ICICI error pages, agent pay, the staff toast)
+   links it, asset-stamped, as its own item lands (Waves A-C).
+
+   Light = :root. Dark = :root[data-theme="dark"] (the switch every page has)
+   and, for a page that follows the phone, the same set under
+   @media (prefers-color-scheme: dark) on :root[data-fx-theme="auto"]
+   unless data-theme="light" - exactly the fx1-tokens doors. The two dark
+   blocks must stay identical.
+
+   Rules (A4 §4.4 / §4.6)
+     - --pay-accent is a FILL: text on it is --pay-on-accent (dark ink; white on
+       orange is 2.76:1).
+     - --pay-bad is for text and icons only, never a full-screen fill.
+     - The QR is always on --pay-qr-bg (white, both themes) with a 16 px quiet zone.
+     - Animate transform and opacity only; the wait orb is the only loop; other
+       loops stop after 3 cycles; one celebration per payment; nothing moves
+       while the customer must read a number; reduced motion = a 150 ms crossfade.
+     - Dark: no shadows - a lighter surface plus a 1 px --pay-line.
+
+   Deviation from §A4 (measured, tests/pg3-wave0-test.php): --pay-slow light was
+   #BF4C00, 4.49:1 on --pay-slow-soft #FFF3D9 (under 4.5). It is #A84300
+   (= --fx-orange-800, "orange TEXT on light"): 5.50:1.
+
+   Contrast pairs (text 4.5:1, "@3" = large text / icon / border 3:1), each
+   checked in light and dark by tests/pg3-wave0-test.php:
+   pair: --pay-ink on --pay-bg
+   pair: --pay-ink on --pay-surface
+   pair: --pay-ink on --pay-surface-2
+   pair: --pay-ink-2 on --pay-bg
+   pair: --pay-ink-2 on --pay-surface
+   pair: --pay-ink-2 on --pay-surface-2
+   pair: --pay-on-brand on --pay-brand
+   pair: --pay-brand on --pay-surface
+   pair: --pay-on-accent on --pay-accent
+   pair: --pay-slow on --pay-slow-soft
+   pair: --pay-slow on --pay-surface
+   pair: --pay-ok on --pay-ok-soft
+   pair: --pay-ok on --pay-surface
+   pair: --pay-bad on --pay-bad-soft
+   pair: --pay-bad on --pay-surface
+   ===================================================================== */
+
+@import url("fx1-tokens.css");
+
+:root {
+  /* ---- colour (light) ------------------------------------------------ */
+  --pay-bg:         #F4F6FB;   /* = --fx-bg: the page behind the sheet */
+  --pay-surface:    #FFFFFF;   /* sheet, cards */
+  --pay-surface-2:  #F8FAFD;   /* rows, tiles */
+  --pay-ink:        #16233C;   /* text */
+  --pay-ink-2:      #5C6B85;   /* secondary text */
+  --pay-line:       #E4E9F1;   /* dividers, tile keylines */
+  --pay-brand:      #0054A8;   /* primary action, wait orb */
+  --pay-on-brand:   #FFFFFF;
+  --pay-orb:        linear-gradient(135deg, #0054A8, #003C90);
+  --pay-accent:     #F07C1F;   /* highlight FILL only */
+  --pay-on-accent:  #16233C;
+  --pay-slow:       #A84300;   /* over 60 s, hold under 2 min (see the deviation note) */
+  --pay-slow-soft:  #FFF3D9;
+  --pay-ok:         #11703F;   /* paid */
+  --pay-ok-soft:    #E4F6EC;
+  --pay-bad:        #B42525;   /* text + icons only */
+  --pay-bad-soft:   #FBE3E3;
+  --pay-scrim:      rgba(11, 18, 32, .55);
+  --pay-qr-bg:      #FFFFFF;   /* the QR is always on white */
+  --pay-qr-quiet:   16px;
+  --pay-orb-glow:   .6;
+  --pay-confetti-sat: 100%;
+
+  /* ---- type (A4 §4.2) ------------------------------------------------ */
+  --pay-font:        var(--fx-font-ui, system-ui, sans-serif);
+  --pay-font-num:    var(--fx-font-num, system-ui, sans-serif);   /* + font-variant-numeric: tabular-nums */
+  --pay-font-mono:   var(--fx-font-mono, ui-monospace, monospace);
+  --pay-amount-size: 40px;  --pay-amount-line: 44px;  --pay-amount-weight: 700;
+  --pay-title-size:  22px;  --pay-title-line:  28px;  --pay-title-weight:  700;
+  --pay-body-size:   16px;  --pay-body-line:   24px;  --pay-body-line-deva: 26px;
+  --pay-label-size:  15px;  --pay-label-line:  20px;  --pay-label-weight:  600;
+  --pay-cap-size:    12px;  --pay-cap-line:    16px;  --pay-cap-weight:    500;
+  --pay-ref-size:    15px;  --pay-ref-line:    20px;  --pay-ref-track:     .04em;
+
+  /* ---- space, radius, elevation (A4 §4.3) ----------------------------- */
+  --pay-pad:         20px;   /* sheet padding (16 px at <= 360 px, below) */
+  --pay-gap:         16px;   /* between blocks */
+  --pay-tile-gap:    12px;
+  --pay-tap:         48px;   /* = --fx-tap-comfort */
+  --pay-r-sheet:     24px;
+  --pay-r-card:      18px;   /* = --fx-radius-lg, QR frame too */
+  --pay-r-tile:      14px;   /* = --fx-radius-md, buttons */
+  --pay-r-pill:      999px;
+  --pay-shadow-sheet: 0 14px 34px rgba(18, 38, 78, .14), 0 4px 12px rgba(18, 38, 78, .06);   /* = --fx-shadow-3 */
+  --pay-shadow-card:  0 1px 2px rgba(18, 38, 78, .06), 0 1px 6px rgba(18, 38, 78, .05);      /* = --fx-shadow-1 */
+
+  /* ---- motion (A4 §4.4) ---------------------------------------------- */
+  --pay-dur-instant:   90ms;    /* press down */
+  --pay-dur-quick:     150ms;   /* colour, fade, reduced-motion crossfade */
+  --pay-dur-morph:     180ms;   /* orb to disc */
+  --pay-dur-base:      220ms;   /* small enters, toasts */
+  --pay-dur-sheet-in:  280ms;
+  --pay-dur-sheet-out: 200ms;
+  --pay-dur-draw:      400ms;   /* tick stroke */
+  --pay-dur-celebrate: 900ms;   /* confetti life */
+  --pay-stagger:       40ms;    /* tiles, receipt rows */
+  --pay-ease-standard: cubic-bezier(.2, 0, 0, 1);       /* = --fx-ease */
+  --pay-ease-enter:    cubic-bezier(.05, .7, .1, 1);
+  --pay-ease-exit:     cubic-bezier(.3, 0, .8, .15);
+  --pay-ease-soft:     cubic-bezier(.22, 1, .36, 1);    /* = --fx-ease-soft */
+  --pay-ease-spring:   cubic-bezier(.34, 1.56, .64, 1); /* press release only */
+  --pay-loop-max:      3;                               /* every loop but the wait orb */
+
+  /* ---- sound and haptics (A4 §4.5): read by the page script ------------ */
+  --pay-sound-ok:     "660hz 120ms, gap 40ms, 990hz 120ms; attack 8ms release 160ms; -12dBFS";
+  --pay-sound-fail:   "off";      /* 330hz 160ms -18dBFS when switched on */
+  --pay-sound-wait:   "none";     /* never a sound while waiting */
+  --pay-haptic-tap:   "10";
+  --pay-haptic-ok:    "18,40,26";
+  --pay-haptic-fail:  "60";
+  --pay-haptic-warn:  "30,60,30";
+}
+
+/* ---- dark: the data-theme switch ------------------------------------ */
+:root[data-theme="dark"] {
+  --pay-bg:         #0B1220;
+  --pay-surface:    #111D33;
+  --pay-surface-2:  #0F1A2E;
+  --pay-ink:        #E8F0FB;
+  --pay-ink-2:      #93A4BE;
+  --pay-line:       #22314A;
+  --pay-brand:      #5B9BE8;
+  --pay-on-brand:   #0B1220;
+  --pay-orb:        linear-gradient(135deg, #5B9BE8, #2E5FA8);
+  --pay-accent:     #FF8A1F;
+  --pay-on-accent:  #0B1220;
+  --pay-slow:       #FFB547;
+  --pay-slow-soft:  #3B2610;
+  --pay-ok:         #5FD39A;
+  --pay-ok-soft:    #12321F;
+  --pay-bad:        #FF8A8A;
+  --pay-bad-soft:   #3B1717;
+  --pay-scrim:      rgba(0, 0, 0, .65);
+  --pay-qr-bg:      #FFFFFF;
+  --pay-orb-glow:   .35;
+  --pay-confetti-sat: 85%;
+  --pay-shadow-sheet: none;
+  --pay-shadow-card:  none;
+}
+
+/* ---- dark: the same set for a page that follows the phone ------------ */
+@media (prefers-color-scheme: dark) {
+  :root[data-fx-theme="auto"]:not([data-theme="light"]) {
+    --pay-bg:         #0B1220;
+    --pay-surface:    #111D33;
+    --pay-surface-2:  #0F1A2E;
+    --pay-ink:        #E8F0FB;
+    --pay-ink-2:      #93A4BE;
+    --pay-line:       #22314A;
+    --pay-brand:      #5B9BE8;
+    --pay-on-brand:   #0B1220;
+    --pay-orb:        linear-gradient(135deg, #5B9BE8, #2E5FA8);
+    --pay-accent:     #FF8A1F;
+    --pay-on-accent:  #0B1220;
+    --pay-slow:       #FFB547;
+    --pay-slow-soft:  #3B2610;
+    --pay-ok:         #5FD39A;
+    --pay-ok-soft:    #12321F;
+    --pay-bad:        #FF8A8A;
+    --pay-bad-soft:   #3B1717;
+    --pay-scrim:      rgba(0, 0, 0, .65);
+    --pay-qr-bg:      #FFFFFF;
+    --pay-orb-glow:   .35;
+    --pay-confetti-sat: 85%;
+    --pay-shadow-sheet: none;
+    --pay-shadow-card:  none;
+  }
+}
+
+/* ---- small phones: tighter sheet padding ------------------------------ */
+@media (max-width: 360px) {
+  :root { --pay-pad: 16px; }
+}
+
+/* ---- reduced motion: every animation becomes a 150 ms crossfade -------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --pay-dur-instant:   150ms;
+    --pay-dur-morph:     150ms;
+    --pay-dur-base:      150ms;
+    --pay-dur-sheet-in:  150ms;
+    --pay-dur-sheet-out: 150ms;
+    --pay-dur-draw:      150ms;
+    --pay-dur-celebrate: 0ms;
+    --pay-stagger:       0ms;
+    --pay-ease-spring:   cubic-bezier(.2, 0, 0, 1);
+  }
+}

@@ -26,6 +26,24 @@
  *
  *    POST {action:'pair', code}             -> {token, driver}   (one-time office link / QR, no PIN)
  *
+ *  30 Nov 2026 (crew1, owner: "बसको लोकेसन स्टाफको आफ्नै मोबाइलबाट"):
+ *    `me`  - when this phone runs no trip, the crew's OWN bus's departure starts by itself
+ *            (LiveTrips::autoTripFor: drivers.bus_id / buses.default_driver_id / the trip's
+ *            driver_id; never an ended trip, never a trip another live phone holds; switch
+ *            driver_auto_trip_on). trips[] = the crew's own departures first, each with mine.
+ *            crew += {autoNav, collect, expense, expenseCategories[{key,ne,en}], busId, busName,
+ *            busNumber} (officePhone = for display, officeTel = '+' digits to dial).
+ *    `trip` - manifest pax rows carry pay {pnr, due, dueLabel, state, url} on the FIRST seat of
+ *            each booking still owing (switch driver_collect_on); totals.dueSum (INR) + dueCount.
+ *            The app only shows the pay link / QR; the office confirms money, never the app.
+ *    POST {action:'busping', points[], battery?}   -> {stored, busId, parkSec, trip}
+ *            no trip running: the bus's parked place from its crew phone (bus_crew_fix, newest
+ *            only, never logged); a departure that became due is started and returned in trip.
+ *            (switch driver_busping_on)
+ *    POST {action:'expense', tripId, category, amount, currency ('INR'|'NPR'), litres?, note?} -> {id}
+ *            a trip cost on THIS phone's trip, for the office to review (TripExpense::addByDriver;
+ *            switches driver_expense_on + trip_expenses_on).
+ *
  *  Every action but login / pair needs the device token (X-Driver-Token). No
  *  session cookie is read or written, so no CSRF token is needed: a page on
  *  another site cannot read the token out of the driver's phone.
@@ -42,6 +60,7 @@ require_once INCLUDE_PATH . '/etaalerts.php';
 require_once INCLUDE_PATH . '/livetrips.php';
 require_once INCLUDE_PATH . '/driverauth.php';
 require_once INCLUDE_PATH . '/tripevents.php';
+require_once INCLUDE_PATH . '/tripexpense.php';
 
 header('X-Content-Type-Options: nosniff');
 
@@ -148,30 +167,56 @@ try {
     $appNet     = static fn(): array => ['netTimeoutSec' => $netTimeout, 'clockFix' => $clockFix]
         + ($clockFix ? ['nowMs' => (int) round(microtime(true) * 1000)] : []);
 
-    /* ---------------- who am I, what can I start ---------------- */
-    if ($action === 'me') {
-        $trip = Database::fetch(
-            "SELECT id, schedule_id, status, last_seq, last_ping_at, started_at, departure_at FROM live_trips
-              WHERE device_id = :dev AND status = 'running' ORDER BY id DESC LIMIT 1",
-            ['dev' => $driver['deviceId']]
-        );
-        /* 30 Nov 2026 (Map Wave 0, #99): a trip past its duty window (driver_duty_max_h) ends here */
+    /* The trip this phone runs now; crew1: none -> the crew's own bus's departure starts by itself.
+       30 Nov 2026 (Map Wave 0, #99): a running trip past its duty window (driver_duty_max_h) ends
+       here first - for `me` and `busping` alike - and is never restarted (autoTripFor skips an
+       ended trip; LiveTrips::start refuses a departure past its duty time). */
+    $runningTrip = static function () use ($driver): ?array {
+        $sql = "SELECT id, schedule_id, status, last_seq, last_ping_at, started_at, departure_at FROM live_trips
+                 WHERE device_id = :dev AND status = 'running' ORDER BY id DESC LIMIT 1";
+        $trip = Database::fetch($sql, ['dev' => $driver['deviceId']]);
         if ($trip !== null && LiveTrips::offDuty($trip)) {
             LiveTrips::end((int) $trip['id']);
             Logger::audit('trip.live_end', 'schedule', (string) $trip['schedule_id'], null,
                 ['trip' => (int) $trip['id'], 'driver' => $driver['driverId'], 'reason' => 'off duty'], 'driver app');
             $trip = null;
         }
+        if ($trip === null) {
+            try {
+                if (LiveTrips::autoTripFor($driver['driverId'], $driver['deviceId']) !== null) {
+                    $trip = Database::fetch($sql, ['dev' => $driver['deviceId']]);
+                }
+            } catch (Throwable $e) {
+                Logger::warning('driver auto trip failed', ['driver' => $driver['driverId'], 'error' => $e->getMessage()]);
+            }
+        }
+        return $trip === null ? null : [
+            'tripId' => (int) $trip['id'], 'scheduleId' => (int) $trip['schedule_id'],
+            'lastSeq' => (int) $trip['last_seq'], 'lastPingAt' => $trip['last_ping_at'],
+            'startedTs' => $trip['started_at'] !== null ? (int) strtotime((string) $trip['started_at']) : null,
+        ];
+    };
+
+    /* ---------------- who am I, what can I start ---------------- */
+    if ($action === 'me') {
+        $trip  = $runningTrip();   // Map Wave 0: an off-duty trip has ended inside it
+        $busId = LiveTrips::crewBus($driver['driverId']);
+        $bus   = LiveTrips::busInfo($busId);
+        /* crew1: the crew's own departures first (their bus, or the office put them on it), each marked mine */
+        $trips = array_map(static fn(array $c): array => $c + ['mine' => ($busId !== null && ($c['busId'] ?? null) === $busId)
+            || ($c['driverId'] ?? null) === $driver['driverId']], LiveTrips::choosable());
+        usort($trips, static fn(array $a, array $b): int => (int) $b['mine'] <=> (int) $a['mine']);   // stable: nearest first within each
+        $crew = TripEvents::config() + [
+            'busId'     => $bus['id'] ?? null,
+            'busName'   => $bus !== null ? ($bus['name'] !== '' ? $bus['name'] : $bus['number']) : '',
+            'busNumber' => $bus['number'] ?? '',
+        ];
         Response::success([
             'driver'  => ['name' => $driver['name'], 'phone' => $driver['phone'], 'role' => $driver['role']],
-            'trip'    => $trip === null ? null : [
-                'tripId' => (int) $trip['id'], 'scheduleId' => (int) $trip['schedule_id'],
-                'lastSeq' => (int) $trip['last_seq'], 'lastPingAt' => $trip['last_ping_at'],
-                'startedTs' => $trip['started_at'] !== null ? (int) strtotime((string) $trip['started_at']) : null,
-            ],
-            'trips'   => LiveTrips::choosable(),
+            'trip'    => $trip,
+            'trips'   => $trips,
             'pingSec' => LiveTrips::pingSeconds(),
-            'crew'    => TripEvents::config(),
+            'crew'    => $crew,
         ] + $appNet());
     }
 
@@ -215,6 +260,25 @@ try {
             'lastSeq' => (int) $row['last_seq']], 'pingSec' => LiveTrips::pingSeconds()] + $appNet());
     }
 
+    /* ---------------- crew1: a parked bus's place from its crew phone (no trip running) ---------------- */
+    if ($action === 'busping') {
+        Security::requireRateLimit('driver_busping', 'dev' . $driver['deviceId'], 20, 60);
+        if (!Settings::getBool('driver_busping_on', true)) {
+            Response::error('यो सुविधा अफिसले बन्द गरेको छ · Switched off by the office.', 503);
+        }
+        $points = Response::field('points', []);
+        if (!is_array($points)) {
+            Response::invalid(['points' => 'Expected a list of positions.']);
+        }
+        $busId = LiveTrips::crewBus($driver['driverId']);
+        $trip  = $runningTrip();   // a departure that became due starts now: the app switches to ping
+        $res   = ['stored' => false];
+        if ($busId !== null && $trip === null) {
+            $res = LiveTrips::storeCrewFix($busId, $driver['driverId'], array_values($points), Response::field('battery', null));
+        }
+        Response::success($res + ['busId' => $busId, 'parkSec' => 60, 'trip' => $trip, 'pingSec' => LiveTrips::pingSeconds()]);
+    }
+
     /* ---------------- GPS points / End Trip / buttons: only on this phone's trip ---------------- */
     $trip   = $ownTrip();
     $tripId = (int) $trip['id'];
@@ -230,6 +294,37 @@ try {
             Response::error($e->getMessage(), in_array($code, [409, 422, 429, 503], true) ? $code : 422);
         }
         Response::success($res);
+    }
+
+    /* crew1: a trip cost from the road, on this phone's own trip, for the office to review */
+    if ($action === 'expense') {
+        Security::requireRateLimit('driver_expense', 'dev' . $driver['deviceId'], 20, 600);
+        if (!TripEvents::expenseOn()) {
+            Response::error('ट्रिप खर्च बन्द छ · Trip expenses are switched off by the office.', 503);
+        }
+        if ($trip['schedule_id'] === null) {
+            Response::error('ट्रिप भेटिएन · Trip not found.', 409);
+        }
+        $amount = Response::field('amount', null);
+        $litres = Response::field('litres', null);
+        $cur    = strtoupper(trim((string) Response::field('currency', 'INR')));
+        if (!is_numeric($amount)) {
+            Response::invalid(['amount' => 'रकम लेख्नुहोस् · Enter the amount.']);
+        }
+        if (!in_array($cur, ['INR', 'NPR'], true)) {
+            Response::invalid(['currency' => 'INR वा NPR · INR or NPR.']);
+        }
+        try {
+            $id = TripExpense::addByDriver($driver['driverId'], (int) $trip['schedule_id'],
+                Security::clean((string) Response::field('category', ''), 30), (float) $amount, $cur,
+                is_numeric($litres) ? (float) $litres : null, Security::clean((string) Response::field('note', ''), 200));
+        } catch (RuntimeException $e) {
+            if ($e instanceof PDOException) {
+                throw $e;
+            }
+            Response::error($e->getMessage(), 422);
+        }
+        Response::success(['id' => $id]);
     }
 
     if ($action === 'ping') {

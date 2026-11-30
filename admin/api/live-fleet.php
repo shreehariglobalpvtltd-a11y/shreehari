@@ -16,7 +16,11 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 try {
-    echo json_encode(['ok' => true, 'data' => ['trips' => LiveTrips::fleet(), 'at' => date('c')]],
+    /* crew1 (owner 30 Nov): 'parked' = each bus's last place from its crew phone while no trip runs
+       (driver app Share bus location, table bus_crew_fix); [] before the migration */
+    $parked = [];
+    try { $parked = LiveTrips::crewFixes(null, 72); } catch (Throwable) { $parked = []; }
+    echo json_encode(['ok' => true, 'data' => ['trips' => LiveTrips::fleet(), 'parked' => $parked, 'at' => date('c')]],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {
     Logger::error('live-fleet failed', ['e' => $e->getMessage()]);

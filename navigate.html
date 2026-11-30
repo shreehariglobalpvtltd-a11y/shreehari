@@ -8159,7 +8159,10 @@ function afterLoad() {
     S.to = { name: QS.get('name') || 'Destination', sub: t.lat.toFixed(5) + ', ' + t.lng.toFixed(5), lat: t.lat, lng: t.lng };
     if (f) S.from = { name: QS.get('fromname') || 'Start', lat: f.lat, lng: f.lng };
     push('place');
-    if (QS.get('go') === '1' || f || QS.get('mode')) push('dir');
+    /* crew1 (owner 30 Nov): start=1 = the driver app's Navigate - from my position straight into turn-by-turn voice */
+    var st = QS.get('start') === '1' && !f;
+    if (st) { try { voUnlock(); } catch (e) {} startGeo(); S.from = { me: true, name: 'Your location' }; S.cur = null; S.autoStart = true; }
+    if (st || QS.get('go') === '1' || f || QS.get('mode')) push('dir');
   } else if (q) openSearch('home', q);
   else {
     /* the phone killed the page mid-drive (call, low memory): offer to carry on */
