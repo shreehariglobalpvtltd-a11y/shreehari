@@ -90,6 +90,30 @@
   var BOOT_STAFF = (window.SHG_BOOT && window.SHG_BOOT.staff) || null;
   var DESK = (!STAFF && BOOT_STAFF && BOOT_STAFF.canSell) ? '/admin/smartbook.php' : '';
   function api(body) { if (STAFF) body.mode = MODE; return shgApi.post('/smartbook.php', body); }
+  /* pg3-01 (30 Nov 2026): WHY a Book tap failed, as the browser saw it - the server stores its own
+     reason (smartbook_requests.fail_code), but a lost answer never reaches the server. net = no
+     answer, timeout = shgApi gave up, http_5xx / http_4xx = a JSON refusal with that status, json =
+     an answer that was not JSON (an nginx 502 / 504 page). Only this word goes to the product beacon
+     (api/events.php 'book_fail'): no name, mobile or PNR. Fire and forget; never throws. */
+  function failCause(er) {
+    var st = er && typeof er.status === 'number' ? er.status : 0;
+    if (st >= 500) return 'http_5xx';
+    if (st >= 400) return 'http_4xx';
+    var m = er && er.message ? String(er.message) : '';
+    try {
+      if (m && m === shgApi._slow) return 'timeout';
+      if (m && m === shgApi._msg('apiOffline', 'Could not reach S Hari Global — check your internet and try again.')) return 'net';
+      if (m && m === shgApi._msg('apiBadResp', 'The server sent an unexpected response. Please try again.')) return 'json';
+    } catch (x) {}
+    return (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'net' : 'json';
+  }
+  function failBeacon(er, pay) {
+    try {
+      var props = { reason: failCause(er), source: STAFF ? 'staff' : 'customer', step: pay === 'online' ? 'online' : 'cash' };
+      if (typeof window.shgBeacon === 'function') { window.shgBeacon('book_fail', props); return; }
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/events.php', new Blob([JSON.stringify({ name: 'book_fail', props: props, path: '#/' })], { type: 'application/json' }));
+    } catch (x) {}
+  }
   function lang() { var l = (typeof LANG === 'string' && LANG) ? LANG : 'en'; return W[l] ? l : 'en'; }
   /* 15 Oct 2026 (owner: "catalog form jasto - naam + mobile, baaki default; customer lai k lekhne demo + voice"). */
   var QW = {
@@ -1883,6 +1907,7 @@
     }).catch(function (er) {
       S.busy = false; btn.classList.remove('sb-busy'); lbl.textContent = old;
       printNext = false;
+      failBeacon(er, pay);   // pg3-01: the cause word only (net / timeout / http_5xx / http_4xx / json)
       if (er && er.fields && er.fields.code === 'verify') { openCash(er.fields.field, er.message); }
       else if (er && er.fields && er.fields.code === 'changed' && er.fields.quote) { closeCash(); S.q = er.fields.quote; renderDates(); renderQuote(true); say(tr('changed')); S.idem = null; }
       else if (er && er.fields && er.fields.field === 'agent' && $('sbAgent')) {   // the server refused the agent pick
