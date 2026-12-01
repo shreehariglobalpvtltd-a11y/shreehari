@@ -125,6 +125,24 @@ check('with no language given the request decides (cookie en -> the English file
 $map = AssetPipe::precacheMap('hi');
 check("the worker's map names the same file as the page", ($map['/assets/js/04-i18n.js'] ?? '') === "/assets/m/$h-04-i18n.hi.js?v=$h" && isset($map['/assets/js/05-router.js']), json_encode($map));
 AssetPipe::flush();
+/* one of the five files is lost (a clean-up, a disk fault): asked again, it is made again - never a page file without its packs */
+@unlink($T . strtok($packs['/assets/js/04-i18n.pack-hi.js'], '?'));
+AssetPipe::useRoot($T);
+check('a lost pack is made again before the page file is handed out', AssetPipe::i18nUrl('ne') === $uNe && is_file($T . strtok($packs['/assets/js/04-i18n.pack-hi.js'], '?')));
+AssetPipe::flush();
+/* another request holds the build lock and a pack is missing: the whole file, and no pack addresses */
+@unlink($T . strtok($packs['/assets/js/04-i18n.pack-ne.js'], '?'));
+$held = fopen($T . '/assets/m/.lock', 'c');
+$gotLock = is_resource($held) && flock($held, LOCK_EX | LOCK_NB);
+AssetPipe::useRoot($T);
+$busy = AssetPipe::rewriteHtml($page, 'ne');
+check('while another request is building: the whole 04-i18n.js and no pack addresses (never a stub nobody can fill)',
+    $gotLock && !str_contains($busy, '04-i18n.ne.js') && !str_contains($busy, 'pack-') && preg_match('~04-i18n\.js\?v=[0-9a-f]{10}~', $busy) === 1, $busy);
+AssetPipe::flush();
+if (is_resource($held)) { flock($held, LOCK_UN); fclose($held); }
+AssetPipe::useRoot($T);
+check('…and the next request makes the missing pack and splits again', AssetPipe::i18nUrl('ne') === $uNe && AssetPipe::i18nPackUrls() === $packs);
+AssetPipe::flush();
 /* the switch */
 AssetPipe::$flagForTests['asset_lang_split_on'] = false;
 AssetPipe::useRoot($T);
@@ -171,9 +189,9 @@ $rm($T);
 
 echo "-- 4. the real files, on the phone --\n";
 $src = (string) file_get_contents($root . '/assets/js/04-i18n.js');
-check('04-i18n.js has the phone side (stub test, loader, cookie, late pass, last-tap-wins)',
+check('04-i18n.js has the phone side (stub test, loader, cookie, late pass, last-tap-wins, cookie said again when the page is left)',
     str_contains($src, 'function shgLangStub(l)') && str_contains($src, 'function shgLangLoad(l)') && str_contains($src, "'shg_lang=' + LANG")
-    && str_contains($src, 'function shgLangLate()') && str_contains($src, '_shgLangWant !== l'));
+    && str_contains($src, 'function shgLangLate()') && str_contains($src, '_shgLangWant !== l') && str_contains($src, "window.addEventListener('pagehide', shgLangCookie)"));
 $ob = (string) file_get_contents($root . '/assets/js/25-onboard.js');
 check('the welcome sheet fetches the other languages when it opens, and draws itself again when one arrives late',
     str_contains($ob, "Object.keys(window.SHG_I18N_STUB).forEach(function (l) { shgLangLoad(l)") && str_contains($ob, "addEventListener('shg:lang-ready'"));

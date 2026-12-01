@@ -2015,6 +2015,13 @@ function shgLangLate() {
   });
 }
 try { window.addEventListener('online', function () { try { if (shgLangStub(LANG)) shgLangLate(); } catch (e) {} }); } catch (e) {}
+/* The server sends the cookie it RECEIVED back for a year (index.php refreshLangCookie). A page
+   answer that was slow can so write an older value over a choice made meanwhile - say it once
+   more when the page is left. */
+try {
+  window.addEventListener('pagehide', shgLangCookie);
+  document.addEventListener('visibilitychange', function () { try { if (document.visibilityState === 'hidden') shgLangCookie(); } catch (e) {} });
+} catch (e) {}
 function t(k) { const d = I18N[LANG] || I18N.en; const s = (k in d) ? d[k] : I18N.en[k]; return s == null ? k : s; }
 function tf(k, vars) { let s = t(k); Object.keys(vars || {}).forEach(v => { s = s.split('{' + v + '}').join(vars[v]); }); return typeof fillFactVars === 'function' ? fillFactVars(s) : s; }
 /* 8 Oct 2026 (D2-05): the STATIC half of applyLang() - <html lang>, every

@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v342';   // 2026-12-01 acct1: auto WhatsApp for counter forms / HO report / day account, evening reminder + HO summary, company rules (crew poster, passenger rules), ticket rules + payment taker + bus phone; stamp 20261202k (on speed2 v341)
+var VERSION = 'shg-v343';   // 2026-12-01 speed2b: storing the offline shell is cheap on a normal open (no file-by-file look-up), a 404 cannot freeze it; language cookie said again when the page is left; stamp 20261202l (on acct1 v342)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -85,7 +85,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261202k';
+var ASSET_VER = '20261202l';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -316,6 +316,7 @@ async function fetchAsset(cache, req) {
    asked), and only then the page replaces the shell; if one cannot be had
    now, the old shell - which still matches what is stored - stays. A page
    that cannot be read at all is stored as before. */
+var SHELL_CODE_KEY = '/__shg-shell-code__';   // the list of files the stored shell names, kept beside it
 async function storeShell(shellCache, res) {
   var keep = res.clone();
   var urls = [];
@@ -324,16 +325,30 @@ async function storeShell(shellCache, res) {
     var seen = {}, m, re = /(?:src|href)="(\/assets\/[A-Za-z0-9_.\/\-]+\.(?:js|css)\?v=[A-Za-z0-9]+)"/g;
     while ((m = re.exec(html))) { if (!seen[m[1]]) { seen[m[1]] = 1; urls.push(m[1]); } }
   } catch (e) { urls = null; }
+  var list = urls ? urls.join('\n') : '';
   if (urls && urls.length) {
-    try {
-      var assets = await caches.open(ASSET_CACHE);
-      for (var i = 0; i < urls.length; i++) {
-        await warmAsset(assets, urls[i]);
-        if (!(await assets.match(new Request(urls[i])))) return;   // not to be had now (offline, 404): keep the old shell
-      }
-    } catch (e) { return; }
+    /* The usual open: the page names exactly the files the stored shell names - they were stored
+       with it, so nothing is looked up (review, 1 Dec: ~100 cache reads during first paint on every
+       open were too much for a slow phone). Only a page with another list is checked file by file. */
+    var same = false;
+    try { var was = await shellCache.match(SHELL_CODE_KEY); same = !!was && (await was.text()) === list; } catch (e) {}
+    if (!same) {
+      try {
+        var assets = await caches.open(ASSET_CACHE);
+        for (var i = 0; i < urls.length; i++) {
+          var req = new Request(urls[i]);
+          if (await assets.match(req)) continue;
+          var got = await fetchAsset(assets, req);        // rejects when there is no network
+          if (!got || got.status >= 500) return;          // not to be had now: the old shell stays
+          /* a 404 is the page's own fault and the same with a signal - it must not freeze the shell for ever */
+        }
+      } catch (e) { return; }
+    }
   }
-  try { await shellCache.put('/', keep); } catch (e) {}
+  try {
+    await shellCache.put('/', keep);
+    if (urls && urls.length) await shellCache.put(SHELL_CODE_KEY, new Response(list));
+  } catch (e) {}
 }
 
 /* A stored file whose URL carries no ?v= (a picture named by hand, a vendor
