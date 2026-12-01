@@ -394,6 +394,7 @@ try {
     check('the ACQ2 counter person is reminded, with the figures', count($m) === 1 && str_contains($m[0]['text'], 'बुझाउन बाँकी') && str_contains($m[0]['text'], '₹1,700'), json_encode($m, JSON_UNESCAPED_UNICODE));
     check('…with the signed-in form page, never the no-login morning link (a message body is logged)', str_contains($m[0]['text'] ?? '', 'admin/counter-form.php?day=')
         && !str_contains($m[0]['text'] ?? '', '?k='), $m[0]['text'] ?? '');
+    check('…and how to get the no-login link from its own phone (write "हिसाब" to us, cc1b)', !method_exists('CounterForm', 'botLink') || str_contains($m[0]['text'] ?? '', '"हिसाब"'), $m[0]['text'] ?? '');
     $r = DayAccount::sendHoReport(AQ_HODAY);
     $m = $take();
     check('HO summary: the office numbers, with the approved sheet\'s final balance', $r['numbers'] === 2 && $r['sent'] === 2 && str_contains($m[0]['text'] ?? '', 'अन्तिम बाँकी')

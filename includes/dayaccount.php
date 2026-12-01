@@ -764,6 +764,9 @@ final class DayAccount
     {
         $out = ['desks' => 0, 'sent' => 0];
         $office = self::officeNumbers();
+        if (is_file(INCLUDE_PATH . '/counterform.php')) {
+            require_once INCLUDE_PATH . '/counterform.php';   // the "हिसाब" word hint (CounterForm::botLink, cc1b)
+        }
         foreach (self::missing($day) as $r) {
             $out['desks']++;
             $key  = $r['key'];
@@ -775,7 +778,10 @@ final class DayAccount
                   . '👥 टिकट ' . $r['tickets'] . ' · यात्रु ' . $r['pax'] . "\n"
                   . '💵 सिस्टमको नगद ' . inr($r['cash']) . ' · 📲 अनलाइन ' . inr($r['online']) . "\n"
                   . ($r['returned'] !== null ? '↩️ हेड अफिसले फर्काएको: ' . $r['returned'] . "\n" : '')
-                  . '👉 फारम भर्नुहोस् · Fill the form: ' . $link;
+                  . '👉 फारम भर्नुहोस् · Fill the form: ' . $link
+                  . (method_exists('CounterForm', 'botLink') && !str_starts_with($key, 'AG:') && Settings::getBool('counter_form_bot_on', true)
+                      ? "
+" . '💬 लगइन बिना: यही नम्बरमा "हिसाब" लेखेर पठाउनुहोस् · Without login: send "hisab" here' : '');
             $nums = [];
             foreach (self::deskStaff($key) as $aid) {
                 $nums = array_merge($nums, self::staffPhones($aid));
