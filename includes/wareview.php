@@ -64,9 +64,21 @@ final class WaReview
     public const DAY_FROM = 9;
     public const DAY_TO   = 21;   // exclusive
 
-    /* Words that mean the line is a command for someone else, never a review comment. */
-    private const COMMAND_WORDS = ['stop', 'band', 'बन्द', 'unsubscribe', 'cancel', 'radd', 'रद्द', 'ho', 'haa', 'han', 'yes', 'no', 'hoina',
-        'naya', 'new', 'book', 'ticket', 'टिकट', 'menu', 'hi', 'hello', 'start', 'offers', 'login', 'otp', 'resend', 'status', 'track'];
+    /* A word ANYWHERE in the line that means it is a command or a question for someone else, never a review
+       comment (Nepali and Hindi put the verb last: "mero ticket cancel garnu paryo", "bus kati baje aaucha"). */
+    private const COMMAND_WORDS = ['stop', 'band', 'बन्द', 'unsubscribe', 'cancel', 'cancle', 'radd', 'रद्द', 'क्यान्सल', 'refund', 'रिफन्ड',
+        'ho', 'haa', 'han', 'yes', 'no', 'hoina', 'naya', 'new', 'book', 'booking', 'ticket', 'tickets', 'टिकट', 'seat', 'सिट', 'menu',
+        'hi', 'hello', 'start', 'offers', 'login', 'otp', 'code', 'resend', 'status', 'track', 'pay', 'payment', 'paisa', 'upi',
+        'badal', 'change', 'miti', 'date', 'naam', 'name', 'agent'];
+    private const QUESTION_WORDS = ['kati', 'kahile', 'kaha', 'kahaa', 'kun', 'kina', 'ke', 'kasari', 'kya', 'kab', 'kahan', 'kaise', 'kitna',
+        'kitne', 'kaun', 'what', 'when', 'where', 'which', 'why', 'how', 'कति', 'कहिले', 'कहाँ', 'कुन', 'किन', 'के', 'कसरी', 'क्या', 'कब', 'कहां', 'कैसे'];
+    /* The exact titles of OUR review buttons and of the review template's quick-replies, after dropping emoji and dots. */
+    private const BUTTON_TITLES = [
+        'राम्रो good' => 5, 'ramro good' => 5, 'राम्रो' => 5,
+        'ठीकै ok' => 3, 'thikai ok' => 3, 'ठीकै' => 3,
+        'नराम्रो bad' => 1, 'naramro bad' => 1, 'नराम्रो' => 1,
+    ];
+    private const RV_RE = '/^rv\s+([1-5])\s+r(\d{1,10})$/i';
 
     public static function on(): bool
     {
@@ -164,10 +176,11 @@ final class WaReview
      */
     public static function handle(string $fromRaw, string $body, string $kind = 'text'): ?array
     {
-        if (!self::on()) {
-            return null;
-        }
         $body = trim($body);
+        if (!self::on()) {
+            // an old review button tapped after the owner switched reviews off: a thank-you, never gibberish for the bot
+            return preg_match(self::RV_RE, $body) === 1 ? ['text' => "🙏 धन्यवाद! · Thank you!"] : null;
+        }
         require_once INCLUDE_PATH . '/waagentroute.php';
         $intl = WaAgentRoute::intl($fromRaw);
         if ($body === '' || $intl === '' || mb_strlen($body) > 400) {
@@ -177,7 +190,7 @@ final class WaReview
         $stars = null;
         $open  = null;
         try {
-            if (preg_match('/^rv\s+([1-5])\s+r(\d{1,10})$/i', $body, $m) === 1) {
+            if (preg_match(self::RV_RE, $body, $m) === 1) {
                 // our own button: that review row, that number
                 $stars = (int) $m[1];
                 $open = Database::fetch(
@@ -185,7 +198,8 @@ final class WaReview
                     ['i' => (int) $m[2], 'p' => $intl]
                 );
                 if ($open === null) {
-                    return null;
+                    // a stale or foreign button: thank, never pass "rv 5 r12" on to the bot
+                    return ['text' => "🙏 धन्यवाद! · Thank you!"];
                 }
                 if ((string) $open['status'] === 'rated') {
                     return ['text' => "🙏 धन्यवाद, तपाईंको रेटिङ पहिले नै आइसक्यो। · Thanks, we already have your rating."];
@@ -210,10 +224,13 @@ final class WaReview
         if ((string) $open['status'] !== 'asked' || self::role($fromRaw) !== 'customer') {
             return null;
         }
-        Database::run(
+        $won = Database::run(
             "UPDATE wa_trip_reviews SET stars = :s, status = 'rated', rated_at = NOW() WHERE id = :i AND status = 'asked'",
             ['s' => $stars, 'i' => (int) $open['id']]
         );
+        if ($won < 1) {      // two taps at once: the first one counts, the second never opens a second complaint
+            return ['text' => "🙏 धन्यवाद, तपाईंको रेटिङ पहिले नै आइसक्यो। · Thanks, we already have your rating."];
+        }
         if ($stars >= 4) {
             $url = trim(Settings::getString('google_review_url', ''));
             return ['text' => "🙏 धेरै धन्यवाद! तपाईंको यात्रा राम्रो भयो, खुसी लाग्यो।\n"
@@ -229,32 +246,16 @@ final class WaReview
             . "Sorry about your trip — the office will call you."];
     }
 
-    /** The text of a tapped TEMPLATE quick-reply → stars (null = not a rating title). */
+    /**
+     * The text of a tapped TEMPLATE quick-reply → stars (null = not one of OUR review titles). Exact titles only:
+     * a bare "OK" / "Good" on some other template, or "Not good", is never a rating.
+     */
     public static function starsFromButton(string $body): ?int
     {
         $t = mb_strtolower(trim($body));
         $t = trim(preg_replace('/[^\p{L}\p{M}\s]+/u', ' ', $t) ?? $t);   // drop emoji, stars, dots
         $t = preg_replace('/\s+/u', ' ', $t) ?? $t;
-        if ($t === '' || mb_strlen($t) > 30) {
-            return null;
-        }
-        $words = explode(' ', $t);
-        foreach (['naramro', 'नराम्रो', 'bad'] as $w) {
-            if (in_array($w, $words, true)) {
-                return 1;
-            }
-        }
-        foreach (['ramro', 'राम्रो', 'good'] as $w) {
-            if (in_array($w, $words, true)) {
-                return 5;
-            }
-        }
-        foreach (['thikai', 'ठीकै', 'ok'] as $w) {
-            if (in_array($w, $words, true)) {
-                return 3;
-            }
-        }
-        return null;
+        return self::BUTTON_TITLES[$t] ?? null;
     }
 
     /** Is this line a plain comment (and not a command, a code, a PNR or a question)? */
@@ -264,16 +265,18 @@ final class WaReview
         if (mb_strlen($t) < 6 || mb_strlen($t) > 400 || preg_match('/[?？]/u', $t) === 1) {
             return false;
         }
-        if (preg_match('/\d{4,}|[A-Z]{2,}[-\s]?\d{3,}/u', $t) === 1) {        // codes, PNRs, amounts
+        if (preg_match('/\d/u', $t) === 1) {        // seat counts, dates, codes, PNRs, amounts: a booking line, not a comment
             return false;
         }
         $words = preg_split('/\s+/u', mb_strtolower($t)) ?: [];
         if (count($words) < 2) {
             return false;
         }
-        $first = trim((string) $words[0], ".,!:;-");
-        if (in_array($first, self::COMMAND_WORDS, true) || in_array(mb_strtolower($t), self::COMMAND_WORDS, true)) {
-            return false;
+        foreach ($words as $w) {
+            $w = preg_replace('/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/u', '', (string) $w) ?? (string) $w;   // multibyte-safe (never trim() a Devanagari danda)
+            if (in_array($w, self::COMMAND_WORDS, true) || in_array($w, self::QUESTION_WORDS, true)) {
+                return false;
+            }
         }
         return true;
     }
@@ -403,13 +406,7 @@ final class WaReview
         if (self::$roleOf !== null) {
             return (string) (self::$roleOf)($raw);
         }
-        try {
-            require_once INCLUDE_PATH . '/aitools.php';
-            $r = (string) (AiTools::whoIs($raw)['role'] ?? 'customer');
-            return in_array($r, ['staff', 'admin'], true) ? $r : 'customer';
-        } catch (Throwable $e) {
-            return 'staff';     // unsure = leave this number alone
-        }
+        return WaTeamNumber::role($raw);
     }
 
     private static function setStatus(int $bookingId, string $status, string $detail): void
@@ -502,6 +499,53 @@ final class WaReview
         } catch (Throwable $e) {
             // the comment is on the review row either way
         }
+    }
+}
+
+/**
+ * Is this number one of OURS (staff, agent, counter, office)? AiTools::whoIs alone answers 'customer' for an
+ * agent with two IDs on one mobile, a WhatsApp kept only in the profile, or an account still on a forced
+ * password change (review waai1). So: whoIs, then the agent route book (WaAgentRoute::agents — whatsapp /
+ * display_phone / phone of every active agent and counter), then ANY admins row with that phone. Unsure = staff.
+ */
+final class WaTeamNumber
+{
+    /** @var array<string,string> */
+    private static array $memo = [];
+
+    public static function role(string $raw): string
+    {
+        require_once INCLUDE_PATH . '/waagentroute.php';
+        $intl = WaAgentRoute::intl($raw);
+        if ($intl === '') {
+            return 'staff';
+        }
+        if (isset(self::$memo[$intl])) {
+            return self::$memo[$intl];
+        }
+        try {
+            require_once INCLUDE_PATH . '/aitools.php';
+            $r = (string) (AiTools::whoIs('+' . $intl)['role'] ?? 'customer');
+            if (in_array($r, ['staff', 'admin'], true)) {
+                return self::$memo[$intl] = $r;
+            }
+            if (isset(WaAgentRoute::agents()[$intl])) {
+                return self::$memo[$intl] = 'staff';
+            }
+            $d10 = substr($intl, -10);
+            if (Database::exists('SELECT 1 FROM admins WHERE phone IN (:a, :b, :c)', ['a' => $d10, 'b' => $intl, 'c' => '+' . $intl])) {
+                return self::$memo[$intl] = 'staff';
+            }
+            return self::$memo[$intl] = 'customer';
+        } catch (Throwable $e) {
+            return 'staff';     // unsure = leave this number alone
+        }
+    }
+
+    /** Tests: forget the per-request answers. */
+    public static function reset(): void
+    {
+        self::$memo = [];
     }
 }
 

@@ -216,12 +216,15 @@ final class WaMemory
         }
         $digits = substr($key, -10);
         $nepal  = str_starts_with($key, '977');
-        // Nepal: only bookings saved with +977. India: +91 or the many old rows with no country (India was the default).
+        /* Nepal: only bookings saved with +977. India: +91 or the many old rows with no country (India was the
+           default) - but a booking number (PNR) is only ever listed from a row whose country is KNOWN to match,
+           so a Nepali traveller's ticket never shows to an Indian number with the same ten digits. */
         $ccSql  = $nepal ? "b.contact_country_code = '977'"
                          : "(b.contact_country_code IS NULL OR b.contact_country_code IN ('', '91'))";
+        $want   = $nepal ? '977' : '91';
         try {
             $rows = Database::fetchAll(
-                "SELECT b.pnr, l.travel_date, l.boarding_stop, l.drop_stop
+                "SELECT b.pnr, b.contact_country_code AS cc, l.travel_date, l.boarding_stop, l.drop_stop
                    FROM bookings b
                    JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound'
                   WHERE b.contact_phone = :p AND " . $ccSql . " AND b.status IN ('confirmed','completed')
@@ -238,7 +241,7 @@ final class WaMemory
         foreach ($rows as $r) {
             $d = (string) $r['travel_date'];
             if ($d >= $today) {
-                if (count($out['upcoming']) < 3) {
+                if (count($out['upcoming']) < 3 && (string) ($r['cc'] ?? '') === $want) {
                     $out['upcoming'][] = (string) $r['pnr'] . ' (' . $d . ')';
                 }
                 continue;
@@ -367,12 +370,7 @@ final class WaMemory
         if (self::$roleOf !== null) {
             return (string) (self::$roleOf)($fromRaw);
         }
-        try {
-            require_once INCLUDE_PATH . '/aitools.php';
-            $r = (string) (AiTools::whoIs($fromRaw)['role'] ?? 'customer');
-            return in_array($r, ['staff', 'admin'], true) ? $r : 'customer';
-        } catch (Throwable $e) {
-            return 'staff';     // unsure = do not treat as a customer's note
-        }
+        require_once INCLUDE_PATH . '/wareview.php';     // WaTeamNumber: whoIs + agent route book + any admins row
+        return WaTeamNumber::role($fromRaw);
     }
 }

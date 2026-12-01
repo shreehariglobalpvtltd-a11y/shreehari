@@ -455,7 +455,8 @@ function wh_process_inbound(array $msg): void
         if (WaQueue::ready()) {
             $gotTickets = WaQueue::onInbound($from, $deskMember ? '' : $text, 'meta');
             $plainText  = trim(preg_replace('/SHG-?\s?\d{4}-?\s?\d{3,6}/i', '', $text) ?? '');
-            if (!$deskMember && $gotTickets > 0 && mb_strlen($plainText) <= 25 && !isset($msg['interactive']['nfm_reply'])) {   // a filled booking form still books
+            if (!$deskMember && $gotTickets > 0 && mb_strlen($plainText) <= 25 && !isset($msg['interactive']['nfm_reply'])   // a filled booking form still books
+                && preg_match('/^rv\s+[1-5]\s+r\d+$/i', $text) !== 1) {                                                        // waai1: a review tap still reaches WaReview
                 return;
             }
         }

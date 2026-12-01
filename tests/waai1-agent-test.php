@@ -190,7 +190,9 @@ check('B4b with an OPEN ask, a typed "2" / tapped booking option "2" / "good" is
     WaReview::handle('+91' . W1_PHONE2, '2') === null && WaReview::handle('+91' . W1_PHONE2, '2', 'interactive') === null
     && WaReview::handle('+91' . W1_PHONE2, 'good', 'text') === null && WaReview::handle('+91' . W1_PHONE2, 'acha') === null
     && (string) Database::scalar('SELECT status FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b1]) === 'asked');
-check('B4c another number cannot rate this review', WaReview::handle('+91' . W1_PHONE3, 'rv 1 r' . $rid($b1), 'interactive') === null);
+$foreign = WaReview::handle('+91' . W1_PHONE3, 'rv 1 r' . $rid($b1), 'interactive');
+check('B4c another number cannot rate this review (thanked, row untouched)', is_array($foreign)
+    && (string) Database::scalar('SELECT status FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b1]) === 'asked');
 $r = WaReview::handle('+91' . W1_PHONE2, 'rv 5 r' . $rid($b1), 'interactive');
 check('B5 5 stars: thanks + Google link', is_array($r) && str_contains($r['text'], 'https://g.page/r/test-review'));
 check('B5b stored as rated 5', (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b1]) === 5);
@@ -230,9 +232,15 @@ $win = true; $sent = [];
 WaReview::tick();
 check('B12 opted-out number never asked', array_filter($sent, static fn($s) => $s['bid'] === $b3) === []
     && (string) Database::scalar('SELECT detail FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b3]) === 'opted out');
-check('B13 template titles: Bad=1 Good=5 OK=3, other text=null',
-    WaReview::starsFromButton('😞 Bad') === 1 && WaReview::starsFromButton('⭐ राम्रो · Good') === 5 && WaReview::starsFromButton('🙂 ठीकै · OK') === 3
-    && WaReview::starsFromButton('book ticket') === null && WaReview::starsFromButton('2') === null);
+check('B13 exact review titles only: नराम्रो Bad=1, राम्रो Good=5, ठीकै OK=3',
+    WaReview::starsFromButton('😞 नराम्रो Bad') === 1 && WaReview::starsFromButton('⭐ राम्रो · Good') === 5 && WaReview::starsFromButton('🙂 ठीकै · OK') === 3);
+check('B13b another template\'s "OK" / "Good", "Not good", "2", "book ticket" are never ratings',
+    WaReview::starsFromButton('OK') === null && WaReview::starsFromButton('Good') === null && WaReview::starsFromButton('Not good') === null
+    && WaReview::starsFromButton('2') === null && WaReview::starsFromButton('book ticket') === null);
+check('B13c a comment is never a command / question / booking line, wherever the word sits',
+    !WaReview::looksLikeComment('mero ticket cancel garnu paryo') && !WaReview::looksLikeComment('bus kati baje aaucha')
+    && !WaReview::looksLikeComment('2 jana bholi Surat') && !WaReview::looksLikeComment('please STOP these')
+    && WaReview::looksLikeComment('driver le dherai dhilo garyo') && WaReview::looksLikeComment('बस धेरै फोहोर थियो।'));
 $b4 = mkBooking(W1_PHONE2);
 $arr($b4, '7 HOUR');
 WaReview::$roleOf = static fn(string $raw): string => 'staff';
@@ -309,8 +317,24 @@ check('E3 a tapped review button (interactive) is answered by the review', str_c
 $b10 = mkBooking(W1_PHONE2);
 Database::run("INSERT INTO wa_trip_reviews (booking_id, pnr, phone, status, asked_at) VALUES (:b, :p, :ph, 'asked', NOW())",
     ['b' => $b10, 'p' => $pnrOf($b10), 'ph' => '91' . W1_PHONE2]);
-$out = WaBot::reply('+91' . W1_PHONE2, '😞 Bad', 'button');
-check('E4 a template quick-reply ("😞 Bad", kind button) = 1 star + Help Desk', (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b10]) === 1);
+$out = WaBot::reply('+91' . W1_PHONE2, '😞 नराम्रो Bad', 'button');
+check('E4 a template quick-reply ("😞 नराम्रो Bad", kind button) = 1 star + Help Desk', (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b10]) === 1);
+
+setKeep('wa_review_on', '0', 'bool');
+check('E5 an old review button tapped after reviews are switched off gets a thank-you, not the bot',
+    str_contains((string) (WaReview::handle('+91' . W1_PHONE2, 'rv 5 r999999', 'interactive')['text'] ?? ''), 'Thank you')
+    && WaReview::handle('+91' . W1_PHONE2, 'hello', 'text') === null);
+setKeep('wa_review_on', '1', 'bool');
+check('E6 a stale / foreign review id is thanked and never reaches the bot',
+    str_contains((string) (WaReview::handle('+91' . W1_PHONE2, 'rv 1 r999999', 'interactive')['text'] ?? ''), 'Thank you'));
+$adm = Database::fetch("SELECT phone FROM admins WHERE phone IS NOT NULL AND LENGTH(phone) >= 10 ORDER BY id LIMIT 1");
+if ($adm !== null) {
+    WaTeamNumber::reset();
+    check('E7 any admins row phone counts as our team (staff), never a customer', WaTeamNumber::role('+91' . substr(preg_replace('/\D/', '', (string) $adm['phone']) ?? '', -10)) !== 'customer');
+}
+check('E8 the Meta webhook lets a review tap through the ticket-queue flush; AiSensy keeps kind button',
+    str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/webhook.php'), 'a review tap still reaches WaReview')
+    && str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/aisensy-webhook.php'), "\$kind = 'button';"));
 
 WaReview::$send = WaReview::$template = WaReview::$windowOpen = WaReview::$roleOf = WaReview::$hour = null;
 WaPayNudge::$send = WaPayNudge::$windowOpen = null;

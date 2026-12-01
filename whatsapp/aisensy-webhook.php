@@ -275,6 +275,11 @@ try {
 
     require_once INCLUDE_PATH . '/wabot.php';
     $kind  = in_array($ev['type'], ['text', 'button', 'interactive'], true) ? 'text' : $ev['type'];
+    /* waai1 (1 Dec 2026): a template quick-reply keeps its kind - WaReview reads a rating only from kind 'button'
+       (WaBot handles 'button' exactly like 'text' everywhere else). */
+    if ($ev['type'] === 'button') {
+        $kind = 'button';
+    }
     $reply = WaBot::reply('+' . $from, $ev['text'], $kind, []);
     if (WaBot::$silent) {
         exit;                                     // 25 Nov 2026 (mp3-bot, P1): a machine's message gets no reply
