@@ -50,6 +50,13 @@ final class GpsTrackers
        for every manager; a *_token name is write-only there and masked in
        the audit log (Settings::isSecretKey). */
     public const KEY_SETTING  = 'gps_forward_token';
+    /* 30 Nov 2026 (Map Wave 0, #99): a new key may leave the previous one
+       working for a short grace, so a Traccar server keeps feeding while its
+       forward URL is changed. *_token: masked like the key itself. */
+    public const KEY_OLD_SETTING   = 'gps_forward_token_old';
+    public const KEY_UNTIL_SETTING = 'gps_forward_old_until';    // unix time the old key stops
+    public const KEY_SEEN_SETTING  = 'gps_forward_old_seen_at';  // last fix that came in on the old key
+    public const GRACE_MAX_H       = 72;
     public const KNOT_KMH     = 1.852;
     public const LEAD_SEC     = 3600;          // a departure within the hour already counts: the bus waits for it
     public const MAX_BODY     = 256 * 1024;    // bytes of a JSON body (a batch of fixes)
@@ -315,9 +322,27 @@ final class GpsTrackers
         return strlen($k) >= 16 ? $k : self::rotateForwardKey();
     }
 
-    /** A new key: every Traccar server must get the new forward URL. */
-    public static function rotateForwardKey(): string
+    /**
+     * A new key: every Traccar server must get the new forward URL.
+     *
+     * 30 Nov 2026 (#99): with $graceH > 0 (at most 72) the previous key keeps
+     * working for that many hours, so a server keeps feeding while its URL is
+     * changed; 0 = the old key stops at once (as before). A phone with one of
+     * our generated codes (and the driver app) never uses this key, so a
+     * rotation never cuts those.
+     */
+    public static function rotateForwardKey(int $graceH = 0, ?int $now = null): string
     {
+        $now ??= time();
+        $graceH = max(0, min(self::GRACE_MAX_H, $graceH));
+        $cur = Settings::getString(self::KEY_SETTING, '');
+        if ($graceH > 0 && strlen($cur) >= 16) {
+            Settings::set(self::KEY_OLD_SETTING, $cur, 'string', 'automation');
+            Settings::set(self::KEY_UNTIL_SETTING, $now + $graceH * 3600, 'int', 'automation');
+            Settings::set(self::KEY_SEEN_SETTING, 0, 'int', 'automation');
+        } else {
+            self::endForwardGrace();
+        }
         $abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
         $k   = '';
         for ($i = 0; $i < 24; $i++) {
@@ -325,6 +350,64 @@ final class GpsTrackers
         }
         Settings::set(self::KEY_SETTING, $k, 'string', 'automation');
         return $k;
+    }
+
+    /** The old key stops now (the owner's "stop old key" button, a rotation without grace, the cron after the grace). */
+    public static function endForwardGrace(): void
+    {
+        if (Settings::getString(self::KEY_OLD_SETTING, '') !== '' || Settings::getInt(self::KEY_UNTIL_SETTING, 0) !== 0) {
+            Settings::set(self::KEY_OLD_SETTING, '', 'string', 'automation');
+            Settings::set(self::KEY_UNTIL_SETTING, 0, 'int', 'automation');
+        }
+    }
+
+    /**
+     * The grace after a rotation, for the owner's page. Never the key.
+     *
+     * @return array{active:bool, until:int, seenAt:int}
+     */
+    public static function forwardGrace(?int $now = null): array
+    {
+        $now ??= time();
+        $until = Settings::getInt(self::KEY_UNTIL_SETTING, 0);
+        $active = $until > $now && strlen(Settings::getString(self::KEY_OLD_SETTING, '')) >= 16;
+        return ['active' => $active, 'until' => $active ? $until : 0, 'seenAt' => Settings::getInt(self::KEY_SEEN_SETTING, 0)];
+    }
+
+    /** Cron (daily, cron/rotate.php): a grace that ran out leaves no old key behind. @return bool cleared */
+    public static function expireForwardGrace(?int $now = null): bool
+    {
+        $now ??= time();
+        $until = Settings::getInt(self::KEY_UNTIL_SETTING, 0);
+        $old   = Settings::getString(self::KEY_OLD_SETTING, '');
+        if (($old !== '' || $until !== 0) && $until <= $now) {
+            self::endForwardGrace();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Does a forwarded request carry the key? The current key always; the
+     * previous one only until gps_forward_old_until. Both comparisons are
+     * constant-time and always run.
+     */
+    public static function forwardKeyOk(string $given, ?int $now = null): bool
+    {
+        $now ??= time();
+        if ($given === '') {
+            return false;
+        }
+        $cur   = self::forwardKey();
+        $old   = Settings::getString(self::KEY_OLD_SETTING, '');
+        $until = Settings::getInt(self::KEY_UNTIL_SETTING, 0);
+        $okCur = hash_equals($cur, $given);
+        $okOld = hash_equals(strlen($old) >= 16 ? $old : '!' . $cur, $given);   // '!' never matches: same work either way
+        $okOld = $okOld && strlen($old) >= 16 && $until > $now;
+        if ($okOld && !$okCur && $now - Settings::getInt(self::KEY_SEEN_SETTING, 0) >= 600) {
+            Settings::set(self::KEY_SEEN_SETTING, $now, 'int', 'automation');   // at most once in 10 min
+        }
+        return $okCur || $okOld;
     }
 
     /* =================================================================
@@ -489,7 +572,7 @@ final class GpsTrackers
         if ($t === null || (int) $t['is_active'] !== 1 || $t['revoked_at'] !== null) {
             return $res(403, 'unknown or switched-off device');
         }
-        if (!self::keyOk($p['uid'], $p['key'], self::needsKey($p['uid']) ? self::forwardKey() : '')) {
+        if (self::needsKey($p['uid']) && !self::forwardKeyOk($p['key'], $now)) {
             return $res(403, 'key');
         }
 
@@ -514,12 +597,16 @@ final class GpsTrackers
             $upd['last_batt'] = $p['batt'];
         }
         Database::update('gps_trackers', $upd, 'id = :id', ['id' => (int) $t['id']]);
+        /* 30 Nov 2026 (Map Wave 0, #99): gps_parked_keep_on = 0 keeps no position of a parked bus
+           (no departure of it on now): the fix only says "alive". 1 (the default) = as before. */
+        $keepPos = $newest !== null && (Settings::getBool('gps_parked_keep_on', true)
+            || !LiveTrips::available() || self::tripForBus($busId, $now) !== null);
         // Delayed concurrent requests must never overwrite a newer GPS fix.
         if ($newest !== null) {
             Database::query('UPDATE gps_trackers SET last_fix_at=:fix, last_lat=:lat, last_lng=:lng, last_speed=:speed
                 WHERE id=:id AND (last_fix_at IS NULL OR last_fix_at < :older)',
-                ['fix' => date('Y-m-d H:i:s', $newest['ts']), 'lat' => $newest['lat'], 'lng' => $newest['lng'],
-                 'speed' => $newest['kmh'], 'id' => (int) $t['id'], 'older' => date('Y-m-d H:i:s', $newest['ts'])]);
+                ['fix' => date('Y-m-d H:i:s', $newest['ts']), 'lat' => $keepPos ? $newest['lat'] : null, 'lng' => $keepPos ? $newest['lng'] : null,
+                 'speed' => $keepPos ? $newest['kmh'] : null, 'id' => (int) $t['id'], 'older' => date('Y-m-d H:i:s', $newest['ts'])]);
         }
 
         $finish = static function (?int $tripId = null, bool $moved = false) use ($newest, $res): array {
@@ -539,6 +626,10 @@ final class GpsTrackers
         try {
             $trip = LiveTrips::startForBus((int) $run['scheduleId'], $busId, $now);
         } catch (RuntimeException $e) {
+            return $finish();
+        }
+        if ((string) $trip['status'] === 'running' && LiveTrips::offDuty($trip, $now)) {
+            LiveTrips::end((int) $trip['id'], $now);   // #99: past its duty window (driver_duty_max_h)
             return $finish();
         }
         if ((string) $trip['status'] !== 'running') {

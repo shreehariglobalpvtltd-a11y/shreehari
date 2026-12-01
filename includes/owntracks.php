@@ -70,11 +70,9 @@ final class OwnTracksGateway
         }
 
         // If the tracker needs a forward key (hardware IMEI), verify the password
-        if (GpsTrackers::needsKey($candidateUid)) {
-            $expectedKey = Settings::getString(GpsTrackers::KEY_SETTING, '');
-            if ($expectedKey === '' || !hash_equals($expectedKey, $pass)) {
-                return null;
-            }
+        // (the current key, or the previous one inside a rotation's grace - 30 Nov 2026)
+        if (GpsTrackers::needsKey($candidateUid) && !GpsTrackers::forwardKeyOk($pass)) {
+            return null;
         }
 
         return $tracker;

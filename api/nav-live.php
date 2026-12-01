@@ -31,7 +31,7 @@ try {
         $ev = [];
         foreach ($chs as $ch) {
             if (preg_match('/^share:([a-f0-9]{32})$/', $ch, $m) === 1) {
-                $row = NavLive::share($m[1]);
+                $row = NavLive::followLinksOn() ? NavLive::share($m[1]) : null;   // kill switch (#99)
                 if ($row !== null && (int) NavLive::ms($row['updated_at']) > $since) {
                     $ev[] = ['ch' => $ch, 'd' => NavLive::shareOut($row, $since === 0), 't' => NavLive::ms($row['updated_at'])];
                 }

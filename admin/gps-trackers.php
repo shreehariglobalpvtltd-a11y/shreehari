@@ -89,9 +89,17 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $flash = ['ok', $on ? 'GPS trackers switched ON.' : 'GPS trackers switched OFF - every tracker gets "switched off" until you turn it back on.'];
 
             } elseif ($action === 'rotate_key' && $isOwner) {
-                GpsTrackers::rotateForwardKey();
-                Logger::audit('gps_tracker.rotate_key', 'settings', GpsTrackers::KEY_SETTING, null, null, 'by admin #' . $admin['id']);
-                $flash = ['ok', 'New forward key made. Put the new forward URL into every Traccar server - the old key stops working now.'];
+                // 30 Nov 2026 (#99): the owner picks how long the old key still works (0 = stops now)
+                $graceH = max(0, min(GpsTrackers::GRACE_MAX_H, (int) ($_POST['grace_h'] ?? Settings::getInt('gps_forward_grace_h', 24))));
+                GpsTrackers::rotateForwardKey($graceH);
+                Logger::audit('gps_tracker.rotate_key', 'settings', GpsTrackers::KEY_SETTING, null, ['graceH' => $graceH], 'by admin #' . $admin['id']);
+                $flash = ['ok', 'New forward key made. Put the new forward URL into every Traccar server - '
+                    . ($graceH > 0 ? 'the old key keeps working for ' . $graceH . ' h, then stops.' : 'the old key stops working now.')
+                    . ' Phones with our SHG… codes and the driver app are not affected.'];
+            } elseif ($action === 'end_grace' && $isOwner) {
+                GpsTrackers::endForwardGrace();
+                Logger::audit('gps_tracker.end_grace', 'settings', GpsTrackers::KEY_OLD_SETTING, null, null, 'by admin #' . $admin['id']);
+                $flash = ['ok', 'The old forward key stopped working now.'];
             }
         } catch (RuntimeException $e) {
             $flash = ['bad', $e->getMessage()];
@@ -113,6 +121,7 @@ if ($ready && LiveTrips::available()) {
 }
 $switchOn = GpsTrackers::enabled();
 $fwdKey   = $ready && $isOwner ? GpsTrackers::forwardKey() : '';
+$fwdGrace = $ready && $isOwner ? GpsTrackers::forwardGrace($now) : ['active' => false, 'until' => 0, 'seenAt' => 0];
 $endpoint = GpsTrackers::PUBLIC_URL . '/api/gps.php';
 $fwdUrl   = $endpoint . '?id={uniqueId}&lat={latitude}&lon={longitude}&timestamp={fixTime}&speed={speed}&bearing={course}&key='
           . ($isOwner ? $fwdKey : 'KEY');
@@ -360,9 +369,25 @@ admin_header('GPS trackers (vehicle number)', 'gps-trackers');
         <form method="post" style="margin-top:6px">
           <?= Security::csrfField() ?>
           <input type="hidden" name="action" value="rotate_key">
-          <button class="btn ghost" type="submit" style="padding:4px 10px;font-size:12px" onclick="return confirm('Make a new forward key? Every Traccar server must get the new URL - the old key stops working at once.')">New forward key</button>
+          <?php $graceDef = max(0, min(GpsTrackers::GRACE_MAX_H, Settings::getInt('gps_forward_grace_h', 24))); ?>
+          <label class="muted" style="font-size:12px">Old key keeps working
+            <select name="grace_h" style="font-size:12px">
+              <?php foreach ([0 => 'stops now', 1 => '1 hour', 24 => '24 hours', 72 => '72 hours'] as $gh => $gl): ?>
+                <option value="<?= $gh ?>"<?= $gh === $graceDef ? ' selected' : '' ?>><?= Security::e($gl) ?></option>
+              <?php endforeach; ?>
+            </select></label>
+          <button class="btn ghost" type="submit" style="padding:4px 10px;font-size:12px" onclick="return confirm('Make a new forward key? Every Traccar server must get the new URL before the old key stops. Phones with our SHG codes and the driver app are not affected.')">New forward key</button>
           <span class="muted" style="font-size:12px">Only you (super-admin) see the key. Keep it out of WhatsApp groups.</span>
         </form>
+        <?php if ($fwdGrace['active']): ?>
+          <form method="post" style="margin-top:6px">
+            <?= Security::csrfField() ?>
+            <input type="hidden" name="action" value="end_grace">
+            <span class="muted" style="font-size:12px">The old key still works until <?= Security::e(date('d M H:i', $fwdGrace['until'])) ?>
+              · last used <?= $fwdGrace['seenAt'] > 0 ? Security::e(date('d M H:i', $fwdGrace['seenAt'])) : 'not since the change' ?>.</span>
+            <button class="btn ghost" type="submit" style="padding:4px 10px;font-size:12px" onclick="return confirm('Stop the old forward key now?')">Stop old key now</button>
+          </form>
+        <?php endif; ?>
       <?php else: ?>
         <p class="muted" style="font-size:12px;margin:4px 0 0">KEY = the forward key. Only the owner (super-admin) can see it on this page.</p>
       <?php endif; ?>

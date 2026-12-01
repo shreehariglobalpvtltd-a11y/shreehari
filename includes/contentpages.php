@@ -1221,6 +1221,8 @@ final class ContentPages
                 $btns .= '<a class="btn out sm" href="' . $e($mp) . '" target="_blank" rel="noopener">📍 ' . $e($w['map']) . '</a>';
                 // 21-22 Nov 2026 (owner): close / area satellite, the road from the Nepalgunj
                 // office with a Nepali guide - saved on our server, kept offline by the phone.
+                // 30 Nov 2026: the pictures only while map_satellite_on is 1 (owner decision
+                // pending); 0 = the Nepali guide as text only (Map Wave 0).
                 $ph .= LocationMaps::html(LocationMaps::saved((int) $pl['id']), $lang === 'en' ? 'en' : 'ne');
                 $placeCards .= '<article class="card off rv" id="place-' . (int) $pl['id'] . '">' . $ph
                     . '<div class="off-top"><span class="badge">' . $e($kl) . '</span></div>'

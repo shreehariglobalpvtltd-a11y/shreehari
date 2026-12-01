@@ -484,6 +484,44 @@ final class TripExpense
         return $id > 0 ? Database::fetch('SELECT * FROM trip_expenses WHERE id = :i', ['i' => $id]) : null;
     }
 
+    /* ------------------------------------------------------------------
+     *  ops2 (owner 30 Nov 2026): a bus cost paid from a counter's DRAWER -
+     *  trip_expenses.paid_from_desk (database/upgrade-2026-11-30-ops2-branch-cash.sql).
+     *  The day account (includes/branchcash.php) links its expense line to this
+     *  ONE row, so the bus P&L and the drawer each count the cost exactly once.
+     *  Nothing here changes an amount; before the migration both are no-ops.
+     * ---------------------------------------------------------------- */
+
+    /** Mark the desk (or 'AG:<id>') whose drawer paid this cost; null clears it. False before the migration. */
+    public static function setPaidFromDesk(int $id, ?string $deskKey): bool
+    {
+        if ($id <= 0 || !self::hasCol('paid_from_desk')) {
+            return false;
+        }
+        $deskKey = $deskKey !== null ? mb_substr(strtoupper(trim($deskKey)), 0, 24) : '';
+        Database::update('trip_expenses', ['paid_from_desk' => $deskKey !== '' ? $deskKey : null], 'id = :id', ['id' => $id]);
+        return true;
+    }
+
+    /**
+     * The bus costs a desk's drawer paid, entered that day (created_at, the app clock), oldest first.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function paidFromDesk(string $deskKey, string $day): array
+    {
+        $deskKey = strtoupper(trim($deskKey));
+        if ($deskKey === '' || !Security::isValidDate($day) || !self::hasCol('paid_from_desk')) {
+            return [];
+        }
+        try {
+            return Database::fetchAll('SELECT * FROM trip_expenses WHERE paid_from_desk = :k AND created_at >= :f AND created_at < :t ORDER BY id',
+                ['k' => $deskKey, 'f' => $day . ' 00:00:00', 't' => addDaysISO($day, 1) . ' 00:00:00']);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     /** @return array{0:string,1:float,2:string,3:?float,4:string} */
     private static function clean(string $category, float $amount, string $currency, ?float $litres, string $note): array
     {

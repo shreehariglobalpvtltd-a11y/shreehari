@@ -7,6 +7,8 @@
  * when fresh, else the timetable + its delay - always labelled), make the call list for the agent /
  * desk / office, ring them (AlertBus 'pickup_call', LOUD) and, on the timetable basis, push the
  * passenger "about N min, by the timetable". Closes lists that are answered or whose stop is passed.
+ * ops2 (owner 30 Nov): an agent's / desk's list with no mark for pickup_call_escalate_min (10) minutes,
+ * the bus not yet at the stop, rings the office once ('pickup_call_office', escalated).
  * Then sends the rings that are due at once (AlertBus::deliver - claim-based, safe next to
  * cron/alert-ring.php), so a ring does not wait for the next minute.
  *
@@ -27,7 +29,7 @@ require_once INCLUDE_PATH . '/pickupcalls.php';
 Settings::flush();
 try {
     $out = PickupCalls::run();
-    if (($out['rang'] ?? 0) > 0 && AlertBus::on()) {
+    if ((int) ($out['rang'] ?? 0) + (int) ($out['escalated'] ?? 0) > 0 && AlertBus::on()) {   // ops2: an escalation rings at once too
         $out['deliver'] = AlertBus::deliver(40);
     }
     cron_done($out);

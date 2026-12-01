@@ -286,7 +286,8 @@ var AREA = {};
 function areaName(p) {
   var k = p[1].toFixed(2) + ',' + p[0].toFixed(2);
   if (AREA[k] !== undefined) return Promise.resolve(AREA[k]);
-  return getJ('/api/nav-search.php?city=' + p[1].toFixed(4) + ',' + p[0].toFixed(4), null, 6000)
+  /* the point goes in a POST body, never in a URL (web server access log) - #99 */
+  return getJ('/api/nav-search.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: p[1].toFixed(4) + ',' + p[0].toFixed(4) }) }, 6000)
     .then(function (j) { AREA[k] = (j && j.name) || ''; return AREA[k]; }).catch(function () { return ''; });
 }
 /* the hour you will be at each point: MET Norway (free incl. commercial use) through our cached proxy */

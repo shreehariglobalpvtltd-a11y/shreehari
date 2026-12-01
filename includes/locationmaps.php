@@ -34,6 +34,22 @@
  *  Nepali on the pictures is shaped by HarfBuzz (DevShape); where shaping
  *  is not available the picture falls back to English - never broken
  *  Devanagari.
+ *
+ *  30 Nov 2026 (Map Wave 0 + crew1 merge) - owner decision pending on the
+ *  satellite imagery, so ONE switch, map_satellite_on (settings):
+ *    1 (no row, the default) = everything above, exactly as before: the
+ *      pictures are made, shown on /offices, the Nepal counter page,
+ *      admin/locations.php, crew1's office cards and pickup thumbnails
+ *      (CounterDesk::savedSatellite reads the same switch).
+ *    0 = Map Wave 0's no-imagery mode: no tile is downloaded, no picture is
+ *      made or linked (pic() answers ''), only the pin check and the Nepali
+ *      + English road guide (km, minutes) are kept; rows keep naming their
+ *      old pictures while the pin is unchanged (road / approach: both road
+ *      ends, row key 'road'), so switching back to 1 shows them again; a
+ *      changed map link drops them (buildAll $pinMoved). storedPictures()
+ *      lists the files for the deployer.
+ *  Either way the road comes from OUR routing engine only
+ *  (includes/navengine.php) - no public Valhalla any more.
  * =====================================================================
  */
 
@@ -47,9 +63,11 @@ if (!defined('SHG_APP')) {
 require_once __DIR__ . '/companylocations.php';
 require_once __DIR__ . '/routegeo.php';
 require_once __DIR__ . '/devshape.php';
+require_once __DIR__ . '/navengine.php';
 
 final class LocationMaps
 {
+    /* owner decision pending - map_satellite_on: the only imagery host, asked by canvas() only while the switch is 1 */
     public const TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d';
     public const CREDIT   = 'Imagery: Esri, Maxar, Earthstar Geographics | Roads: OpenStreetMap';
     /** Public point used for Rupaidiha until our own parking has a pin (OSM way 586178937). */
@@ -57,11 +75,23 @@ final class LocationMaps
     public const DIR    = 'uploads/locations';
     /** Esri answers a missing tile with a small grey "no data" JPEG. */
     private const EMPTY_TILE_BYTES = 3000;
+    /** The picture files this class makes (place / desk / stop rows) - never a place photo or an office photo. */
+    public const PICTURE_RE = '#^uploads/locations/(sat|area|route|approach)-[0-9a-f]{16}\.jpg$#';
+    private const PICTURE_KEYS = ['sat', 'area', 'route', 'approach'];
 
     /** Test hook: fn(string $url): ?string (tile bytes) instead of the network. */
     public static $fetch = null;
-    /** Test hook: fn(array $stops): array like route() expects (ok, pts, routerKm, maneuvers?, seconds?). */
+    /** Test hook: fn(array $stops): array like router() answers (ok, pts, routerKm, maneuvers?, seconds?). */
     public static $router = null;
+
+    /**
+     * Owner decision pending (30 Nov 2026): 1 = satellite pictures as before
+     * (the default when there is no row), 0 = no imagery at all (Map Wave 0).
+     */
+    public static function satelliteOn(): bool
+    {
+        return Settings::getBool('map_satellite_on', true);
+    }
 
     /* ------------------------------------------------------------------
      *  Coordinates from a map link
@@ -128,7 +158,7 @@ final class LocationMaps
      *  Saved pictures
      * ---------------------------------------------------------------- */
 
-    /** @return array{sat?:string, area?:string, route?:string, approach?:string, km?:float, min?:int, to?:string, guide?:list<array{ne:string,en:string}>, at?:string} */
+    /** @return array{sat?:string, area?:string, route?:string, approach?:string, pin?:array{0:float,1:float}, road?:array{0:array{0:float,1:float},1:array{0:float,1:float}}, km?:float, min?:int, to?:string, guide?:list<array{ne:string,en:string}>, at?:string} */
     public static function saved(int $id): array
     {
         $j = json_decode(Settings::getString('locmap_' . $id, ''), true);
@@ -176,17 +206,32 @@ final class LocationMaps
     }
 
     /**
-     * Build every picture that can be built (see the header).
+     * Build every picture that can be built (see the header). With
+     * map_satellite_on = 0 no picture is made: every place's pin is checked
+     * and the Nepalgunj office row and our Rupaidiha place get the road guide
+     * from our own routing engine; pictures made earlier stay named in the
+     * row (not shown while the switch is 0) only while they are known to
+     * show this spot: close / area while the place's pin is the same, road /
+     * approach while BOTH road ends are the same (row key 'road' = the two
+     * pins they were drawn between). A row from before 30 Nov has no pin:
+     * its pictures stay only when no caller said the pin moved.
      *
+     * @param bool $pinMoved the caller just changed $onlyId's map link
+     *                       (admin/locations.php save)
      * @return list<string> one line per place, for the office
      */
-    public static function buildAll(?int $onlyId = null): array
+    public static function buildAll(?int $onlyId = null, bool $pinMoved = false): array
     {
         $out = [];
+        $satOn = self::satelliteOn();
         $places = CompanyLocations::all();
         $office = self::nepalOffice();
         $officeAt = $office !== null ? self::placeCoords($office) : null;
         $target = self::rupaidihaTarget($places);
+        $roadEnds = $officeAt !== null
+            ? [[round($officeAt['lat'], 6), round($officeAt['lng'], 6)], [round((float) $target['lat'], 6), round((float) $target['lng'], 6)]]
+            : null;
+        $roadMoved = $pinMoved && $onlyId !== null && in_array($onlyId, [$office['id'] ?? -1, $target['id']], true);
         $road = null;   // one road build serves the office row and the Rupaidiha row
         $roadFor = static function () use (&$road, $officeAt, $target): ?array {
             if ($road === null && $officeAt !== null) {
@@ -208,16 +253,45 @@ final class LocationMaps
                 continue;
             }
             try {
+                $pin = [round($at['lat'], 6), round($at['lng'], 6)];
+                if (!$satOn) {
+                    // map_satellite_on = 0 (Map Wave 0): the pin and the road guide only, no picture
+                    $old = self::saved($p['id']);
+                    $data = ['pin' => $pin, 'at' => date('Y-m-d H:i')];
+                    /* pictures made while the switch was 1: kept named for when it is 1 again, only while
+                       they still show this spot (an older row without 'pin' / 'road': unless the caller
+                       says this pin - or a road end - has just moved) */
+                    $samePin = isset($old['pin']) ? $old['pin'] === $pin : !($pinMoved && $onlyId === $p['id']);
+                    $sameRoad = $samePin && ($isOffice || $isTarget) && $roadEnds !== null
+                        && (isset($old['road']) ? $old['road'] === $roadEnds : !$roadMoved);
+                    foreach (self::PICTURE_KEYS as $k) {
+                        $keep = in_array($k, ['route', 'approach'], true) ? $sameRoad : $samePin;
+                        if ($keep && isset($old[$k]) && is_string($old[$k]) && preg_match(self::PICTURE_RE, $old[$k]) === 1) {
+                            $data[$k] = $old[$k];
+                        }
+                    }
+                    if ((isset($data['route']) || isset($data['approach'])) && isset($old['road'])) {
+                        $data['road'] = $old['road'];
+                    }
+                    if (($isOffice || $isTarget) && $officeAt !== null) {
+                        $r = $roadFor();
+                        $data += ['km' => $r['km'], 'min' => $r['min'], 'to' => $target['name'], 'guide' => $r['guide']];
+                    }
+                    self::store($p['id'], $data);
+                    $out[] = '✅ ' . $p['name'] . ': pin OK' . (isset($data['guide']) ? ' + road guide from Nepalgunj office (' . $data['km'] . ' km, Nepali steps)' : '');
+                    continue;
+                }
                 $names = ['ne' => self::short($p['nameNe'] !== '' ? $p['nameNe'] : $p['name']), 'en' => self::latin(self::short($p['name']))];
                 $note = self::noteNe($p['note']);
                 $data = [
                     'sat'  => self::closeView($at, $names, $note),
                     'area' => self::areaView($at, $names),
+                    'pin'  => $pin,
                     'at'   => date('Y-m-d H:i'),
                 ];
                 if (($isOffice || $isTarget) && $officeAt !== null) {
                     $r = $roadFor();
-                    $data += ['route' => $r['route'], 'approach' => $r['approach'], 'km' => $r['km'], 'min' => $r['min'],
+                    $data += ['route' => $r['route'], 'approach' => $r['approach'], 'road' => $roadEnds, 'km' => $r['km'], 'min' => $r['min'],
                               'to' => $target['name'], 'guide' => $r['guide']];
                 }
                 self::store($p['id'], $data);
@@ -239,6 +313,8 @@ final class LocationMaps
      *    locmap_stop_<id>    {sat, ll, at}
      *  ll = the "lat,lng" it was built for: an unchanged pin whose files are
      *  still on disk is skipped (no tile download), unless $force.
+     *  map_satellite_on = 0: nothing is built (one line says so) and
+     *  CounterDesk::savedSatellite shows none of these rows.
      * ---------------------------------------------------------------- */
 
     /**
@@ -353,6 +429,9 @@ final class LocationMaps
      */
     public static function buildDesks(?string $onlyCode = null, bool $force = false): array
     {
+        if (!self::satelliteOn()) {
+            return ['⏸️ Ticket desks: satellite pictures are switched off (map_satellite_on = 0) - nothing made'];
+        }
         $out = [];
         foreach (self::deskTargets($onlyCode) as $t) {
             if ($t['at'] === null) {
@@ -385,6 +464,9 @@ final class LocationMaps
      */
     public static function buildStops(?int $onlyId = null, bool $force = false): array
     {
+        if (!self::satelliteOn()) {
+            return ['⏸️ Boarding stops: satellite pictures are switched off (map_satellite_on = 0) - nothing made'];
+        }
         $out = [];
         foreach (self::stopTargets($onlyId) as $t) {
             if (!$force && self::freshFor($t['key'], $t['at'], ['sat'])) {
@@ -532,7 +614,7 @@ final class LocationMaps
         }, $steps);
     }
 
-    /** Our own Valhalla (public one as fallback) with turn steps. */
+    /** Our own routing engine (includes/navengine.php) with turn steps - Map Wave 0: no public Valhalla. */
     private static function router(array $stops): array
     {
         if (is_callable(self::$router)) {
@@ -542,35 +624,26 @@ final class LocationMaps
             'locations' => array_map(static fn(array $s): array => ['lat' => round((float) $s['lat'], 6), 'lon' => round((float) $s['lng'], 6), 'type' => 'break'], $stops),
             'costing' => 'bus', 'directions_options' => ['units' => 'kilometers', 'language' => 'en-US'],
         ], JSON_UNESCAPED_SLASHES);
-        foreach ([[Settings::getString('nav_engine_url', 'http://127.0.0.1:8002'), 30], ['https://valhalla1.openstreetmap.de', 45]] as $i => [$base, $timeout]) {
-            if ($i === 1 && !Settings::getBool('nav_fallback_public', true)) {
-                break;
-            }
-            $ch = curl_init(rtrim($base, '/') . '/route');
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_TIMEOUT => $timeout,
-                CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_USERAGENT => 'SHARI-NAV/1.0 (+https://www.shreehariglobal.in)']);
-            $raw = curl_exec($ch);
-            $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            curl_close($ch);
-            $j = is_string($raw) ? json_decode($raw, true) : null;
-            $leg = $j['trip']['legs'][0] ?? null;
-            if ($http === 200 && is_array($leg)) {
-                return ['ok' => true, 'pts' => RouteGeo::decode((string) ($leg['shape'] ?? '')), 'routerKm' => (float) ($j['trip']['summary']['length'] ?? 0),
-                        'seconds' => (float) ($j['trip']['summary']['time'] ?? 0), 'maneuvers' => (array) ($leg['maneuvers'] ?? [])];
-            }
+        [$http, $raw] = NavEngine::request('/route', $body, 30, [NavEngine::class, 'outsideMap']);
+        $j = $raw !== '' ? json_decode($raw, true) : null;
+        $leg = is_array($j) ? ($j['trip']['legs'][0] ?? null) : null;
+        if ($http === 200 && is_array($leg)) {
+            return ['ok' => true, 'pts' => RouteGeo::decode((string) ($leg['shape'] ?? '')), 'routerKm' => (float) ($j['trip']['summary']['length'] ?? 0),
+                    'seconds' => (float) ($j['trip']['summary']['time'] ?? 0), 'maneuvers' => (array) ($leg['maneuvers'] ?? [])];
         }
         return ['ok' => false, 'pts' => [], 'error' => 'the route engine did not answer'];
     }
 
     /**
      * The road from A to B: overview with the Nepali guide panel, the last
-     * stretch close up, and the steps as text.
+     * stretch close up, and the steps as text. With map_satellite_on = 0 the
+     * steps as text only (km, minutes, guide) - no picture, no tile download.
      *
      * @param array{lat:float,lng:float} $from
      * @param array{lat:float,lng:float} $to
      * @param array{ne:string,en:string} $fromName
      * @param array{ne:string,en:string} $toName
-     * @return array{route:string, approach:string, km:float, min:int, guide:list<array{ne:string,en:string}>, file:string}
+     * @return array{route?:string, approach?:string, km:float, min:int, guide:list<array{ne:string,en:string}>, file?:string}
      */
     public static function road(array $from, array $to, array $fromName, array $toName): array
     {
@@ -587,20 +660,24 @@ final class LocationMaps
             $guide = [['ne' => '🚩 ' . $fromName['ne'] . 'बाट सुरु — ' . self::distNe($km) . ' सडकबाट।', 'en' => 'Start at ' . $fromName['en'] . ' — ' . self::distEn($km) . ' by road.'],
                       ['ne' => '🅿️ ' . $toName['ne'] . ' आइपुग्यो।', 'en' => '🅿️ ' . $toName['en'] . '.']];
         }
+        if (!self::satelliteOn()) {
+            return ['km' => $km, 'min' => $min, 'guide' => $guide];
+        }
         $route = self::routePicture($pts, $km, $min, $guide, $fromName, $toName);
         $approach = self::approachPicture($pts, $cum, $toName);
         return ['route' => $route, 'approach' => $approach, 'km' => $km, 'min' => $min, 'guide' => $guide, 'file' => $route];
     }
 
     /**
-     * Kept for old callers / tests: the road picture between two points.
+     * Kept for old callers / tests: the road picture between two points
+     * ('' while map_satellite_on is 0).
      *
      * @return array{file:string, km:float}
      */
     public static function route(array $from, array $to, string $fromName, string $toName, int $w = 1600, int $h = 1000): array
     {
         $r = self::road($from, $to, ['ne' => $fromName, 'en' => self::latin($fromName)], ['ne' => $toName, 'en' => self::latin($toName)]);
-        return ['file' => $r['route'], 'km' => $r['km']];
+        return ['file' => $r['route'] ?? '', 'km' => $r['km']];
     }
 
     /* ------------------------------------------------------------------
@@ -622,6 +699,10 @@ final class LocationMaps
      */
     private static function canvas(int $z, float $ox, float $oy, int $w, int $h): array
     {
+        if (!self::satelliteOn()) {
+            // owner decision pending - map_satellite_on: 0 = not one imagery tile is asked for
+            throw new RuntimeException('satellite pictures are switched off (map_satellite_on = 0)');
+        }
         $im = imagecreatetruecolor($w, $h);
         imagefill($im, 0, 0, imagecolorallocate($im, 40, 48, 60));
         $tx0 = (int) floor($ox / 256);
@@ -1071,16 +1152,44 @@ final class LocationMaps
      *  On the page
      * ---------------------------------------------------------------- */
 
-    /** A saved picture path that is really ours and on disk ('' otherwise). */
+    /**
+     * A saved picture path that is really ours and on disk; '' otherwise and
+     * always '' while map_satellite_on is 0 (no page links the imagery then).
+     */
     public static function pic(array $lm, string $key): string
     {
+        if (!self::satelliteOn()) {
+            return '';
+        }
         $f = (string) ($lm[$key] ?? '');
-        return $f !== '' && preg_match('#^uploads/locations/(sat|area|route|approach)-[0-9a-f]{16}\.jpg$#', $f) === 1 && is_file(ROOT_PATH . '/' . $f) ? $f : '';
+        return $f !== '' && preg_match(self::PICTURE_RE, $f) === 1 && is_file(ROOT_PATH . '/' . $f) ? $f : '';
+    }
+
+    /**
+     * The picture files on this server (for the deployer, should the owner
+     * switch satellite off for good; a place photo or office photo is never
+     * listed).
+     *
+     * @return list<string> paths relative to the web root
+     */
+    public static function storedPictures(): array
+    {
+        $out = [];
+        foreach (glob(ROOT_PATH . '/' . self::DIR . '/*.jpg') ?: [] as $f) {
+            $rel = self::DIR . '/' . basename($f);
+            if (preg_match(self::PICTURE_RE, $rel) === 1) {
+                $out[] = $rel;
+            }
+        }
+        sort($out);
+        return $out;
     }
 
     /**
      * The pictures (road, last stretch, close, area) with Save links, and
-     * the Nepali step-by-step guide, for /offices and admin/locations.php.
+     * the Nepali step-by-step guide, for /offices, the Nepal counter page and
+     * admin/locations.php. With no road picture on the page (map_satellite_on
+     * = 0) the guide's own heading carries the km and minutes.
      */
     public static function html(array $lm, string $lang = 'ne'): string
     {
@@ -1096,18 +1205,24 @@ final class LocationMaps
         ];
         $save = $en ? 'Save (opens offline)' : 'सेभ गर्नुहोस् (नेट बिना खुल्छ)';
         $out = '';
+        $routeShown = false;
         foreach (['route', 'approach', 'sat', 'area'] as $k) {
             $f = self::pic($lm, $k);
             if ($f === '') {
                 continue;
             }
+            $routeShown = $routeShown || $k === 'route';
             $out .= '<figure class="lm-fig"><a href="/' . $e($f) . '" target="_blank" rel="noopener"><img src="/' . $e($f) . '" alt="' . $e($caps[$k]) . '" loading="lazy" decoding="async"></a>'
                 . '<figcaption><span>🛰️ ' . $e($caps[$k]) . '</span><a href="/' . $e($f) . '" download>⬇️ ' . $e($save) . '</a></figcaption></figure>';
         }
         $guide = is_array($lm['guide'] ?? null) ? $lm['guide'] : [];
         if ($guide !== []) {
             // the guide is always Nepali (owner); an English page adds the English line under it
-            $out .= '<details class="lm-guide" open><summary>🧭 बाटो — चरण चरण (नेपालगञ्ज कार्यालयबाट)' . ($en ? ' · Directions, step by step' : '') . '</summary><ol>';
+            $howFar = $routeShown ? '' : (isset($lm['km']) ? ' · ' . self::nd((string) $lm['km']) . ' कि.मि.' : '')
+                . (isset($lm['min']) ? ' · करिब ' . self::nd((string) $lm['min']) . ' मिनेट' : '');
+            $howFarEn = $routeShown || !isset($lm['km']) ? '' : ' (' . $lm['km'] . ' km' . (isset($lm['min']) ? ', ~' . $lm['min'] . ' min' : '') . ')';
+            $out .= '<details class="lm-guide" open><summary>🧭 बाटो — चरण चरण (नेपालगञ्ज कार्यालयबाट' . $howFar . ')'
+                . ($en ? ' · Directions, step by step' . $howFarEn : '') . '</summary><ol>';
             foreach ($guide as $s) {
                 $out .= '<li>' . $e($s['ne'] ?? '') . ($en && ($s['en'] ?? '') !== '' ? '<br><small style="opacity:.75">' . $e($s['en']) . '</small>' : '') . '</li>';
             }

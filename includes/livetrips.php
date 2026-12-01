@@ -54,6 +54,52 @@ final class LiveTrips
         return Settings::getBool('driver_app_on', true);
     }
 
+    /**
+     * Map Wave 0 (#99, 30 Nov 2026): a trip tracks only while on duty -
+     * from its window before departure to departure + driver_duty_max_h
+     * hours. 0 (no row, the default) = no limit, exactly as before; any
+     * other value is 12-96 h (a Surat <-> Rupaidiha run is 30-36 h).
+     */
+    public static function dutyMaxHours(): int
+    {
+        $h = Settings::getInt('driver_duty_max_h', 0);
+        return $h <= 0 ? 0 : max(12, min(96, $h));
+    }
+
+    /** Is this live_trips row past its duty window? Never true while driver_duty_max_h is 0. */
+    public static function offDuty(array $trip, ?int $now = null): bool
+    {
+        $h = self::dutyMaxHours();
+        if ($h === 0) {
+            return false;
+        }
+        $dep = strtotime((string) ($trip['departure_at'] ?? ''));
+        return $dep !== false && $dep > 0 && ($now ?? time()) > $dep + $h * 3600;
+    }
+
+    /**
+     * Hourly (cron/nav-live.php): every running / paused trip past its duty
+     * window is ended (ended_at = its last fix), so no forgotten phone or
+     * tracker keeps a coach tracked for ever and retention can prune it
+     * later. The next ping of such a phone gets ended:true and stops GPS.
+     * Off (0) = nothing is touched.
+     *
+     * @return int trips ended
+     */
+    public static function closeOffDuty(?int $now = null): int
+    {
+        $h = self::dutyMaxHours();
+        if ($h === 0 || !self::available()) {
+            return 0;
+        }
+        $now ??= time();
+        return Database::run(
+            "UPDATE live_trips SET status = 'completed', ended_at = COALESCE(last_ping_at, :now)
+              WHERE status IN ('running','paused') AND departure_at < :cut",
+            ['now' => date('Y-m-d H:i:s', $now), 'cut' => date('Y-m-d H:i:s', $now - $h * 3600)]
+        );
+    }
+
     public static function pingSeconds(): int
     {
         return max(10, min(30, Settings::getInt('live_ping_sec', 15)));
@@ -154,6 +200,9 @@ final class LiveTrips
         }
         if ($ok === null) {
             throw new RuntimeException('This departure cannot be started now. Pick today\'s bus from the list.');
+        }
+        if (self::dutyMaxHours() > 0 && $now > $ok['depTs'] + self::dutyMaxHours() * 3600) {
+            throw new RuntimeException('This departure is past its duty time - GPS is not taken for it any more.');
         }
         $nowSql = date('Y-m-d H:i:s', $now);
         Database::query(
@@ -423,6 +472,13 @@ final class LiveTrips
     {
         $now = $now ?? time();
         if ($busId <= 0 || !self::crewFixAvailable()) {
+            return ['stored' => false];
+        }
+        /* Map Wave 0 (#99) x crew1: gps_parked_keep_on = 0 keeps no position of a parked bus - the
+           same rule as a tracker (GpsTrackers::ingest). This path only runs while the crew phone has
+           no trip, so the bus's parked row goes too (no old place or crew id stays). 1 = as crew1. */
+        if (!Settings::getBool('gps_parked_keep_on', true)) {
+            Database::run('DELETE FROM bus_crew_fix WHERE bus_id = :b', ['b' => $busId]);
             return ['stored' => false];
         }
         $best = null;

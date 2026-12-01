@@ -3,21 +3,23 @@
  * GET /api/nav-route.php?json={…Valhalla route request…}  — SHARI NAV routing (5 Oct 2026).
  *
  * Our own routing engine: Valhalla running on this server (docker
- * `shg-valhalla`, 127.0.0.1:8002, built by tools/navdata/02-build.sh from
- * OpenStreetMap for Gujarat + the Nepalgunj border area). The answer is the
- * exact Valhalla JSON assets/js/15-nav.js already reads, so the navigator
- * needs no other change.
+ * `shg-valhalla-full`, 127.0.0.1:8003 - includes/navengine.php, setting
+ * nav_valhalla_url), built from OpenStreetMap for India + Nepal. The answer
+ * is the exact Valhalla JSON assets/js/15-nav.js already reads, so the
+ * navigator needs no other change.
  *
- * Outside our map area (error 171 "no suitable edges") or if the engine is
- * down, the same request goes to the public Valhalla server — the rider
- * still gets a route — and X-SHG-Nav says which engine answered.
- * Only a vetted subset of the request is forwarded.
+ * 30 Nov 2026 (Map Wave 0, #93): only our engine answers. Outside our map
+ * or with the engine down the rider gets the engine's own error (the page
+ * says "route engine not answering"); a free public server is never asked.
+ * Rollback: Settings nav_fallback_url (empty = none). X-SHG-Nav says which
+ * engine answered. Only a vetted subset of the request is forwarded.
  */
 
 declare(strict_types=1);
 
 define('SHG_APP', true);
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once dirname(__DIR__) . '/includes/navengine.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -97,35 +99,11 @@ if (is_array($in['costing_options'] ?? null)) {
 }
 $q = '/route?json=' . rawurlencode((string) json_encode($body));
 
-$call = static function (string $base, string $q, int $timeout): array {
-    $ch = curl_init($base . $q);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 3,
-        CURLOPT_HTTPHEADER => ['Accept: application/json'], CURLOPT_USERAGENT => 'SHARI-NAV/1.0 (+https://www.shreehariglobal.in)']);
-    $raw = curl_exec($ch);
-    $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
-    return [$http, is_string($raw) ? $raw : ''];
-};
-
-$own = rtrim(Settings::getString('nav_engine_url', 'http://127.0.0.1:8002'), '/');
-[$http, $raw] = $call($own, $q, 8);
+[$http, $raw, $engine] = NavEngine::request($q, null, 8, [NavEngine::class, 'outsideMap']);
+header('X-SHG-Nav: ' . $engine);
 if ($http === 200) {
-    header('X-SHG-Nav: own');
     echo $raw;
     exit;
 }
-$err = json_decode($raw, true);
-$outside = $http === 0 || $http >= 500 || in_array((int) ($err['error_code'] ?? 0), [170, 171, 442, 443], true)
-    || in_array((string) ($err['code'] ?? ''), ['NoSegment', 'NoRoute'], true);              // the same errors, OSRM-shaped
-if ($outside && Settings::getBool('nav_fallback_public', true)) {
-    [$http2, $raw2] = $call('https://valhalla1.openstreetmap.de', $q, 12);
-    if ($http2 > 0) {
-        header('X-SHG-Nav: public');
-        http_response_code($http2);
-        echo $raw2;
-        exit;
-    }
-}
-header('X-SHG-Nav: own');
 http_response_code($http > 0 ? $http : 503);
 echo $raw !== '' ? $raw : json_encode(['error' => 'The route engine is not answering.', 'status_code' => 503]);

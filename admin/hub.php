@@ -157,6 +157,12 @@ echo '<link rel="stylesheet" href="/assets/agentpro/admin.css?v=' . (int) @filem
   if ($counts['pendingPay'] > 0 && Auth::can('payments.view'))      { $attn[] = [$counts['pendingPay'], 'customer payments to verify', '/admin/payments.php']; }
   if ($counts['kycWaiting'] > 0 && Auth::can('staff.manage'))       { $attn[] = [$counts['kycWaiting'], 'KYC documents to check', '/admin/team.php?tab=agents&kyc=submitted']; }
   if ($failedWa > 0 && Auth::can('dashboard.view'))                  { $attn[] = [$failedWa, 'WhatsApp messages failed today', '/admin/messages-log.php']; }
+  /* ops2 (owner 30 Nov): open pickup call lists - this person's own (an agent's sales, a counter's desk; the office all) */
+  if (Auth::can('pickups.call') && is_file(INCLUDE_PATH . '/pickupcalls.php') && is_file(__DIR__ . '/pickup-calls.php')) {
+      require_once INCLUDE_PATH . '/pickupcalls.php';
+      $hubCalls = (int) PickupCalls::navCount($admin);
+      if ($hubCalls > 0) { $attn[] = [$hubCalls, 'फोन गर्नुपर्ने सूची · pickup call lists open — phone the passengers', '/admin/pickup-calls.php']; }
+  }
   if ($attn !== []): ?>
   <div class="cc-attn" aria-label="Needs attention">
     <?php foreach ($attn as [$n, $what, $href]): ?>

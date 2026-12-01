@@ -16,8 +16,8 @@ if (!CanvasRenderingContext2D.prototype.roundRect) {
 /* ----------------------------------------------------------------
    // ROADMAP — requires backend (Phase 3). Do NOT half-build these
    // client-side; they need real servers/providers to be honest:
-   //  · Real-time GPS bus tracking with live traffic & geofencing
-   //    (driver-side app + mapping API + server feed).
+   //  · Real-time GPS bus tracking with geofencing (no traffic data:
+   //    nothing on our maps claims live traffic - owner rule "realistic only").
    //  · Payment gateway integration — auto wallet top-up, automatic
    //    commission payouts (licensed payment processor required).
    //  · Automated SMS / WhatsApp / Email sending (Twilio, WhatsApp
@@ -32,157 +32,41 @@ if (!CanvasRenderingContext2D.prototype.roundRect) {
    // honest client-side features — everything above is aspirational.
 ---------------------------------------------------------------- */
 /* === MAP PRO UPGRADE ============================================================
-   MAP PRO CONFIG — edit these to enable premium features. An empty googleMapsApiKey
-   keeps the free Photon + Nominatim fallback (works end-to-end with no key). */
+   Map Wave 0 (30 Nov 2026, #93): place search asks OUR place index only -
+   /api/nav-search.php = our pickups and offices + 1.5 M OpenStreetMap places of
+   India and Nepal, nearest first. The public Photon / Nominatim geocoders (their
+   rules ban search-as-you-type) and the Google Places option (its terms bar use
+   on a non-Google map) are gone, and so is the dead public-Valhalla address.
+   When our search does not answer, the box says so (Nepali first) - no other
+   server is asked. */
 var MAP_CONFIG = {
-  googleMapsApiKey: '',                                    // ← paste a Google Maps JS+Places key to switch search to Google
-  valhallaEndpoint: 'https://valhalla1.openstreetmap.de',  // existing turn-by-turn router
   defaultCenter: { lat: 25.5, lng: 79.5 },                 // midpoint of the India–Nepal corridor
   defaultZoom: 6,
-  indiaNepalBounds: { sw: [6.0, 68.0], ne: [36.5, 97.5] }, // [lat,lng] — restrict geocoding to IN+NP
+  indiaNepalBounds: { sw: [6.0, 68.0], ne: [36.5, 97.5] }, // [lat,lng]
   restrictCountries: ['IN', 'NP']
 };
 
-/* [MAP PRO] Dual geocoder. window.mapGeocode(q,limit) -> Promise<{results,provider}>.
-   result: { shortName, displayName, localName, lat, lng, provider, placeId?, _resolve? } */
+/* [MAP PRO] window.mapGeocode(q,limit) -> Promise<{results, provider, down}>.
+   result: { shortName, displayName, localName, lat, lng, provider, kind } */
 (function(){
-  var B = MAP_CONFIG.indiaNepalBounds;
-  var PHOTON_BBOX = B.sw[1] + ',' + B.sw[0] + ',' + B.ne[1] + ',' + B.ne[0]; // minLon,minLat,maxLon,maxLat
-  function devanagari(s){ return /[ऀ-ॿ]/.test(s || '') ? s : ''; }
-
-  function photon(q, limit){
-    var url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=' + limit + '&lang=en&bbox=' + PHOTON_BBOX;
-    return fetch(url, { referrerPolicy:'origin' }).then(function(r){ return r.json(); }).then(function(j){
-      return ((j && j.features) || []).map(function(f){
-        var p = f.properties || {}, c = (f.geometry && f.geometry.coordinates) || [];
-        var seen = {}, disp = [p.name,p.street,p.district,p.city,p.county,p.state,p.country]
-          .filter(function(x){ return x && !seen[x] && (seen[x]=1); });
-        return { shortName:p.name || disp[0] || q, displayName:disp.join(', '),
-                 localName:'', lat:+c[1], lng:+c[0], provider:'Photon' };
-      }).filter(function(s){ return isFinite(s.lat) && isFinite(s.lng); });
-    }).catch(function(){ return []; });
-  }
-
-  function nominatim(q, limit){
-    var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&namedetails=1&limit='
-      + limit + '&countrycodes=' + MAP_CONFIG.restrictCountries.join(',').toLowerCase()
-      + '&accept-language=en&q=' + encodeURIComponent(q);
-    return fetch(url, { referrerPolicy:'origin' }).then(function(r){ return r.json(); }).then(function(list){
-      return (Array.isArray(list) ? list : []).map(function(p){
-        var nd = p.namedetails || {};
-        return { shortName:p.name || (p.display_name||'').split(',')[0] || q,
-                 displayName:p.display_name || '',
-                 localName:devanagari(nd['name:ne']) || devanagari(nd['name:hi']) || devanagari(nd.name) || '',
-                 lat:+p.lat, lng:+p.lon, provider:'OpenStreetMap' };
-      }).filter(function(s){ return isFinite(s.lat) && isFinite(s.lng); });
-    }).catch(function(){ return []; });
-  }
-
-  function dedupe(list, limit){
-    var out = [];
-    list.forEach(function(s){
-      var dup = out.some(function(o){
-        return haversineKm(o.lat,o.lng,s.lat,s.lng) < 0.15
-          && (o.shortName||'').toLowerCase() === (s.shortName||'').toLowerCase();
-      });
-      if(!dup) out.push(s);
-    });
-    return out.slice(0, limit);
-  }
-
-  /* 5 Oct 2026 — SHARI NAV search on our own server first (our pickups +
-     the OpenStreetMap places of Gujarat and the Nepalgunj border area, near
-     you first). The public geocoders are asked only when we know too little. */
   function ownSearch(q, limit){
     var u = '/api/nav-search.php?q=' + encodeURIComponent(q) + '&limit=' + limit;
     try { var lp = JSON.parse(localStorage.getItem('shari:lastpos') || 'null'); if (lp && isFinite(lp.lat) && isFinite(lp.lng)) u += '&lat=' + (+lp.lat).toFixed(4) + '&lng=' + (+lp.lng).toFixed(4); } catch(e){}
-    return fetch(u, { credentials:'same-origin' }).then(function(r){ return r.ok ? r.json() : { results:[] }; })
-      .then(function(j){ return ((j && j.results) || []).filter(function(s){ return isFinite(s.lat) && isFinite(s.lng); }); })
-      .catch(function(){ return []; });
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 8000) : 0;
+    return fetch(u, ctl ? { credentials:'same-origin', signal: ctl.signal } : { credentials:'same-origin' })
+      .then(function(r){ return r.ok ? r.json() : { results:[], down:true }; })
+      .then(function(j){
+        return { list: ((j && j.results) || []).filter(function(s){ return isFinite(s.lat) && isFinite(s.lng); }), down: !!(j && j.down) };
+      })
+      .catch(function(){ return { list: [], down: true }; })
+      .then(function(r){ clearTimeout(timer); return r; });
   }
-
-  function freeGeocode(q, limit){
-    return ownSearch(q, limit).then(function(mine){
-      if (mine.length >= Math.min(3, limit)) return { results: mine.slice(0, limit), provider:'via SHARI NAV' };
-      return publicGeocode(q, limit).then(function(pub){
-        return { results: dedupe(mine.concat(pub.results), limit), provider: mine.length ? 'via SHARI NAV + OpenStreetMap' : pub.provider };
-      });
-    });
-  }
-
-  /* 5 Oct 2026: a public geocoder that does not answer in 4 s counts as "no
-     results" - a slow Photon / Nominatim left the shimmer up for good. */
-  function capped(p){ return Promise.race([ p, new Promise(function(res){ setTimeout(function(){ res([]); }, 4000); }) ]); }
-  function publicGeocode(q, limit){
-    return Promise.all([ capped(photon(q,limit)), capped(nominatim(q,limit)) ]).then(function(res){
-      var merged = dedupe(res[0].concat(res[1]), limit);
-      merged.forEach(function(m){                    // graft a Devanagari alias from a nearby OSM hit
-        if(m.localName) return;
-        for(var i=0;i<res[1].length;i++){
-          if(res[1][i].localName && haversineKm(m.lat,m.lng,res[1][i].lat,res[1][i].lng) < 1){ m.localName = res[1][i].localName; break; }
-        }
-      });
-      return { results:merged, provider:'via OpenStreetMap' };
-    });
-  }
-
-  /* Google Places (opt-in). Loaded lazily only when a key is set. */
-  var G = { loaded:false, loading:false, svc:null, places:null, token:null, waiters:[] };
-  function loadGoogle(cb){
-    if(G.loaded){ cb(true); return; }
-    G.waiters.push(cb);
-    if(G.loading) return;
-    G.loading = true;
-    window.__shgGmapsReady = function(){
-      try{
-        G.svc = new google.maps.places.AutocompleteService();
-        G.places = new google.maps.places.PlacesService(document.createElement('div'));
-        G.token = new google.maps.places.AutocompleteSessionToken();
-        G.loaded = true;
-      }catch(e){ G.loaded = false; }
-      G.waiters.forEach(function(w){ w(G.loaded); }); G.waiters = [];
-    };
-    var sc = document.createElement('script');
-    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(MAP_CONFIG.googleMapsApiKey) + '&libraries=places&callback=__shgGmapsReady';
-    sc.async = true; sc.defer = true;
-    sc.onerror = function(){ G.loading = false; G.waiters.forEach(function(w){ w(false); }); G.waiters = []; };
-    document.head.appendChild(sc);
-  }
-  function googleGeocode(q, limit){
-    return new Promise(function(resolve){
-      loadGoogle(function(ok){
-        if(!ok || !G.svc){ resolve(null); return; }
-        G.svc.getPlacePredictions({
-          input:q, sessionToken:G.token,
-          componentRestrictions:{ country: MAP_CONFIG.restrictCountries.map(function(c){ return c.toLowerCase(); }) }
-        }, function(preds, status){
-          if(status !== google.maps.places.PlacesServiceStatus.OK || !preds){ resolve({ results:[], provider:'via Google' }); return; }
-          resolve({ provider:'via Google', results: preds.slice(0,limit).map(function(pr){
-            return {
-              shortName: pr.structured_formatting ? pr.structured_formatting.main_text : pr.description,
-              displayName: pr.description, localName:'', lat:null, lng:null,
-              provider:'Google', placeId:pr.place_id,
-              _resolve: function(){ return new Promise(function(res){
-                G.places.getDetails({ placeId:pr.place_id, fields:['geometry','formatted_address','name'], sessionToken:G.token }, function(det, st){
-                  G.token = new google.maps.places.AutocompleteSessionToken();
-                  if(st === google.maps.places.PlacesServiceStatus.OK && det && det.geometry)
-                    res({ lat:det.geometry.location.lat(), lng:det.geometry.location.lng() });
-                  else res(null);
-                });
-              }); }
-            };
-          }) });
-        });
-      });
-    });
-  }
-
   window.mapGeocode = function(q, limit){
     limit = limit || 6;
-    if(MAP_CONFIG.googleMapsApiKey){
-      return googleGeocode(q, limit).then(function(g){ return (g && g.results && g.results.length) ? g : freeGeocode(q, limit); });
-    }
-    return freeGeocode(q, limit);
+    return ownSearch(q, limit).then(function(r){
+      return { results: r.list.slice(0, limit), provider: r.list.length ? 'SHARI NAV places · © OpenStreetMap contributors' : '', down: r.down };
+    });
   };
 })();
 
@@ -296,8 +180,10 @@ function createLocationSearchInput(inputEl, options){
     var cb = dd.querySelector('.locss-clear'); if(cb) cb.addEventListener('mousedown', function(e){ e.preventDefault(); e.stopPropagation(); clearHist(); hide(); });
     show();
   }
-  function renderResults(list, provider){
+  function renderResults(list, provider, down){
     items = list; active = -1;
+    /* Map Wave 0: our search server did not answer - say so (no public geocoder is asked instead) */
+    if(!list.length && down){ dd.innerHTML = '<div class="locss-ft" style="padding:12px 13px;text-align:left">खोज सर्भरले अहिले जवाफ दिएन, एकछिनपछि फेरि खोज्नुहोस् · Search is not answering, please try again in a moment</div>'; show(); return; }
     /* 5 Oct 2026: say so - the shimmer used to vanish (or hang) with no answer. */
     if(!list.length){ dd.innerHTML = '<div class="locss-ft" style="padding:12px 13px;text-align:left">No place found — try the town name, or fewer words · ठाउँ भेटिएन</div>'; show(); return; }
     dd.innerHTML = list.map(function(s,i){ return rowHtml(s,i,false); }).join('')
@@ -314,8 +200,8 @@ function createLocationSearchInput(inputEl, options){
     var mine = ++seq;
     window.mapGeocode(q, maxResults).then(function(res){
       if(mine!==seq || document.activeElement!==inputEl) return;
-      renderResults((res && res.results) || [], (res && res.provider) || '');
-    }).catch(function(){ if(mine===seq) renderResults([], ''); });
+      renderResults((res && res.results) || [], (res && res.provider) || '', !!(res && res.down));
+    }).catch(function(){ if(mine===seq) renderResults([], '', true); });
   }
 
   inputEl.addEventListener('input', function(){
@@ -797,7 +683,7 @@ function loadTermsData(cb) {
   if (window.__shgTermsQueue) { window.__shgTermsQueue.push(cb); return; }
   window.__shgTermsQueue = [cb];
   var el = document.createElement('script');
-  el.src = '/assets/js/terms-data.js?v=20261201o';
+  el.src = '/assets/js/terms-data.js?v=20261201s';
   el.onload = function () {
     TERMS_DATA = window.TERMS_DATA || [];
     window.__shgTermsReady = true;

@@ -42,4 +42,5 @@
 </div>
 <script>window.GPS_CENTER=<?= json_encode(['mode'=>$initialMode], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script>
 <script src="/assets/vendor/maplibre-gl-4.7.1/maplibre-gl.js" defer></script>
+<script src="/assets/nav/own-style.js?v=<?= (int) @filemtime(dirname(__DIR__) . '/assets/nav/own-style.js') ?>" defer></script>
 <script src="/assets/nav/gps-center.js?v=20261025gps6" defer></script>

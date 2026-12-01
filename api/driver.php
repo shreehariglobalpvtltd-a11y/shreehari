@@ -44,6 +44,12 @@
  *            a trip cost on THIS phone's trip, for the office to review (TripExpense::addByDriver;
  *            switches driver_expense_on + trip_expenses_on).
  *
+ *  30 Nov 2026 (ops1, owner: "ड्राइभर/कन्डक्टरले यात्रुलाई खबर - मोबाइल बजोस्"):
+ *    POST {action:'announce', tripId, kind, minutes?, text?} -> {id, sent, dup}
+ *            kind: meal | tea | toilet | fuel | late | board_back | border | halt_over | custom;
+ *            JourneyNotify::announce on THIS phone's running trip (10 per 10 min per phone;
+ *            switch trip_announce_on). `me`.crew += {announce, announceKinds[{key,ne,en,hi,icon,minutes[]}]}.
+ *
  *  Every action but login / pair needs the device token (X-Driver-Token). No
  *  session cookie is read or written, so no CSRF token is needed: a page on
  *  another site cannot read the token out of the driver's phone.
@@ -61,6 +67,7 @@ require_once INCLUDE_PATH . '/livetrips.php';
 require_once INCLUDE_PATH . '/driverauth.php';
 require_once INCLUDE_PATH . '/tripevents.php';
 require_once INCLUDE_PATH . '/tripexpense.php';
+require_once INCLUDE_PATH . '/journeynotify.php';
 
 header('X-Content-Type-Options: nosniff');
 
@@ -167,11 +174,20 @@ try {
     $appNet     = static fn(): array => ['netTimeoutSec' => $netTimeout, 'clockFix' => $clockFix]
         + ($clockFix ? ['nowMs' => (int) round(microtime(true) * 1000)] : []);
 
-    /* The trip this phone runs now; crew1: none -> the crew's own bus's departure starts by itself. */
+    /* The trip this phone runs now; crew1: none -> the crew's own bus's departure starts by itself.
+       30 Nov 2026 (Map Wave 0, #99): a running trip past its duty window (driver_duty_max_h) ends
+       here first - for `me` and `busping` alike - and is never restarted (autoTripFor skips an
+       ended trip; LiveTrips::start refuses a departure past its duty time). */
     $runningTrip = static function () use ($driver): ?array {
-        $sql = "SELECT id, schedule_id, status, last_seq, last_ping_at, started_at FROM live_trips
+        $sql = "SELECT id, schedule_id, status, last_seq, last_ping_at, started_at, departure_at FROM live_trips
                  WHERE device_id = :dev AND status = 'running' ORDER BY id DESC LIMIT 1";
         $trip = Database::fetch($sql, ['dev' => $driver['deviceId']]);
+        if ($trip !== null && LiveTrips::offDuty($trip)) {
+            LiveTrips::end((int) $trip['id']);
+            Logger::audit('trip.live_end', 'schedule', (string) $trip['schedule_id'], null,
+                ['trip' => (int) $trip['id'], 'driver' => $driver['driverId'], 'reason' => 'off duty'], 'driver app');
+            $trip = null;
+        }
         if ($trip === null) {
             try {
                 if (LiveTrips::autoTripFor($driver['driverId'], $driver['deviceId']) !== null) {
@@ -190,7 +206,7 @@ try {
 
     /* ---------------- who am I, what can I start ---------------- */
     if ($action === 'me') {
-        $trip  = $runningTrip();
+        $trip  = $runningTrip();   // Map Wave 0: an off-duty trip has ended inside it
         $busId = LiveTrips::crewBus($driver['driverId']);
         $bus   = LiveTrips::busInfo($busId);
         /* crew1: the crew's own departures first (their bus, or the office put them on it), each marked mine */
@@ -202,6 +218,9 @@ try {
             'busName'   => $bus !== null ? ($bus['name'] !== '' ? $bus['name'] : $bus['number']) : '',
             'busNumber' => $bus['number'] ?? '',
         ];
+        /* ops1 (owner 30 Nov): the crew tells the passengers (meal / tea / late / back to the bus ...) */
+        $annOn = JourneyNotify::announceOn() && JourneyNotify::annAvailable();
+        $crew += ['announce' => $annOn, 'announceKinds' => $annOn ? JourneyNotify::announceKinds() : []];
         Response::success([
             'driver'  => ['name' => $driver['name'], 'phone' => $driver['phone'], 'role' => $driver['role']],
             'trip'    => $trip,
@@ -287,6 +306,32 @@ try {
         Response::success($res);
     }
 
+    /* ops1 (owner 30 Nov): "🍛 खाना बिसौनी — 30 मिनेट", "⏰ 40 मिनेट ढिला", "🚌 बसमा फर्कनुहोस्" ... from the crew to
+       the passengers of THIS phone's trip (JourneyNotify::announce: dedupe 5 min, 12 a day, no links / numbers) */
+    if ($action === 'announce') {
+        if (!Security::rateLimit('driver_announce', 'dev' . $driver['deviceId'], 10, 600)) {
+            // ops1 review: the crew reads Nepali first (requireRateLimit's line is English only)
+            Response::error('धेरै सूचना पठाइयो — केही मिनेट पर्खनुहोस् · Too many announcements: wait a few minutes.', 429);
+        }
+        if (!in_array((string) $trip['status'], ['running', 'paused'], true) || $trip['schedule_id'] === null) {
+            Response::error('यो ट्रिप सकियो · This trip has ended.', 409);
+        }
+        $min = Response::field('minutes', null);
+        /* ops1 review: a crew row saved without a name still sends as itself (its id), never "sender not known" */
+        $crewName = trim((string) $driver['name']);
+        try {
+            $res = JourneyNotify::announce((int) $trip['schedule_id'],
+                is_string($k = Response::field('kind', '')) ? Security::clean($k, 16) : '',
+                is_numeric($min) ? (int) $min : null,
+                is_string($t = Response::field('text', '')) ? mb_substr($t, 0, 400) : '',
+                ['type' => 'crew', 'id' => (int) $driver['driverId'], 'name' => $crewName !== '' ? $crewName : 'Crew #' . (int) $driver['driverId']]);
+        } catch (AnnounceRefused $e) {
+            $code = (int) $e->getCode();
+            Response::error($e->getMessage(), in_array($code, [404, 409, 422, 429, 503], true) ? $code : 422);
+        }
+        Response::success(['id' => (int) $res['id'], 'sent' => (int) $res['sent'], 'dup' => !empty($res['dup'])]);
+    }
+
     /* crew1: a trip cost from the road, on this phone's own trip, for the office to review */
     if ($action === 'expense') {
         Security::requireRateLimit('driver_expense', 'dev' . $driver['deviceId'], 20, 600);
@@ -324,6 +369,14 @@ try {
         $points = Response::field('points', []);
         if (!is_array($points)) {
             Response::invalid(['points' => 'Expected a list of positions.']);
+        }
+        /* 30 Nov 2026 (Map Wave 0, #99): past the duty window = the trip ends now and the phone
+           gets ended:true, which stops its GPS (driver app + web app). driver_duty_max_h 0 = never. */
+        if ((string) $trip['status'] === 'running' && LiveTrips::offDuty($trip)) {
+            LiveTrips::end($tripId);
+            Logger::audit('trip.live_end', 'schedule', (string) $trip['schedule_id'], null,
+                ['trip' => $tripId, 'driver' => $driver['driverId'], 'reason' => 'off duty'], 'driver app');
+            $trip['status'] = 'completed';
         }
         if ((string) $trip['status'] !== 'running') {
             // Ended trip: keep nothing new, but acknowledge so the phone empties its queue.

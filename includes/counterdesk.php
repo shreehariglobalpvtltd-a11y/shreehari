@@ -1202,10 +1202,12 @@ final class CounterDesk
      * crew1: the sat (else area) picture of a saved LocationMaps settings row
      * ({sat, area, at} JSON) that is really ours and on disk - '' otherwise.
      * Same name rule as LocationMaps::pic(), without loading the map builder.
+     * Owner decision pending (30 Nov 2026, Map Wave 0 merge): '' while
+     * map_satellite_on is 0 - the same switch as LocationMaps::satelliteOn().
      */
     public static function savedSatellite(string $key): string
     {
-        if (preg_match('/^locmap_[A-Za-z0-9_]{1,40}$/', $key) !== 1) {
+        if (preg_match('/^locmap_[A-Za-z0-9_]{1,40}$/', $key) !== 1 || !Settings::getBool('map_satellite_on', true)) {
             return '';
         }
         $j = json_decode(Settings::getString($key, ''), true);

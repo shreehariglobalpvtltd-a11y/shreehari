@@ -60,11 +60,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
         // 2. Quick status update
         } elseif ($act === 'update_live_status') {
+            /* map0 review (30 Nov 2026, P1): this page opens on schedules.view, which counter and agent
+               logins hold - they could set any trip's delay and the company-wide livebus note. Writing
+               a delay is now schedules.manage (or the owner), the old values go into the audit. */
+            if (!Auth::isSuperadmin() && !Auth::can('schedules.manage')) {
+                Logger::audit('map.live_update_refused', 'schedule', (string) (int) ($_POST['schedule_id'] ?? 0), null, null, 'no schedules.manage');
+                http_response_code(403);
+                exit('schedules.manage चाहिन्छ · needs schedules.manage');
+            }
             $sid    = (int) ($_POST['schedule_id'] ?? 0);
             $state  = (string) ($_POST['live_state'] ?? 'on_time');
             $delay  = max(0, (int) ($_POST['delay_minutes'] ?? 0));
             $stop   = trim(Security::clean((string) ($_POST['current_stop'] ?? ''), 120));
             $note   = trim(Security::clean((string) ($_POST['status_note'] ?? ''), 255));
+            $beforeDelay = $sid > 0 ? Database::scalar('SELECT delay_minutes FROM schedules WHERE id = :id', ['id' => $sid], null) : null;
+            $beforeLb    = Database::scalar("SELECT kvalue FROM kv_store WHERE kscope = 'global' AND kkey = 'livebus'", [], null);
             if ($sid > 0) {
                 Database::run("UPDATE schedules SET delay_minutes = :dm WHERE id = :id", ['dm' => $delay, 'id' => $sid]);
             }
@@ -85,7 +95,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'val2' => json_encode($lbData), 'by2' => (string) ($admin['username'] ?? 'admin'),
                 ]
             );
-            Logger::audit('map.live_update', 'schedule', (string) $sid, null, $lbData, 'Live bus status updated');
+            Logger::audit('map.live_update', 'schedule', (string) $sid,
+                ['delay_minutes' => $beforeDelay, 'livebus' => is_string($beforeLb) ? (json_decode($beforeLb, true) ?: $beforeLb) : null],
+                $lbData + ['delay_minutes' => $delay], 'Live bus status updated');
             $flash = ['ok', 'Live bus status updated to: ' . ($stop ?: $state) . ' (delay: ' . $delay . ' min).'];
 
         // 3. Edit boarding stop details
@@ -610,6 +622,7 @@ $fmChips = [
     </div>
     <?php endif; ?>
     <div id="lmMap"><div id="lmLoad" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px">Loading map…</div></div>
+    <div id="lmMapNote" class="muted" role="status" hidden style="font-size:13px;margin:6px 2px 0"></div>
     <div class="lm-legend">
       <span><i style="background:#2E5FA8"></i> <?= Security::e($routes[0]['from_city'] ?? 'Outbound') ?> → <?= Security::e($routes[0]['to_city'] ?? '') ?></span>
       <span><i style="background:#0a6b3b"></i> return</span>
@@ -760,6 +773,7 @@ $fmChips = [
   </aside>
 </div>
 
+<script src="/assets/nav/own-style.js?v=<?= (int) @filemtime(dirname(__DIR__) . '/assets/nav/own-style.js') ?>"></script>
 <script>
 window.ADMAP = {
   routes: <?= json_encode($jsRoutes, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -779,13 +793,11 @@ window.ADMAP = {
 };
 (function () {
   var A = window.ADMAP, map = null, busMarker = null, follow = false, lastAt = 0, busDisp = null, busTarget = null, anim = null, busBrg = null;
-  /* 15 Nov 2026: MapLibre from our own server first (assets/vendor, as assets/js/track-map.js), unpkg only if that fails;
-     the OpenFreeMap style is fetched first and a plain OpenStreetMap raster map is drawn when it cannot be read. */
+  /* 15 Nov 2026: MapLibre from our own server first (assets/vendor, as assets/js/track-map.js), unpkg only if that fails.
+     30 Nov 2026 (Map Wave 0, #93): the map is OUR /navdata style (assets/nav/own-style.js); our map server down =
+     a plain background (buses, routes and stops still draw) and a line saying so - no public tile server instead. */
   var MLG = '4.7.1', OWN = '/assets/vendor/maplibre-gl-' + MLG + '/maplibre-gl.js', CDN = 'https://unpkg.com/maplibre-gl@' + MLG + '/dist/maplibre-gl.js';
-  var STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-  var OSM = { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' } },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm' }] };
+  var CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';   /* = SHGOwnStyle.credit */
   var HD = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l5.2 12.8L8 11.2l-5.2 3.1z"/></svg>';
   var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -801,13 +813,13 @@ window.ADMAP = {
       add(OWN, false);
     });
   }
-  function pickStyle(url){
-    return new Promise(function(res){
-      var done = false, ctl = window.AbortController ? new AbortController() : null;
-      function fin(s){ if (done) return; done = true; clearTimeout(tm); res(s); }
-      var tm = setTimeout(function(){ if (ctl) ctl.abort(); fin(OSM); }, 8000);
-      fetch(url, { credentials: 'omit', signal: ctl ? ctl.signal : undefined }).then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function(j){ fin(j && j.version === 8 && j.sources && j.layers ? j : OSM); }).catch(function(){ fin(OSM); });
+  function pickStyle(){
+    var O = window.SHGOwnStyle;
+    if (!O) return Promise.resolve({ version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#EEF0F3' } }] });
+    return O.load(false).then(function(st){
+      if (st) return st;
+      var n = document.getElementById('lmMapNote'); if (n) { n.textContent = O.downText; n.hidden = false; }
+      return O.blank(false);
     });
   }
   /* The real coach photo (owner rule: realistic only) + a small arrow badge turned to the heading. */
@@ -1235,10 +1247,10 @@ window.ADMAP = {
   /* back on this tab (the polls rest while it is hidden): ask at once, then judge how old the picture is */
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) { pollFleet(); setTimeout(staleCheck, 3000); } });
   window.addEventListener('online', pollFleet);
-  Promise.all([loadLib(), pickStyle(STYLE)]).then(function(res){
+  loadLib().then(function(){ return pickStyle().then(function(st){ return [null, st]; }); }).then(function(res){
     try {
       map = new maplibregl.Map({ container: 'lmMap', style: res[1], center: [76.8, 25.6], zoom: 5, fadeDuration: 250, maxBounds: [[61.0, 4.5], [99.5, 38.5]], minZoom: 3.8,
-        refreshExpiredTiles: false, attributionControl: { compact: true } });
+        refreshExpiredTiles: false, attributionControl: { compact: true, customAttribution: CREDIT } });
     } catch (e) { document.getElementById('lmLoad').textContent = 'This browser cannot draw the map (no WebGL).'; return; }
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     map.on('dragstart', function(){ if (follow) document.getElementById('lmFollow').click(); });
@@ -1450,7 +1462,8 @@ function openStopModal(id, name, time, fare, landmark) {
 <?php elseif ($mapTab === 'status_dispatch'): ?>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
   
-  <!-- QUICK STATUS UPDATE CARD -->
+  <!-- QUICK STATUS UPDATE CARD (map0: schedules.manage / owner only) -->
+  <?php if (Auth::isSuperadmin() || Auth::can('schedules.manage')): ?>
   <div style="background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:18px">
     <h3 style="margin:0 0 14px;font-size:16px;color:#0d3b66;display:flex;align-items:center;gap:8px">📡 Quick Status Dispatcher</h3>
     <form method="post">
@@ -1485,6 +1498,7 @@ function openStopModal(id, name, time, fare, landmark) {
       </div>
     </form>
   </div>
+  <?php endif; ?>
 
   <!-- PASSENGER WHATSAPP SHARE GENERATOR -->
   <div style="background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:18px">

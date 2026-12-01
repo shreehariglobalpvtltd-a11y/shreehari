@@ -5,7 +5,11 @@
  * (counter_locations: show_public = 1, active, with a map pin), so a new
  * office or a moved pin shows on the map without touching the page.
  *
- * -> {ok:true, offices:[{code, name, name_ne, name_hi, kind, address, hours, phone, whatsapp, lat, lng}]}
+ * -> {ok:true, offices:[{code, name, name_ne, name_hi, kind, address, hours, phone, whatsapp, lat, lng}], satellite}
+ *
+ * satellite (30 Nov 2026, owner decision pending): the map_satellite_on switch
+ * (no row = true) - navigate.html shows its Satellite / Hybrid map types and
+ * obeys the voice "satellite map" only while it is true.
  */
 
 declare(strict_types=1);
@@ -51,5 +55,12 @@ try {
 } catch (Throwable $e) {
     $out = [];                                            // an older schema without lat/lng: no pins
 }
-header('Cache-Control: public, max-age=600');
-echo json_encode(['ok' => true, 'offices' => $out], JSON_UNESCAPED_UNICODE);
+/* 30 Nov 2026: private + 60 s (was public, 10 min) - the map_satellite_on answer below must
+   reach a phone soon after the owner changes it, never from a shared cache */
+header('Cache-Control: private, max-age=60');
+try {
+    $satOn = Settings::getBool('map_satellite_on', true);
+} catch (Throwable $e) {
+    $satOn = true;                                        // never lose the map's pins on a settings hiccup
+}
+echo json_encode(['ok' => true, 'offices' => $out, 'satellite' => $satOn], JSON_UNESCAPED_UNICODE);

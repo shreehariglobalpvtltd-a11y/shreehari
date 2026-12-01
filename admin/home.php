@@ -329,6 +329,37 @@ $apps['t'] = ['🎫', 'टिकट', 'Tickets', '#0054A8',
     . $lnk('wa-queue.php', '💬', 'WhatsApp टिकट', 'Tickets asked on WhatsApp')
     . $lnk('offers.php', '🏷️', 'अफर / छुट', 'Offers & discounts'),
     $tkPend];
+/* ops2 (owner 30 Nov): the 30-minute pickup call list gets its own app - it was reachable only from its ring.
+   This person's open lists (an agent's own sales, a counter's own desk, the office all), each one tap, with
+   the minutes and where they come from (📡 GPS or 🕒 by timetable - never a bare number). */
+$nCalls   = 0;
+$callsTop = '';
+if (isset($navOk['pickup-calls.php'])) {
+    try {
+        require_once INCLUDE_PATH . '/pickupcalls.php';
+        $openCalls = PickupCalls::openFor($admin);
+        $nCalls    = count($openCalls);
+        if ($openCalls !== []) {
+            $callsTop = '<h4 class="os-h">अहिले फोन गर्नुपर्ने · Call now</h4><div class="mg-trips">';
+            foreach (array_slice($openCalls, 0, 5) as $oc) {
+                $ocMin  = (int) floor(((int) strtotime((string) $oc['due_at']) - time()) / 60);
+                $ocLeft = (int) ($oc['progress']['left'] ?? 0);
+                $callsTop .= '<div class="mg-trip"><div><b>📞 ' . $e($oc['stop_name']) . '</b><small>' . $ocLeft . ' यात्रु बाँकी · '
+                    . ($ocMin > 0 ? 'करिब ' . PickupCalls::said($ocMin) . ' मिनेट · about ' . PickupCalls::said($ocMin) . ' min' : 'बस आइपुग्ने बेला · bus due now')
+                    . ' · ' . $e(PickupCalls::basisLabel((string) $oc['basis'])) . '</small></div>'
+                    . '<a href="/admin/pickup-calls.php?t=' . (int) $oc['id'] . '">खोल्ने</a></div>';
+            }
+            $callsTop .= '</div>';
+        }
+    } catch (Throwable $ex) {
+        $nCalls   = 0;
+        $callsTop = '';
+    }
+}
+$apps['k'] = ['📞', 'यात्रुलाई फोन', 'Pickup calls', '#B91C1C',
+    $callsTop,
+    $lnk('pickup-calls.php', '📞', 'फोन गर्नुपर्ने यात्रु', 'Pickup calls — every open list', $nCalls, true),
+    $nCalls];
 $apps['c'] = ['📋', 'चलानी', 'Chalani', '#0F766E',
     $tripRows('chalani'),
     $lnk('manifest.php', '📋', 'चलानी र सिट चार्ट', 'Chalani — screen · print · PDF', 0, true)

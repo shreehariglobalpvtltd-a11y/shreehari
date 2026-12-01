@@ -29,12 +29,14 @@ final class HomeBoard
 
     /** The order for field people (agent, counter, scanner, crew, official). */
     // 16 Nov 2026 (v2.0): 'ai' (AI सहायक, admin/ai-copilot.php) after the shift tile
-    private const FIELD = ['sell', 'counter', 'mytix', 'cut', 'mychalani', 'chalani', 'seat', 'wallet', 'desk', 'id', 'shift', 'ai',
+    // ops2 (owner 30 Nov): 'calls' (the 30-minute pickup call list) third - it is the field's own job
+    private const FIELD = ['sell', 'counter', 'calls', 'mytix', 'cut', 'mychalani', 'chalani', 'seat', 'wallet', 'desk', 'id', 'shift', 'ai',
                            'scan', 'bus', 'pay', 'support', 'register', 'statement', 'cashbook', 'reschedule', 'map', 'refunds', 'papers'];
 
     /** The order for the office (anyone holding dashboard.view). */
     // 31 Oct 2026 (owner: "admin le form bharna milnu paryo"): "Add a member" (the office form) up front, next to the team
-    private const OFFICE = ['sell', 'counter', 'approvals', 'pay', 'team', 'addmember', 'reports', 'admin', 'support', 'ai', 'refunds', 'cut',
+    // ops2 (owner 30 Nov): 'calls' first under "More" (the hero row of eight stays as it was); its open count is on the strip
+    private const OFFICE = ['sell', 'counter', 'approvals', 'pay', 'team', 'addmember', 'reports', 'admin', 'calls', 'support', 'ai', 'refunds', 'cut',
                             'register', 'chalani', 'seat', 'scan', 'map', 'statement', 'cashbook', 'reschedule', 'shift', 'desk',
                             'id', 'papers', 'bus', 'alltools'];
 
@@ -72,10 +74,13 @@ final class HomeBoard
         }
         $crew = (string) ($m['crewRole'] ?? '');
         $badge = static fn(int $n): int => $office ? max(0, $n) : 0;   // company numbers only for the office
+        $calls = self::pickupCount();   // ops2: this person's OWN open call lists (never a company figure to a field role)
 
         $all = [
             'sell'      => ['🎫', 'टिकट काट्नुहोस्', 'Sell a ticket', '/admin/smartbook.php', $selling && $bv],
             'counter'   => ['🖥', 'काउन्टर मोड (सिट नक्सा)', 'Counter mode (seat map)', '/index.php?counter=1#/', $selling],
+            // ops2 (owner 30 Nov): pickups.call + a list to open (agent: own sales, counter: own desk, office: all)
+            'calls'     => ['📞', 'फोन गर्नुपर्ने यात्रु', 'Pickup calls', '/admin/pickup-calls.php', $calls !== null, max(0, (int) $calls)],
             'mytix'     => ['🧾', 'मेरो टिकट', 'My tickets', '/admin/bookings.php', $isAgent && $bv],
             'cut'       => ['🙋', 'मैले काटेको टिकट', 'Tickets I cut', '/admin/bookings.php?mine=1', !$isAgent && $selling && $bv],
             'register'  => ['📋', 'टिकट रजिस्टर', 'Tickets register', '/admin/bookings.php', !$isAgent && $bv],
@@ -115,6 +120,39 @@ final class HomeBoard
             $out[] = ['key' => $key, 'icon' => $t[0], 'ne' => $t[1], 'en' => $t[2], 'href' => $t[3], 'badge' => (int) ($t[5] ?? 0)];
         }
         return ['hero' => array_slice($out, 0, self::HERO), 'more' => array_slice($out, self::HERO)];
+    }
+
+    /**
+     * ops2 (owner 30 Nov): the signed-in person's open pickup call lists (includes/pickupcalls.php,
+     * PickupCalls::navCount - an agent's own sales, a counter's own desk, the office all). NULL when
+     * there is no list to open: no pickups.call, a counter without a desk, the switch off, the page or
+     * the tables not there. Guarded: never breaks the home.
+     */
+    public static function pickupCount(): ?int
+    {
+        try {
+            if (!Auth::can('pickups.call') || !is_file(dirname(__DIR__) . '/admin/pickup-calls.php') || !is_file(__DIR__ . '/pickupcalls.php')) {
+                return null;
+            }
+            require_once __DIR__ . '/pickupcalls.php';
+            return PickupCalls::navCount(Auth::admin() ?? []);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * ops2: the strip line for open pickup call lists, only when there are some.
+     *
+     * @return ?array{text: string, href: string, hot: bool}
+     */
+    private static function pickupStrip(): ?array
+    {
+        $n = (int) self::pickupCount();
+        if ($n <= 0) {
+            return null;
+        }
+        return ['text' => '📞 ' . $n . ' फोन गर्नुपर्ने सूची · pickup call list' . ($n === 1 ? '' : 's') . ' open', 'href' => '/admin/pickup-calls.php', 'hot' => true];
     }
 
     /** Tickets this person sold (or cut at the counter for an agent code) today. Guarded: 0 on any error. */
@@ -185,6 +223,9 @@ final class HomeBoard
                 default       => ['text' => '✅ हिसाब बराबर · All square', 'href' => '/admin/agent.php', 'hot' => false],
             };
             $out[] = ['text' => '🎫 आज मैले काटेको · Sold by me today: ' . self::todaySold($id), 'href' => '/admin/bookings.php', 'hot' => false];
+            if (($pc = self::pickupStrip()) !== null) {
+                $out[] = $pc;   // ops2: own passengers to phone before the bus
+            }
             return $out;
         }
         if (self::isOffice()) {
@@ -198,6 +239,9 @@ final class HomeBoard
             $add((int) ($counts['deposits'] ?? 0), 'एजेन्टको भुक्तानी मिलाउन · agent payments to match', '/admin/team.php?tab=money', 'commissions.view');
             $add((int) ($counts['pendingPay'] ?? 0), 'ग्राहक भुक्तानी जाँच्न · customer payments to verify', '/admin/payments.php', 'payments.view');
             $add((int) ($counts['kycWaiting'] ?? 0), 'KYC कागजात जाँच्न · KYC documents to check', '/admin/team.php?tab=agents&kyc=submitted', 'staff.manage');
+            if (($pc = self::pickupStrip()) !== null) {
+                $out[] = $pc;   // ops2: open pickup call lists (the office sees every list)
+            }
             return $out;
         }
         if (Auth::can('bookings.edit')) {
@@ -212,6 +256,9 @@ final class HomeBoard
             } catch (Throwable $e) {
             }
             $out[] = ['text' => '🎫 आज मैले काटेको · Cut by me today: ' . self::todaySold($id), 'href' => '/admin/bookings.php?mine=1', 'hot' => false];
+        }
+        if (($pc = self::pickupStrip()) !== null) {
+            $out[] = $pc;   // ops2: this desk's passengers to phone before the bus
         }
         return $out;
     }

@@ -17,10 +17,18 @@
 declare(strict_types=1);
 require_once __DIR__ . '/_init.php';
 require_once INCLUDE_PATH . '/etaalerts.php';
+require_once INCLUDE_PATH . '/navlive.php';
 
 try {
     Security::requireRateLimit('eta', Security::clientIp(), 60, 60);
     header('Cache-Control: no-store');
+
+    /* 30 Nov 2026 (Map Wave 0 review, #99): the km to each stop ahead places the coach on
+       its route, so this public answer obeys the public-feed kill switch too
+       (map_public_feed_on = 0 -> live:false, as nav-buses / long-poll / WebSocket). */
+    if (!NavLive::publicFeedOn()) {
+        Response::success(['live' => false, 'stops' => [], 'reason' => 'off']);
+    }
 
     $code  = Security::clean((string) ($_GET['route'] ?? ''), 20);
     $route = $code !== ''

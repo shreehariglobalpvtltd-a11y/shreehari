@@ -292,7 +292,7 @@ function enrich(plan) {
     d.items.forEach(function (it) {
       if (it.k !== 'night') return;
       jobs.push(function () {
-        return getJ('/api/nav-search.php?city=' + it.p[1].toFixed(4) + ',' + it.p[0].toFixed(4), null, 8000).then(function (j) { it.town = (j && j.name) || ''; })
+        return getJ('/api/nav-search.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: it.p[1].toFixed(4) + ',' + it.p[0].toFixed(4) }) }, 8000).then(function (j) { it.town = (j && j.name) || ''; })
           .catch(function () {})
           .then(function () {
             if (lowData()) return null;

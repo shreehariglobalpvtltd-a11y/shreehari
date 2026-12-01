@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v320';   // 2026-12-01 otp1: one OTP system + registered devices (otp_on ships OFF) on live pay1c (v317/v318 reserved by map0/ops1)
+var VERSION = 'shg-v324';   // 2026-12-01 ops2: head-office fixes, pickup-call menu + escalation, branch daily cash, staff phone setup; stamp 20261201s (on ops1 v323)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -54,7 +54,12 @@ var TICKET_CACHE = 'shg-tickets-v1';
    (uploads/locations/sat-*.jpg, route-*.jpg - the file name is a hash of
    the picture, so it never changes under one URL). Cache-first and, like
    the ticket, NOT version-scoped: a deploy must not wipe the map a counter
-   relies on with no signal. Spared in activate() below. */
+   relies on with no signal. Spared in activate() below.
+   30 Nov 2026 (Map Wave 0 + crew1 merge): owner decision pending -
+   map_satellite_on. While it is 1 (the default) the pictures are linked as
+   before, so the cache keeps its name and phones keep their offline copies.
+   Should the owner switch satellite off for good, move the name v1 -> v2
+   here: activate() then deletes the copies phones still hold. */
 var PLACES_CACHE = 'shg-places-v1';
 var PLACE_PIC = /^\/uploads\/locations\/(sat|area|route|approach)-[0-9a-f]{16}\.jpg$/;
 var TICKET_WAIT_MS = 4000;   // how long a fresh ticket may take before the saved copy answers
@@ -64,7 +69,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261201o';
+var ASSET_VER = '20261201s';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -146,14 +151,18 @@ var PRECACHE = [
 ];
 
 /* Cross-origin hosts whose GET responses are safe, static, cacheable map
-   assets. Everything else cross-origin (Valhalla routing, Nominatim/Photon
-   geocoding, Overpass, Wikipedia) is intentionally absent → passthrough. */
+   assets. Everything else cross-origin is intentionally absent → passthrough.
+   30 Nov 2026 (Map Wave 0, #93): the topo raster host is gone - our maps
+   are our own /navdata tiles (same origin, cached above). Part 2: the
+   navigator's opt-in terrain tiles (AWS) are no longer kept on the phone
+   either. Outside map hosts left: the zoomed-out planet tile every map
+   still needs below our zoom 8 (until our own world map, #94), and the
+   satellite imagery, which only navigate.html's Satellite / Hybrid map
+   types ask for - and only while map_satellite_on is 1. */
 var TILE_HOSTS = [
-  'tiles.openfreemap.org',            // OpenFreeMap vector tiles + glyphs + sprite (day/night)
-  'server.arcgisonline.com',          // Esri world imagery (satellite)
-  'tile.opentopomap.org',             // OpenTopoMap raster (terrain)
-  's3.amazonaws.com',                 // Terrarium elevation tiles (3D terrain, 5 Sep 2026)
-  'unpkg.com'                         // maplibre-gl.js + maplibre-gl.css
+  'tiles.openfreemap.org',            // OpenFreeMap planet vector tiles, zoomed out below our zoom 8 (until #94)
+  'server.arcgisonline.com',          // owner decision pending - map_satellite_on: Esri imagery (navigator Satellite / Hybrid, switch 1 only)
+  'unpkg.com'                         // maplibre-gl.js + maplibre-gl.css (backup copy of our own vendor file)
 ];
 
 self.addEventListener('install', function (event) {
@@ -359,16 +368,19 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache, hit;
       try { cache = await caches.open(TILE_CACHE); hit = await cache.match(req); } catch (e) { return plainNetwork(req); }
-      if (hit && navStatic) return hit;
+      /* Map Wave 0 review: a host with no /navdata of its own answers the app's HTML with a
+         200 (the staff domain did) - that is never kept, nor served from an older copy */
+      var isPage = function (r) { return /text\/html/i.test((r && r.headers && r.headers.get('content-type')) || ''); };
+      if (hit && navStatic && !isPage(hit)) return hit;
       try {
         var res = await fetch(req);
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && !isPage(res)) {
           try { await cache.put(req, res.clone()); } catch (e) {}
           if (navStatic) trimCache(TILE_CACHE, MAX_TILES);
         }
         return res;
       } catch (e) {
-        return hit || netError();
+        return hit && !isPage(hit) ? hit : netError();
       }
     })());
     return;

@@ -59,7 +59,7 @@ function navShareArrivalPush(array $row): void
 try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         Security::requireRateLimit('nav_share_get', Security::clientIp(), 120, 60);
-        $row = NavLive::share((string) ($_GET['token'] ?? ''));
+        $row = NavLive::followLinksOn() ? NavLive::share((string) ($_GET['token'] ?? '')) : null;   // kill switch (#99)
         if ($row === null) {
             Response::notFound('This trip is no longer shared.');
         }
@@ -114,7 +114,7 @@ try {
     if ($action === 'watch') {
         Security::requireRateLimit('nav_share_watch', Security::clientIp(), 20, 3600);
         require_once INCLUDE_PATH . '/webpush.php';
-        $row = NavLive::share((string) Response::field('token', ''));
+        $row = NavLive::followLinksOn() ? NavLive::share((string) Response::field('token', '')) : null;   // kill switch (#99)
         $sub = WebPush::normaliseSubscription(Response::field('sub', null));
         if ($row === null || (string) $row['status'] !== 'live') {
             Response::notFound('This trip is no longer shared.');
@@ -177,8 +177,10 @@ try {
 
     $row = NavLive::share($token);
     $out = NavLive::shareOut($row, isset($set['route']));
-    NavLive::publish('share:' . $token, $out);
-    if ($out['status'] === 'arrived') {
+    if (NavLive::followLinksOn()) {                      // kill switch (#99): followers get nothing new
+        NavLive::publish('share:' . $token, $out);
+    }
+    if ($out['status'] === 'arrived' && NavLive::followLinksOn()) {   // ...not the "arrived" push either
         navShareArrivalPush($row);
     }
     Response::success(['status' => $out['status']]);

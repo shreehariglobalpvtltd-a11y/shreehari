@@ -466,6 +466,12 @@ a{color:var(--primary)}
 </main>
 <?= PaySheet::markup() ?>
 <?= PaySheet::js() ?>
+<?php /* pj1 (1 Dec 2026): the full-screen pay journey on top of PaySheet - switch pay_journey_on, default off (includes/payjourney.php) */
+require_once INCLUDE_PATH . '/payjourney.php';
+if ($booking !== null && PayJourney::on()) {
+    echo PayJourney::tags(['amount' => $showAmt, 'cur' => $showCur, 'pnr' => $pnr, 'merchant' => $merchant, 'brand' => $brand,
+        'route' => $owns && $leg ? $leg['from_city'] . ' → ' . $leg['to_city'] : '', 'date' => $owns && $leg ? formatDate((string) $leg['travel_date']) : '']);
+} ?>
 <script>
 (function () {
   var W = {

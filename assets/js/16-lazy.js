@@ -29,7 +29,6 @@ var TC = {
   lastBusPos: null, targetBusPos: null, interpFrame: null,
   routeCoords: null, routeCumKm: null, routeTotalKm: 1375
 };
-var TC_OWM_KEY = '';  // OpenWeatherMap free API key — leave empty for demo
 
 function renderTrip(pnr) {
   TC.pnr = pnr;
@@ -524,28 +523,11 @@ function tcPopulateCards() {
   if (TC.phase === 2) tcInitLiveMap();
 }
 
-/* ── WEATHER (OpenWeatherMap free tier) ── */
+/* ── WEATHER ── Map Wave 0 (#93, 30 Nov 2026): the OpenWeatherMap card is gone
+   (it never had a key, so it never showed). The ticket's destination weather
+   comes from our own server (10-track.js -> /api/nav-weather.php, MET Norway). */
 function tcFetchWeather() {
-  if (TC.wxFetched || !TC_OWM_KEY) {
-    // no weather key configured: no card (passengers saw "Set OWM key")
-    if (!TC_OWM_KEY) { var wc = $('#tcWeatherCard'); if (wc) wc.style.display = 'none'; }
-    return;
-  }
-  TC.wxFetched = true;
-  var b = TC.booking;
-  var origin = ROUTE_STOPS.find(function(s) { return s.name === ((b && b.from) || ROUTE_STOPS[0].name); }) || ROUTE_STOPS[0];
-  var dest = ROUTE_STOPS.find(function(s) { return s.name === ((b && b.to) || ROUTE_STOPS[ROUTE_STOPS.length - 1].name); }) || ROUTE_STOPS[ROUTE_STOPS.length - 1];
-  tcFetchWx(origin, 'Origin');
-  tcFetchWx(dest, 'Dest');
-}
-function tcFetchWx(stop, prefix) {
-  var url = 'https://api.openweathermap.org/data/2.5/weather?lat=' + stop.lat + '&lon=' + stop.lng + '&units=metric&appid=' + TC_OWM_KEY;
-  fetch(url).then(function(r) { return r.json(); }).then(function(d) {
-    if (!d || !d.main) return;
-    $('#tcWx' + prefix + 'Temp').textContent = Math.round(d.main.temp) + '°C';
-    $('#tcWx' + prefix + 'Cond').textContent = d.weather && d.weather[0] ? d.weather[0].description : '';
-    $('#tcWx' + prefix + 'Name').textContent = stop.name;
-  }).catch(function() {});
+  var wc = $('#tcWeatherCard'); if (wc) wc.style.display = 'none';
 }
 
 /* ── LEAVE-BY CALCULATOR ── */
@@ -660,14 +642,39 @@ function tcInitLiveMap() {
   var mapDiv = $('#tcMap');
   if (!mapDiv) return;
   loadMapLibre()
-    .then(function () { if (!TC.map) tcBuildMap(mapDiv); })
+    .then(tcOwnStyle)
+    .then(function (st) { if (!TC.map) tcBuildMap(mapDiv, st); })
     .catch(function () { toast('Failed to load map engine'); });
 }
 
-function tcBuildMap(container) {
+/* Map Wave 0 (#93, 30 Nov 2026): OUR /navdata style (assets/nav/own-style.js,
+   stamped like this chunk). Our map server down = a plain background - the
+   route and the bus still draw - and a Nepali line says so; no public map
+   server is asked instead. */
+function tcOwnStyle() {
+  return new Promise(function (res) {
+    if (window.SHGOwnStyle) { res(); return; }
+    var me = document.querySelector('script[src*="13-admin-routes.js"]');
+    var ver = me ? ((me.getAttribute('src') || '').split('?v=')[1] || '') : '';
+    var s = document.createElement('script');
+    s.src = '/assets/nav/own-style.js' + (ver ? '?v=' + encodeURIComponent(ver) : '');
+    s.onload = function () { res(); }; s.onerror = function () { res(); };
+    document.head.appendChild(s);
+  }).then(function () {
+    var O = window.SHGOwnStyle;
+    return O ? O.load(false) : null;
+  }).then(function (st) {
+    if (st) return st;
+    var O = window.SHGOwnStyle;
+    try { toast(O ? O.downText : 'नक्सा अहिले खुलेन · Map did not open'); } catch (e) {}
+    return O ? O.blank(false) : { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#EEF0F3' } }] };
+  });
+}
+
+function tcBuildMap(container, style) {
   TC.map = new maplibregl.Map({
     container: container,
-    style: 'https://tiles.openfreemap.org/styles/liberty',
+    style: style,
     center: [77.5, 25.5],
     zoom: 5,
     attributionControl: false,
@@ -675,7 +682,7 @@ function tcBuildMap(container) {
        tilt ceiling, fenced to the India + Nepal corridor. */
     fadeDuration: 250, maxPitch: 60, maxBounds: [[61.0, 4.5], [99.5, 38.5]], minZoom: 3.8
   });
-  TC.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+  TC.map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' }), 'bottom-left');
   TC.map.on('load', function() {
     tcDrawRouteOnMap();
     tcStartPaxTracking();

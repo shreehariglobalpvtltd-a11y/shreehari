@@ -1175,7 +1175,7 @@ $dirFaresNow  = Fare::dirFares();
 // Route facts + halts (9 Oct 2026): km per stop, en-route halts, measured on press.
 $hasDetails   = Boarding::hasRouteDetails();
 $haltsAll     = $hasDetails ? Boarding::haltsForRoutes(array_map(static fn(array $r): int => (int) $r['id'], $routes), false) : [];
-$navEngine    = Settings::getString('nav_engine_url', 'http://127.0.0.1:8002');
+$navEngine    = (static function (): string { require_once INCLUDE_PATH . '/navengine.php'; return NavEngine::base(); })();
 $haltKindLab  = ['breakfast' => '🍳 Breakfast', 'lunch' => '🍛 Lunch', 'dinner' => '🍽️ Dinner', 'meal' => '🍽️ Meal', 'tea' => '☕ Tea / toilet', 'fuel' => '⛽ Fuel', 'rest' => '🛏️ Rest', 'border' => '🛂 Border'];
 ?>
 <style>
@@ -1614,6 +1614,7 @@ foreach ($routes as $r):
 <?php if (count($rtFolded) > 1): /* 26 Nov 2026 (fx2): one link that opens every folded (switched-off) route */ ?>
 <p class="muted" style="margin:0 0 28px"><a class="btn ghost" href="?off=1#stops-<?= (int) $rtFolded[0] ?>" style="min-height:44px">बन्द रुटका सबै स्टप देखाउनुहोस् · Show stops of all <?= count($rtFolded) ?> switched-off routes</a></p>
 <?php endif; ?>
+<script src="/assets/nav/own-style.js?v=<?= (int) @filemtime(dirname(__DIR__) . '/assets/nav/own-style.js') ?>" defer></script>
 <script>
 function toggleStopEdit(id){
   var f = document.getElementById('stop-edit-' + id);
@@ -1668,15 +1669,15 @@ if (window.MutationObserver) {
 }
 /* P4-3b (16 Nov 2026): "📍 Pick on map" beside latitude / longitude. Opens the
    vendored MapLibre (assets/vendor, unpkg only if that fails) in a box; a tap
-   drops the pin and fills both inputs of THAT form. Same style fallback as
-   admin/map.php: OpenFreeMap first, the plain OpenStreetMap raster if not. */
+   drops the pin and fills both inputs of THAT form. Same style as admin/map.php:
+   30 Nov 2026 (Map Wave 0, #93) OUR /navdata style (assets/nav/own-style.js);
+   our map server down = a plain background and a line saying so, no public
+   tile server instead (the boxes can still be typed or pasted). */
 (function () {
   var btns = document.querySelectorAll('[data-pick-map]');
   if (!btns.length) return;
   var MLG = '4.7.1', OWN = '/assets/vendor/maplibre-gl-' + MLG + '/', CDN = 'https://unpkg.com/maplibre-gl@' + MLG + '/dist/';
-  var OSM = { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' } },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm' }] };
+  var CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>', styleDown = false;   /* = SHGOwnStyle.credit */
   var modal = null, map = null, marker = null, target = null, picked = null, libP = null;
   function loadLib() {
     if (libP) return libP;
@@ -1696,13 +1697,9 @@ if (window.MutationObserver) {
     return libP;
   }
   function pickStyle() {
-    return new Promise(function (res) {
-      var done = false, url = 'https://tiles.openfreemap.org/styles/liberty';
-      var tm = setTimeout(function () { if (!done) { done = true; res(OSM); } }, 4000);
-      fetch(url, { mode: 'cors' }).then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (j) { if (!done) { done = true; clearTimeout(tm); res(j && j.layers ? url : OSM); } })
-        .catch(function () { if (!done) { done = true; clearTimeout(tm); res(OSM); } });
-    });
+    var O = window.SHGOwnStyle;
+    if (!O) { styleDown = true; return Promise.resolve({ version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#EEF0F3' } }] }); }
+    return O.load(false).then(function (st) { if (st) return st; styleDown = true; return O.blank(false); });
   }
   function build() {
     modal = document.createElement('div');
@@ -1740,16 +1737,18 @@ if (window.MutationObserver) {
     var lat = parseFloat((form.querySelector('input[name="latitude"]') || {}).value), lng = parseFloat((form.querySelector('input[name="longitude"]') || {}).value);
     var has = isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
     modal.querySelector('.mp-out').textContent = 'Loading map…';
-    Promise.all([loadLib(), map ? Promise.resolve(null) : pickStyle()]).then(function (r) {
+    /* the style after the library: our tile protocol needs MapLibre loaded */
+    loadLib().then(function () { return map ? null : pickStyle(); }).then(function (st) { return [null, st]; }).then(function (r) {
       if (!map) {
         // Gujarat -> Rupaidiha corridor
-        map = new maplibregl.Map({ container: 'mpMap', style: r[1], center: [76.5, 25.5], zoom: 4.6, attributionControl: { compact: true } });
+        map = new maplibregl.Map({ container: 'mpMap', style: r[1], center: [76.5, 25.5], zoom: 4.6, attributionControl: { compact: true, customAttribution: CREDIT } });
         map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
         map.on('click', function (e) { setPin(e.lngLat); });
       }
       setTimeout(function () { map.resize(); }, 50);
       if (has) { setPin({ lat: lat, lng: lng }); map.jumpTo({ center: [lng, lat], zoom: 14 }); }
       else { if (marker) marker.remove(); modal.querySelector('.mp-out').textContent = 'Tap the map to drop the pin (zoom in with + or two fingers).'; }
+      if (styleDown && !has) modal.querySelector('.mp-out').textContent = 'नक्सा अहिले खुलेन (हाम्रो नक्सा सर्भर ढिलो छ) - Google Maps लिंक टाँस्नुहोस् वा अंक लेख्नुहोस् · Our map server is slow - paste a Google Maps link or type the numbers.';
     }).catch(function () {
       modal.querySelector('.mp-out').textContent = 'The map could not load - type the latitude / longitude instead (Google Maps: long-press the spot, copy the numbers).';
     });

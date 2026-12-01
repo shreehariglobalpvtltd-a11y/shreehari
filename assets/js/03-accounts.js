@@ -308,10 +308,14 @@ function haversineKm(lat1, lng1, lat2, lng2) {
    (Help section, any page), separate from the live navigator's continuous
    high-accuracy watchPosition. Single-shot, low-power getCurrentPosition;
    resolves a place name from data already on this page first (instant,
-   free, offline) and only calls Nominatim's reverse-geocode as a cached,
-   rate-limited fallback when nothing known is nearby. Never runs alongside
-   the full nav view's watchPosition loop — this is the "just roughly where
-   am I" helper, that one is the "turn-by-turn while moving" helper.
+   free, offline) and only asks OUR place index (/api/nav-search.php, the
+   ~1 km point in a POST body - never in a URL, so not in the web server's
+   access log either; nothing stored) when nothing known is nearby. Never runs
+   alongside the full nav view's watchPosition loop — this is the "just roughly
+   where am I" helper, that one is the "turn-by-turn while moving" helper.
+   Map Wave 0 (#93/#99, 30 Nov 2026): the first tap only explains why the
+   location is needed (ne/hi/en); the phone is asked on the second tap. The
+   position never goes to a public server (was: Nominatim) and is not saved.
 ================================================================ */
 function getLightLocation() {
   return new Promise((resolve, reject) => {
@@ -331,18 +335,26 @@ function nearestKnownPlace(lat, lng) {
   pool.forEach((p) => { const d = haversineKm(lat, lng, p.lat, p.lng); if (d < bestKm) { bestKm = d; best = p; } });
   return best ? { name: best.name, km: bestKm } : null;
 }
-const _lightGeoCache = {};
+const _lightGeoCache = {};   /* this page view only (memory) - never written to the phone */
 function reverseGeocodeCached(lat, lng) {
-  const key = lat.toFixed(2) + ',' + lng.toFixed(2); /* ~1.1km cells — avoids re-querying the same area */
+  const key = lat.toFixed(2) + ',' + lng.toFixed(2); /* ~1.1km cells — the only precision ever sent */
   if (_lightGeoCache[key]) return Promise.resolve(_lightGeoCache[key]);
-  return fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat.toFixed(5) + '&lon=' + lng.toFixed(5) + '&zoom=12', { referrerPolicy: 'origin' })
-    .then((r) => r.json())
+  return fetch('/api/nav-search.php', { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: key }) })
+    .then((r) => { if (!r.ok) throw new Error('search ' + r.status); return r.json(); })
     .then((j) => {
-      const addr = j.address || {};
-      const name = addr.town || addr.village || addr.city || addr.county || (j.display_name ? j.display_name.split(',')[0] : null) || 'nearby area';
-      _lightGeoCache[key] = name;
-      return name;
+      if (!j || !j.name) throw new Error('no name');
+      _lightGeoCache[key] = String(j.name);
+      return _lightGeoCache[key];
     });
+}
+/* the purpose line shown on the first tap, in the visitor's language */
+let _whereAmIOk = false;     /* this page view only - asked again after a reload */
+function whereAmIPurpose() {
+  const l = (typeof LANG === 'string' && LANG) ? LANG : 'en';
+  if (l === 'ne') return '📍 नजिकको ठाउँको नाम देखाउन तपाईंको location एक पटक चाहिन्छ। यो हाम्रो आफ्नै सर्भरमा मात्र जान्छ र सेभ हुँदैन। अनुमति दिन फेरि थिच्नुहोस्।';
+  if (l === 'hi') return '📍 पास की जगह का नाम दिखाने के लिए आपकी location एक बार चाहिए। यह सिर्फ़ हमारे अपने सर्वर पर जाती है और सेव नहीं होती। अनुमति देने के लिए फिर से दबाएँ।';
+  return '📍 We need your location once to name the place near you. It goes only to our own server and is not saved. Tap again to allow.';
 }
 /* ================================================================
    [JS] 4h. LIVE BUS POSITION — backend-agnostic postLocation()/subscribeLocation()
@@ -373,6 +385,7 @@ function subscribeLocation(cb) {
 
 /* onUpdate({state:'locating'|'known'|'denied', text}) — caller renders it however it likes. */
 function describeWhereAmI(onUpdate) {
+  if (!_whereAmIOk) { _whereAmIOk = true; onUpdate({ state: 'ask', text: whereAmIPurpose() }); return; }
   onUpdate({ state: 'locating', text: 'Locating…' });
   getLightLocation().then(({ lat, lng }) => {
     const near = nearestKnownPlace(lat, lng);
