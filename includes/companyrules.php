@@ -109,17 +109,14 @@ final class CompanyRules
     }
 
     /**
-     * The list in force: the office's text (one per line, a leading "1." / "-" / "•" dropped), else the
-     * built-in one. {office} / {wa} become the head-office and WhatsApp numbers.
+     * The list in force, placeholders kept ({office} {wa} {report}): the office's text (one per line, a
+     * leading "1." / "-" / "•" dropped), else the built-in one. The editor shows this, so a save keeps them.
      *
      * @return list<string>
      */
-    public static function get(string $kind): array
+    public static function raw(string $kind): array
     {
         $kind = in_array($kind, self::KINDS, true) ? $kind : 'crew';
-        if (isset(self::$cache[$kind])) {
-            return self::$cache[$kind];
-        }
         $list = [];
         try {
             $raw = class_exists('Settings') ? Settings::getString(self::key($kind), '') : '';
@@ -132,9 +129,22 @@ final class CompanyRules
                 $list[] = mb_substr($ln, 0, 300);
             }
         }
-        if ($list === []) {
-            $list = self::builtIn($kind);
+        return $list === [] ? self::builtIn($kind) : array_slice($list, 0, 15);
+    }
+
+    /**
+     * The list as people read it: raw() with {office} / {wa} = the head-office and WhatsApp numbers and
+     * {report} = the ticket's report-before minutes (report_before_min), in Nepali digits.
+     *
+     * @return list<string>
+     */
+    public static function get(string $kind): array
+    {
+        $kind = in_array($kind, self::KINDS, true) ? $kind : 'crew';
+        if (isset(self::$cache[$kind])) {
+            return self::$cache[$kind];
         }
+        $list = self::raw($kind);
         [$office, $wa] = self::phones();
         try {
             $rep = class_exists('Settings') ? max(0, Settings::getInt('report_before_min', 60)) : 60;   // the ticket's own "report by" minutes
@@ -151,6 +161,15 @@ final class CompanyRules
     {
         $kind = in_array($kind, self::KINDS, true) ? $kind : 'crew';
         $text = trim(str_replace("\r", '', $text));
+        /* a text pasted from what people read (numbers already filled in) gets its placeholders back,
+           so the minutes / phones keep following the settings */
+        [$office, $wa] = self::phones();
+        try {
+            $rep = class_exists('Settings') ? max(0, Settings::getInt('report_before_min', 60)) : 60;
+        } catch (Throwable $e) {
+            $rep = 60;
+        }
+        $text = strtr($text, [$office => '{office}', $wa => '{wa}', self::digits((string) $rep) . ' मिनेट' => '{report} मिनेट']);
         $same = implode("\n", self::builtIn($kind));
         Settings::set(self::key($kind), $text === $same ? '' : mb_substr($text, 0, 4000), 'string', 'rules');
         unset(self::$cache[$kind]);
@@ -206,7 +225,7 @@ final class CompanyRules
         try {
             foreach (Database::fetchAll(
                 "SELECT id, COALESCE(public_code, '') AS code, bus_name, COALESCE(public_phone, '') AS phone
-                   FROM buses WHERE is_active = 1 AND COALESCE(public_code, '') <> ''
+                   FROM buses WHERE is_active = 1 AND COALESCE(public_code, '') <> '' AND COALESCE(show_public, 1) = 1
                   ORDER BY COALESCE(public_sort, 999), id") as $b) {
                 $out[] = ['id' => (int) $b['id'], 'code' => (string) $b['code'], 'name' => trim((string) $b['bus_name']),
                           'phone' => self::pretty((string) $b['phone'])];

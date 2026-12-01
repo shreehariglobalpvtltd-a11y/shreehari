@@ -779,6 +779,13 @@ final class CounterForm
      *
      * @return array{pax:int,online:int,offline:int,rate:?float,gross:?float,discount:?float,cash:float,online_money:float}
      */
+    /** acct1: the money of one desk's tickets on one run (busSales), for DayAccount's system check. @return array{cash:float,online:float} */
+    public static function busMoney(int $sid, string $key): array
+    {
+        $b = self::busSales($sid, $key);
+        return ['cash' => (float) $b['cash'], 'online' => (float) $b['online_money']];
+    }
+
     private static function busSales(int $sid, string $key): array
     {
         $hasStamp = CounterDesk::stampColumn();

@@ -208,6 +208,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,
 .row span{color:var(--mut)}.row b{text-align:right}
 .tk{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff}
 /* acct1 (owner 1 Dec 2026: "ticket thulo banaideu mobile full size ma"): edge to edge on a phone + a full-screen view */
+.card.tkc{padding:10px}
 .tkfs{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin:10px 0 0;border:0;border-radius:12px;background:#0b2a63;color:#fff;font-family:inherit;font-weight:800;font-size:16px;line-height:1.2;cursor:pointer}
 #tkFull{position:fixed;inset:0;z-index:50;background:#0b1220;overflow-y:auto;-webkit-overflow-scrolling:touch;display:none}
 #tkFull.on{display:block}
@@ -286,7 +287,7 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php endforeach; ?>
   </div>
   <?php if ($facts['img'] !== ''): ?>
-  <div class="card tkc" style="padding:10px">
+  <div class="card tkc">
     <a href="<?= $e($facts['img']) ?>" target="_blank" rel="noopener" data-full><img class="tk" src="<?= $e($facts['img']) ?>" alt="Ticket <?= $e($facts['pnr']) ?>" loading="eager" decoding="async"></a>
     <button type="button" class="tkfs" data-full>📱 पूरा स्क्रिनमा टिकट · Full-screen ticket</button>
     <p class="hint">Tap the ticket to open it full size and save it. · टिकट थिचेर ठूलो खोल्नुहोस् र सेभ गर्नुहोस्।</p>
@@ -307,7 +308,7 @@ details.rq[open]>summary{border-color:var(--brand)}
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { shut(); } });
   })();
   </script>
-  <?= CompanyRules::card('passenger', true) ?>
+  <?= Settings::getBool('ticket_rules_on', true) ? CompanyRules::card('passenger', true) : '' ?>
   <?php endif; ?>
   <div class="card">
     <a class="btn wa" href="<?= $e($facts['hi']) ?>" target="_blank" rel="noopener">💬 Get this ticket on WhatsApp · WhatsApp मा टिकट लिनुहोस्</a>

@@ -1009,7 +1009,7 @@ trait TicketClean
         try {
             if (($stamp['state'] ?? '') === 'paid') {
                 $r = Database::fetch(
-                    "SELECT p.method, p.verified_by, a.full_name, ap.counter_code
+                    "SELECT p.method, p.verified_by, p.gateway_payload, a.full_name, ap.counter_code
                        FROM payments p
                        LEFT JOIN admins a ON a.id = p.verified_by
                        LEFT JOIN admin_profiles ap ON ap.admin_id = p.verified_by
@@ -1018,6 +1018,22 @@ trait TicketClean
                 $name = self::display(trim((string) ($r['full_name'] ?? '')));
                 $desk = self::latinUpper(trim((string) ($r['counter_code'] ?? '')));
                 $way  = ($stamp['way'] ?? '') === 'cash' ? 'नगद · Cash' : (($stamp['way'] ?? '') === 'online' ? 'अनलाइन · Online' : '');
+                /* pay at boarding (method cod): whoever ticked it in the office only RECORDED the money - the
+                   holder stamped at settle says who took it (agent -> the seller, online -> the company,
+                   else the bus staff / counter) */
+                if (strtolower((string) ($r['method'] ?? '')) === 'cod') {
+                    $gp = json_decode((string) ($r['gateway_payload'] ?? ''), true);
+                    $holder = is_array($gp) ? (string) ($gp['cod_holder'] ?? '') : '';
+                    $iss = self::issuedBy($booking);
+                    if ($holder === 'agent' || ($holder === '' && $iss['kind'] === 'agent')) {
+                        $name = self::display((string) $iss['name']) . ($iss['code'] !== '' && $iss['code'] !== 'AGENT' ? ' (' . self::latinUpper((string) $iss['code']) . ')' : '');
+                    } elseif ($holder === 'online') {
+                        $name = self::latin((string) (self::companyOf($booking)['name'] ?? 'S Hari Global')) . ' (company account)';
+                    } else {
+                        $name = 'बस स्टाफ / काउन्टर · Bus staff / counter';
+                    }
+                    $desk = '';
+                }
                 if ($name === '') {
                     /* nobody's name on the money row (a bank / UPI auto-match, an old cash row): online money
                        went to the company's own account; cash went to the seller - or, for a website ticket
@@ -1033,12 +1049,16 @@ trait TicketClean
             $hasPayQr ??= in_array(self::v2PayCard($booking), ['qr', 'img'], true);
             $iss = self::issuedBy($booking);
             $who = $iss['kind'] === 'online' ? '' : self::display((string) $iss['name']);
+            /* the English noun follows the seller: an agent, a counter, or the office */
+            $whoEn = $iss['kind'] === 'agent' ? 'the agent' : (($iss['code'] ?? '') === 'COUNTER' ? 'the counter' : 'the office');
             if (($stamp['state'] ?? '') === 'board') {
                 $val = $hasPayQr ? 'बस स्टाफ वा यो टिकटको QR · Bus staff or this QR' : 'बस स्टाफ वा काउन्टर मात्र · Bus staff or the counter only';
             } elseif ($hasPayQr) {
-                $val = 'यो टिकटको QR' . ($who !== '' ? ' वा ' . $who : '') . ' · This QR' . ($who !== '' ? ' or the agent' : '') . ' only';
+                $val = 'यो टिकटको QR' . ($who !== '' ? ' वा ' . $who : '') . ' · This QR' . ($who !== '' ? ' or ' . $whoEn : '') . ' only';
+            } elseif ($who !== '' && $whoEn !== 'the counter') {
+                $val = $who . ' वा काउन्टर मात्र · ' . ucfirst($whoEn) . ' or the counter only';
             } else {
-                $val = ($who !== '' ? $who . ' वा ' : '') . 'काउन्टर मात्र · ' . ($who !== '' ? 'The agent or the counter only' : 'The counter only');
+                $val = ($who !== '' ? $who . ' · ' : '') . 'काउन्टर मात्र · The counter only';
             }
             return ['भुक्तानी गर्ने · Pay only to:', $val, [180, 83, 9]];
         } catch (Throwable $e) {

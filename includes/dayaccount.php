@@ -12,8 +12,9 @@
  *  the agent and the head office, and the cross-check of every typed figure against the system:
  *
  *    onFormSaved()   cc1 counter form saved (new, or its money changed)   -> office numbers: the form's
- *                    figures + "🔎 सिस्टमसँग मिलान" (the counter's typed cash / online for the day against
- *                    CounterBook, the register) + links; the person / counter that filled it: a receipt
+ *                    figures + "🔎 सिस्टमसँग मिलान" (typed cash / online against the system, like with like -
+ *                    systemMatch) + links; the person / counter that filled it: a receipt. A second money
+ *                    edit inside 10 minutes is held and its latest figures go from the cron (flushHeld)
  *    onHoMarked()    HO report checked / approved                          -> the preparer; on approve
  *                    every counter of that day (its registered phone) and the office numbers
  *    onSubmitted()   ops2 day account submitted                            -> office + the filer's receipt
@@ -65,9 +66,10 @@ final class DayAccount
      * ================================================================= */
 
     /**
-     * A number to send to: 91 / 977 + 10 digits as stored, a bare 10-digit mobile with the profile's country
-     * code in front - or, with no country known, the bare number, which Notify::whatsapp() resolves exactly
-     * as it does for every other staff message. '' when it is not a phone.
+     * A whole number to send to: 91 / 977 + 10 digits as stored, or a bare 10-digit mobile with its country
+     * in front ($cc = 91 / 977). With no country known, a bare number is NEVER guessed when it could be
+     * Nepali (96x / 97x / 98x exist in India and Nepal alike - the outbox would put +91 in front and a
+     * stranger would get a counter's figures); any other Indian mobile prefix gets 91. '' = not usable.
      */
     public static function intl(string $raw, string $cc = ''): string
     {
@@ -83,7 +85,10 @@ final class DayAccount
                 return '';
             }
             $cc = preg_replace('/\D+/', '', $cc) ?? '';
-            return in_array($cc, ['91', '977'], true) ? $cc . $d : $d;
+            if (in_array($cc, ['91', '977'], true)) {
+                return $cc . $d;
+            }
+            return preg_match('/^9[678]/', $d) === 1 ? '' : '91' . $d;
         }
         return preg_match('/^(91[6-9]\d{9}|977[9]\d{9})$/', $d) === 1 ? $d : '';
     }
@@ -95,7 +100,8 @@ final class DayAccount
             return [];
         }
         try {
-            $r = Database::fetch('SELECT a.phone, ap.whatsapp, ap.country_code FROM admins a LEFT JOIN admin_profiles ap ON ap.admin_id = a.id
+            $r = Database::fetch('SELECT a.id, a.phone, ap.whatsapp, ap.country_code, ap.counter_code, ap.id_type FROM admins a
+                                    LEFT JOIN admin_profiles ap ON ap.admin_id = a.id
                                    WHERE a.id = :a AND a.is_active = 1', ['a' => $adminId]);
         } catch (Throwable $e) {
             return [];
@@ -103,8 +109,31 @@ final class DayAccount
         if ($r === null) {
             return [];
         }
+        /* the country, never guessed: the profile's code, else the account's own whole number (the OTP rule,
+           Auth::staffIntl), else the country of the person's desk, else a Nepali citizenship ID */
+        $cc = preg_replace('/\D+/', '', (string) ($r['country_code'] ?? '')) ?? '';
+        if (!in_array($cc, ['91', '977'], true)) {
+            $cc = '';
+            try {
+                $whole = class_exists('Auth') ? Auth::staffIntl(['id' => (int) $r['id'], 'phone' => (string) ($r['phone'] ?? '')]) : '';
+                if ($whole !== '') {
+                    $cc = str_starts_with($whole, '977') ? '977' : (str_starts_with($whole, '91') ? '91' : '');
+                }
+            } catch (Throwable $e) {
+                $cc = '';
+            }
+        }
+        if ($cc === '' && trim((string) ($r['counter_code'] ?? '')) !== '') {
+            $d = CounterDesk::get((string) $r['counter_code']);
+            if ($d !== null) {
+                $cc = strtoupper((string) ($d['country'] ?? 'IN')) === 'NP' ? '977' : '91';
+            }
+        }
+        if ($cc === '' && stripos((string) ($r['id_type'] ?? ''), 'citizen') !== false) {
+            $cc = '977';
+        }
         foreach ([(string) ($r['whatsapp'] ?? ''), (string) ($r['phone'] ?? '')] as $p) {
-            $n = self::intl($p, (string) ($r['country_code'] ?? ''));
+            $n = self::intl($p, $cc);
             if ($n !== '') {
                 return [$n];
             }
@@ -311,13 +340,15 @@ final class DayAccount
     }
 
     /**
-     * "Ekdam milayera": the cash / online a counter TYPED on its forms of the day against what the
-     * system took that day (CounterBook - verified payments by the desk). Only a whole-day form set is
-     * compared (a counter may file one form per bus; all of that day's forms are added up).
+     * "Ekdam milayera": what a counter TYPED against what the system knows, like with like. A whole-day
+     * sheet (no bus) - with every other whole-day sheet of that desk-day - against the day book
+     * (CounterBook: money verified that day); a bus sheet against that run's own sales (CounterForm::
+     * busMoney, the auto-fill's source - an advance sale counts on the run, not the day it was paid).
+     * A bus sheet is never added to a whole-day one.
      *
      * @return array{text:string, ok:bool, typedCash:float, typedOnline:float, sysCash:float, sysOnline:float}
      */
-    public static function systemMatch(string $deskKey, string $day): array
+    public static function systemMatch(string $deskKey, string $day, array $form = []): array
     {
         $none = ['text' => '', 'ok' => true, 'typedCash' => 0.0, 'typedOnline' => 0.0, 'sysCash' => 0.0, 'sysOnline' => 0.0];
         if ($deskKey === '') {
@@ -325,25 +356,42 @@ final class DayAccount
         }
         try {
             require_once INCLUDE_PATH . '/counterbook.php';
-            $tc = 0.0; $to = 0.0; $n = 0;
-            foreach (Database::fetchAll('SELECT cash, online FROM counter_forms WHERE form_date = :d AND desk_key = :k AND deleted_at IS NULL',
-                ['d' => $day, 'k' => $deskKey]) as $f) {
-                $tc += (float) $f['cash'];
-                $to += (float) $f['online'];
-                $n++;
-            }
-            if ($n === 0) {
-                return $none;
-            }
-            $L  = CounterBook::line($day, $deskKey);
-            $sc = round((float) ($L['cash'] ?? 0), 2);
-            $so = round((float) ($L['online'] ?? 0), 2);
             $tol = max(0.0, Settings::getFloat('day_acct_match_tolerance', 1.0));
+            $bus = trim((string) ($form['bus'] ?? ''));
+            if ($bus !== '') {
+                /* one bus's sheet: its own cash / online against the same run's sales the auto-fill reads
+                   (CounterForm::busMoney - every verified payment on that run's tickets of this desk) */
+                $sid = (int) Database::scalar('SELECT COALESCE(schedule_id, 0) FROM counter_forms WHERE id = :i', ['i' => (int) ($form['id'] ?? 0)], 0);
+                if ($sid <= 0 || !method_exists('CounterForm', 'busMoney')) {
+                    return $none;
+                }
+                $sys = CounterForm::busMoney($sid, $deskKey);
+                $tc  = round((float) ($form['cash'] ?? 0), 2);
+                $to  = round((float) ($form['online'] ?? 0), 2);
+                $label = '🚌 ' . $bus;
+            } else {
+                /* the whole-day sheet(s): against the day book (money taken that day) - bus sheets never mixed in */
+                $tc = 0.0; $to = 0.0; $n = 0;
+                foreach (Database::fetchAll("SELECT cash, online FROM counter_forms WHERE form_date = :d AND desk_key = :k AND bus_code = '' AND deleted_at IS NULL",
+                    ['d' => $day, 'k' => $deskKey]) as $f) {
+                    $tc += (float) $f['cash'];
+                    $to += (float) $f['online'];
+                    $n++;
+                }
+                if ($n === 0) {
+                    return $none;
+                }
+                $L   = CounterBook::line($day, $deskKey);
+                $sys = ['cash' => round((float) ($L['cash'] ?? 0), 2), 'online' => round((float) ($L['online'] ?? 0), 2)];
+                $label = 'दिनभर · whole day' . ($n > 1 ? ', ' . $n . ' फारम' : '');
+            }
+            $sc = round((float) $sys['cash'], 2);
+            $so = round((float) $sys['online'], 2);
             $dc = round($tc - $sc, 2);
             $do = round($to - $so, 2);
             $ok = abs($dc) <= $tol && abs($do) <= $tol;
             $w  = static fn(float $d): string => abs($d) <= $tol ? '✅' : ($d < 0 ? '🔴 कम ' . inr(abs($d)) : '🟠 बढी ' . inr(abs($d)));
-            $text = '🔎 सिस्टमसँग मिलान · System check (' . $n . ' फारम): नगद फारम ' . inr($tc) . ' / सिस्टम ' . inr($sc) . ' ' . $w($dc)
+            $text = '🔎 सिस्टमसँग मिलान · System check (' . $label . '): नगद फारम ' . inr($tc) . ' / सिस्टम ' . inr($sc) . ' ' . $w($dc)
                   . ' · अनलाइन फारम ' . inr($to) . ' / सिस्टम ' . inr($so) . ' ' . $w($do);
             return ['text' => $text, 'ok' => $ok, 'typedCash' => round($tc, 2), 'typedOnline' => round($to, 2), 'sysCash' => $sc, 'sysOnline' => $so];
         } catch (Throwable $e) {
@@ -371,7 +419,7 @@ final class DayAccount
         $l[] = '💰 आफूसँग बाँकी · Cash left: *' . inr($z($f['left'] ?? 0)) . '*';
         if ($kind === 'office') {
             $l[] = '📄 ' . appUrl('admin/counter-form.php?id=' . (int) $f['id'] . '&day=' . rawurlencode((string) $f['day']));
-            $m = self::systemMatch($desk, (string) $f['day']);
+            $m = self::systemMatch($desk, (string) $f['day'], $f);
             if ($m['text'] !== '') {
                 $l[] = $m['text'];
             }
@@ -422,10 +470,12 @@ final class DayAccount
                     return $res;
                 }
                 if (!Security::rateLimit('day_acct_form_wa', 'form:' . (int) $form['id'], 1, 600)) {
-                    $res['skipped'] = 'throttled';
+                    self::holdForm((int) $form['id']);   // the latest figures go from the cron once the form is quiet 10 min
+                    $res['skipped'] = 'held';
                     return $res;
                 }
             }
+            self::releaseForm((int) $form['id']);
             $desk = (string) ($form['desk'] ?? '');
             $mine = ($actor['kind'] ?? '') === 'admin' ? self::staffPhones((int) ($actor['id'] ?? 0)) : self::deskPhones($desk);
             $res['office'] = self::sendAll(self::minus(self::officeNumbers(), $mine), self::formText($form, 'office', $update), 'counter_day');
@@ -436,6 +486,55 @@ final class DayAccount
             Logger::warning('day account form message failed: ' . $e->getMessage(), [], 'whatsapp');
         }
         return $res;
+    }
+
+    /** A money edit that came within 10 minutes of the last message: remembered (kv_store), sent by flushHeld(). */
+    private static function holdForm(int $id): void
+    {
+        try {
+            Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('day_acct_wa', :k, :v, 'dayaccount')
+                           ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue)", ['k' => 'form:' . $id, 'v' => (string) microtime(true)]);
+        } catch (Throwable $e) {
+            Logger::warning('day account: a held form edit was not remembered: ' . $e->getMessage());
+        }
+    }
+
+    private static function releaseForm(int $id): void
+    {
+        try {
+            Database::run("DELETE FROM kv_store WHERE kscope = 'day_acct_wa' AND kkey = :k", ['k' => 'form:' . $id]);
+        } catch (Throwable $e) {
+            // nothing held
+        }
+    }
+
+    /**
+     * Every held form edit that has been quiet for 10 minutes: the office gets the form's CURRENT figures
+     * once (cron, every 15 min). A form deleted meanwhile is dropped. @return int forms sent
+     */
+    public static function flushHeld(): int
+    {
+        $n = 0;
+        try {
+            require_once INCLUDE_PATH . '/counterform.php';
+            $rows = Database::fetchAll("SELECT kkey FROM kv_store WHERE kscope = 'day_acct_wa' AND kkey LIKE 'form:%'
+                                         AND updated_at <= (NOW() - INTERVAL 10 MINUTE) ORDER BY id LIMIT 30");
+            foreach ($rows as $r) {
+                $id = (int) substr((string) $r['kkey'], 5);
+                self::releaseForm($id);
+                $row = $id > 0 ? CounterForm::get($id) : null;
+                if ($row === null) {
+                    continue;
+                }
+                $view = CounterForm::view($row);
+                if (self::sendAll(self::officeNumbers(), self::formText($view, 'office', true), 'counter_day') > 0) {
+                    $n++;
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('day account: held form edits not sent: ' . $e->getMessage());
+        }
+        return $n;
     }
 
     /** The WhatsApp summary of an HO report state (CounterForm::hoState). */
@@ -513,8 +612,11 @@ final class DayAccount
                         $line = $r;
                     }
                 }
-                $t = '🔒 *तपाईंको हिसाब हेड अफिसबाट स्वीकृत भयो* · Your day account is approved' . "\n"
-                   . '📍 ' . BranchCash::label($k) . ' · ' . self::dayLabel($day)
+                $busC = (string) ($st['bus'] ?? '');
+                $t = ($busC !== ''
+                        ? '🔒 *तपाईंको ' . $busC . ' बसको हिसाब हेड अफिसबाट स्वीकृत भयो* · Your ' . $busC . ' bus sheet is approved'
+                        : '🔒 *तपाईंको हिसाब हेड अफिसबाट स्वीकृत भयो* · Your day account is approved') . "\n"
+                   . '📍 ' . BranchCash::label($k) . ' · ' . self::dayLabel($day) . ($busC !== '' ? ' · 🚌 ' . $busC : '')
                    . ($line !== null ? "\n" . '💵 नगद ' . inr((float) ($line['cash'] ?? 0)) . ' · 📲 अनलाइन ' . inr((float) ($line['online'] ?? 0))
                        . ' · 🏦 हस्तान्तरण ' . inr((float) ($line['handover'] ?? 0)) : '')
                    . "\n" . 'धन्यवाद 🙏 S Hari Global';
@@ -665,21 +767,15 @@ final class DayAccount
         foreach (self::missing($day) as $r) {
             $out['desks']++;
             $key  = $r['key'];
-            $link = '';
-            try {
-                require_once INCLUDE_PATH . '/counterform.php';
-                if (!str_starts_with($key, 'AG:') && CounterForm::ready() && CounterForm::on() && CounterForm::linkOn()) {
-                    $link = CounterForm::linkUrl($key);
-                }
-            } catch (Throwable $e) {
-                $link = '';
-            }
+            /* the signed-in page, never the counter's no-login morning link: a message body is kept in
+               message_logs / wa_outbox, and the link is a bearer secret (the office shares it by hand) */
+            $link = appUrl('admin/counter-form.php?day=' . $day);
             $text = '⏳ *आजको हिसाब बुझाउन बाँकी* · Today\'s account not filed yet' . "\n"
                   . '📍 ' . $r['label'] . ' · ' . self::dayLabel($day) . "\n"
                   . '👥 टिकट ' . $r['tickets'] . ' · यात्रु ' . $r['pax'] . "\n"
                   . '💵 सिस्टमको नगद ' . inr($r['cash']) . ' · 📲 अनलाइन ' . inr($r['online']) . "\n"
                   . ($r['returned'] !== null ? '↩️ हेड अफिसले फर्काएको: ' . $r['returned'] . "\n" : '')
-                  . '👉 फारम भर्नुहोस् · Fill the form: ' . ($link !== '' ? $link : appUrl('admin/counter-form.php?day=' . $day));
+                  . '👉 फारम भर्नुहोस् · Fill the form: ' . $link;
             $nums = [];
             foreach (self::deskStaff($key) as $aid) {
                 $nums = array_merge($nums, self::staffPhones($aid));
@@ -723,6 +819,10 @@ final class DayAccount
         require_once INCLUDE_PATH . '/officereport.php';
         $out = [];
         $day = substr($now, 0, 10);
+        $held = self::flushHeld();
+        if ($held > 0) {
+            $out['held'] = $held;
+        }
         if (Settings::getBool('day_acct_remind_on', true)) {
             $slot = OfficeReport::dueSlot(Settings::getString('day_acct_remind_time', '21:00'), $now, Settings::getString('day_acct_remind_last', ''));
             if ($slot !== null) {

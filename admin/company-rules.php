@@ -114,9 +114,9 @@ admin_header('📋 नियमहरू · Company rules', 'company-rules');
     <form class="cr-ed" method="post" action="/admin/company-rules.php">
       <?= Security::csrfField() ?><input type="hidden" name="kind" value="<?= $e($k) ?>">
       <label><b>✏️ <?= $e(CompanyRules::TITLE[$k][0]) ?></b> — एक लाइनमा एउटा नियम · one rule per line</label>
-      <textarea name="text"><?= $e(implode("\n", CompanyRules::get($k))) ?></textarea>
+      <textarea name="text"><?= $e(implode("\n", CompanyRules::raw($k))) ?></textarea>
       <button type="submit">💾 बचत · Save</button><button type="submit" name="reset" value="1" class="g" onclick="return confirm('मूल नियममा फर्काउने? · Back to the built-in list?')">↺ मूल नियम · Built-in</button>
-      <div class="w"><?= $k === 'passenger' ? 'टिकटको फोटोमा पहिलो ८ नियम छोटो लाइनमा देखिन्छ। · The ticket picture shows the first 8, one short line each.' : ($k === 'counter' ? '{office} र {wa} = हेड अफिस र WhatsApp नम्बर।' : '') ?></div>
+      <div class="w"><?= $k === 'passenger' ? 'टिकटको फोटोमा पहिलो ८ नियम छोटो लाइनमा देखिन्छ; {report} = रिपोर्टिङ मिनेट (सेटिङबाट)। · The ticket picture shows the first 8; {report} = the report-before minutes.' : ($k === 'counter' ? '{office} र {wa} = हेड अफिस र WhatsApp नम्बर। काउन्टर हिसाब फारममा देखिन्छ। · Shown on the counter form.' : '') ?></div>
     </form>
     <?php endif; ?>
   <?php endforeach; ?>

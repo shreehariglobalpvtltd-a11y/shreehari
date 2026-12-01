@@ -144,7 +144,8 @@ $cleanup = static function (): void {
         Database::run("DELETE FROM audit_logs WHERE entity_type = 'counter_forms' AND entity_id = :i", ['i' => (string) $f['id']]);
     }
     Database::run("DELETE FROM counter_forms WHERE desk_key IN ($in)");
-    Database::run("DELETE FROM counter_ho_reports WHERE report_date = :d AND bus_code = ''", ['d' => AQ_HODAY]);
+    Database::run("DELETE FROM counter_ho_reports WHERE report_date = :d", ['d' => AQ_HODAY]);
+    Database::run("DELETE FROM kv_store WHERE kscope = 'day_acct_wa'");
     Database::run("DELETE FROM audit_logs WHERE action LIKE 'counterform.ho_%' AND entity_id LIKE :d", ['d' => AQ_HODAY . '|%']);
     Database::run("DELETE FROM counter_day_lines WHERE desk_key IN ($in)");
     Database::run("DELETE FROM audit_logs WHERE action LIKE 'dayclose.%' AND (entity_id LIKE '%|ACQ1' OR entity_id LIKE '%|ACQ2')");
@@ -219,7 +220,10 @@ try {
     $b1 = $sell('ACQ1', $A, 2000, 'cash', $A);              // ACQ1 took ₹2,000 cash today
     $b2 = $sell('ACQ2', $B, 900, 'cash', $B);               // ACQ2 sold, files nothing (reminder)
     $b3 = $sell('ACQ1', $A, 1500, 'cash', null, 'pending'); // still due (ticket "pay only to")
-    check('test data made', $sid > 0 && $n === 3 && CounterDesk::get('ACQ1') !== null && CounterBook::line($TODAY, 'ACQ1')['cash'] >= 2000);
+    $b4 = $sell('ACQ2', $B, 800, 'cod', $M1);                // pay at boarding, ticked "collected" by the office
+    Database::run("UPDATE payments SET gateway_payload = '{\"cod_holder\":\"office\"}' WHERE booking_id = :b", ['b' => $b4]);
+    Database::update('bookings', ['is_cod' => 1], 'id = :i', ['i' => $b4]);
+    check('test data made', $sid > 0 && $n === 4 && CounterDesk::get('ACQ1') !== null && CounterBook::line($TODAY, 'ACQ1')['cash'] >= 2000);
 
     /* ================================================================= */
     section('1. CompanyRules');
@@ -232,6 +236,9 @@ try {
     $back = CompanyRules::save('crew', '');
     check('empty text = back to the built-in list (the setting is emptied)', count($back) === 8 && Settings::getString('rules_crew', 'x') === '');
     check('saving the built-in words stores nothing extra', count(CompanyRules::save('passenger', implode("\n", CompanyRules::PASSENGER))) === 8 && Settings::getString('rules_passenger', 'x') === '');
+    check('raw() keeps the placeholders the editor shows ({report}, {office}, {wa})', str_contains(CompanyRules::raw('passenger')[0], '{report}') && str_contains(CompanyRules::raw('counter')[1], '{office}'));
+    check('saving the read-out text (numbers filled in) keeps following the settings', count(CompanyRules::save('passenger', implode("\n", CompanyRules::get('passenger')))) === 8
+        && Settings::getString('rules_passenger', 'x') === '' && count(CompanyRules::save('counter', implode("\n", CompanyRules::get('counter')))) === 5 && Settings::getString('rules_counter', 'x') === '');
     check('pretty(): +91 / +977 shapes', CompanyRules::pretty('9712901507') === '+91 97129 01507' && CompanyRules::pretty('9779866201375') === '+977 98662 01375');
     $bl = CompanyRules::buses();
     check('bus lines come from the fleet (our test bus is listed with its phone)', in_array(AQ_BUS, array_column($bl, 'code'), true)
@@ -243,8 +250,9 @@ try {
 
     /* ================================================================= */
     section('2. numbers');
-    check('intl(): a bare mobile stays bare (Notify resolves it), with the profile country it is prefixed',
-        DayAccount::intl('97129 01507') === '9712901507' && DayAccount::intl('9712901507', '91') === '919712901507' && DayAccount::intl('+977 9866201375') === '9779866201375');
+    check('intl(): with a country it is prefixed; an Indian-only prefix gets 91; a 96x/97x/98x number with no country is NOT guessed',
+        DayAccount::intl('9712901507', '91') === '919712901507' && DayAccount::intl('90000 20481') === '919000020481'
+        && DayAccount::intl('97129 01507') === '' && DayAccount::intl('9812345678') === '' && DayAccount::intl('+977 9866201375') === '9779866201375');
     check('intl(): a walk-in stand-in, a short number, a landline are not phones',
         DayAccount::intl('0000000000') === '' && DayAccount::intl('12345') === '' && DayAccount::intl('2223334445') === '');
     $off = DayAccount::officeNumbers();
@@ -252,6 +260,12 @@ try {
     check('staff phone: the profile country in front', DayAccount::staffPhones($A) === ['919000020481'], json_encode(DayAccount::staffPhones($A)));
     check('a counter\'s own registered number (Locations)', DayAccount::deskPhones('ACQ1') === ['919000020480'], json_encode(DayAccount::deskPhones('ACQ1')));
     check('desk staff = the people whose profile carries the desk', DayAccount::deskStaff('ACQ1') === [$A]);
+    check('no country on the profile: the desk\'s country decides (ACQ2 is in India)', DayAccount::staffPhones($B) === ['919000020471'], json_encode(DayAccount::staffPhones($B)));
+    Database::update('admins', ['phone' => '9812340001'], 'id = :i', ['i' => $B]);
+    Database::update('admin_profiles', ['counter_code' => null], 'admin_id = :i', ['i' => $B]);
+    check('a 98x number with no country and no desk is never sent (it could be a stranger in the other country)', DayAccount::staffPhones($B) === []);
+    Database::update('admin_profiles', ['counter_code' => 'ACQ2', 'id_type' => 'Citizenship'], 'admin_id = :i', ['i' => $B]);
+    Database::update('admins', ['phone' => '9000020471'], 'id = :i', ['i' => $B]);
 
     /* ================================================================= */
     section('3. cc1 counter form saved -> office + receipt');
@@ -280,7 +294,14 @@ try {
     check('a money edit: the office hears "सच्याइयो", no second receipt', count($m) === 2 && str_contains($m[0]['text'], 'सच्याइयो') && $m[0]['purpose'] === 'counter_day', json_encode($m, JSON_UNESCAPED_UNICODE));
     check('…and the system check shows the counter is ₹100 SHORT', str_contains($m[0]['text'] ?? '', '🔴 कम ₹100'), $m[0]['text'] ?? '');
     CounterForm::save(CounterForm::actorAdmin($aA), ['id' => $f1['id'], 'version' => $s3['form']['version'], 'data' => $fA(['cash' => 2000, 'online' => 0, 'handover' => 1500])]);
-    check('another money edit within 10 minutes is held (one message per form per 10 min)', $take() === []);
+    $heldKey = static fn(): ?array => Database::fetch("SELECT kkey FROM kv_store WHERE kscope = 'day_acct_wa' AND kkey = :k", ['k' => 'form:' . $f1['id']]);
+    check('a second money edit within 10 minutes is HELD, not dropped (nothing now, remembered)', $take() === [] && $heldKey() !== null);
+    check('…the cron leaves it while the form is still busy (< 10 min quiet)', DayAccount::flushHeld() === 0 && $take() === [] && $heldKey() !== null);
+    Database::run("UPDATE kv_store SET updated_at = NOW() - INTERVAL 11 MINUTE WHERE kscope = 'day_acct_wa' AND kkey = :k", ['k' => 'form:' . $f1['id']]);
+    $nHeld = DayAccount::flushHeld();
+    $m = $take();
+    check('…after 10 quiet minutes the office gets the form\'s LATEST figures once', $nHeld === 1 && count($m) === 2 && str_contains($m[0]['text'], 'सच्याइयो')
+        && str_contains($m[0]['text'], 'नगद ₹2,000') && $heldKey() === null, json_encode($m, JSON_UNESCAPED_UNICODE));
     /* the morning link: the receipt goes to the counter's own registered number, never a typed one */
     $L = CounterForm::actorLink('ACQ1');
     CounterForm::save($L, ['data' => ['date' => $TODAY, 'filled_by' => 'Asha (link)', 'counter_mob' => '9999999999', 'pay' => ['cash' => 0, 'online' => 0]]]);
@@ -289,6 +310,16 @@ try {
     check('morning link: receipt to the counter\'s registered number only (not the number typed on the form)',
         count($rec) === 1 && normalisePhone($rec[0]['to']) === '9000020480' && !in_array('9999999999', $tos($m), true), json_encode($m, JSON_UNESCAPED_UNICODE));
     check('…the office message says it came by the morning link', str_contains((string) ($m[0]['text'] ?? ''), 'बिहानको लिंक'));
+    $sb = CounterForm::save(CounterForm::actorAdmin($aA), ['schedule_id' => $sid, 'data' => ['date' => $TODAY, 'filled_by' => 'Asha', 'bus' => AQ_BUS, 'pay' => ['cash' => 2000, 'online' => 0]]]);
+    $m = $take();
+    $t = $m[0]['text'] ?? '';
+    check('a bus sheet is checked against that run\'s own sales (🚌, ₹2,000 = ₹2,000 ✅), never against the whole day',
+        str_contains($t, 'System check (🚌 ' . AQ_BUS . ')') && str_contains($t, 'नगद फारम ₹2,000 / सिस्टम ₹2,000 ✅'), $t);
+    CounterForm::save(CounterForm::actorAdmin($aA), ['id' => $sb['form']['id'], 'version' => $sb['form']['version'], 'data' => ['date' => $TODAY, 'filled_by' => 'Asha', 'bus' => AQ_BUS, 'pay' => ['cash' => 1700]]]);
+    $m = $take();
+    check('…a wrong bus sheet shows SHORT for that bus', str_contains($m[0]['text'] ?? '', '🔴 कम ₹300'), $m[0]['text'] ?? '');
+    $wd = DayAccount::systemMatch('ACQ1', $TODAY, ['bus' => '']);
+    check('the whole-day check adds only whole-day sheets (the bus sheet is not mixed in)', $wd['typedCash'] === 2000.0 && $wd['ok'] === true, json_encode($wd));
     Settings::set('day_acct_form_wa_on', false, 'bool', 'reports'); Settings::flush();
     CounterForm::save(CounterForm::actorAdmin($aB), ['data' => ['date' => $TODAY, 'filled_by' => 'Bina', 'pay' => ['cash' => 5]]]);
     check('day_acct_form_wa_on = 0: a form saves, nothing is sent', $take() === []);
@@ -317,6 +348,18 @@ try {
         && in_array('9000020482', $tos($by('staff_note')), true), json_encode($m, JSON_UNESCAPED_UNICODE));
     check('…and every counter that filed that day, on its registered number', in_array('9000020480', $tos($by('staff_note')), true) && in_array('9000020470', $tos($by('staff_note')), true));
     check('…the approver is never sent its own message; one message per person', !in_array('9000020483', $tos($m), true) && count($tos($m)) === count(array_unique($tos($m))), json_encode($tos($m)));
+    $ctr = array_values(array_filter($m, static fn($x) => normalisePhone($x['to']) === '9000020480'));
+    check('…a whole-day report tells the counter "your day account is approved"', str_contains($ctr[0]['text'] ?? '', 'Your day account is approved'), $ctr[0]['text'] ?? '');
+    $mkF($aM1f, 'ACQ1', ['filled_by' => 'Mohan for ACQ1 bus', 'bus' => AQ_BUS, 'pay' => ['cash' => 700]]);
+    $take();
+    $sb = CounterForm::hoSave($aM1, AQ_HODAY, AQ_BUS, CounterForm::hoFromForms(AQ_HODAY, AQ_BUS), null);
+    $sb = CounterForm::hoMark($aM2, AQ_HODAY, AQ_BUS, 'check', $sb['version']);
+    $take();
+    CounterForm::hoMark($aM2, AQ_HODAY, AQ_BUS, 'approve', $sb['version']);
+    $m = $take();
+    $ctr = array_values(array_filter($m, static fn($x) => normalisePhone($x['to']) === '9000020480'));
+    check('a BUS report names the bus and says that bus sheet is approved, not the whole day', count($ctr) === 1 && str_contains($ctr[0]['text'], AQ_BUS . ' bus sheet is approved')
+        && !str_contains($ctr[0]['text'], 'day account is approved') && str_contains($ctr[0]['text'], '₹700'), json_encode($m, JSON_UNESCAPED_UNICODE));
 
     /* ================================================================= */
     section('5. ops2 day account submit / verify / return');
@@ -348,9 +391,9 @@ try {
     $take();
     $r = DayAccount::remindMissing($TODAY);
     $m = array_values(array_filter($take(), static fn($x) => normalisePhone($x['to']) === '9000020471'));
-    check('the ACQ2 counter person is reminded, with the figures', count($m) === 1 && str_contains($m[0]['text'], 'बुझाउन बाँकी') && str_contains($m[0]['text'], '₹900'), json_encode($m, JSON_UNESCAPED_UNICODE));
-    $linkOk = CounterForm::on() && CounterForm::linkOn();
-    check('…with the counter\'s morning link (no login) when links are on', !$linkOk || str_contains($m[0]['text'] ?? '', 'counter-form.php?k='), $m[0]['text'] ?? '');
+    check('the ACQ2 counter person is reminded, with the figures', count($m) === 1 && str_contains($m[0]['text'], 'बुझाउन बाँकी') && str_contains($m[0]['text'], '₹1,700'), json_encode($m, JSON_UNESCAPED_UNICODE));
+    check('…with the signed-in form page, never the no-login morning link (a message body is logged)', str_contains($m[0]['text'] ?? '', 'admin/counter-form.php?day=')
+        && !str_contains($m[0]['text'] ?? '', '?k='), $m[0]['text'] ?? '');
     $r = DayAccount::sendHoReport(AQ_HODAY);
     $m = $take();
     check('HO summary: the office numbers, with the approved sheet\'s final balance', $r['numbers'] === 2 && $r['sent'] === 2 && str_contains($m[0]['text'] ?? '', 'अन्तिम बाँकी')
@@ -381,6 +424,11 @@ try {
     $yesQr = Ticket::payTakerRow($bk3, Ticket::paidStamp($bk3), true);
     check('due without a pay QR never says "QR"; with one it does', !str_contains($noQr[1], 'QR') && str_contains($noQr[1], 'counter') && str_contains($yesQr[1], 'QR'),
         json_encode([$noQr, $yesQr], JSON_UNESCAPED_UNICODE));
+    check('a counter sale never says "the agent"', !str_contains($noQr[1] . $yesQr[1], 'agent') && str_contains($yesQr[1], 'or the counter'), json_encode([$noQr, $yesQr], JSON_UNESCAPED_UNICODE));
+    $bk4 = (static function (int $id): array { $r = new ReflectionMethod('Ticket', 'loadBooking'); return $r->invoke(null, $id); })($b4);
+    $cod = Ticket::payTakerRow($bk4, Ticket::paidStamp($bk4));
+    check('pay at boarding settled by the office: "Received by" = bus staff / counter, not the clerk who ticked it', str_contains($cod[1], 'Bus staff / counter') && !str_contains($cod[1], 'Mohan'),
+        json_encode($cod, JSON_UNESCAPED_UNICODE));
     $board = Ticket::payTakerRow($bk3, ['state' => 'board', 'way' => ''], false);
     check('pay at boarding (no pay QR on it): bus staff or the counter only', str_contains($board[1], 'Bus staff or the counter only') && !str_contains($board[1], 'QR'), json_encode($board, JSON_UNESCAPED_UNICODE));
     $bp = Ticket::busPhoneRow($bk1);
@@ -417,6 +465,11 @@ try {
     $p = page('admin/ticket-80mm.php', [], ['pnr' => $pnr1], 'superadmin', 1);
     check('80 mm receipt: who took the money + the first 4 passenger rules', $p['http'] === 200 && $p['err'] === '' && str_contains($p['body'], 'Received by')
         && str_contains($p['body'], 'नियम · Rules') && substr_count($p['body'], '<br>') >= 4, $p['err'] . mb_substr(strip_tags($p['body']), 0, 400));
+    CompanyRules::save('counter', "{office} मा सोध्नुहोस्\nACQ नियम दुई");
+    $p = page('counter-form.php', [], [], 'superadmin', 1);
+    check('the counter form prints the office\'s counter rules ({office} = the form\'s HO number)', str_contains($p['body'], 'ACQ नियम दुई') && str_contains($p['body'], '+91 91048 01507 मा सोध्नुहोस्'),
+        $p['err'] . mb_substr(strip_tags($p['body']), 0, 300));
+    CompanyRules::save('counter', '');
     $p = page('driver/index.php', [], [], 'superadmin', 1);
     check('the driver app carries the crew rules (no database needed)', str_contains($p['body'], 'बस कर्मचारीका') && str_contains($p['body'], 'shg-rules'), $p['err']);
 
