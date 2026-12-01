@@ -1,4 +1,7 @@
 /* =====================================================================
+ * pj4 (1 Dec 2026, owner: "color orange use rakhnu hai background"): S Hari orange
+ * (#C2410C / #9A3412, white text >= 5:1) on a light orange stage; paid stays green,
+ * a problem stays red / amber.
  * assets/css/payjourney.css — PayJourney (pj1, 1 Dec 2026)
  * The full-screen pay journey drawn ON TOP of PaySheet (includes/paysheet.php):
  * opening the bank's secure page → confirming (coin) → success receipt +
@@ -7,11 +10,11 @@
  * S Hari brand only (navy / royal / green). transform + opacity only.
  * Loaded inline by includes/payjourney.php only when pay_journey_on = 1.
  * ===================================================================== */
-.pj{position:fixed;inset:0;z-index:89;display:flex;align-items:stretch;justify-content:center;background:rgba(6,14,32,.56);opacity:0;visibility:hidden;transition:opacity .25s ease,visibility 0s .25s;font-family:inherit;-webkit-tap-highlight-color:transparent}
+.pj{position:fixed;inset:0;z-index:89;display:flex;align-items:stretch;justify-content:center;background:rgba(40,16,4,.58);opacity:0;visibility:hidden;transition:opacity .25s ease,visibility 0s .25s;font-family:inherit;-webkit-tap-highlight-color:transparent}
 .pj.on{opacity:1;visibility:visible;transition:opacity .25s ease}
 html.pj-open{overflow:hidden}
 .pj *{box-sizing:border-box}
-.pj-card{--pj-c:#0054A8;--pj-d:#0C306C;position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:#fff;color:#122445;overflow:hidden;transform:translateY(24px) scale(.985);transition:transform .45s cubic-bezier(.2,.9,.22,1.1)}
+.pj-card{--pj-c:#C2410C;--pj-d:#9A3412;position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:linear-gradient(180deg,#FFF7F0 0%,#FFE6CF 100%);color:#2A1709;overflow:hidden;transform:translateY(24px) scale(.985);transition:transform .45s cubic-bezier(.2,.9,.22,1.1)}
 .pj.on .pj-card{transform:none}
 /* summary: a strip on phones, the left panel on computers */
 .pj-side{position:relative;z-index:2;flex:0 0 auto;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 60px 12px 16px;background:linear-gradient(135deg,var(--pj-d),var(--pj-c));color:#fff;transition:background .5s ease}
@@ -29,10 +32,10 @@ html.pj-open{overflow:hidden}
 .pj-x[hidden]{display:none}
 .pj-stage{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;max-width:420px;width:100%;margin:0 auto;gap:4px}
 .pj-stage h2{margin:6px 0 2px;font-size:21px;font-weight:900;line-height:1.25;outline:none}
-.pj-stage p{margin:0;font-size:14.5px;line-height:1.45;color:#4f6283}
+.pj-stage p{margin:0;font-size:14.5px;line-height:1.45;color:#6B4430}
 .pj-tag{display:inline-block;margin:0 0 6px;padding:2px 10px;border-radius:99px;background:#fff4e5;color:#7a4b00;border:1px solid #f0c27a;font-size:11.5px;font-weight:900;letter-spacing:.04em}
 .pj-tag[hidden]{display:none}
-.pj-foot{margin:12px 0 0;text-align:center;font-size:12px;color:#7a8aa6;font-weight:700}
+.pj-foot{margin:12px 0 0;text-align:center;font-size:12px;color:#8A5A3C;font-weight:700}
 .pj-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* art: one box, the state picks what shows */
@@ -46,11 +49,11 @@ html.pj-open{overflow:hidden}
 .pj[data-s=fail] .pj-bad,.pj[data-s=held] .pj-held{opacity:1;transform:none}
 
 /* shield (our own drawing) */
-.pj-shield{width:96px;height:112px;filter:drop-shadow(0 12px 26px rgba(12,48,108,.35))}
+.pj-shield{width:96px;height:112px;filter:drop-shadow(0 12px 26px rgba(154,52,18,.35))}
 .pj-shield svg{width:100%;height:100%;animation:pj-float 2.2s ease-in-out infinite}
-.pj-shield:after{content:"";position:absolute;inset:-18px;border-radius:50%;border:2px solid rgba(0,84,168,.25);animation:pj-ring 1.6s ease-out infinite}
+.pj-shield:after{content:"";position:absolute;inset:-18px;border-radius:50%;border:2px solid rgba(194,65,12,.28);animation:pj-ring 1.6s ease-out infinite}
 /* card picture (no numbers, no inputs: card + OTP are typed on the bank's own page) */
-.pj-bcard{width:190px;height:118px;border-radius:14px;background:linear-gradient(130deg,#0C306C,#1A44C8 55%,#3b6fe0);color:#fff;padding:12px 14px;text-align:left;box-shadow:0 18px 38px rgba(12,48,108,.35);transform:translateY(60px) rotate(-4deg)}
+.pj-bcard{width:190px;height:118px;border-radius:14px;background:linear-gradient(130deg,#9A3412,#EA580C 55%,#FB923C);color:#fff;padding:12px 14px;text-align:left;box-shadow:0 18px 38px rgba(154,52,18,.35);transform:translateY(60px) rotate(-4deg)}
 .pj[data-s=bank] .pj-bcard{animation:pj-cardin .7s cubic-bezier(.2,.9,.22,1.15) both}
 .pj-bcard i{display:block;width:30px;height:22px;border-radius:5px;background:linear-gradient(135deg,#f6d77b,#c99a2e);margin:6px 0 14px}
 .pj-bcard b{display:block;font-size:15px;letter-spacing:.18em;font-weight:800;opacity:.9}
@@ -59,7 +62,7 @@ html.pj-open{overflow:hidden}
 .pj-dots{display:inline-flex;gap:5px;margin-left:6px;vertical-align:middle}
 .pj-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.3;animation:pj-dot 1.2s ease-in-out infinite}
 .pj-dots i:nth-child(2){animation-delay:.2s}.pj-dots i:nth-child(3){animation-delay:.4s}
-.pj-bar{display:none;align-items:center;justify-content:space-between;gap:8px;width:min(260px,100%);margin:8px auto 0;padding:10px 14px;border-radius:12px;background:#0f1e3a;color:#fff;font-size:13.5px;font-weight:800}
+.pj-bar{display:none;align-items:center;justify-content:space-between;gap:8px;width:min(260px,100%);margin:8px auto 0;padding:10px 14px;border-radius:12px;background:#431407;color:#fff;font-size:13.5px;font-weight:800}
 .pj[data-s=bank] .pj-bar{display:flex}
 /* coin: a CSS 3-D flip, gold */
 .pj-coin{width:92px;height:92px;perspective:400px}
@@ -112,30 +115,30 @@ html.pj-open{overflow:hidden}
 /* steps (open / bank / confirm) */
 .pj-steps{list-style:none;margin:14px auto 0;padding:0;display:grid;gap:8px;width:min(300px,100%);text-align:left}
 .pj-steps[hidden]{display:none}
-.pj-steps li{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;color:#8a97ad}
-.pj-steps li:before{content:"";flex:0 0 18px;height:18px;border-radius:50%;border:2px solid #d3dcea;background:#fff}
+.pj-steps li{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;color:#8A5A3C}
+.pj-steps li:before{content:"";flex:0 0 18px;height:18px;border-radius:50%;border:2px solid #F0CDB2;background:#fff}
 .pj-steps li.done{color:#0a7c4a}
 .pj-steps li.done:before{border-color:#0b9e71;background:#0b9e71 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
-.pj-steps li.now{color:#122445}
+.pj-steps li.now{color:#2A1709}
 .pj-steps li.now:before{border-color:var(--pj-c);border-top-color:transparent;animation:pj-rot .8s linear infinite}
 
 /* receipt */
-.pj-rc{display:none;width:min(320px,100%);margin:14px auto 0;padding:12px 14px;border-radius:14px;background:#fff;color:#122445;text-align:left;box-shadow:0 14px 34px rgba(0,60,30,.22)}
+.pj-rc{display:none;width:min(320px,100%);margin:14px auto 0;padding:12px 14px;border-radius:14px;background:#fff;color:#2A1709;text-align:left;box-shadow:0 14px 34px rgba(0,60,30,.22)}
 .pj[data-s=ok] .pj-rc{display:block;animation:pj-up .45s cubic-bezier(.2,.9,.22,1.1) .65s both}
-.pj-rc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px dashed #d8e1ee}
+.pj-rc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px dashed #F3D3BC}
 .pj-rc-h b{font-size:14.5px;font-weight:900;min-width:0;overflow-wrap:anywhere}
 .pj-rc-h strong{font-size:18px;font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
 .pj-rc dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px}
-.pj-rc dt{color:#6b7b96;font-weight:700}
+.pj-rc dt{color:#7A4E36;font-weight:700}
 .pj-rc dd{margin:0;font-weight:800;text-align:right;min-width:0;overflow-wrap:anywhere}
-.pj-cp{margin-left:6px;min-height:28px;padding:2px 8px;border-radius:8px;border:1px solid #cfd9e8;background:#f3f7fc;color:#0C306C;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
+.pj-cp{margin-left:6px;min-height:28px;padding:2px 8px;border-radius:8px;border:1px solid #F2C9A9;background:#FFF1E6;color:#9A3412;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
 .pj-rc-n{margin:8px 0 0;font-size:11.5px;color:#0a7c4a;font-weight:700}
 .pj-cd{margin:12px 0 0;font-size:13.5px;font-weight:800;min-height:1.4em}
 
 /* buttons */
 .pj-act{display:grid;gap:8px;width:min(320px,100%);margin:14px auto 0}
 .pj-act button:active,.pj-act a:active{transform:scale(.97)}
-.pj-act button,.pj-act a{transition:transform .12s ease;display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 16px;border-radius:14px;border:1px solid #cfd9e8;background:#fff;color:#0C306C;font:inherit;font-size:15px;font-weight:900;text-decoration:none;cursor:pointer}
+.pj-act button,.pj-act a{transition:transform .12s ease;display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 16px;border-radius:14px;border:1px solid #F2C9A9;background:#fff;color:#9A3412;font:inherit;font-size:15px;font-weight:900;text-decoration:none;cursor:pointer}
 .pj-act .pri{background:linear-gradient(120deg,var(--pj-c),var(--pj-d));color:#fff;border:0}
 .pj-act [hidden]{display:none}
 
@@ -165,7 +168,7 @@ html.pj-open{overflow:hidden}
   .pj-meta span{display:block;padding:6px 0;border-top:1px solid rgba(255,255,255,.16)}
   .pj-lock{display:block;margin:auto 0 0;font-size:12.5px;font-weight:700;opacity:.85}
   .pj-art-side{display:block;position:absolute;right:-30px;bottom:-30px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.14),rgba(255,255,255,0) 70%);pointer-events:none}
-  .pj-x{top:10px;right:10px;background:#f3f7fc;color:#637491}
+  .pj-x{top:10px;right:10px;background:#FFF1E6;color:#9A3412}
   .pj[data-s=ok] .pj-x{background:rgba(255,255,255,.2);color:#fff}
   .pj-stage h2{font-size:24px}
   .pj-art{width:240px;height:160px}
