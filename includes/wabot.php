@@ -142,7 +142,7 @@ final class WaBot
            and the customer's own memory words - "yaad rakha: ...", "mero notes", "notes mitau"
            (includes/wamemory.php). Both switched off by default (wa_review_on, wa_memory_on) and both
            null for anything they do not own, so every other message carries on below unchanged. */
-        if ($kind === 'text' && $body !== '' && $senderDigits !== '') {
+        if (in_array($kind, ['text', 'button', 'interactive'], true) && $body !== '' && $senderDigits !== '') {   // a tapped button arrives as 'interactive' / 'button'
             try {
                 require_once INCLUDE_PATH . '/wareview.php';
                 $rvAns = WaReview::handle($from, $body);

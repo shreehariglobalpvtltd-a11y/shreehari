@@ -257,6 +257,20 @@ $out = WaBot::reply('whatsapp:+91' . W1_PHONE3, 'yaad rakha: aama sanga yatra ga
 check('E1 WaBot hands "yaad rakha" to memory', ($out['text'] ?? '') !== '' && str_contains((string) $out['text'], 'aama sanga'), mb_substr((string) ($out['text'] ?? ''), 0, 120));
 check('E2 stored for that number', count(WaMemory::notes(W1_PHONE3)) === 1);
 
+// a tapped review button reaches WaBot as kind 'interactive' (whatsapp/webhook.php wh_tapped strips "shg:")
+setKeep('wa_review_on', '1', 'bool');
+$b9 = mkBooking(W1_PHONE3);
+Database::run("INSERT INTO wa_trip_reviews (booking_id, pnr, phone, status, asked_at) VALUES (:b, :p, :ph, 'asked', NOW())",
+    ['b' => $b9, 'p' => $pnrOf($b9), 'ph' => W1_PHONE3]);
+$out = WaBot::reply('+91' . W1_PHONE3, 'rv 5 ' . $pnrOf($b9), 'interactive');
+check('E3 a tapped review button (interactive) is answered by the review', str_contains((string) ($out['text'] ?? ''), 'धन्यवाद')
+    && (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b9]) === 5, mb_substr((string) ($out['text'] ?? ''), 0, 120));
+$b10 = mkBooking(W1_PHONE2);
+Database::run("INSERT INTO wa_trip_reviews (booking_id, pnr, phone, status, asked_at) VALUES (:b, :p, :ph, 'asked', NOW())",
+    ['b' => $b10, 'p' => $pnrOf($b10), 'ph' => W1_PHONE2]);
+$out = WaBot::reply('+91' . W1_PHONE2, '😞 Bad', 'button');
+check('E4 a template quick-reply ("😞 Bad", kind button) = 1 star + Help Desk', (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b10]) === 1);
+
 WaReview::$send = WaReview::$template = WaReview::$windowOpen = null;
 WaPayNudge::$send = WaPayNudge::$windowOpen = null;
 echo "\n  $pass passed, $fail failed\n";
