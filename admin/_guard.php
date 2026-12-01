@@ -190,6 +190,8 @@ function admin_nav(): array
         ...(!$agentView && is_file(__DIR__ . '/agent-deposits.php') ? [['href' => 'agent-deposits.php', 'icon' => 'card', 'label' => '🏦 Agent bank deposits · एजेन्ट बैंक जम्मा', 'perm' => 'commissions.view', 'section' => $S4]] : []),   // 30 Nov 2026 (bank1): confirm / reject what agents paid by bank
         ['href' => 'agent-aging.php',  'icon' => 'clock',     'label' => 'Agent Cash Aging · नगद बाँकी दिन', 'perm' => 'reports.view', 'section' => $S4],   // 15 Nov 2026 (P4): 0-7 / 8-15 / 16-30 / 30+ days
         ['href' => 'cash-book.php',    'icon' => 'ledger',    'label' => 'Cash Book',              'perm' => 'bookings.view',    'section' => $S4],
+        ['href' => 'day-close.php',    'icon' => 'ledger',    'label' => '🧾 आजको हिसाब · Today account', 'perm' => 'bookings.view', 'section' => $S4],   // ops2 (1 Dec): counter daily cash
+        ['href' => 'branch-cash.php',  'icon' => 'ledger',    'label' => '🏦 शाखा हिसाब · Branch cash', 'perm' => 'reports.view', 'section' => $S4],   // ops2 (1 Dec): head-office board
         ['href' => 'shift.php',        'icon' => 'clock',     'label' => 'Shift & Cash Handover',  'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'reconcile.php',    'icon' => 'ledger',    'label' => 'Money Reconciliation',   'perm' => 'reports.view',     'section' => $S4],
         ['href' => 'pnl.php',          'icon' => 'chart-up',  'label' => 'Profit & Loss (route · agent)', 'perm' => 'reports.view', 'section' => $S4],   // 29 Oct 2026 (management upgrade 4.4)
