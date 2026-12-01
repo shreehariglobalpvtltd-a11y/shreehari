@@ -37,6 +37,9 @@
       ? (HI[r.halt] || '•') + ' ' + esc((T.hk || {})[r.halt] || '') + ' · ' + esc(fill(T.near, [r.name]))
       : esc(r.name) + (r.border ? FL : '');
     var m = [];
+    /* map3 (#5): the ACTUAL time from the GPS log (≈ = between two fixes), and how far off the timetable */
+    if (r.act && r.act.t) m.push((r.act.how === 'interp' ? '≈' : '') + '✓ ' + r.act.t + (r.act.dp > 0 ? ' (+' + (r.act.dp | 0) + ')' : '')
+      + (r.act.dm ? ' · ' + (r.act.dm > 0 ? '+' : '−') + fill(T.mins, [Math.abs(r.act.dm)]) : '') + ' · GPS');
     if (isHalt && r.haltMin) m.push(fill(T.mins, [r.haltMin]));
     if (r.eta != null) m.push('~' + dur(r.eta) + ' · GPS');
     if (r.border) m.push(T.border);
@@ -52,6 +55,9 @@
     if (live) c += '<span class="chip live">● ' + esc(T.liveB) + (d.fixAge != null ? ' · ' + (d.fixAge < 60 ? d.fixAge + ' s' : Math.round(d.fixAge / 60) + ' min') : '') + '</span>';
     else if (src === 'timetable') c += '<span class="chip tt">🕒 ' + esc(T.tt) + '</span>';
     if (d.delayMin > 0) c += '<span class="chip warn">⏰ +' + esc(fill(T.mins, [d.delayMin])) + '</span>';
+    /* map3 (#10): why late - what a person said or the GPS saw, with who said it */
+    if (d.why && T.why && T.why[d.why.k]) c += '<span class="chip why" title="' + esc((T.whyBy || {})[d.why.by] || '') + '">' + esc((T.whyH || '') + ' ' + T.why[d.why.k])
+      + (d.why.txt ? ' · ' + esc(d.why.txt) : '') + '</span>';
     if (live && d.kmh != null) c += '<span class="chip">' + (d.kmh | 0) + ' km/h</span>';
     $('chips').innerHTML = c;
 
@@ -71,8 +77,9 @@
     var tl = d.timeline || [], dl = (d.delayMin || 0) * 60000;
     var mine = tl.filter(function (r) { return r.mine === 'board'; })[0] || {};
     var s = '—', se = '';
-    if (d.pickupPassed || mine.passed || d.onBoard) s = '✓ ' + T.done;
-    else if (live && d.etaMin != null) { s = '~' + dur(d.etaMin); se = T.gps; }
+    var gpsAhead = live && d.etaMin != null && !d.passed && !d.onBoard;   // map3: a late bus whose stop is still ahead is not "done" by the clock
+    if (d.onBoard || mine.passed || (d.pickupPassed && !gpsAhead)) s = '✓ ' + T.done;
+    else if (live && d.etaMin != null) { s = '~' + dur(d.etaMin); se = d.notLeft ? T.tt : T.gps; }
     else if (d.pickupTs) { s = hm(d.pickupTs * 1000 + dl); se = d.stop || ''; }
     $('tS').textContent = s; $('tSe').textContent = se;
     var de = d.destEta, done = d.state === 'arrived' || d.state === 'completed';

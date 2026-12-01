@@ -151,7 +151,101 @@ final class WhereIs
                 $out['announcements'] = [];
             }
         }
+        /* map3 (#10): why it is late - only what a person said or the GPS saw (switch track_delay_why_on) */
+        if ($leg !== null && Settings::getBool('track_delay_why_on', true)) {
+            try {
+                $out['why'] = self::delayWhy(['delayNote' => (string) ($leg['delay_note'] ?? '')] + $out, $now);
+            } catch (Throwable $e) {
+                $out['why'] = null;
+            }
+        }
         return $out;
+    }
+
+    /** map3: the reason words a note / announcement may carry -> one key (whole words; 'Jamunaha' is not a jam). */
+    public const WHY_WORDS = [
+        'traffic'  => '/\b(traffic|jam|jammed)\b|ट्राफिक|ट्रैफिक|(?<![\p{L}\p{M}])जाम(?![\p{L}\p{M}])/iu',
+        'border'   => '/\bborder\b|बोर्डर|बॉर्डर|सीमा|सिमाना/iu',
+        'police'   => '/\bpolice\b|प्रहरी|पुलिस/iu',
+        'weather'  => '/\b(rain|fog|weather|snow)\b|हुस्सु|कुहिरो|कोहरा|बारिश|वर्षा|पानी परेर|मौसम/iu',
+        'road'     => '/\b(bad road|road (work|closed|block))\b|बाटो खराब|रास्ता खराब|सडक बन्द|बाटो बन्द/iu',
+        'accident' => '/\baccident\b|दुर्घटना/iu',
+        'waiting'  => '/\bwaiting for\b|पर्खाइमा|(?<![\p{L}\p{M}])प्रतीक्षामा(?![\p{L}\p{M}])/iu',
+        'meal'     => '/\b(meal|lunch|dinner|breakfast|food)\b|खाना|भोजन|नास्ता|नाश्ता/iu',
+        'tea'      => '/\btea\b|चिया|चाय/iu',
+        'fuel'     => '/\b(fuel|diesel)\b|इन्धन|ईंधन|डिजेल|डीजल/iu',
+    ];
+
+    /**
+     * map3 (MAP-100 #10, 2 Dec 2026): why the bus is late - a chip for the
+     * passenger. Only while it IS late (the office's delay, or the GPS pace
+     * more than 10 min behind). In order:
+     *   1. the newest crew / office announcement of the last 3 h that names a
+     *      reason (meal, tea, toilet, fuel, border; 'late' by its words)
+     *   2. the office's delay note, by its words (whole words only); the note
+     *      itself only when it carries no link or number (JourneyNotify::textProblem)
+     *   3. what the GPS sees now: at a planned halt, at the border
+     * Never a guess; null = the page shows the lateness only, as before.
+     *
+     * @param array<string,mixed> $st a status() answer
+     * @return array{k:string, by:string, type:string, txt?:string}|null
+     */
+    public static function delayWhy(array $st, int $now): ?array
+    {
+        $late = (int) ($st['delayMin'] ?? 0) > 0
+            || (is_array($st['pace'] ?? null) && (int) ($st['pace']['lateMin'] ?? 0) > 10);
+        if (!$late || in_array((string) ($st['state'] ?? ''), ['arrived', 'completed', 'cancelled'], true)) {
+            return null;
+        }
+        $classify = static function (string $txt): string {
+            foreach (self::WHY_WORDS as $k => $re) {
+                if (preg_match($re, $txt) === 1) {
+                    return $k;
+                }
+            }
+            return '';
+        };
+        /* a routine halt announcement (tea, meal ...) is not a reason for lateness; only what the crew /
+           office said about the delay ('late', or their own words), and the newest 'late' decides */
+        foreach ((array) ($st['announcements'] ?? []) as $a) {
+            $at = strtotime((string) ($a['at'] ?? ''));
+            $kind = (string) ($a['kind'] ?? '');
+            if ($at === false || $now - $at > 3 * 3600 || !in_array($kind, ['late', 'custom'], true)) {
+                continue;
+            }
+            $k = $classify((string) ($a['text'] ?? ''));
+            if ($k !== '') {
+                return ['k' => $k, 'by' => (string) ($a['by'] ?? 'office'), 'type' => 'said'];
+            }
+            if ($kind === 'late') {
+                break;   // its own words named no reason: the note it wrote (below) speaks for it
+            }
+        }
+        $note = trim((string) ($st['delayNote'] ?? ''));
+        if ($note !== '' && (int) ($st['delayMin'] ?? 0) > 0) {
+            $k = $classify($note);
+            $ok = true;
+            try {
+                require_once __DIR__ . '/journeynotify.php';
+                $ok = JourneyNotify::textProblem($note) === null;
+            } catch (Throwable $e) {
+                $ok = false;
+            }
+            if ($k !== '' || $ok) {
+                $r = ['k' => $k !== '' ? $k : 'note', 'by' => 'office', 'type' => 'said'];
+                if ($ok) {
+                    $r['txt'] = mb_substr($note, 0, 60);
+                }
+                return $r;
+            }
+        }
+        if (!empty($st['live']) && is_array($st['atHalt'] ?? null)) {
+            return ['k' => 'haltNow', 'by' => 'gps', 'type' => 'seen'];
+        }
+        if (!empty($st['live']) && is_array($st['nextBorder'] ?? null) && !empty($st['nextBorder']['at'])) {
+            return ['k' => 'borderNow', 'by' => 'gps', 'type' => 'seen'];
+        }
+        return null;
     }
 
     private static ?bool $hasAnn = null;
@@ -434,6 +528,17 @@ final class WhereIs
         $out['bus']       = Fleet::publicNumber((string) ($leg['bus_number'] ?? ''));
         $out['delayMin']  = max(0, (int) ($leg['delay_minutes'] ?? 0));
         $out['delayNote'] = (string) ($leg['delay_note'] ?? '');
+        /* map3 review: an office / crew note that carries a link or a phone number never reaches the public page */
+        if ($out['delayNote'] !== '') {
+            try {
+                require_once __DIR__ . '/journeynotify.php';
+                if (JourneyNotify::textProblem($out['delayNote']) !== null) {
+                    $out['delayNote'] = '';
+                }
+            } catch (Throwable $e) {
+                $out['delayNote'] = '';
+            }
+        }
         $out['tripStatus'] = (string) ($leg['trip_status'] ?? '');   // schedules.status — 'departed' once the office pressed "Bus started"
         /* THIS passenger's pickup has come (review, 8 Oct 2026): the trip
            state is per schedule and timed from the origin, so a 23:00 Mehsana
@@ -499,8 +604,16 @@ final class WhereIs
         if ($pick['km'] !== null && $pick['km'] - $pos['km'] > 0.5) {
             $ahead = $pick['km'] - $pos['km'];
             if ($ahead <= self::ETA_MAX_KM) {
-                $out['etaMin'] = (int) (ceil(EtaAlerts::etaMinutes($ahead, $kmh) / 5) * 5);
+                /* map3 (#7): a coach still at its start before its departure is not "N min away" - the wait is added */
+                $depTs = (int) strtotime((string) $leg['travel_date'] . ' ' . (string) ($leg['eff_dep_time'] ?? $leg['dep_time'])) + $out['delayMin'] * 60;
+                $started = (string) ($out['tripStatus'] ?? '') === 'departed' || (string) ($out['state'] ?? '') === 'on_route';
+                $wait  = EtaAlerts::waitToLeave($depTs, $geo['line'] !== [] ? (float) $pos['km'] - (float) $geo['line'][0]['km'] : null, $now, $started);
+                $out['etaMin'] = (int) (ceil((EtaAlerts::etaMinutes($ahead, $kmh) + $wait) / 5) * 5);
                 $out['km']     = round($ahead, 1);
+                if ($wait > 0) {
+                    $out['notLeft'] = true;   // the page says "not left yet" + the timetable time
+                    $out['waitMin'] = $wait;  // every ETA of the rail waits with it
+                }
             }
             return $out;
         }
@@ -771,7 +884,7 @@ final class WhereIs
         if ($source === 'gps') {
             foreach ($line as $i => $it) {
                 if (!$passed[$i] && $it['km'] !== null) {
-                    $etas[$i] = (int) (ceil(EtaAlerts::etaMinutes(max(0.0, $it['km'] - $posKm), $kmh) / 5) * 5);
+                    $etas[$i] = (int) (ceil((EtaAlerts::etaMinutes(max(0.0, $it['km'] - $posKm), $kmh) + (int) ($out['waitMin'] ?? 0)) / 5) * 5);
                 }
             }
             // the passenger's own stop says exactly what the headline says
@@ -786,9 +899,46 @@ final class WhereIs
             }
         }
 
+        /* map3 (#5, 2 Dec 2026): the ACTUAL time at a stop - only from the GPS log (includes/tripgeo.php:
+           entering the stop's fence, or a pass between two fixes along the road, labelled), and for the
+           first stop the moment the coach left it. Never from the clock, the cron or learned averages.
+           Halts get none (their km is the office's estimate). Switch track_actual_on. */
+        $act = ['stops' => [], 'how' => [], 'departed' => null];
+        $firstStop = null;
+        foreach ($line as $i => $it) {
+            if ($it['kind'] === 'stop') { $firstStop = $i; break; }
+        }
+        if (Settings::getBool('track_actual_on', true) && !empty($leg['schedule_id'])) {
+            try {
+                require_once __DIR__ . '/tripgeo.php';
+                if (TripGeo::available()) {
+                    $act = TripGeo::actuals((int) $leg['schedule_id']) + $act;
+                }
+            } catch (Throwable $e) {
+                // no actual times - the rail shows the timetable as before
+            }
+        }
+        $actOf = static function (int $i, array $it) use ($act, $firstStop): ?array {
+            if ($it['kind'] !== 'stop') {
+                return null;
+            }
+            if ($i === $firstStop) {   // the moment it LEFT - only when that departure was from THIS stop
+                return $act['departed'] !== null && in_array((int) ($act['departedStop'] ?? 0), array_map('intval', (array) ($it['ids'] ?? [])), true)
+                    ? [(int) $act['departed'], 'gps'] : null;
+            }
+            $best = null;
+            foreach ((array) ($it['ids'] ?? []) as $sid) {
+                if (isset($act['stops'][(int) $sid]) && ($best === null || $act['stops'][(int) $sid] < $best[0])) {
+                    $best = [(int) $act['stops'][(int) $sid], ($act['how'][(int) $sid] ?? 'fix') === 'interp' ? 'interp' : 'gps'];
+                }
+            }
+            return $best;
+        };
+
         $tl = [];
         foreach ($line as $i => $it) {
             $hideClock = $i === $lastStop && $destApprox;
+            $a = !empty($passed[$i]) ? $actOf($i, $it) : null;   // a big fence (border / last stop) is entered ~1 km out: no tick before the coach is there
             $ts = $it['offMin'] !== null && !$hideClock ? $depTs + (int) $it['offMin'] * 60 : null;
             $tl[] = [
                 'kind'    => $it['kind'],
@@ -807,6 +957,12 @@ final class WhereIs
                 'next'    => $i === $next,
                 'mine'    => $i === $mineB ? 'board' : ($i === $mineD ? 'drop' : ''),
                 'eta'     => $etas[$i] ?? null,
+                'act'     => $a === null ? null : [
+                    't'   => date('H:i', $a[0]),
+                    'dp'  => (int) round((strtotime(date('Y-m-d', $a[0])) - strtotime($date)) / 86400),
+                    'how' => $a[1],
+                    'dm'  => $ts !== null && !$it['approx'] ? (int) round(($a[0] - $ts) / 60) : null,
+                ],
             ];
         }
 

@@ -47,6 +47,14 @@ try {
         $r = ['route' => $route, 'learned' => StopTiming::learn($route)];
     } else {
         $r = StopTiming::nightly($days);
+        /* map3 (#48): replay the GPS trails of the trips that ended - fills what the 3-minute
+           shadow pass missed (late offline batches). LOG-ONLY, its own switch and try. */
+        try {
+            require_once INCLUDE_PATH . '/tripgeo.php';
+            $r['geo'] = TripGeo::replayRecent($days);
+        } catch (Throwable $e) {
+            $r['geo'] = ['error' => mb_substr($e->getMessage(), 0, 200)];
+        }
     }
 } finally {
     flock($lock, LOCK_UN);

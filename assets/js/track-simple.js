@@ -72,6 +72,8 @@
       o = { t: fill(T.onWay, [d.drop]), s: d.dropEtaMin != null ? fill(X.toDrop, [d.drop, dur(d.dropEtaMin)]) + ' · GPS' : (name ? fill(X.nearNow, [name]) : ''), tone: 'ok' };
     } else if (d.live && d.passed) {
       o = { t: T.passed, s: '', tone: 'warn' };
+    } else if (d.live && d.notLeft) {   // map3: still at its start before the departure - the timetable time, not a countdown
+      o = { t: X.notLeft, s: d.pickupTs ? fill(X.comesAt, [hm((+d.pickupTs + (+d.delayMin || 0) * 60) * 1000), d.stop || '']) : '', tone: 'muted' };
     } else if (d.live && d.etaMin != null) {
       o = { t: fill(X.minsAway, [dur(d.etaMin)]), s: name ? fill(X.nearNow, [name]) : '', tone: 'ok' };
     } else if (d.live) {
@@ -102,6 +104,9 @@
     if (d.live) c += '<span class="live">● ' + esc(T.liveB) + ' GPS</span>';
     else if (src(d) === 'timetable') c += '<span class="tt">🕒 ' + esc(T.tt) + '</span>';
     if (lt) c += '<span class="warn">⏰ ' + esc(fill(X.late, [dur(lt.m)])) + ' · ' + esc(lt.by) + '</span>';   // #10
+    /* map3 (#10): the reason - what a person said or the GPS saw, and who */
+    if (d.why && T.why && T.why[d.why.k]) c += '<span class="why">' + esc(T.why[d.why.k]) + (d.why.txt && d.why.k !== 'note' ? ' — ' + esc(d.why.txt) : (d.why.txt ? ': ' + esc(d.why.txt) : ''))
+      + (T.whyBy && T.whyBy[d.why.by] ? ' · ' + esc(T.whyBy[d.why.by]) : '') + '</span>';
     $('sxChips').innerHTML = c;
     return st;
   }
@@ -148,7 +153,7 @@
   function drawRail(d) {
     var ol = $('sxRail'); if (!ol) return;
     var tl = (d.timeline || []).filter(function (r) { return (r.kind === 'halt' || r.halt) || r.time || r.km != null || r.mine || r.border; });
-    var s = src(d), key = JSON.stringify([s, tl.map(function (r) { return [r.name, r.passed, r.next, r.eta, r.time, r.mine]; })]);
+    var s = src(d), key = JSON.stringify([s, tl.map(function (r) { return [r.name, r.passed, r.next, r.eta, r.time, r.mine, r.act ? r.act.t : '']; })]);
     if (key === railKey) return;
     railKey = key;
     var h = '', lastStop = -1;
@@ -162,11 +167,13 @@
       var t = [];
       if (r.time) t.push((r.approx ? '≈ ' : '') + esc(r.time) + (r.dayPlus > 0 ? '<sup>+' + (r.dayPlus | 0) + '</sup>' : ''));
       if (r.eta != null && !r.passed) t.push('~' + esc(dur(r.eta)) + ' · GPS');
+      /* map3 (#5): reached at - only from the GPS log */
+      if (r.act && r.act.t) t.push('<b class="sx-act">' + (r.act.how === 'interp' ? '≈' : '') + '✓ ' + esc(r.act.t) + '</b> · GPS');
       if (isHalt && r.haltMin) t.push(esc(fill(X.haltFor, [dur(r.haltMin)])));
       var em = '';
       if (r.mine) em += '<em>' + esc(r.mine === 'board' ? T.you : T.youOff) + '</em> ';
       if (r.next) em += '<em class="n">' + esc(X.nextStop) + '</em>';
-      else if (r.passed) em += '<em class="d">✓ ' + esc(T.done) + '</em>';
+      else if (r.passed && !(r.act && r.act.t)) em += '<em class="d">✓ ' + esc(T.done) + '</em>';
       h += '<li class="' + (r.passed ? 'ps' : '') + (r.next ? ' nx' : '') + '"' + (r.next ? ' aria-current="step"' : '') + '>'
         + pic(r, i === lastStop) + '<div><b>' + nm + '</b>' + (t.length ? '<span class="sx-t">' + t.join(' · ') + '</span>' : '') + em + '</div></li>';
     });
@@ -245,9 +252,13 @@
      page was touched (phones allow page sound only then); otherwise the banner + buzz only. */
   var SIREN = { on: false, osc: null, gain: null, t: null, vib: null, btn: null };
   var SW = {
-    ne: { stop: '🔕 रोक्नुहोस् · Stop alarm', near: '⏰ बस करिब %s मा तपाईंको स्टप %s आइपुग्छ — तयार हुनुहोस्', hour: '⏰ तपाईंको बस करिब 1 घण्टामा आउँछ (तालिका अनुसार) — ID र सामान तयार राख्नुहोस्' },
-    hi: { stop: '🔕 बंद करें · Stop alarm', near: '⏰ बस करीब %s में आपके स्टॉप %s पहुँचेगी — तैयार रहें', hour: '⏰ आपकी बस करीब 1 घंटे में आएगी (समय सारिणी) — ID और सामान तैयार रखें' },
-    en: { stop: '🔕 Stop alarm', near: '⏰ The bus reaches your stop %s in about %s — please be ready', hour: '⏰ Your bus comes in about 1 hour (timetable) — keep your ID and bags ready' }
+    /* map3 review: positional tokens - fill() replaces only the FIRST bare %s */
+    ne: { stop: '🔕 रोक्नुहोस् · Stop alarm', near: '⏰ बस करिब %1$s मा तपाईंको स्टप %2$s आइपुग्छ — तयार हुनुहोस्', hour: '⏰ तपाईंको बस करिब 1 घण्टामा आउँछ (तालिका अनुसार) — ID र सामान तयार राख्नुहोस्',
+          now5: '🚌 बस करिब %1$s मा %2$s आइपुग्छ — अहिले नै सडकछेउ आउनुहोस्' },
+    hi: { stop: '🔕 बंद करें · Stop alarm', near: '⏰ बस करीब %1$s में आपके स्टॉप %2$s पहुँचेगी — तैयार रहें', hour: '⏰ आपकी बस करीब 1 घंटे में आएगी (समय सारिणी) — ID और सामान तैयार रखें',
+          now5: '🚌 बस करीब %1$s में %2$s पहुँचेगी — अभी सड़क किनारे आ जाएँ' },
+    en: { stop: '🔕 Stop alarm', near: '⏰ The bus reaches your stop %1$s in about %2$s — please be ready', hour: '⏰ Your bus comes in about 1 hour (timetable) — keep your ID and bags ready',
+          now5: '🚌 The bus reaches %1$s in about %2$s — come to the roadside now' }
   }[LANG === 'hi' ? 'hi' : (LANG === 'en' ? 'en' : 'ne')];
   function sirenStop() {
     SIREN.on = false;
@@ -339,7 +350,7 @@
   /* which recorded clip fits the situation (Nepali only; the details always follow in words) */
   function clipFor(d) {
     if (d.live && d.onBoard && d.dropEtaMin != null && d.dropEtaMin <= 30) return 'a_dest_soon';
-    if (d.live && !d.passed && !d.pickupPassed && d.etaMin != null && d.etaMin <= 15) return 'a_stop_soon';
+    if (d.live && !d.passed && !d.onBoard && !d.notLeft && d.etaMin != null && d.etaMin <= 15) return 'a_stop_soon';   // map3: GPS says ahead - a late bus too
     return '';
   }
   var sp = $('sxSpeak');
@@ -426,11 +437,18 @@
     if (b.live && src(b) === 'gps' && nb && (!na || na.name !== nb.name) && once('next:' + nb.name)) out.push({ t: fill(X.annNext, [rowName(nb)]) + (nb.eta != null ? ' · ~' + dur(nb.eta) : '') });
     /* ops3 (owner 1 Dec): "board now" alarms for a passenger still waiting - GPS: the coach is
        <= 15 min from THEIR stop; timetable: their pickup time is <= 60 min away (labelled). Once each. */
-    if (!b.onBoard && !b.pickupPassed && !done(b)) {
-      if (b.live && src(b) === 'gps' && b.etaMin != null && +b.etaMin <= 15 && once('board15')) {
+    /* map3 (#7, 2 Dec 2026): the GPS alarms follow the GPS, not the clock - a LATE bus whose stop is still
+       ahead (etaMin is set only then) alarms too; 5 min = "come to the roadside now"; never for a coach
+       that has not left the depot yet (notLeft). The timetable alarm counts the office's delay. */
+    if (!b.onBoard && !done(b) && b.state !== 'cancelled' && b.bookingStatus === 'confirmed') {
+      var gpsNear = b.live && src(b) === 'gps' && b.etaMin != null && !b.passed && !b.notLeft;
+      if (gpsNear && +b.etaMin <= 5 && once('board5')) {
+        said.board15 = 1;
+        out.push({ t: fill(SW.now5, LANG === 'en' ? [b.stop || '', dur(+b.etaMin)] : [dur(+b.etaMin), b.stop || '']), alarm: 1 });
+      } else if (gpsNear && +b.etaMin <= 15 && once('board15')) {
         out.push({ t: fill(SW.near, LANG === 'en' ? [b.stop || '', dur(+b.etaMin)] : [dur(+b.etaMin), b.stop || '']), alarm: 1 });
-      } else if (b.pickupTs && !b.live) {
-        var left = (+b.pickupTs * 1000 - Date.now()) / 60000;
+      } else if (b.pickupTs && !b.live) {   // the office's delay counts (pickupPassed is the bare clock)
+        var left = ((+b.pickupTs + (+b.delayMin || 0) * 60) * 1000 - Date.now()) / 60000;
         if (left > 0 && left <= 60 && once('board60')) out.push({ t: SW.hour, alarm: 1 });
       }
     }
@@ -442,8 +460,20 @@
     }
     return out;
   }
+  /* map3 (#7): while the alarm is armed and the bus is near (<= 30 min by GPS, or the pickup within the
+     hour), keep the screen on so the page can ring - released when the bus has passed / arrived. */
+  var wl = null;
+  function keepAwake(d) {
+    var due = d.pickupTs ? (+d.pickupTs + (+d.delayMin || 0) * 60) * 1000 - Date.now() : -1;
+    var want = A.armed && !document.hidden && !d.aged && !d.onBoard && !done(d) && !d.passed && d.state !== 'cancelled' && d.bookingStatus === 'confirmed'
+      && ((d.live && !d.notLeft && d.etaMin != null && +d.etaMin <= 30) || (due > 0 && due <= 3600000));
+    if (want && !wl && navigator.wakeLock && navigator.wakeLock.request) {
+      navigator.wakeLock.request('screen').then(function (l) { wl = l; l.addEventListener('release', function () { wl = null; }); }, function () {});
+    } else if (!want && wl) { try { wl.release(); } catch (e) {} wl = null; }
+  }
   var prev = null;
   function announce(d) {
+    keepAwake(d);                                // map3: an offline copy releases the screen too
     if (!fresh()) return;                        // an aged / offline copy is never news
     if (!prev) {                                 // what the first paint already shows is not news later
       var l0 = lateMin(d), n0 = nextRow(d);
@@ -456,7 +486,9 @@
     }
     var ev = changes(prev, d);
     prev = d;
-    if (!ev.length || !A.armed) return;
+    if (!ev.length) return;
+    /* map3: an alarm is SHOWN even when sound was never turned on (no sound without the tap) */
+    if (!A.armed) { var al = ev.filter(function (e) { return e.alarm; }); if (al.length) banner(al[0].t); return; }
     var txt = ev.slice(0, 2).map(function (e) { return e.t; }).join(' · ');
     banner(txt); buzz();
     if (!A.unlocked) return;                     // no tap yet on this visit: the banner + buzz only

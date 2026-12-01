@@ -595,6 +595,7 @@ final class EtaAlerts
                 continue;
             }
             $eta = self::learnedMinutes((int) $trip['route_id'], $geo, (float) $pos['km'], $stop) ?? self::etaMinutes($ahead, $fix['kmh'] ?? null);
+            $eta += self::waitToLeave((int) ($trip['dep_ts'] ?? 0), $geo['line'] !== [] ? (float) $pos['km'] - (float) $geo['line'][0]['km'] : null, $nowTs);   // map3: still at its start
             if ($eta > $maxEta || $eta < self::MIN_ETA_MIN) {
                 continue;
             }
@@ -671,6 +672,29 @@ final class EtaAlerts
     /* ---------------------------------------------------------------
      *  15 and 5 minutes: web push steps (15 Nov 2026, P8)
      * ------------------------------------------------------------- */
+
+    /** A coach within this many road km of its first stop is still "at the start". */
+    public const AT_START_KM = 2.0;
+
+    /**
+     * map3 (#7, 2 Dec 2026): a coach still AT ITS START (within 2 road km of
+     * the first stop) before its departure (with the office's delay), and not
+     * marked "Bus started", is never "N minutes from your stop" sooner than
+     * that departure + the drive. A driver phone or tracker is live at the depot
+     * long before the bus goes; without this a pickup 10 min from the depot was
+     * told "bus in ~10 min" an hour early. A coach already on the road (a delay
+     * typed mid-run moves the departure clock) gets nothing added; speed is not
+     * used (a yard move is not a departure). Switch eta_depart_guard_on
+     * (default 1). Minutes to add.
+     */
+    public static function waitToLeave(int $depTs, ?float $kmFromStart, int $nowTs, bool $started = false): int
+    {
+        if (!Settings::getBool('eta_depart_guard_on', true) || $started || $depTs <= 0 || $nowTs >= $depTs
+            || $kmFromStart === null || $kmFromStart > self::AT_START_KM) {
+            return 0;
+        }
+        return (int) ceil(($depTs - $nowTs) / 60);
+    }
 
     public static function stepsEnabled(): bool
     {

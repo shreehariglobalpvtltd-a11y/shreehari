@@ -52,4 +52,24 @@ try {
     $out['journey'] = ['error' => mb_substr($e->getMessage(), 0, 200)];
 }
 
+/* map3 (MAP-100 #48, 2 Dec 2026): GPS stop / departed / border / arrived - LOG-ONLY in trip_geo_events
+   (includes/tripgeo.php: never changes a trip, never sends anything). Its own switch (geo_shadow_on),
+   its own lock and its own try: nothing above is ever undone by it. */
+try {
+    require_once INCLUDE_PATH . '/tripgeo.php';
+    if (TripGeo::enabled() && TripGeo::available()) {
+        $geoLock = @fopen(LOG_PATH . '/trip-geo.lock', 'c');
+        if ($geoLock !== false && flock($geoLock, LOCK_EX | LOCK_NB)) {
+            try {
+                $out['geo'] = TripGeo::runShadow();
+            } finally {
+                flock($geoLock, LOCK_UN);
+                fclose($geoLock);
+            }
+        }
+    }
+} catch (Throwable $e) {
+    $out['geo'] = ['error' => mb_substr($e->getMessage(), 0, 200)];
+}
+
 cron_done($out);

@@ -144,3 +144,6 @@
   .sx-status h2{font-size:22px}
   .sx-btns>*{font-size:14px}
 }
+/* map3 (#5): an actual time from the GPS log */
+.sx-rail .sx-act{color:#0f7b3f;font-weight:900}
+:root[data-theme="dark"] .sx-rail .sx-act{color:#6fdc9a}

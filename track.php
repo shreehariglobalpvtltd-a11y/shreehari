@@ -92,7 +92,12 @@ $T = [
              'offRoad' => '%s km off the usual road — the bus may be on a diversion. Times are approximate.', 'offRoad0' => 'Off the usual road — the bus may be on a diversion. Times are approximate.',
              'weakGps' => 'Your phone’s GPS is weak right now (about %s m) — step into the open and tap again.', 'busy' => 'Too many people asking right now — try again in a minute.',
              'walkFar' => 'On foot it is %s km the long way round, so by road:', 'apx' => '≈', 'haltMin' => '%d min stop', 'ttAt' => 'Timetable %s', 'dayPlus' => '(+%d day)',
-             'apxPlace' => 'Approximate place', 'borderId' => 'Keep your ID ready (citizenship / passport).', 'unplaced' => '%d halts are not on the map yet.', 'busIn' => 'Bus in ~%s', 'satMe' => 'Satellite stays off while your position is shown — your place is not sent to the picture provider.',
+             'apxPlace' => 'Approximate place', 'borderId' => 'Keep your ID ready (citizenship / passport).', 'unplaced' => '%d halts are not on the map yet.', 'busIn' => 'Bus in ~%s',
+             /* map3 (#10): why it is late (WhereIs::delayWhy) */
+             'why' => ['traffic' => 'Traffic jam', 'border' => 'Border check', 'police' => 'Police check', 'weather' => 'Weather', 'road' => 'Bad road',
+                       'accident' => 'Accident on the road', 'waiting' => 'Waiting', 'meal' => 'Meal halt', 'tea' => 'Tea halt', 'toilet' => 'Toilet halt',
+                       'fuel' => 'Fuel', 'note' => 'Office note', 'haltNow' => 'At a planned halt now (GPS)', 'borderNow' => 'At the border now (GPS)'],
+             'whyBy' => ['crew' => 'said by the bus crew', 'office' => 'said by the office', 'counter' => 'said by the office', 'gps' => 'seen by GPS'], 'whyH' => 'Why late:', 'satMe' => 'Satellite stays off while your position is shown — your place is not sent to the picture provider.',
              'hk' => ['breakfast' => 'Breakfast', 'lunch' => 'Lunch', 'dinner' => 'Dinner', 'meal' => 'Meal', 'tea' => 'Tea break', 'fuel' => 'Fuel', 'rest' => 'Rest', 'border' => 'Border'],
              /* journey1 (owner 30 Nov): the "Simple journey" screen (assets/js/track-simple.js) - short words */
              'sx' => ['simple' => 'Simple', 'details' => 'Details', 'modeH' => 'Simple journey', 'now' => 'Now',
@@ -153,7 +158,11 @@ $T = [
              'offRoad' => 'सामान्य रास्ते से %s किमी दूर — बस दूसरे रास्ते पर हो सकती है। समय अनुमानित हैं।', 'offRoad0' => 'बस सामान्य रास्ते से हटकर है — दूसरे रास्ते पर हो सकती है। समय अनुमानित हैं।',
              'weakGps' => 'आपके फ़ोन का GPS अभी कमज़ोर है (लगभग %s मीटर) — खुली जगह पर जाकर फिर टैप करें।', 'busy' => 'अभी बहुत लोग पूछ रहे हैं — एक मिनट बाद फिर कोशिश करें।',
              'walkFar' => 'पैदल घूमकर %s किमी पड़ता है, इसलिए सड़क से:', 'apx' => '≈', 'haltMin' => '%d मिनट रुकेगी', 'ttAt' => 'समय-सारणी %s', 'dayPlus' => '(+%d दिन)',
-             'apxPlace' => 'अनुमानित जगह', 'borderId' => 'पहचान पत्र (नागरिकता / पासपोर्ट) तैयार रखें।', 'unplaced' => '%d पड़ाव अभी नक्शे पर नहीं हैं।', 'busIn' => 'बस ~%s में', 'satMe' => 'आपकी जगह दिखाते समय सैटेलाइट बंद रहता है — आपकी जगह तस्वीर देने वाली कंपनी को नहीं भेजी जाती।',
+             'apxPlace' => 'अनुमानित जगह', 'borderId' => 'पहचान पत्र (नागरिकता / पासपोर्ट) तैयार रखें।', 'unplaced' => '%d पड़ाव अभी नक्शे पर नहीं हैं।', 'busIn' => 'बस ~%s में',
+             'why' => ['traffic' => 'ट्रैफिक जाम', 'border' => 'बॉर्डर जांच', 'police' => 'पुलिस जांच', 'weather' => 'मौसम', 'road' => 'रास्ता खराब',
+                       'accident' => 'रास्ते में दुर्घटना', 'waiting' => 'इंतजार', 'meal' => 'खाने का पड़ाव', 'tea' => 'चाय का पड़ाव', 'toilet' => 'शौचालय पड़ाव',
+                       'fuel' => 'ईंधन', 'note' => 'ऑफ़िस की सूचना', 'haltNow' => 'अभी तय पड़ाव पर (GPS)', 'borderNow' => 'अभी बॉर्डर पर (GPS)'],
+             'whyBy' => ['crew' => 'बस स्टाफ ने बताया', 'office' => 'ऑफ़िस ने बताया', 'counter' => 'ऑफ़िस ने बताया', 'gps' => 'GPS से'], 'whyH' => 'देरी का कारण:', 'satMe' => 'आपकी जगह दिखाते समय सैटेलाइट बंद रहता है — आपकी जगह तस्वीर देने वाली कंपनी को नहीं भेजी जाती।',
              'hk' => ['breakfast' => 'नाश्ता', 'lunch' => 'दोपहर का खाना', 'dinner' => 'रात का खाना', 'meal' => 'खाना', 'tea' => 'चाय ब्रेक', 'fuel' => 'ईंधन', 'rest' => 'आराम', 'border' => 'सीमा'],
              'sx' => ['simple' => 'आसान', 'details' => 'पूरी जानकारी', 'modeH' => 'आसान यात्रा', 'now' => 'अभी',
                       'notLeft' => 'बस अभी निकली नहीं है', 'comesAt' => '%2$s पर बस %1$s बजे आएगी (समय-सारणी)',
@@ -212,7 +221,11 @@ $T = [
              'offRoad' => 'सामान्य बाटोबाट %s किमी टाढा — बस अर्को बाटो हुँदै हुन सक्छ। समय अनुमानित हुन्।', 'offRoad0' => 'बस सामान्य बाटोभन्दा बाहिर छ — अर्को बाटो हुँदै हुन सक्छ। समय अनुमानित हुन्।',
              'weakGps' => 'तपाईंको फोनको GPS अहिले कमजोर छ (करिब %s मिटर) — खुला ठाउँमा गएर फेरि थिच्नुहोस्।', 'busy' => 'अहिले धेरैले सोधिरहेका छन् — एक मिनेटपछि फेरि प्रयास गर्नुहोस्।',
              'walkFar' => 'हिँडेर घुमेर %s किमी पर्छ, त्यसैले सडकबाट:', 'apx' => '≈', 'haltMin' => '%d मिनेट रोकिन्छ', 'ttAt' => 'समय तालिका %s', 'dayPlus' => '(+%d दिन)',
-             'apxPlace' => 'अनुमानित ठाउँ', 'borderId' => 'परिचयपत्र (नागरिकता / पासपोर्ट) तयार राख्नुहोस्।', 'unplaced' => '%d विश्राम अझै नक्सामा छैनन्।', 'busIn' => 'बस ~%s मा', 'satMe' => 'तपाईंको स्थान देखाउँदा स्याटेलाइट बन्द रहन्छ — तपाईंको ठाउँ तस्बिर दिने कम्पनीलाई पठाइँदैन।',
+             'apxPlace' => 'अनुमानित ठाउँ', 'borderId' => 'परिचयपत्र (नागरिकता / पासपोर्ट) तयार राख्नुहोस्।', 'unplaced' => '%d विश्राम अझै नक्सामा छैनन्।', 'busIn' => 'बस ~%s मा',
+             'why' => ['traffic' => 'ट्राफिक जाम', 'border' => 'बोर्डर जाँच', 'police' => 'प्रहरी जाँच', 'weather' => 'मौसम', 'road' => 'बाटो खराब',
+                       'accident' => 'बाटोमा दुर्घटना', 'waiting' => 'पर्खाइ', 'meal' => 'खाना बिसौनी', 'tea' => 'चिया बिसौनी', 'toilet' => 'शौचालय बिसौनी',
+                       'fuel' => 'इन्धन', 'note' => 'कार्यालयको सूचना', 'haltNow' => 'अहिले तोकिएको बिसौनीमा (GPS)', 'borderNow' => 'अहिले बोर्डरमा (GPS)'],
+             'whyBy' => ['crew' => 'बस स्टाफले भन्यो', 'office' => 'कार्यालयले भन्यो', 'counter' => 'कार्यालयले भन्यो', 'gps' => 'GPS ले देख्यो'], 'whyH' => 'ढिलाइको कारण:', 'satMe' => 'तपाईंको स्थान देखाउँदा स्याटेलाइट बन्द रहन्छ — तपाईंको ठाउँ तस्बिर दिने कम्पनीलाई पठाइँदैन।',
              'hk' => ['breakfast' => 'नास्ता', 'lunch' => 'दिउँसोको खाना', 'dinner' => 'बेलुकाको खाना', 'meal' => 'खाना', 'tea' => 'चिया ब्रेक', 'fuel' => 'इन्धन', 'rest' => 'आराम', 'border' => 'सीमा'],
              'sx' => ['simple' => 'सजिलो', 'details' => 'पूरा विवरण', 'modeH' => 'सजिलो यात्रा', 'now' => 'अहिले',
                       'notLeft' => 'बस अझै छुटेको छैन', 'comesAt' => '%2$s मा बस %1$s बजे आउँछ (समय तालिका)',
@@ -284,6 +297,11 @@ if ($authed && $status !== null) {
                      'tone' => 'ok'];
         } elseif (!empty($status['passed'])) {
             $head = ['icon' => '⚠️', 'title' => $T['passed'], 'sub' => '', 'tone' => 'warn'];
+        } elseif (!empty($status['notLeft']) && isset($T['sx']['notLeft'])) {
+            /* map3 (#7): still at its start before the departure - the timetable time, not a countdown */
+            $due = (int) ($status['pickupTs'] ?? 0) + (int) ($status['delayMin'] ?? 0) * 60;
+            $head = ['icon' => '🅿️', 'title' => $T['sx']['notLeft'],
+                     'sub'  => $due > 0 && isset($T['sx']['comesAt']) ? sprintf($T['sx']['comesAt'], date('H:i', $due), (string) $status['stop']) : '', 'tone' => 'muted'];
         } else {
             $head = ['icon' => '📍', 'title' => $T['live'],
                      'sub'  => $status['etaMin'] !== null ? sprintf($T['eta'], (int) $status['etaMin'], (string) $status['stop']) . ' · ' . sprintf($T['km'], (string) $status['km']) : '',
@@ -691,6 +709,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
       var dk = d.dropKm >= 100 ? Math.round(d.dropKm) : d.dropKm;
       sub = d.dropEtaMin != null ? fill(T.onWayEta, [dur(d.dropEtaMin), dk]) : (d.dropKm != null ? fill(T.onWayKm, [dk]) : ''); }
     else if (live && d.passed) { icon = '⚠️'; title = T.passed; sub = ''; tone = 'warn'; }
+    else if (live && d.notLeft && T.sx && T.sx.notLeft) { icon = '🅿️'; title = T.sx.notLeft; tone = 'muted';   // map3: at its start before departure
+      sub = d.pickupTs && T.sx.comesAt ? fill(T.sx.comesAt, [hhmm((+d.pickupTs + (+d.delayMin || 0) * 60) * 1000), d.stop || '']) : ''; }
     else if (live) { icon = '📍'; title = T.live; tone = 'ok';
       sub = d.etaMin !== null ? (fill(T.eta, [d.etaMin, d.stop]) + ' · ' + T.km.replace('%s', d.km)) : ''; }
     else if (d.lastKnown) { icon = '⏸'; title = d.lastStop ? fill(T.lastKnown, [d.lastAt, d.lastStop, d.lastAgeMin]) : fill(T.lastSeen, [d.lastAt, d.lastAgeMin]); sub = gone ? T.gone : ''; }
@@ -736,6 +756,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
       o.atHalt = null;
       if (real.nextHalt) { o.nextHalt = copy(real.nextHalt); o.nextHalt.eta = null; o.nextHalt.approx = true; }
       if (real.nextBorder) { o.nextBorder = copy(real.nextBorder); o.nextBorder.eta = null; o.nextBorder.at = false; }
+      if (o.why && o.why.type === 'seen') o.why = null;   // map3: "at a halt / at the border now (GPS)" is not true of an old copy
+      o.notLeft = false;
     } else if (real.lastKnown && real.lastAgeMin != null) {
       o.lastAgeMin = real.lastAgeMin + Math.floor((now - okAt) / 60000);
     }
