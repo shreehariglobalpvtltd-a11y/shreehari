@@ -3362,8 +3362,31 @@ final class AgentPro
             'pendingPay'   => $q("SELECT COUNT(*) FROM bookings WHERE status = 'pending'"),
             'todayTickets' => $q("SELECT COUNT(*) FROM bookings WHERE status IN ('confirmed','completed') AND DATE(created_at) = CURDATE()"),
             'aiQueue'      => $ap ? $q("SELECT COUNT(*) FROM ap_jobs WHERE status IN ('queued','running')") : 0,
-            'liveBuses'    => $q("SELECT COUNT(*) FROM fleet_trips WHERE status = 'running' AND last_ping_at > (NOW() - INTERVAL 3 MINUTE)"),
+            'liveBuses'    => self::liveBuses(),
             'waLinks'      => $ap ? $q('SELECT COUNT(*) FROM ap_wa_links WHERE revoked_at IS NULL') : 0,
         ];
+    }
+
+    /**
+     * ops2 (owner 30 Nov): "Live buses" on the Control Center and the home's Tracking badge. It read
+     * fleet_trips, which no migration creates and no code writes, so it always said 0. The running
+     * coaches are in live_trips (driver app / GPS tracker, includes/livetrips.php): a trip counts while
+     * it RUNS with a FRESH fix - the same age rule as LiveTrips::fixFor() and the map's live dot
+     * (EtaAlerts::FIX_MAX_AGE_SEC; a fix more than 2 min in the future is a clock glitch). PHP time,
+     * as live_trips.last_ping_at is written. 0 when the table is not there, never a 500.
+     */
+    public static function liveBuses(?int $now = null): int
+    {
+        try {
+            require_once __DIR__ . '/etaalerts.php';
+            $now = $now ?? time();
+            return (int) Database::scalar(
+                "SELECT COUNT(*) FROM live_trips WHERE status = 'running' AND last_ping_at >= :since AND last_ping_at <= :until",
+                ['since' => date('Y-m-d H:i:s', $now - EtaAlerts::FIX_MAX_AGE_SEC), 'until' => date('Y-m-d H:i:s', $now + 120)],
+                0
+            );
+        } catch (Throwable $e) {
+            return 0;
+        }
     }
 }

@@ -163,52 +163,130 @@ function lgAvatarHTML(u, size) {
     : '<span class="lg-ava lg-ava-i" style="width:' + px + 'px;height:' + px + 'px;font-size:' + Math.round(px * 0.38) + 'px">' + esc(ini) + '</span>';
 }
 
+/* ---------------------------------------------------------------------
+   otp2 (1 Dec 2026): the customer sign-in sheet, "number first -> code ->
+   done" (Zepto / Blinkit style). Step 1 = the +91/+977 picker and ONE big
+   mobile box; the name is asked only after the code, and only when the
+   account has none (verify -> needsName). The office switches come from
+   SHG_BOOT.login: otpOn (WhatsApp code is the main door), fbOn (Facebook),
+   skipOn ("continue without code"). Styles: views.css "otp2 sign-in".
+   ------------------------------------------------------------------- */
+function lgBootLogin() {
+  const L = (window.SHG_BOOT && window.SHG_BOOT.login) || null;
+  return { otpOn: !!(L && L.otpOn), fbOn: !!(L && L.fbOn), skipOn: !(L && L.skipOn === false),
+    botOn: !!(L && L.botOn && /^\d{11,15}$/.test(String(L.waTo || ''))), waTo: String((L && L.waTo) || '') };
+}
+/* One flow at a time: every step bumps _lgGen, so an older WhatsApp poll, resend
+   countdown or WebOTP wait sees it is stale and ends (reopening the sheet or
+   "start again" can never leave two poll loops running). */
+let _lgGen = 0, _lgWaT = 0, _lgResendT = 0, _lgAbort = null, _lgVis = null;
+let _lgCtx = { name: '', fbName: '', prefill: '' };
+function lgStopAll() {
+  _lgGen++;
+  if (_lgWaT) { clearTimeout(_lgWaT); _lgWaT = 0; }
+  if (_lgResendT) { clearInterval(_lgResendT); _lgResendT = 0; }
+  if (_lgAbort) { try { _lgAbort.abort(); } catch (e) {} _lgAbort = null; }
+  if (_lgVis) { document.removeEventListener('visibilitychange', _lgVis); _lgVis = null; }
+}
+function lgSheetOpen() { const m = document.getElementById('shgModal'); return !!(m && m.classList.contains('open')); }
+/* Devanagari digits (०-९) typed on a Nepali keyboard count as digits too. */
+function lgAsciiDigits(v) { return String(v == null ? '' : v).replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)); }
+/* Autofill / paste gives "+91 98765 43210", "977 98…", "0098…", "098…": the last
+   10 digits are the mobile, a 91 / 977 in front picks the country. */
+function lgNormPhone(raw) {
+  let d = lgAsciiDigits(raw).replace(/\D/g, '');
+  if (d.length <= 10) return { p: d, cc: '' };
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (d.length <= 10) return { p: d, cc: '' };
+  const pre = d.slice(0, d.length - 10);
+  const cc = /^977/.test(pre) || /^977/.test(d) && d.length >= 13 ? '977' : (/^91/.test(pre) ? '91' : '');
+  return { p: d.slice(-10), cc: cc };
+}
+function lgApplyPhone(inp, ccEl) {
+  if (!inp) return;
+  const n = lgNormPhone(inp.value);
+  const raw = lgAsciiDigits(inp.value).replace(/\D/g, '');
+  if (raw.length > 10 || /[^\d]/.test(inp.value)) inp.value = n.p;
+  if (n.cc && ccEl) ccEl.value = n.cc;
+}
+
 function openLoginModal(opts) {
   opts = opts || {};
+  lgStopAll();
   const savedU = opts.u ? Object.assign({}, getUser() || {}, opts.u) : getUser();
-  let savedName = (savedU && savedU.name) || '';
-  if (!savedName) { try { savedName = (JSON.parse(localStorage.getItem('shg_cust_contact') || 'null') || {}).name || ''; } catch (e) {} }
-  const savedPhone = (savedU && savedU.phone) || '';
-  const savedAddr = (savedU && savedU.address) || '';
+  /* The name sent with the code: only one the traveller gave for THIS sign-in
+     (the booking nudge) or the signed-in account's own - never the Facebook
+     name (the server applies that itself to an empty account). A remembered
+     checkout name only pre-fills the visible name boxes later. */
+  let prefill = (savedU && savedU.name) || '';
+  if (!prefill) { try { prefill = (JSON.parse(localStorage.getItem('shg_cust_contact') || 'null') || {}).name || ''; } catch (e) {} }
+  _lgCtx = { name: (savedU && savedU.name) || '', fbName: String(opts.fbName || '').trim().slice(0, 80), prefill: prefill };
+  if (_lgCtx.fbName && !_lgCtx.prefill) _lgCtx.prefill = _lgCtx.fbName;
+  const savedPhone = digits((savedU && savedU.phone) || '');
   _lgPhoto = null;
-  /* 23 Oct 2026 (owner: "customer login ekchoti, direct, dherai option le confuse nagarau"): ONE box (the
-     mobile) and ONE button (WhatsApp "hi" - needs no credit, no code to type). Name is optional; address,
-     photo, ID and e-mail moved to the profile. The other doors are one small row: a code (when the office has
-     WhatsApp credit), the e-mail code, the phone's own lock (only on a phone that added one), or just book. */
+  const L = lgBootLogin();
+  /* otpOn: the WhatsApp CODE is the big button, WhatsApp "hi" the small one.
+     Off: today's order - WhatsApp "hi" (needs no credit) first, the code second. */
+  const codeBtn = (cls) => `<button type="button" class="${cls}" id="otpSendBtn">${cls.indexOf('lg2-primary') >= 0 ? '💬 ' + esc(t('lg2GetCode')) : '📩 ' + esc(t('lgSendOtp'))}</button>`;
+  const hiBtn = (cls) => `<button type="button" class="${cls}" id="lgWaDoor">${cls.indexOf('lg2-primary') >= 0 ? '💬 ' + esc(t('lgWaDoor')) : '👋 ' + esc(t('lg2WaHi'))}</button>`;
+  const primCls = 'btn btn-orange lg2-primary lg2-green';
+  const back = (location.pathname || '/') + (location.search || '');
+  const fbHref = '/api/fb-login.php?start=1&back=' + encodeURIComponent(back);
+  const hello = _lgCtx.fbName ? tf('lg2Hello', { n: esc(_lgCtx.fbName) }) : esc(t('lgTitle'));
+  /* 23 Oct 2026 (owner: "customer login ekchoti, direct, dherai option le confuse nagarau") still holds:
+     one box, one big button; the other doors are one small row. */
   openModal(`
-    <h3 class="m-title">👤 ${t('lgTitle')}</h3>
-    <p class="m-sub">${t('lgP')}</p>
-    <div class="field"><label for="otpPhone">${t('lblPhone')}</label>
-      <div style="display:flex;gap:8px;align-items:stretch">
-        <select id="otpCC" aria-label="Country code" style="flex:0 0 116px;padding:0 10px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:inherit;font:inherit;font-weight:600">
+    <div class="lg2" data-lg2-step="phone">
+    <h3 class="m-title lg2-title">${_lgCtx.fbName ? '👋' : '👤'} ${hello}</h3>
+    <p class="m-sub lg2-sub">${esc(_lgCtx.fbName ? t('lg2FbSub') : (L.otpOn ? t('lg2Sub') : t('lgP')))}</p>
+    <div class="field lg2-phone-f"><label for="otpPhone">${esc(t('lg2PhoneLbl'))}</label>
+      <div class="lg2-phone">
+        <select id="otpCC" class="lg2-cc" aria-label="Country code">
           <option value="91">🇮🇳 +91</option>
           <option value="977">🇳🇵 +977</option>
         </select>
-        <input id="otpPhone" inputmode="numeric" maxlength="10" placeholder="98XXXXXXXX" autocomplete="tel-national" value="${esc(savedPhone)}" style="flex:1;min-width:0">
+        <input id="otpPhone" class="lg2-num" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="go" placeholder="98XXXXXXXX" value="${esc(savedPhone)}">
       </div>
       <div class="err">${t('errPhone')}</div></div>
-    <div class="field"><label for="qlName">${t('lblName')} <small style="font-weight:500;opacity:.7">(optional · ऐच्छिक)</small></label><input id="qlName" autocomplete="name" autocapitalize="words" maxlength="120" value="${esc(savedName)}"><div class="err">${t('errName')}</div></div>
-    <div class="m-actions"><button class="btn btn-orange" type="button" id="lgWaDoor" style="width:100%;background:#1faa59 !important;background-image:none !important;color:#fff !important;box-shadow:0 4px 0 #127a3e !important;font-size:16px">💬 ${t('lgWaDoor')}</button></div>
-    <div class="lg-doors" id="lgDoors" role="group" aria-label="Other ways to sign in" style="display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin-top:10px">
-      <small class="lg-doors-or" style="flex-basis:100%;text-align:center">${t('lgPkOr')}</small>
-      <button type="button" class="lg-link" id="otpSendBtn">📩 ${t('lgSendOtp')}</button>
-      <button type="button" class="lg-link" id="lgEmDoor">📧 ${t('lgEmDoor')}</button>
-      <button type="button" class="lg-link" id="lgPkDoor" hidden>👆 ${t('lgPkDoor')}</button>
+    <div class="m-actions lg2-go">${L.otpOn ? codeBtn(primCls) : hiBtn(primCls)}</div>
+    <div class="lg2-alts" id="lgDoors" role="group" aria-label="Other ways to sign in">
+      <small class="lg-doors-or lg2-or">${t('lgPkOr')}</small>
+      ${L.otpOn ? hiBtn('lg2-alt') : codeBtn('lg2-alt')}
+      ${L.botOn ? '<button type="button" class="lg2-alt" id="lgBotDoor">🤖 ' + esc(t('lg2Bot')) + '</button>' : ''}
+      <button type="button" class="lg2-alt" id="lgEmDoor">📧 ${esc(t('lgEmDoor'))}</button>
+      <button type="button" class="lg2-alt" id="lgPkDoor" hidden>👆 ${esc(t('lgPkDoor'))}</button>
+      ${L.fbOn ? '<a class="lg2-alt lg2-fb" id="lgFbDoor" href="' + esc(fbHref) + '" rel="nofollow"><b aria-hidden="true">f</b> ' + esc(t('lg2Fb')) + '</a>' : ''}
     </div>
     <div class="lg-links lg-guest-row"><button type="button" class="lg-link" id="lgGuest">${t('lgGuest')}</button></div>
-    <p class="lg-note">🔒 ${t('lgNote')}</p>`);
+    <p class="lg-note">🔒 ${t('lgNote')}</p>
+    </div>`);
   /* A visible way on without an account (D4-15): booking never needs one. */
   const gl = $('#lgGuest'); if (gl) gl.onclick = () => closeModal();
   const savedCC = (savedU && savedU.country) || '';
-  if (savedCC === 'NP' || savedCC === 'IN') { const ccEl = $('#otpCC'); if (ccEl) ccEl.value = savedCC === 'NP' ? '977' : '91'; }
-  $('#otpPhone').focus();
+  const ccEl = $('#otpCC'), ph = $('#otpPhone');
+  if (savedCC === 'NP' || savedCC === 'IN') { if (ccEl) ccEl.value = savedCC === 'NP' ? '977' : '91'; }
+  else if (/^9[6-9]/.test(savedPhone) && !/^9[0-5]/.test(savedPhone) && L.otpOn === false && false) { /* never guess */ }
+  ph.focus();
+  /* paste / autofill arrive as one jump of several characters: tidy at once.
+     Plain typing is tidied on blur and on submit, so "977…" typed by hand is
+     not cut before it is complete. */
+  let lastLen = ph.value.length;
+  ph.addEventListener('input', (e) => {
+    const jump = ph.value.length - lastLen > 1 || (e && e.inputType && e.inputType !== 'insertText' && e.inputType.indexOf('delete') !== 0);
+    if (jump) lgApplyPhone(ph, ccEl);
+    lastLen = ph.value.length;
+    const f = ph.closest('.field'); if (f) f.classList.remove('invalid');
+  });
+  ph.addEventListener('blur', () => { lgApplyPhone(ph, ccEl); lastLen = ph.value.length; });
+  if (savedPhone) lgApplyPhone(ph, ccEl);
   $('#otpSendBtn').onclick = sendOtp;
   /* 23 Oct 2026: WhatsApp "hi" (no credit needed), e-mail code, the phone's own lock */
   const wd = $('#lgWaDoor'); if (wd) wd.onclick = () => lgDoor('wa');
   const ed = $('#lgEmDoor'); if (ed) ed.onclick = () => lgDoor('email');
+  const bd = $('#lgBotDoor'); if (bd) bd.onclick = lgBotCode;
   lgPkShow();
-  $('#qlName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lgDoor('wa'); } });
-  $('#otpPhone').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lgDoor('wa'); } });
+  const primary = L.otpOn ? sendOtp : () => lgDoor('wa');
+  ph.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); primary(); } });
 }
 
 /* After a sign-in: keep the account object in one shape everywhere. */
@@ -315,31 +393,29 @@ window.shgVerifyNudge = shgVerifyNudge;
   if (document.readyState === 'complete') on(); else window.addEventListener('load', on);
 })();
 
+/* otp4 (1 Dec 2026): a phone already registered for this number opens at once - asked before
+   every door, so nothing is sent and no WhatsApp has to be opened. true = signed in. */
+async function lgTrustedFirst(s) {
+  try {
+    const r = await shgApi.post('/otp.php', { action: 'device', phone: s.p, country: s.country });
+    if (r && r.trusted && r.signedIn && r.user) {
+      lgFinish(r, s);
+      setTimeout(() => { try { toast(t('devTrusted')); } catch (e) {} }, 300);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 /* Step 1 → ask the server to send the code on WhatsApp. */
 async function sendOtp() {
-  const p = digits($('#otpPhone').value);
-  const cc = ($('#otpCC') && $('#otpCC').value) || '91';
-  const country = cc === '977' ? 'NP' : 'IN';
-  const f = $('#otpPhone').closest('.field');
-  const nameEl = $('#qlName'), addrEl = $('#lgAddr');
-  const name = nameEl ? nameEl.value.trim() : '';
-  const address = addrEl ? addrEl.value.trim() : '';
-  let bad = null;
-  if (nameEl) { const ok = name === '' || name.length >= 2; nameEl.closest('.field').classList.toggle('invalid', !ok); if (!ok) bad = bad || nameEl; }
-  if (addrEl) { const ok = address.length >= 3; addrEl.closest('.field').classList.toggle('invalid', !ok); if (!ok) bad = bad || addrEl; }
-  /* The same mobile shape as the checkout (D4-15): India 6-9…, Nepal 9[6-9]… */
-  const pOk = (typeof phoneShapeOk === 'function') ? phoneShapeOk(p, cc) : /^\d{10}$/.test(p);
-  f.classList.toggle('invalid', !pOk); if (!pOk) bad = bad || $('#otpPhone');
-  if (bad) { bad.focus(); return; }
-  const extras = lgReadExtras('lg');
-  if (!extras) return;
-
+  const s = lgCollect(); if (!s) return;
   const sendBtn = $('#otpSendBtn');
   const label = sendBtn ? sendBtn.innerHTML : '';
-  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = t('lgSending'); }
+  if (sendBtn) { if (sendBtn.disabled) return; sendBtn.disabled = true; sendBtn.textContent = t('lgSending'); }
   let result;
   try {
-    result = await shgApi.post('/otp.php', { action: 'request', phone: p, name: name, purpose: 'login', country: country });
+    result = await shgApi.post('/otp.php', { action: 'request', phone: s.p, name: '', purpose: 'login', country: s.country });
   } catch (e) {
     if (sendBtn) { sendBtn.disabled = false; sendBtn.innerHTML = label; }
     toast((e && e.message) || t('errOtpSend'));
@@ -348,43 +424,117 @@ async function sendOtp() {
   /* 30 Nov 2026 (otp1): this phone already proved this number with a code
      (trusted_devices) - the server signed it in, no code to type. */
   if (result && result.trusted && result.signedIn && result.user) {
-    lgSetUserFrom(result.user, p, Object.assign({ name: name, address: address }, extras));
-    lgAfterSignIn();
-    toast(t('devTrusted'));
+    lgFinish(result, s);
+    setTimeout(() => { try { toast(t('devTrusted')); } catch (e) {} }, 300);
     return;
   }
-  lgOtpStep({ p: p, cc: cc, country: country, name: name, address: address, extras: extras }, result || {});
+  lgOtpStep(s, result || {});
 }
 
 /* ---------------------------------------------------------------------
    23 Oct 2026 (owner: "customer login: email ma OTP, natra WhatsApp ma hi,
    natra phone ko fingerprint / face"): three doors beside the WhatsApp code,
    none of them needs AiSensy credit. api/customer-login.php.
+   otp2 (1 Dec 2026): step 1 is the number only - no name, no address; the
+   name is asked after the proof, and only when the account has none.
    ------------------------------------------------------------------- */
-/* The boxes of step 1, checked the same way sendOtp does; null = a box is marked. */
+/* Step 1's number, checked the same way everywhere; null = the box is marked. */
 function lgCollect() {
-  const p = digits($('#otpPhone').value);
-  const cc = ($('#otpCC') && $('#otpCC').value) || '91';
-  const f = $('#otpPhone').closest('.field');
-  const nameEl = $('#qlName'), addrEl = $('#lgAddr');
-  const name = nameEl ? nameEl.value.trim() : '', address = addrEl ? addrEl.value.trim() : '';
-  let bad = null;
-  if (nameEl) { const ok = name === '' || name.length >= 2; nameEl.closest('.field').classList.toggle('invalid', !ok); if (!ok) bad = bad || nameEl; }
-  if (addrEl) { const ok = address.length >= 3; addrEl.closest('.field').classList.toggle('invalid', !ok); if (!ok) bad = bad || addrEl; }
+  const ph = $('#otpPhone'), ccEl = $('#otpCC');
+  if (!ph) return null;
+  lgApplyPhone(ph, ccEl);
+  const p = digits(ph.value);
+  const cc = (ccEl && ccEl.value) || '91';
+  const f = ph.closest('.field');
+  /* The same mobile shape as the checkout (D4-15): India 6-9…, Nepal 9[6-9]… */
   const pOk = (typeof phoneShapeOk === 'function') ? phoneShapeOk(p, cc) : /^\d{10}$/.test(p);
-  f.classList.toggle('invalid', !pOk); if (!pOk) bad = bad || $('#otpPhone');
-  if (bad) { bad.focus(); return null; }
-  const extras = lgReadExtras('lg');
-  if (!extras) return null;
-  return { p: p, cc: cc, country: cc === '977' ? 'NP' : 'IN', name: name, address: address, extras: extras };
+  if (f) f.classList.toggle('invalid', !pOk);
+  if (!pOk) { ph.focus(); return null; }
+  /* name = only the one this sign-in was opened with (the booking nudge / the account's own) */
+  return { p: p, cc: cc, country: cc === '977' ? 'NP' : 'IN', name: _lgCtx.name || '', address: '', extras: {} };
 }
-async function lgDoor(kind) {
-  const s = lgCollect(); if (!s) return;
-  const btn = $(kind === 'wa' ? '#lgWaDoor' : '#lgEmDoor'); const label = btn ? btn.innerHTML : '';
-  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+
+/* Every proven door ends here: a brand-new account (needsName) gives its name first. */
+function lgFinish(v, s) {
+  let su = (v && v.user) || { phone: s.p };
+  if (v && v.needsName) { lgNameStep(su, s); return; }
+  lgStopAll();
+  lgSetUserFrom(su, s.p, { name: s.name, address: '' });
+  lgAfterSignIn(); lgAppOrPk();
+}
+
+/* otp3 (1 Dec 2026, owner: "app install garna focus"): after a sign-in in the browser, the
+   install sheet once a day (the app keeps the phone registered); inside the app the passkey offer. */
+function lgAppOrPk() {
+  try {
+    const I = window.SHGInstall;
+    let last = 0; try { last = Number(localStorage.getItem('shg:installNudge') || 0); } catch (e) {}
+    if (I && typeof I.available === 'function' && I.available() && Date.now() - last > 86400000) {
+      try { localStorage.setItem('shg:installNudge', String(Date.now())); } catch (e) {}
+      setTimeout(() => { try { I.show(); } catch (e) {} }, 1400);
+      return;
+    }
+  } catch (e) {}
+  lgPkOffer();
+}
+
+/* otp3: the free bot door - the traveller writes "code" to our WhatsApp, the bot answers with a
+   login code in that chat; the code step takes it like any WhatsApp code. */
+function lgBotCode() {
+  const s = lgCollect(); if (!s) return;   // opens WhatsApp in this tap (a wait first would get it blocked)
+  const L = lgBootLogin();
+  const text = 'code';
+  const url = 'https://wa.me/' + L.waTo + '?text=' + encodeURIComponent(text);
+  try {
+    if (window.ShgWa && typeof window.ShgWa.open === 'function') window.ShgWa.open(L.waTo, text, url);
+    else window.open(url, '_blank', 'noopener');
+  } catch (e) { location.href = url; }
+  lgOtpStep(Object.assign({ via: 'bot', botUrl: url }, s), { sent: true, channel: 'bot', resendIn: 30, canSkip: L.skipOn });
+}
+
+/* Step 3 (only for an account with no name): one big box, then done. */
+function lgNameStep(su, s) {
+  lgStopAll();
+  const pre = String(_lgCtx.prefill || _lgCtx.fbName || '').slice(0, 120);
+  openModal(`
+    <div class="lg2" data-lg2-step="name">
+    <h3 class="m-title lg2-title">🙏 ${esc(t('lg2NameT'))}</h3>
+    <p class="m-sub lg2-sub">${esc(t('lg2NameP'))}</p>
+    <div class="field"><label for="lg2Name">${esc(t('lblName'))}</label>
+      <input id="lg2Name" class="lg2-num lg2-name" autocomplete="name" autocapitalize="words" enterkeyhint="done" maxlength="120" value="${esc(pre)}">
+      <div class="err">${t('errName')}</div></div>
+    <div class="m-actions lg2-go"><button class="btn btn-orange lg2-primary lg2-green" type="button" id="lg2NameGo">${esc(t('lg2NameGo'))}</button></div>
+    </div>`);
+  const inp = $('#lg2Name'), go = $('#lg2NameGo');
+  inp.focus();
+  let busy = false;
+  const save = async () => {
+    const nm = inp.value.trim();
+    if (nm.length < 2) { inp.closest('.field').classList.add('invalid'); inp.focus(); return; }
+    if (busy) return; busy = true; go.disabled = true;
+    try {
+      const r = await shgApi.post('/profile.php', { action: 'name', name: nm });
+      su = Object.assign({}, su, (r && r.profile) || {}, { name: nm });
+      lgSetUserFrom(su, s.p, { name: nm, address: '' });
+      lgAfterSignIn(); lgAppOrPk();
+    } catch (e) { busy = false; go.disabled = false; toast((e && e.message) || t('apiErr')); }
+  };
+  go.onclick = save;
+  inp.addEventListener('input', () => inp.closest('.field').classList.remove('invalid'));
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+}
+async function lgDoor(kind, again) {
+  const s = again || lgCollect(); if (!s) return;
+  if (kind === 'wa-again') kind = 'wa';
+  if (!again && kind === 'wa' && await lgTrustedFirst(s)) return;   // otp4: registered phone
+  const btn = again ? $('#lgWaAgain') : $(kind === 'wa' ? '#lgWaDoor' : '#lgEmDoor'); const label = btn ? btn.innerHTML : '';
+  if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = '…'; }
   try {
     if (kind === 'wa') {
       const d = await shgApi.post('/customer-login.php', { action: 'wa-start', phone: s.p, cc: s.cc });
+      /* otp5 (1 Dec 2026): WhatsApp opens in the same tap on a phone - no second "Open WhatsApp" tap
+         (the waiting screen keeps the button for a browser that held it back, and the QR on a PC). */
+      try { if (d && d.to && d.text && window.ShgWa && window.ShgWa.mobile) window.ShgWa.open(d.to, d.text, d.url); } catch (e) {}
       lgWaStep(s, d || {});
     } else {
       const d = await shgApi.post('/customer-login.php', { action: 'email-request', phone: s.p, cc: s.cc });
@@ -401,43 +551,54 @@ async function lgDoor(kind) {
   }
 }
 /* WhatsApp: one tap opens the app with "hi VERIFY …" typed to the company number; a computer shows the QR;
-   the sheet asks the server every 3 s and signs in the moment the message arrived from that number. */
+   the sheet asks the server every 3 s and signs in the moment the message arrived from that number.
+   otp2 (1 Dec 2026): ONE poll loop per sheet (_lgGen - reopening or "start again" ends the old one),
+   'confirm' shows the YES hint, 'unknown' / 'used' / 'expired' stop with a "start again" button. */
 function lgWaStep(s, d) {
+  lgStopAll();
+  const gen = _lgGen;
   const pc = !(window.ShgWa && window.ShgWa.mobile);
   openModal(`
-    <h3 class="m-title">💬 ${t('lgWaT')}</h3>
-    <p class="m-sub">${tf('lgWaP', { p: '+' + s.cc + ' ' + s.p })}</p>
-    <a class="btn btn-orange" id="lgWaGo" href="${esc(d.url || '#')}" ${pc ? 'target="_blank" rel="noopener"' : ''} style="width:100%;background:#1faa59;box-shadow:0 4px 0 #127a3e;display:flex;justify-content:center">💬 ${t('lgWaOpen')}</a>
+    <div class="lg2" data-lg2-step="wa">
+    <h3 class="m-title lg2-title">💬 ${t('lgWaT')}</h3>
+    <p class="m-sub lg2-sub">${tf('lgWaP', { p: '+' + esc(s.cc) + ' ' + esc(s.p) })}</p>
+    <a class="btn btn-orange lg2-primary lg2-green" id="lgWaGo" href="${esc(d.url || '#')}" ${pc ? 'target="_blank" rel="noopener"' : ''}>💬 ${t('lgWaOpen')}</a>
     ${pc && d.qr ? '<div class="lg-wa-qr"><img src="' + esc(d.qr) + '" width="168" height="168" alt="WhatsApp QR"><small>' + t('lgWaScan') + '</small></div>' : ''}
-    <p class="lg-wa-wait" id="lgWaWait">⏳ ${t('lgWaWait')}</p>
-    <div class="lg-links"><button type="button" class="lg-link" id="lgBack">✏️ ${t('lgChange')}</button></div>`);
+    <ol class="lg2-steps"><li>${t('lg2Step1')}</li><li>${t('lg2Step2')}</li></ol>
+    <p class="lg-wa-wait" id="lgWaWait" aria-live="polite">⏳ ${t('lgWaWait')}</p>
+    <div class="lg-links"><button type="button" class="lg-link" id="lgWaAgain" hidden>🔄 ${esc(t('lg2Again'))}</button><button type="button" class="lg-link" id="lgBack">✏️ ${t('lgChange')}</button></div>
+    </div>`);
   const go = $('#lgWaGo');
   if (go) go.addEventListener('click', (e) => { if (window.ShgWa && d.to && d.text) { e.preventDefault(); window.ShgWa.open(d.to, d.text, d.url); } });
-  let n = 0, stop = false;
-  const tick = async () => {
-    if (stop || !document.body.contains(go) || ++n > 400) return;
-    try {
-      const r = await shgApi.post('/customer-login.php', Object.assign({ action: 'wa-check', token: d.token, phone: s.p, cc: s.cc, name: s.name, address: s.address }, s.extras));
-      if (r && r.signedIn) {
-        stop = true;
-        let su = r.user || { phone: s.p };
-        if (_lgPhoto) { try { const fd = new FormData(); fd.append('action', 'photo'); fd.append('photo', _lgPhoto); const pr = await shgApi.postForm('/profile.php', fd); if (pr && pr.profile) su = Object.assign({}, su, pr.profile); } catch (e) {} _lgPhoto = null; }
-        lgSetUserFrom(su, s.p, Object.assign({ name: s.name, address: s.address }, s.extras));
-        lgAfterSignIn(); lgPkOffer();
-        return;
-      }
-      const w = $('#lgWaWait');
-      if (w && r && r.status === 'mismatch') w.textContent = '❌ ' + t('lgWaMis');
-      if (r && r.status === 'expired') { if (w) w.textContent = '⌛ ' + t('lgWaExp'); return; }
-    } catch (e) {}
-    setTimeout(tick, document.hidden ? 6000 : 3000);
+  const live = () => gen === _lgGen && document.body.contains(go);
+  const end = (msg) => {
+    if (gen === _lgGen) lgStopAll();
+    const w = $('#lgWaWait'); if (w) w.textContent = msg;
+    const a = $('#lgWaAgain'); if (a) { a.hidden = false; a.onclick = () => lgDoor('wa-again', s); }
   };
-  setTimeout(tick, 2500);
-  /* one listener per sheet, removed when the sheet is done (review B9: each return from WhatsApp used to add
-     another 3 s loop until the 150-per-10-minutes limit answered 429) */
-  const onVis = () => { if (stop || !document.body.contains(go)) { document.removeEventListener('visibilitychange', onVis); return; } if (!document.hidden) tick(); };
-  document.addEventListener('visibilitychange', onVis);
-  $('#lgBack').onclick = () => { stop = true; document.removeEventListener('visibilitychange', onVis); openLoginModal({ u: Object.assign({ name: s.name, address: s.address, phone: s.p, country: s.country }, s.extras) }); const c = $('#otpCC'); if (c) c.value = s.cc; };
+  let n = 0, busy = false;
+  const tick = async () => {
+    if (!live() || busy) return;
+    if (++n > 400) { end('⌛ ' + t('lgWaExp')); return; }
+    busy = true;
+    try {
+      const r = await shgApi.post('/customer-login.php', { action: 'wa-check', token: d.token, phone: s.p, cc: s.cc, name: s.name });
+      busy = false;
+      if (!live()) return;
+      if (r && r.signedIn) { lgFinish(r, s); return; }
+      const st = r && r.status, w = $('#lgWaWait');
+      if (st === 'mismatch' && w) w.textContent = '❌ ' + t('lgWaMis');
+      if (st === 'confirm' && w) w.textContent = '✅ ' + t('lg2WaConfirm');
+      if (st === 'expired') { end('⌛ ' + t('lgWaExp')); return; }
+      if (st === 'unknown' || st === 'used') { end('🔄 ' + t('lg2WaUsed')); return; }
+    } catch (e) { busy = false; }
+    if (live()) _lgWaT = setTimeout(tick, document.hidden ? 6000 : 3000);
+  };
+  _lgWaT = setTimeout(tick, 2500);
+  /* one listener per sheet (review B9), removed by lgStopAll */
+  _lgVis = () => { if (!live()) return; if (!document.hidden) { clearTimeout(_lgWaT); tick(); } };
+  document.addEventListener('visibilitychange', _lgVis);
+  $('#lgBack').onclick = () => { lgStopAll(); openLoginModal({ u: { name: s.name, phone: s.p, country: s.country } }); const c = $('#otpCC'); if (c) c.value = s.cc; };
 }
 /* The phone's own lock (WebAuthn passkey): shown only where the browser has one. */
 function lgPkB2u(buf) { let o = '', b = new Uint8Array(buf); for (let i = 0; i < b.length; i++) o += String.fromCharCode(b[i]); return btoa(o).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -509,40 +670,65 @@ async function lgPkAdd(btn) {
 }
 document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('#lgPkAddBtn'); if (b) lgPkAdd(b); });
 
-/* Step 2 → the code from WhatsApp. */
+/* Step 2 → the code from WhatsApp. otp2 (1 Dec 2026): one input drawn as 6 boxes
+   (autocomplete=one-time-code, so the keyboard / SMS autofill offers it), paste of
+   "Code: 482 611" works, the 6th digit submits - and verify can never run twice at
+   once (button, Enter, autofill and WebOTP share one in-flight flag). */
 function lgOtpStep(s, result) {
-  const demoNote = result.debugCode ? tf('otpDemo', { c: result.debugCode }) : '';
+  lgStopAll();
+  const gen = _lgGen;
+  const demoNote = result.debugCode ? tf('otpDemo', { c: esc(result.debugCode) }) : '';
   /* "Continue without code" only when WhatsApp did NOT take the code (sent:
      false — refused, or the global send ceiling) AND the office allows it
      (canSkip). 8 Oct 2026 (D4-M4): no more 40-second timer that offered the
      skip while a delivered code was on its way. */
   const failed = result.sent === false;
+  const via = { aisensy: 'WhatsApp', meta: 'WhatsApp', free: 'WhatsApp', sms: 'SMS' }[result.channel] || 'WhatsApp';
   openModal(`
-    <h3 class="m-title">🔐 ${s.via === 'email' ? t('lgEmT') : t('lgOtpTitle')}</h3>
-    <p class="m-sub">${s.via === 'email' ? tf('lgEmSent', { e: result.to || '' }) : failed ? t('lgOtpFail') : tf('lgOtpSent', { p: '+' + s.cc + ' ' + s.p })}</p>
+    <div class="lg2" data-lg2-step="code">
+    <h3 class="m-title lg2-title">🔐 ${s.via === 'email' ? t('lgEmT') : t('lgOtpTitle')}</h3>
+    <p class="m-sub lg2-sub">${s.via === 'bot' ? tf('lg2BotSub', { p: '+' + esc(s.cc) + ' ' + esc(s.p) }) : s.via === 'email' ? tf('lgEmSent', { e: esc(result.to || '') }) : failed ? t('lgOtpFail') : tf('lgOtpSent', { p: '+' + esc(s.cc) + ' ' + esc(s.p) }) + (via === 'SMS' ? ' (SMS)' : '')}</p>
     ${demoNote ? '<div class="verify-note" style="margin-bottom:14px">🧪 <span>' + demoNote + '</span></div>' : ''}
-    <div class="field"><label for="otpCode">${t('lblOtpCode')}</label><input id="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="text-align:center;font-family:var(--f-code);font-size:22px;letter-spacing:.3em"><div class="err">${t('otpBad')}</div></div>
-    <div class="m-actions"><button class="btn btn-orange" type="button" id="otpVerifyBtn" style="width:100%">${t('otpVerify')}</button></div>
+    <div class="field lg2-code-f"><label for="otpCode">${t('lblOtpCode')}</label>
+      <div class="lg2-boxes"><input id="otpCode" class="lg2-code" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" enterkeyhint="done" maxlength="12" aria-describedby="lg2CodeHelp">
+        <span class="lg2-cells" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <small id="lg2CodeHelp" class="lg2-help">${esc(t('lg2CodeHelp'))}</small>
+      <div class="err">${t('otpBad')}</div></div>
+    <div class="m-actions lg2-go"><button class="btn btn-orange lg2-primary" type="button" id="otpVerifyBtn">${t('otpVerify')}</button></div>
     <div class="lg-links">
       <button type="button" class="lg-link" id="lgResend" disabled>${t('lgResend')}</button>
       <button type="button" class="lg-link" id="lgBack">✏️ ${t('lgChange')}</button>
     </div>
     <div class="lg-skip" id="lgSkipBox" ${failed ? '' : 'hidden'}>
       <small>${t('lgSkipP')}</small>
-      <button type="button" class="btn btn-ghost btn-sm" id="lgSkip" style="width:100%">${t('lgSkip')}</button>
+      <div class="field"><label for="lgSkipName">${t('lblName')}</label><input id="lgSkipName" autocomplete="name" autocapitalize="words" maxlength="120" value="${esc(String(_lgCtx.prefill || '').slice(0, 120))}"><div class="err">${t('errName')}</div></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="lgSkip" style="width:100%;min-height:44px">${t('lgSkip')}</button>
+    </div>
     </div>`);
   const code = $('#otpCode');
-  code.focus();
+  const cells = Array.from(document.querySelectorAll('.lg2-cells i'));
+  const live = () => gen === _lgGen && document.body.contains(code);
+  /* the 6 drawn boxes follow the one real input */
+  const paint = () => {
+    const v = code.value;
+    cells.forEach((c, i) => { c.textContent = v[i] || ''; c.classList.toggle('on', i === Math.min(v.length, 5) && document.activeElement === code); c.classList.toggle('full', !!v[i]); });
+  };
+  const clean = () => {
+    const d = lgAsciiDigits(code.value).replace(/\D/g, '');
+    const v = d.length > 6 ? d.slice(-6) : d;   // "Code 482611 · 5 min" pasted whole: the 6 digits
+    if (code.value !== v) code.value = v;
+    paint();
+  };
+  code.addEventListener('focus', paint); code.addEventListener('blur', paint);
+  code.focus(); paint();
   if (!result.canSkip) { const sb = $('#lgSkipBox'); if (sb) sb.remove(); }
 
   /* Resend countdown (the resend button says why it waits: "Resend in 23 s"). */
-  /* 10 Oct 2026 (perf): counted from a deadline, not tick by tick, so a
-     hidden tab can skip its redraws and still show the right number (and
-     a throttled background timer no longer makes the wait longer). */
+  /* 10 Oct 2026 (perf): counted from a deadline, not tick by tick. */
   let until = Date.now() + Math.max(30, Number(result.resendIn) || 60) * 1000;
   const rs = $('#lgResend');
-  const tick = setInterval(() => {
-    if (!document.body.contains(rs)) { clearInterval(tick); return; }
+  _lgResendT = setInterval(() => {
+    if (!live()) { clearInterval(_lgResendT); _lgResendT = 0; return; }
     if (document.hidden) return;
     const left = Math.ceil((until - Date.now()) / 1000);
     if (left > 0) { rs.disabled = true; rs.textContent = tf('lgResendIn', { s: left }); }
@@ -551,62 +737,71 @@ function lgOtpStep(s, result) {
   rs.textContent = tf('lgResendIn', { s: Math.ceil((until - Date.now()) / 1000) });
   rs.onclick = async () => {
     rs.disabled = true;
+    if (s.via === 'bot') {   // otp3: ask the bot again
+      until = Date.now() + 30000;
+      try { if (window.ShgWa) window.ShgWa.open(lgBootLogin().waTo, 'code', s.botUrl); else window.open(s.botUrl, '_blank', 'noopener'); } catch (e) {}
+      return;
+    }
     try {
       const r = s.via === 'email' ? await shgApi.post('/customer-login.php', { action: 'email-request', phone: s.p, cc: s.cc })
-        : await shgApi.post('/otp.php', { action: 'request', phone: s.p, name: s.name, purpose: 'login', country: s.country });
+        : await shgApi.post('/otp.php', { action: 'request', phone: s.p, name: '', purpose: 'login', country: s.country });
       until = Date.now() + Math.max(30, Number(r && r.resendIn) || 60) * 1000;
       toast(r && r.sent === false ? t('lgOtpFail') : t('lgResent'));
       if (r && r.sent === false && r.canSkip) { const sb = $('#lgSkipBox'); if (sb) sb.hidden = false; }
     } catch (e) { rs.disabled = false; toast((e && e.message) || t('errOtpSend')); }
   };
-  $('#lgBack').onclick = () => { clearInterval(tick); openLoginModal({ u: Object.assign({ name: s.name, address: s.address, phone: s.p, country: s.country }, s.extras) }); const c = $('#otpCC'); if (c) c.value = s.cc; };
+  $('#lgBack').onclick = () => { lgStopAll(); openLoginModal({ u: { name: s.name, phone: s.p, country: s.country } }); const c = $('#otpCC'); if (c) c.value = s.cc; };
 
   const skip = $('#lgSkip');
   if (skip) skip.onclick = async () => {
+    const ne = $('#lgSkipName'); const nm = ne ? ne.value.trim() : '';
+    if (ne && nm !== '' && nm.length < 2) { ne.closest('.field').classList.add('invalid'); ne.focus(); return; }
     skip.disabled = true;
     try {
-      const q = await shgApi.post('/otp.php', { action: 'quick', phone: s.p, name: s.name, country: s.country });
+      const q = await shgApi.post('/otp.php', { action: 'quick', phone: s.p, name: nm || s.name, country: s.country });
       /* q.signedIn = may book; q.verified is false here (no code) */
       if (!q || !q.signedIn) throw new Error(t('errOtpSend'));
-      clearInterval(tick);
-      lgSetUserFrom(q && q.user, s.p, Object.assign({ name: s.name, address: s.address }, s.extras));
-      if (_lgPhoto) toast(t('lgPhotoLater'));
+      lgStopAll();
+      lgSetUserFrom(q && q.user, s.p, { name: nm || s.name, address: '' });
       lgAfterSignIn();
-    } catch (e) { skip.disabled = false; toast((e && e.message) || t('errOtpSend')); }
+    } catch (e) { skip.disabled = false; toast((e && e.message) || (e && e.fields && e.fields.name) || t('errOtpSend')); }
   };
 
+  let inFlight = false;
   const verify = async () => {
-    const c = code.value.trim();
+    clean();
+    const c = code.value;
     if (!/^\d{4,6}$/.test(c)) { code.closest('.field').classList.add('invalid'); return; }
+    if (inFlight || !live()) return;
+    inFlight = true;
     const vbtn = $('#otpVerifyBtn');
     if (vbtn) { vbtn.disabled = true; vbtn.textContent = '…'; }
     try {
       const v = s.via === 'email'
-        ? await shgApi.post('/customer-login.php', Object.assign({ action: 'email-verify', phone: s.p, cc: s.cc, code: c, name: s.name, address: s.address }, s.extras))
-        : await shgApi.post('/otp.php', Object.assign({ action: 'verify', phone: s.p, code: c, purpose: 'login', country: s.country, name: s.name, address: s.address }, s.extras));
-      clearInterval(tick);
-      let su = (v && v.user) || { phone: s.p };
-      if (_lgPhoto) {
-        try {
-          const fd = new FormData();
-          fd.append('action', 'photo');
-          fd.append('photo', _lgPhoto);
-          const pr = await shgApi.postForm('/profile.php', fd);
-          if (pr && pr.profile) su = Object.assign({}, su, pr.profile);
-        } catch (e) { toast((e && e.message) || t('lgPhotoBad')); }
-        _lgPhoto = null;
-      }
-      lgSetUserFrom(su, s.p, Object.assign({ name: s.name, address: s.address }, s.extras));
-      lgAfterSignIn(); lgPkOffer();
+        ? await shgApi.post('/customer-login.php', { action: 'email-verify', phone: s.p, cc: s.cc, code: c, name: s.name })
+        : await shgApi.post('/otp.php', { action: 'verify', phone: s.p, code: c, purpose: 'login', country: s.country, name: s.name });
+      lgFinish(v, s);
     } catch (e) {
+      inFlight = false;
+      if (!live()) return;
       if (vbtn) { vbtn.disabled = false; vbtn.textContent = t('otpVerify'); }
       code.closest('.field').classList.add('invalid');
+      code.value = ''; paint(); code.focus();
       toast((e && e.message) || t('otpBad'));
     }
   };
   $('#otpVerifyBtn').onclick = verify;
-  code.addEventListener('input', () => { code.closest('.field').classList.remove('invalid'); if (/^\d{6}$/.test(code.value.trim())) verify(); });
-  code.addEventListener('keydown', (e) => { if (e.key === 'Enter') verify(); });
+  code.addEventListener('input', () => { code.closest('.field').classList.remove('invalid'); clean(); if (code.value.length === 6) verify(); });
+  code.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); verify(); } });
+
+  /* WebOTP: Android Chrome reads an SMS code by itself (only SMS carries the
+     "@host #code" line - a WhatsApp code is typed, pasted or autofilled). */
+  if (s.via !== 'email' && 'OTPCredential' in window && navigator.credentials && window.AbortController) {
+    _lgAbort = new AbortController();
+    navigator.credentials.get({ otp: { transport: ['sms'] }, signal: _lgAbort.signal })
+      .then((o) => { if (o && o.code && live() && !inFlight) { code.value = String(o.code); clean(); verify(); } })
+      .catch(() => {});
+  }
 }
 
 /* ---------------------------------------------------------------------
@@ -644,6 +839,10 @@ async function openMyDevices() {
   try { d = await shgApi.get('/devices.php'); } catch (e) { toast((e && e.message) || t('apiErr')); return; }
   const appLbl = { travel: 'S Hari Travel app', manage: 'S Hari Manage app', driver: 'Driver app', web: 'Browser' };
   const day = (s) => String(s || '').slice(0, 10);
+  /* otp2 (1 Dec 2026): my last sign-ins - when, how, on what */
+  const howLbl = (h) => t({ otp: 'lg2HowOtp', whatsapp: 'lg2HowWa', device: 'lg2HowDev', email: 'lg2HowEmail', passkey: 'lg2HowPk', facebook: 'lg2HowFb', quick: 'lg2HowQuick' }[h] || 'lg2HowOtp');
+  const hist = (d.history || []).map((x) => `<li class="dev-row"><div class="dev-id"><b>${esc(howLbl(x.how))}</b>
+      <small>${esc(String(x.when || '').slice(0, 16))} · ${esc(x.device || '')} · ${esc(appLbl[x.app] || x.app || '')}</small></div></li>`).join('');
   const rows = (d.devices || []).map((x) => `<li class="dev-row">
       <div class="dev-id"><b>${x.current ? '📍 ' : '📱 '}${esc(x.label || 'Phone')}</b>
         <small>${esc(appLbl[x.app] || x.app)}${x.current ? ' · <span class="badge ok">' + t('devThis') + '</span>' : ''}</small>
@@ -655,6 +854,7 @@ async function openMyDevices() {
     <p class="m-sub">${t('devP')}</p>
     ${rows ? '<ul class="dev-list">' + rows + '</ul>' : '<p class="m-sub">' + t('devNone') + '</p>'}
     ${(d.devices || []).filter((x) => !x.current).length > 1 ? '<button class="btn btn-ghost btn-block" type="button" id="devAllBtn">' + t('devRemoveAll') + '</button>' : ''}
+    ${hist ? '<h4 class="lg2-hist-t">🕘 ' + esc(t('lg2Hist')) + '</h4><ul class="dev-list lg2-hist">' + hist + '</ul>' : ''}
     <style>.dev-list{list-style:none;margin:8px 0;padding:0}.dev-row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line,#e5e7eb)}.dev-id{display:flex;flex-direction:column;min-width:0}.dev-id b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dev-id small{color:var(--muted,#6b7280);font-size:12px}.dev-row .btn{flex:0 0 auto;min-height:40px}</style>`);
   document.querySelectorAll('[data-dev]').forEach((b) => {
     b.onclick = async () => {
@@ -1336,3 +1536,23 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal
    checkout - and a booking never needs it (SmartBook books as a guest and
    remembers the name + mobile on this phone).
    ------------------------------------------------------------------- */
+
+/* otp2 (1 Dec 2026): back from "Continue with Facebook" (?fb=ok / err / off). The
+   server keeps only the NAME in this session; the sheet greets with it and asks the
+   number - the code still proves who it is (the name fills an empty account name). */
+(function () {
+  let q;
+  try { q = new URLSearchParams(location.search); } catch (e) { return; }
+  const fb = q.get('fb');
+  if (!fb) return;
+  q.delete('fb');
+  try { history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q.toString() : '') + location.hash); } catch (e) {}
+  const run = async () => {
+    if (fb !== 'ok') { try { toast(t(fb === 'off' ? 'lg2FbOff' : 'lg2FbErr')); } catch (e) {} return; }
+    let nm = '';
+    try { const r = await shgApi.get('/fb-login.php?action=name'); nm = String((r && r.name) || '').slice(0, 80); } catch (e) {}
+    if (!nm) { try { toast(t('lg2FbErr')); } catch (e) {} return; }
+    try { openLoginModal({ fbName: nm }); } catch (e) {}
+  };
+  if (document.readyState === 'complete') setTimeout(run, 600); else window.addEventListener('load', () => setTimeout(run, 600));
+})();

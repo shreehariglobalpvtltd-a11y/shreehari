@@ -128,10 +128,158 @@ final class OtpService
         return $out !== [] ? $out : explode(',', self::DEFAULT_ORDER);
     }
 
+    /**
+     * 1 Dec 2026 (otp4): can a PAID login code reach a new number right now? AiSensy with an active plan
+     * and an approved authentication template, or our own Meta template while Meta is not refusing
+     * paid sends (131042 / 131070 in the last day). False = the website leads with the free WhatsApp
+     * "hi" / bot doors instead of a code that would not arrive.
+     */
+    public static function codeChannelReady(): bool
+    {
+        try {
+            $st = self::autoState();
+            if ($st['status'] === 'APPROVED' && Settings::getBool('otp_aisensy_on', true)) {
+                require_once __DIR__ . '/aisensyauto.php';
+                if (AiSensyAuto::state()['active']) {
+                    return true;
+                }
+            }
+            if (Settings::getBool('wa_auth_otp_on', true)) {
+                require_once __DIR__ . '/waauthotp.php';
+                if (WaAuthOtp::ready()) {
+                    $bad = (int) Database::scalar("SELECT COUNT(*) FROM msg_ledger WHERE provider = 'cloud_api' AND status = 'failed'
+                        AND created_at > NOW() - INTERVAL 1 DAY AND (error LIKE '%131042%' OR error LIKE '%131070%')", [], 0);
+                    return $bad === 0;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return false;
+    }
+
     public static function aisensyTemplate(): string
     {
         $t = trim(Settings::getString('aisensy_tpl_login_otp', ''));
         return preg_match('/^[a-z0-9_]{1,512}$/', $t) === 1 ? $t : self::DEFAULT_AISENSY_TPL;
+    }
+
+    /* -----------------------------------------------------------------
+     *  1 Dec 2026 (otp3): the AiSensy login template looks after itself
+     * ----------------------------------------------------------------- */
+
+    public const AUTO_STATE = 'otp_tpl_auto_state';
+
+    /** Tests replace AiSensy: fn(string $what, ?array $body): array */
+    public static $aisensyHook = null;
+
+    /** @return array{at: int, status: string, name: string, error: string, created_at: int} */
+    public static function autoState(): array
+    {
+        $d = json_decode(Settings::getString(self::AUTO_STATE, ''), true);
+        $d = is_array($d) ? $d : [];
+        return ['at' => (int) ($d['at'] ?? 0), 'status' => (string) ($d['status'] ?? ''), 'name' => (string) ($d['name'] ?? ''),
+                'error' => mb_substr((string) ($d['error'] ?? ''), 0, 300), 'created_at' => (int) ($d['created_at'] ?? 0)];
+    }
+
+    /** The Meta AUTHENTICATION template body (body + security line + expiry footer + copy-code button). */
+    public static function authTemplateBody(string $name): array
+    {
+        return [
+            'name' => $name, 'category' => 'AUTHENTICATION', 'language' => 'en',
+            'components' => [
+                ['type' => 'BODY', 'add_security_recommendation' => true],
+                ['type' => 'FOOTER', 'code_expiration_minutes' => self::expiryMinutes()],
+                ['type' => 'BUTTONS', 'buttons' => [['type' => 'OTP', 'otp_type' => 'COPY_CODE', 'text' => 'Copy code']]],
+            ],
+        ];
+    }
+
+    /**
+     * Every ~6 hours (or $force from the admin button): read AiSensy's templates.
+     *   an APPROVED authentication template -> use it (aisensy_tpl_login_otp), one bell when it changes
+     *   ours is PENDING                     -> wait
+     *   none / rejected                     -> ask AiSensy to create shg_login_otp (at most once a day)
+     * Never throws. Returns the new state.
+     *
+     * @return array{at: int, status: string, name: string, error: string, created_at: int}
+     */
+    public static function autoTemplate(bool $force = false): array
+    {
+        $st = self::autoState();
+        try {
+            if (!$force && $st['at'] > time() - 6 * 3600) {
+                return $st;
+            }
+            $st['at'] = time();
+            $list = self::$aisensyHook !== null ? (array) (self::$aisensyHook)('list', null) : (static function (): array {
+                if (!class_exists('AiSensyAPI')) {
+                    require_once ROOT_PATH . '/whatsapp/aisensy.php';
+                }
+                return AiSensyAPI::enabled() ? AiSensyAPI::templates() : [];
+            })();
+            $auth = array_values(array_filter($list, static fn($t): bool => is_array($t) && strtoupper((string) ($t['category'] ?? '')) === 'AUTHENTICATION'));
+            $want = self::aisensyTemplate();
+            $approved = array_values(array_filter($auth, static fn(array $t): bool => strtoupper((string) ($t['status'] ?? '')) === 'APPROVED'));
+            $names = array_map(static fn(array $t): string => (string) $t['name'], $approved);
+            if ($approved !== []) {
+                $use = in_array($want, $names, true) ? $want : $names[0];
+                if ($use !== $want) {
+                    Settings::set('aisensy_tpl_login_otp', $use, 'string', 'whatsapp', false);
+                    Logger::audit('otp.template_auto', 'setting', 'aisensy_tpl_login_otp', ['name' => $want], ['name' => $use], 'Approved AiSensy authentication template picked up automatically');
+                }
+                if ($st['status'] !== 'APPROVED' || $st['name'] !== $use) {
+                    self::bell('✅ लगइन कोड template तयार · OTP template approved',
+                        'AiSensy authentication template "' . $use . '" is APPROVED - login codes can go through AiSensy. Admin -> OTP & AiSensy: send a test code, then switch OTP on.');
+                }
+                $st['status'] = 'APPROVED';
+                $st['name'] = $use;
+                $st['error'] = '';
+            } else {
+                $mine = array_values(array_filter($auth, static fn(array $t): bool => (string) $t['name'] === self::DEFAULT_AISENSY_TPL));
+                $mineStatus = $mine !== [] ? strtoupper((string) ($mine[0]['status'] ?? '')) : '';
+                if (in_array($mineStatus, ['PENDING', 'IN_REVIEW', 'SUBMITTED', 'IN_APPEAL'], true)) {
+                    $st['status'] = 'PENDING';
+                    $st['name'] = self::DEFAULT_AISENSY_TPL;
+                } elseif ($force || $st['created_at'] < time() - 86400) {
+                    $r = self::$aisensyHook !== null ? (array) (self::$aisensyHook)('create', self::authTemplateBody(self::DEFAULT_AISENSY_TPL))
+                        : (static function (): array {
+                            if (!class_exists('AiSensyAPI')) {
+                                require_once ROOT_PATH . '/whatsapp/aisensy.php';
+                            }
+                            return AiSensyAPI::createTemplate(self::authTemplateBody(self::DEFAULT_AISENSY_TPL));
+                        })();
+                    $st['created_at'] = time();
+                    $http = (int) ($r['http'] ?? 0);
+                    $resp = $r['response'] ?? null;
+                    $err  = (string) ($r['error'] ?? '');
+                    if ($err === '' && ($http < 200 || $http >= 300)) {
+                        $err = is_array($resp) ? (string) ($resp['message'] ?? ($resp['error']['message'] ?? json_encode($resp))) : (string) $resp;
+                    }
+                    $st['name'] = self::DEFAULT_AISENSY_TPL;
+                    $st['status'] = $http >= 200 && $http < 300 ? 'SUBMITTED' : 'FAILED';
+                    $st['error'] = $st['status'] === 'FAILED' ? mb_substr('HTTP ' . $http . ' ' . $err, 0, 300) : '';
+                    Logger::info('OTP template auto-create: ' . $st['status'], ['error' => $st['error']], 'otp');
+                } else {
+                    $st['status'] = $mineStatus !== '' ? $mineStatus : ($st['status'] !== '' ? $st['status'] : 'NONE');
+                }
+            }
+        } catch (Throwable $e) {
+            $st['error'] = mb_substr($e->getMessage(), 0, 300);
+        }
+        try {
+            Settings::set(self::AUTO_STATE, json_encode($st, JSON_UNESCAPED_UNICODE), 'string', 'security', false);
+        } catch (Throwable $e) {
+        }
+        return $st;
+    }
+
+    private static function bell(string $title, string $body): void
+    {
+        try {
+            require_once __DIR__ . '/adminalerts.php';
+            AdminAlerts::push('otp_tpl', $title, $body, '/admin/otp.php', '🔐', 'otp_tpl:' . date('Ymd'));
+        } catch (Throwable $e) {
+        }
     }
 
     /* -----------------------------------------------------------------
@@ -205,7 +353,12 @@ final class OtpService
                 require_once __DIR__ . '/notify.php';
                 $p10  = substr($intl, -10);
                 $hint = str_starts_with($intl, '977') ? 'NP' : 'IN';
-                $ok   = Notify::sms($p10, self::text($code), $hint) === true;
+                // 1 Dec 2026 (otp2): the last line lets Android Chrome read the code by itself (WebOTP)
+                $host = (string) parse_url((string) (defined('APP_URL') ? APP_URL : ''), PHP_URL_HOST);
+                $sms  = self::text($code) . ($host !== '' ? "
+
+@" . $host . ' #' . $code : '');
+                $ok   = Notify::sms($p10, $sms, $hint) === true;
                 $tried[] = ['channel' => 'sms', 'ok' => $ok, 'error' => $ok ? '' : 'sms off / refused'];
                 if ($ok) {
                     self::log('sent', $audience, $intl, 'sms', '', $subject);

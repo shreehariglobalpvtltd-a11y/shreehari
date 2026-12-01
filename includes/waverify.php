@@ -149,6 +149,9 @@ final class WaVerify
         if ($r === null) {
             return ['status' => 'unknown', 'phone' => $phone];
         }
+        if (str_ends_with((string) $r['purpose'], '_used')) {
+            return ['status' => 'used', 'phone' => $phone];   // 1 Dec 2026 (otp2): a proof is spent once
+        }
         if (!empty($r['verified_at'])) {
             if (in_array((string) $r['purpose'], self::FORM_PURPOSES, true)) {
                 $at = strtotime((string) $r['verified_at']) ?: time();
@@ -163,6 +166,74 @@ final class WaVerify
             return ['status' => 'confirm', 'phone' => $phone];   // the hi came; the YES has not yet
         }
         return ['status' => !empty($r['mismatch_from']) ? 'mismatch' : 'waiting', 'phone' => $phone];
+    }
+
+    /**
+     * 1 Dec 2026 (otp2): take a customer "hi VERIFY" proof ONCE ('customer' -> 'customer_used').
+     * It was made in THIS browser session, verified, and not expired. Returns the proven 10-digit
+     * number and the whole number the message came FROM (its country decides the account's
+     * country, never the page's picker), or null.
+     *
+     * @return array{phone: string, intl: string}|null
+     */
+    public static function consumeCustomer(string $token): ?array
+    {
+        $token = strtoupper(trim($token));
+        $phone = (string) ($_SESSION['wa_tokens'][$token] ?? '');
+        if ($token === '' || $phone === '' || !self::ready()) {
+            return null;
+        }
+        $r = Database::fetch('SELECT * FROM wa_verify WHERE token = :t', ['t' => $token]);
+        if ($r === null || (string) $r['purpose'] !== 'customer' || empty($r['verified_at'])
+            || (string) $r['phone'] !== $phone || strtotime((string) $r['expires_at']) < time()) {
+            return null;
+        }
+        $won = Database::run("UPDATE wa_verify SET purpose = 'customer_used' WHERE id = :id AND purpose = 'customer'", ['id' => (int) $r['id']]);
+        unset($_SESSION['wa_tokens'][$token]);
+        if ($won !== 1) {
+            return null;
+        }
+        $from = preg_replace('/\D/', '', (string) ($r['verified_from'] ?? '')) ?: (string) $r['intl'];
+        return ['phone' => $phone, 'intl' => $from];
+    }
+
+    /** The words that ask the bot for a login code (the whole message, any case). */
+    public const BOT_CODE_WORDS = ['code', 'otp', 'login', 'login code', 'कोड', 'लगइन', 'लगइन कोड', 'ओटीपी'];
+
+    /**
+     * 1 Dec 2026 (otp3, owner: "AI chatbot le unique OTP deos"): a person writes "code" (or कोड /
+     * OTP / login) to our WhatsApp -> the bot answers with a fresh 6-digit login code for THAT
+     * number. The message proves the number; the answer lands in the window they just opened, so
+     * it costs nothing (no template). The website / app code step takes it like any WhatsApp code.
+     * Only while the OTP system is on for customers (otp_bot_code_on, default on); null = not a
+     * code request (the bot carries on as before).
+     */
+    public static function botCode(string $fromDigits, string $text): ?string
+    {
+        try {
+            $words = mb_strtolower(trim(preg_replace('/[\s.!?।]+/u', ' ', $text) ?? ''));
+            if (!in_array($words, self::BOT_CODE_WORDS, true) || !Settings::getBool('otp_bot_code_on', true)) {
+                return null;
+            }
+            require_once __DIR__ . '/otpservice.php';
+            $from = preg_replace('/\D/', '', $fromDigits) ?? '';
+            $intl = OtpService::intl($from);
+            if ($intl === '' || !OtpService::activeFor('customer', $intl)) {
+                return null;
+            }
+            if (!Security::rateLimit('otp_bot_code', $intl, 3, 600)) {
+                return "⏳ धेरै पटक माग्नुभयो — १० मिनेटपछि फेरि 'code' पठाउनुहोस्।\nToo many requests - send 'code' again in 10 minutes.";
+            }
+            $p10 = substr($intl, -10);
+            $otp = Auth::issueOtp($p10, 'login', 'whatsapp', OtpService::expiryMinutes());
+            if (empty($otp['ok'])) {
+                return "⏳ " . (string) ($otp['error'] ?? 'Please wait a minute.') . "\nएक मिनेटपछि फेरि 'code' पठाउनुहोस्।";
+            }
+            OtpService::log('sent', 'customer', $intl, 'bot', 'asked on WhatsApp', 'phone');
+            return OtpService::text((string) $otp['code']) . "\n\n👉 वेबसाइट / app मा +" . (str_starts_with($intl, '977') ? '977' : '91') . ' ' . $p10 . " नम्बर हालेर यो कोड लेख्नुहोस्।";
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     /** Did this session prove this 10-digit number in the last hour? */
@@ -221,8 +292,35 @@ final class WaVerify
         return $won === 1;
     }
 
+    /**
+     * 1 Dec 2026 (otp5): set by inbound() when its reply asks for the YES - the webhook then sends
+     * the reply with these tap buttons ("हो, म हुँ" / "होइन") so nobody has to type a word.
+     *
+     * @var list<array{id: string, title: string}>
+     */
+    public static array $replyButtons = [];
+
+    /** Words that refuse a waiting LOGIN / RESET request (the whole message). */
+    public const REFUSE_WORDS = ['no', 'hoina', 'होइन', 'haina', 'cancel'];
+
     public static function inbound(string $fromDigits, string $text): ?string
     {
+        self::$replyButtons = [];
+        // 1 Dec 2026 (otp3): "code" / "कोड" / "OTP" -> the bot answers with a login code (free: they wrote first)
+        $bot = self::botCode($fromDigits, $text);
+        if ($bot !== null) {
+            return $bot;
+        }
+        // 1 Dec 2026 (cc1b): a counter's own number writes "हिसाब" -> its daily counter form link (free: they wrote first)
+        try {
+            require_once __DIR__ . '/counterform.php';
+            $cf = CounterForm::botLink($fromDigits, $text);
+            if ($cf !== null) {
+                return $cf;
+            }
+        } catch (Throwable $e) {
+            // the form is not set up here: the bot carries on
+        }
         if (!self::ready()) {
             return null;
         }
@@ -271,6 +369,8 @@ final class WaVerify
             $when = date('H:i', strtotime((string) ($r['created_at'] ?? '')) ?: time());
             $ip = trim((string) ($r['ip_address'] ?? ''));
             $where = $when . ($ip !== '' ? ', IP ' . $ip : '');
+            // otp5: one tap instead of typing YES ("shg:ho" reads as "ho", "shg:hoina" refuses)
+            self::$replyButtons = [['id' => 'shg:ho', 'title' => '✅ हो, म नै हुँ'], ['id' => 'shg:hoina', 'title' => '❌ होइन']];
             return $login
                 ? "🔐 " . $co . " — लगइन अनुरोध (" . $where . ")।\nतपाईं आफैं अहिले आफ्नो स्क्रिनमा लगइन गर्दै हुनुहुन्छ भने YES लेखेर पठाउनुहोस्।\nकसैले यो सन्देश पठाउन भनेको हो भने जवाफ नदिनुहोस् — कार्यालयमा फोन गर्नुहोस्।\n\nSign-in request (" . $where . "). If YOU are signing in on your own screen right now, reply YES. If someone asked you to send this message, do NOT reply - call the office."
                 : "🔐 " . $co . " — पासवर्ड रिसेट अनुरोध (" . $where . ")।\nतपाईं आफैं अहिले पासवर्ड बदल्दै हुनुहुन्छ भने YES लेखेर पठाउनुहोस्।\nकसैले यो सन्देश पठाउन भनेको हो भने जवाफ नदिनुहोस् — कार्यालयमा फोन गर्नुहोस्।\n\nPASSWORD RESET request (" . $where . "). If YOU are changing your password right now, reply YES. If someone asked you to send this message, do NOT reply - call the office.";
@@ -289,6 +389,20 @@ final class WaVerify
     private static function confirmReply(string $fromDigits, string $text): ?string
     {
         $word = mb_strtolower(trim((string) preg_replace('/[^\p{L}\p{M}\p{N}]+/u', ' ', $text)));
+        if (in_array($word, self::REFUSE_WORDS, true)) {
+            // 1 Dec 2026 (otp5): "होइन" ends every request waiting on this number (only when one IS waiting)
+            $f = preg_replace('/\D/', '', $fromDigits) ?? '';
+            $n = strlen($f) >= 11 ? Database::run(
+                "UPDATE wa_verify SET expires_at = :past
+                  WHERE purpose IN ('" . implode("','", self::CONFIRM_PURPOSES) . "') AND verified_at IS NULL
+                    AND verified_from = :f AND intl = :f2 AND expires_at > NOW()",
+                ['past' => date('Y-m-d H:i:s', time() - 1), 'f' => $f, 'f2' => $f]) : 0;
+            if ($n < 1) {
+                return null;
+            }
+            Logger::info('WhatsApp verify: refused by the number', ['from' => maskPhone($f)], 'whatsapp');
+            return "🚫 रद्द गरियो — केही खुलेन। तपाईंले नगरेको भए कार्यालयमा फोन गर्नुहोस्।\nCancelled - nothing was opened. If it was not you, call the office.";
+        }
         if (!in_array($word, self::CONFIRM_WORDS, true)) {
             return null;
         }

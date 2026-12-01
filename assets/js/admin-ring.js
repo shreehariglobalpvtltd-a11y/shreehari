@@ -1,26 +1,11 @@
 /* =====================================================================
- *  assets/js/admin-ring.js — call-style ring for the staff panel (26 Nov 2026, fx1)
- *
- *  Owner: "naya ticket aayo bhane call jastai bajnu paryo, kasaile Seen
- *  thichnu samma". The server side is includes/alertbus.php; this file is
- *  the open panel's half:
- *    - asks /api/alert-feed.php on the panel's EXISTING 15 s poll
- *      (admin_poll_js calls SHGRing.tick(); there is no second poller here -
- *      the 1 s timer below only runs while a card is on screen)
- *    - a full-screen card that rings (WebAudio, nothing downloaded) for
- *      `seconds`, again every `repeat` seconds, until someone taps Seen
- *    - Seen stops it for everybody (POST /api/alert-ack.php)
- *    - on SmartBook / quick ticket / new booking it never goes full screen:
- *      a clerk in the middle of a sale only gets a slim bar
- *    - respects the drawer's sound switch (localStorage shg_admin_sound),
- *      the role's volume and quiet hours, and prefers-reduced-motion
- *    - one tab sounds even when five are open (BroadcastChannel)
- *    - "Ring on this phone": one tap subscribes this handset to web push.
- *      Only that tap starts it (a phone that merely allowed Office chat
- *      notifications is never rung), and "Stop ringing this phone" ends it
- *
- *  Every sound is made here with oscillators (recipes: assets/sound/README.md).
- *  Plain ES5, no library.
+ *  assets/js/admin-ring.js - call-style ring for the staff panel (fx1, 26 Nov 2026).
+ *  Server half: includes/alertbus.php (its header lists every rule). Here: the
+ *  15 s poll (SHGRing.tick), the ring card / slim bar until Seen, one sounding
+ *  tab, "Ring on this phone", ops2 phone setup (setupCheck). app1 W3: r.nonstop
+ *  rings past max until Seen (a non-stop SOS even with sound off here);
+ *  d.tones = tone files (admin-ring-tones.js), else the oscillator voices
+ *  (recipes: assets/sound/README.md). Plain ES5, no library.
  * ===================================================================== */
 (function () {
   'use strict';
@@ -28,7 +13,7 @@
 
   var FEED = '/api/alert-feed.php', ACK = '/api/alert-ack.php', PUSH = '/api/alert-push.php';
   var TAB = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1e6));
-  var cfg = { seconds: 60, repeat: 120, max: 3, sound: true, volume: 80, quiet: false, push: { on: false } };
+  var cfg = { seconds: 60, repeat: 120, max: 3, sound: true, volume: 80, quiet: false, push: { on: false }, tones: null };
   var rings = [];            // open rings from the server, newest first
   var ringCount = 0;
   var skew = 0;              // server clock minus this device's clock, seconds
@@ -38,7 +23,7 @@
   var prevFocus = null;      // what had the keyboard before the card opened
   var uiTimer = null, lastFetch = 0, loopTimer = null, looping = '', wake = null;
   var peers = {}, bc = null, softSeen = -1, softTimer = null;
-  var pushHave = null;       // does THIS handset ring for the person signed in? null = not known yet
+  var pushHave = null;       // does THIS handset ring for me? null = not known yet
   var lastGood = 0;          // Date.now() of the last feed answer that worked
   var gestured = false;      // has this page had a tap / key yet (the browser's sound lock)
   var chip = null;           // the small "tap to enable ring sound" button
@@ -76,6 +61,7 @@
     gestured = true; ssSet('shg_ring_tap', '1');
     var c = audio();
     if (c && c.state === 'suspended' && c.resume) { try { c.resume(); } catch (e) {} }
+    T();
     sndChip();
     setTimeout(sndChip, 250);      // resume() settles a moment later
   }
@@ -83,15 +69,14 @@
     window.addEventListener(ev, unlock, { passive: true, capture: true });
   });
   function locked() { return !ctx || ctx.state !== 'running'; }
-  /* Would a ring be silent right now because nobody has touched this page yet? Before the first ring
-     no AudioContext is made (the browser would only warn): the page's own activation flag answers. */
+  /* would a ring be silent now (page untouched)? */
   function needTap() {
     if (!api.active || !soundOn() || !cfg.sound) { return false; }
     if (ctx) { return ctx.state !== 'running'; }
     var ua = navigator.userActivation;
     return !!(ua && !ua.hasBeenActive && !gestured && !ss('shg_ring_tap'));
   }
-  /* a button while the ring could not sound; once per session; top (fx5: not on page action bars) */
+  /* a button while the ring could not sound (fx5: top, off action bars) */
   function sndChip() {
     var want = needTap() && !(el && api.ringing);
     if (!want) { if (chip) { chip.style.display = 'none'; } return; }
@@ -110,7 +95,7 @@
   }
   function level() { return Math.max(0, Math.min(1, (cfg.volume || 0) / 100)); }
 
-  /* one note: type, frequency (or [from, to] glide), start offset, length, peak gain, optional tremolo Hz */
+  /* one note: type, Hz (or [from, to]), offset, length, peak, tremolo Hz */
   function note(type, freq, at, len, peak, trem) {
     var c = audio();
     if (!c || c.state !== 'running') { return; }
@@ -164,8 +149,8 @@
     /* message pop: a quick upward blip */
     pop: function () { note('sine', [420, 880], 0, 0.11, 0.26); }
   };
-  function play(name) {
-    if (!soundOn() || !cfg.sound || !VOICES[name]) { return false; }
+  function play(name, force) {
+    if ((!soundOn() && !force) || !cfg.sound || !VOICES[name]) { return false; }
     var c = audio();
     if (!c) { return false; }
     if (c.state === 'suspended' && c.resume) { try { c.resume(); } catch (e) {} }
@@ -173,14 +158,30 @@
     try { VOICES[name](); } catch (e) {}
     return c.state === 'running';
   }
-  function startLoop(name) {
-    if (looping === name) { return; }
+  /* app1 W3: tone files on demand */
+  var tAsk = 0;
+  function T() {
+    var t = window.SHGRingTones;
+    if (t) { t.load(ctx, cfg.tones); } else if (cfg.tones && !tAsk && document.head) {
+      tAsk = 1;
+      var sc = document.createElement('script'); sc.src = '/assets/js/admin-ring-tones.js?v=20261202g'; sc.onload = T;
+      document.head.appendChild(sc);
+    }
+    return cfg.tones ? t : null;
+  }
+  /* urgent = r.nonstop; force = a non-stop SOS */
+  function startLoop(name, urgent, force) {
+    var key = name + (urgent ? 1 : 0) + (force ? 1 : 0), t = T();
+    var tone = name === 'siren' ? 'sos' : (urgent ? 'alarm' : 'booking'), d = t ? t.dur(tone) : 0;
+    if (looping === key) { return; }
     stopLoop();
-    looping = name;
-    var bar = name === 'siren' ? 1600 : 3000;
+    looping = key;
+    var bar = d ? Math.max(1000, Math.ceil(d * 1000) + (name === 'siren' ? 0 : urgent ? 400 : 1600)) : name === 'siren' ? 1600 : 3000;
     var go = function () {
-      play(name);
-      try { if (soundOn() && cfg.sound && navigator.vibrate) { navigator.vibrate(name === 'siren' ? [500, 150, 500] : [400, 150, 400]); } } catch (e) {}
+      var on = (soundOn() || force) && cfg.sound;
+      if (master) { master.gain.value = 0.6 * level(); }
+      if (!(on && t && t.play(tone, ctx, master))) { play(name, force); }
+      try { if (on && navigator.vibrate) { navigator.vibrate(name === 'siren' ? (urgent ? [1000, 250, 1000] : [500, 150, 500]) : [400, 150, 400]); } } catch (e) {}
     };
     go();
     loopTimer = setInterval(go, bar);
@@ -314,7 +315,7 @@
     var pOn = mk('button', '', 'यो फोनमा घण्टी बजाउनुहोस् · Ring on this phone'); pOn.type = 'button';
     var pLater = mk('button', 'later', 'पछि · Later'); pLater.type = 'button';
     push.appendChild(pOn); push.appendChild(pLater);
-    /* this handset rings: its owner can switch that off right here (every role sees the card) */
+    /* this handset rings: its owner can switch it off here */
     var stop = mk('div', 'rg-stop');
     var pOff = mk('button', '', '🔕 यो फोनमा घण्टी बन्द गर्नुहोस् · Stop ringing this phone'); pOff.type = 'button';
     stop.appendChild(pOff);
@@ -327,7 +328,7 @@
     var bt = mk('span', 'rb-t');
     var bSeen = mk('button', 'rb-seen', 'देखेँ'); bSeen.type = 'button'; bSeen.setAttribute('aria-label', 'देखेँ · Seen');
     var bOpen = mk('button', 'rb-open', 'खोल्नुहोस्'); bOpen.type = 'button'; bOpen.setAttribute('aria-label', 'खोल्नुहोस् · Open');
-    /* the browser still holds the sound back: the slim bar says so too (selling screen, quiet hours, minimised) */
+    /* sound still held back: the slim bar says so too */
     var bSnd = mk('button', 'rb-snd', '🔊'); bSnd.type = 'button';
     bSnd.setAttribute('aria-label', 'आवाज खोल्न ट्याप गर्नुहोस् · Tap for sound'); bSnd.setAttribute('title', 'आवाज खोल्न ट्याप गर्नुहोस् · Tap for sound');
     bar.appendChild(bi); bar.appendChild(bt); bar.appendChild(bSnd); bar.appendChild(bSeen); bar.appendChild(bOpen);
@@ -350,17 +351,17 @@
   }
 
   function live() { return rings.filter(function (r) { return !hidden[r.id]; }); }
-  /* which ring of this alert is sounding now: its number (0 = first), or -1 while it waits for the next one */
+  /* which ring of this alert sounds now: its number (0 = first), or -1 between rings */
   function ringNo(r) {
     var el2 = Math.max(0, nowS() - r.at), k = Math.floor(el2 / cfg.repeat);
-    if (k > cfg.max) { return -1; }
+    if (k > cfg.max && !r.nonstop) { return -1; }
     return (el2 - k * cfg.repeat) < cfg.seconds ? k : -1;
   }
   function pushOffer() {
     if (!cfg.push || !cfg.push.on) { return false; }
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { return false; }
     if (Notification.permission === 'denied') { return false; }
-    /* notifications already allowed (say, for Office chat): offer the ring only once we KNOW this handset does not ring yet */
+    /* already allowed (Office chat): offer the ring only once we KNOW this handset does not ring */
     if (Notification.permission === 'granted' && pushHave !== false) { return false; }
     return !(parseInt(ls('shg_ring_push_later') || '0', 10) > Date.now());
   }
@@ -389,7 +390,7 @@
       if (k >= 0 && mini[list[i].id] !== k) { sounding.push(list[i]); if (list[i].loud) { top = list[i]; } }
     }
     var isRinging = sounding.length > 0;
-    if (isRinging) { audio(); }     // so "tap for sound" is shown only when the browser really holds the sound back
+    if (isRinging) { audio(); }     // so "tap for sound" shows only when the sound is really held back
     if (isRinging && sounding.indexOf(top) < 0) { top = sounding[0]; }
     var quiet = cfg.quiet && !loud;
     var full = isRinging && !selling() && !quiet;
@@ -411,10 +412,10 @@
       + (isRinging && soundOn() && cfg.sound && locked() ? ' locked' : '');
     el.bi.textContent = top.icon || '🔔';
     el.bt.textContent = head;
-    /* the next ring would be silent (no tap on this page yet): the bar shows its 🔊 button, between rings too */
+    /* the next ring would be silent (page not tapped): the bar shows 🔊, between rings too */
     var mute = ctx ? locked() : needTap();
     el.bar.className = (full ? '' : 'on') + (sos ? ' sos' : '') + (mute && soundOn() && cfg.sound && !quiet ? ' locked' : '');
-    /* focus goes to the CARD, never to a button: someone typing in a form must not tap Seen with the space bar */
+    /* focus goes to the CARD, never a button: someone typing must not tap Seen with the space bar */
     if (full && !el.shown) {
       prevFocus = document.activeElement;
       try { el.card.focus({ preventScroll: true }); } catch (e) {}
@@ -425,17 +426,20 @@
     el.shown = full;
     sndChip();
 
-    /* sound: only while a ring is running, only in the tab that leads, never in quiet hours (SOS excepted) */
+    /* sound: only while ringing, only in the leading tab, never in quiet hours (SOS excepted) */
     var visible = document.visibilityState === 'visible';
     if (isRinging && !quiet && visible && leader() && selling() && !sos) {
       /* a clerk in the middle of a sale: one short tick per ring, no loop */
       stopLoop();
       sounding.forEach(function (r) {
         var k2 = ringNo(r);
-        if (ticked[r.id] !== k2) { ticked[r.id] = k2; play('tick'); }
+        if (ticked[r.id] !== k2) {
+          ticked[r.id] = k2; play('tick');
+          try { if (cfg.tones && soundOn() && navigator.vibrate) { navigator.vibrate(120); } } catch (e) {}
+        }
       });
     } else if (isRinging && !quiet && visible && leader()) {
-      startLoop(sos ? 'siren' : 'ring');
+      startLoop(sos ? 'siren' : 'ring', !!top.nonstop, sos && !!top.nonstop);
       wakeOn();
     } else {
       stopLoop();
@@ -444,17 +448,17 @@
   }
   function uiTick() {
     if (bc && document.visibilityState === 'visible') { try { bc.postMessage({ t: 'here', id: TAB }); } catch (e) {} }
-    /* no good feed answer for a while (poll stopped, server away): never keep ringing from an old list */
+    /* no good feed answer for a while: never keep ringing from an old list */
     if (rings.length && lastGood && Date.now() - lastGood > 75000) { dropRings(); return; }
     paint();
   }
-  /* forget the open rings: the card goes, the sound stops (the next good feed brings back what is still open) */
+  /* forget the open rings: card and sound go (the next good feed brings back what is open) */
   function dropRings() {
     rings = []; ringCount = 0;
     stopLoop(); paint();
   }
 
-  /* resolves the JSON answer, { ok: false, status } for an HTTP error, or null when the network failed */
+  /* resolves the JSON, { ok: false, status } on an HTTP error, or null on a network failure */
   function post(body) {
     return fetch(ACK, {
       method: 'POST', credentials: 'same-origin',
@@ -462,7 +466,7 @@
       body: JSON.stringify(body)
     }).then(function (r) { return r.ok ? r.json() : { ok: false, status: r.status || 0 }; }).catch(function () { return null; });
   }
-  /* a short line on the page (reuses the quiet-alert box); tapping it reloads the page */
+  /* a short line on the page (the quiet-alert box); a tap reloads (setupCheck points it at setup) */
   function sayLine(text) {
     build();
     if (!el) { return; }
@@ -478,19 +482,18 @@
     if (bc) { try { bc.postMessage({ t: 'ack', ids: ids }); } catch (e) {} }
     stopLoop(); wakeOff(); paint();
     if (!ids.length) { return Promise.resolve(null); }
-    /* more open rings than the card can list (a flood): Seen answers all of them, or the rest would ring again */
+    /* a flood (more open rings than listed): Seen answers all, or the rest would ring again */
     var upto = rings.reduce(function (m, r) { return Math.max(m, r.id || 0); }, 0);
     return post(ringCount > rings.length && upto > 0 ? { all: 1, upto: upto } : { ids: ids }).then(function (j) {
       if (j && j.ok) { return j; }
       var st = j && j.status ? j.status : 0;
       if (st >= 400 && st < 500) {
-        /* expired session / CSRF (401, 419) or refused: a retry cannot work, so the card stays quiet in this
-           tab (the office's ring goes on elsewhere) and the person is told to reload */
+        /* 401 / 419 / refused: no retry can work - quiet here, say reload */
         sayLine(st === 401 || st === 419
           ? 'सत्र सकियो, "देखेँ" सेभ भएन - पेज रिलोड गर्नुहोस् · Session expired, Seen was not saved - reload the page'
           : '"देखेँ" सेभ भएन - पेज रिलोड गर्नुहोस् · Seen was not saved - reload the page');
       } else {
-        ids.forEach(function (id) { delete hidden[id]; });     // network or server error: let it come back, a retry may work
+        ids.forEach(function (id) { delete hidden[id]; });     // network / server error: let it come back, a retry may work
         paint();
       }
       return j;
@@ -529,6 +532,8 @@
     cfg.seconds = d.seconds || 60; cfg.repeat = d.repeat || 120; cfg.max = typeof d.max === 'number' ? d.max : 3;
     cfg.sound = d.sound !== false; cfg.volume = typeof d.volume === 'number' ? d.volume : 80;
     cfg.quiet = !!d.quiet; cfg.push = d.push || { on: false };
+    cfg.tones = d.tones && typeof d.tones === 'object' ? d.tones : null;
+    if (ctx) { T(); }
     rings = Array.isArray(d.rings) ? d.rings : [];
     ringCount = d.ringCount || rings.length;
     var keep = {}, id;
@@ -544,8 +549,7 @@
     if (maxId !== softSeen) { softSeen = maxId; ssSet('shg_ring_soft', String(maxId)); }
     if (fresh.length) { showSoft(fresh); }
 
-    /* a handset that ALREADY rings follows whoever is signed in now - once per tab and person (shared counter phones).
-       The server leaves every other handset alone: only a tap on "Ring on this phone" starts the ring. */
+    /* a ringing handset follows who is signed in now (shared phones); only a tap starts the ring */
     var me = String(d.me || '');
     if (cfg.push.on && me && ss('shg_ring_push_sync') !== me) {
       ssSet('shg_ring_push_sync', me); pushHave = null;
@@ -553,6 +557,7 @@
     } else if (pushHave === null && me && ss('shg_ring_push_have') === me + ':1') { pushHave = true; }
     else if (pushHave === null && me && ss('shg_ring_push_have') === me + ':0') { pushHave = false; }
     paint();
+    setupCheck(me);
   }
 
   function tick() {
@@ -567,10 +572,7 @@
       })
       .catch(function () { feedFail(false); });
   }
-  /* The feed did not answer. An HTTP error (401 signed out, 403, 429, 500) or an answer that is not the
-     feed: the open list can no longer be trusted - stop the sound and drop the card at once, or it would
-     keep ringing (repeats included) for alerts someone may already have seen. A network blip keeps the
-     card for up to 30 s, then the same. The next good answer brings back whatever is still open. */
+  /* No feed answer: an HTTP error / non-feed answer drops card + sound at once; a network blip keeps it 30 s */
   function feedFail(hard) {
     api.active = false;
     if (rings.length && (hard || !lastGood || Date.now() - lastGood > 30000)) { dropRings(); }
@@ -578,8 +580,8 @@
 
   /* ------------------------------------------------------------------
    *  "Ring on this phone" - web push for this handset
-   *  ask = true: the person tapped the button (may show the browser's question)
-   *  ask = false: permission was given earlier - just bind this handset to who is signed in
+   *  ask = true: a tap on the button (may show the browser's question)
+   *  ask = false: permission given earlier - just bind this handset to who is signed in
    * ------------------------------------------------------------------ */
   function b64u(s) {
     var p = '===='.slice(0, (4 - s.length % 4) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')), o = new Uint8Array(raw.length), i;
@@ -624,7 +626,7 @@
             })
             .then(function (s) {
               if (!s) { setHave(false); return { ok: false, why: 'no subscription' }; }
-              /* ask: 1 only when the person tapped the button - the server switches a handset on for nothing else */
+              /* ask: 1 only for a tap on the button - nothing else switches a handset on */
               return pushPost({ action: 'subscribe', ask: ask ? 1 : 0, subscription: s.toJSON() }).then(function (k) {
                 if (!k || !k.ok) { return { ok: false, why: 'error' }; }
                 var rings = !!(k.data && k.data.ring);
@@ -635,19 +637,19 @@
         });
     }).catch(function () { return { ok: false, why: 'error' }; });
   }
-  /* "Stop ringing this phone": only the ring ends - the browser subscription (Office chat) is left alone */
+  /* "Stop ringing this phone": only the ring ends - the subscription (Office chat) stays */
   function disablePush() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) { return Promise.resolve({ ok: false, why: 'unsupported' }); }
     return mySub().then(function (s) {
       if (!s) { setHave(false); return { ok: true }; }
       return pushPost({ action: 'unsubscribe', endpoint: s.endpoint }).then(function (k) {
-        /* stopped on purpose: the card does not ask "ring this phone?" again for a month */
+        /* stopped on purpose: no "ring this phone?" offer for a month */
         if (k && k.ok) { setHave(false); lsSet('shg_ring_push_later', String(Date.now() + 30 * 86400000)); }
         return { ok: !!(k && k.ok) };
       });
     }).catch(function () { return { ok: false, why: 'error' }; });
   }
-  /* does this handset ring for the person signed in? (asks the server; resolves true / false) */
+  /* does this handset ring for me? (asks the server; true / false) */
   function pushRinging() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') {
       return Promise.resolve(false);
@@ -664,6 +666,21 @@
   function pushState() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { return 'unsupported'; }
     return Notification.permission;      // default | granted | denied
+  }
+
+  /* ops2 (owner 30 Nov): opens once per sign-in (setup.need, untouched page); else one line */
+  var PS = '/admin/phone-setup.php', psAsked = 0;
+  function setupCheck(me) {
+    if (psAsked || !me || !cfg.push.on || location.pathname.indexOf(PS) === 0) { return; }
+    psAsked = 1;
+    fetch(PUSH + '?setup=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var s = j && j.data && j.data.setup, go = PS + '?next=' + encodeURIComponent(location.pathname + location.search);
+      if (!s || !s.on) { return; }
+      if (s.need && !gestured) { location.href = go; return; }
+      if ((s.need || pushHave === false) && ss('shg_ps') !== me) {
+        ssSet('shg_ps', me); sayLine(s.say); if (el) { el.soft.href = go; }
+      }
+    }).catch(function () {});
   }
 
   document.addEventListener('visibilitychange', function () {

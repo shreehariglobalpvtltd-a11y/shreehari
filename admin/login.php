@@ -170,7 +170,7 @@ $devPanel = static function (array $hold, string $btnCls, string $altCls): strin
    held device step keep every older door exactly as it was.
    ===================================================================== */
 require_once INCLUDE_PATH . '/easylogin.php';
-if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold()) {   // 30 Nov 2026 (otp1): a held code step shows first
+if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold() && !Auth::passwordFree()) {   // otp4: password-free opens the number door   // 30 Nov 2026 (otp1): a held code step shows first
     $easyPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['door'] ?? '') === 'easy';
     $easyGet  = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && array_intersect(array_keys($_GET), ['classic', 'step', 'other', 'code', 'forget', 'relock', 'portal_old']) === [];
     if ($easyPost || $easyGet) {
@@ -1318,6 +1318,8 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   </div>
   <div class="or">वा पासवर्ड · or password</div>
   <?php endif; ?>
+  <?php $pwTuck = Auth::passwordFree() && $step === 'mobile'; /* otp4: no-password office - the password is a fallback link */ ?>
+  <?php if ($pwTuck): ?><details class="pw-tuck"><summary class="note" style="cursor:pointer">🔑 पासवर्डले खोल्नुहोस् (पुरानो तरिका) · Use a password instead</summary><?php endif; ?>
   <form method="post" action="/admin/login.php" autocomplete="on">
     <?= $hid() ?><input type="hidden" name="mode" value="pw">
     <input type="text" name="username" value="<?= $h($kind === 'mobile' ? $st['phone'] : $st['id']) ?>" autocomplete="username" hidden aria-hidden="true" tabindex="-1">
@@ -1325,6 +1327,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
     <input id="pw" name="password" type="password" autocomplete="current-password" required<?= $step === 'id' && !QuickUnlock::on() ? ' autofocus' : '' ?>>
     <button class="btn" type="submit"><?= $step === 'mobile' ? 'पासवर्डले भित्र · Sign in with password' : 'भित्र जानुहोस् · Sign in' ?></button>
   </form>
+  <?php if ($pwTuck): ?></details><?php endif; ?>
   <?php if ($step === 'mobile'): ?><p class="note">एउटै मोबाइलमा २-३ ID भए, जुन ID को पासवर्ड हो त्यही खुल्छ · One mobile with 2-3 IDs? Each ID's own password opens that ID.</p><?php endif; ?>
   <div class="links"><a href="<?= $h($odUrl(['step' => 'forgot'])) ?>">🔑 पासवर्ड बिर्सनुभयो? · Forgot password?</a></div>
 
@@ -1344,9 +1347,27 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
 
   <?php elseif ($step === 'wa'): ?>
   <div class="who"><span><?= $h(OneDoor::masked($st)) ?></span></div>
-  <a class="btn wa" href="<?= $h($waPoll['url']) ?>" target="_blank" rel="noopener" id="waGo">WhatsApp खोल्नुहोस् · Open WhatsApp<small><?= $h($waPoll['text']) ?></small></a>
+  <a class="btn wa" href="<?= $h($waPoll['url']) ?>" target="_blank" rel="noopener" id="waGo">💬 WhatsApp खोल्नुहोस् · Open WhatsApp<small><?= $h($waPoll['text']) ?></small></a>
   <?php if ($qr !== ''): ?><div class="qr"><img src="<?= $h($qr) ?>" alt="WhatsApp QR" width="150" height="150"><p class="note">फोनको क्यामेराले स्क्यान गर्नुहोस् · Scan with your phone</p></div><?php endif; ?>
-  <p class="note">Send थिचेर, जवाफमा YES पठाएर यहाँ फर्कनुहोस् · Tap Send, reply YES, then come back</p>
+  <ol class="wa-steps" style="margin:10px 0 0;padding-left:22px;line-height:1.75;font-size:15px;font-weight:600">
+    <li>WhatsApp मा <b>Send ➤</b> थिच्नुहोस् · Tap Send</li>
+    <li>जवाफमा आउने <b>✅ हो, म नै हुँ</b> बटन थिच्नुहोस् · Tap the "हो" button</li>
+    <li>यहीँ फर्कनुहोस् — आफैं खुल्छ · Come back, it opens by itself</li>
+  </ol>
+  <script>
+  /* 1 Dec 2026 (otp5): on a phone WhatsApp opens by itself (the tap that brought the person here);
+     if the browser holds it back, the big green button is right there. Once per token. */
+  (function () {
+    try {
+      var a = document.getElementById('waGo'); if (!a) return;
+      if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+      var k = 'shg:waAuto:' + <?= json_encode((string) $waPoll['token']) ?>;
+      if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1');
+      var u = new URL(a.href), ph = u.pathname.replace(/\D/g, ''), tx = u.searchParams.get('text') || '';
+      setTimeout(function () { location.href = 'whatsapp://send?phone=' + ph + '&text=' + encodeURIComponent(tx); }, 350);
+    } catch (e) {}
+  })();
+  </script>
   <p class="wait" id="waWait">⏳ तपाईंको सन्देश पर्खँदै… · Waiting for your message…</p>
   <div class="msg warn">🔒 आफैं लगइन गर्दा मात्र पठाउनुहोस् — अरूले मागे नपठाउनुहोस् · Send it only when YOU are signing in.</div>
   <form method="post" action="/admin/login.php" id="waDone"><?= $hid() ?><input type="hidden" name="mode" value="wa_finish">
@@ -1474,7 +1495,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
 })();
 </script>
 <?php endif; ?>
-<?php if (in_array($step, ['start', 'c_code', 'c_unlock'], true) && Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261201r" data-next="<?= $h($odUrl()) ?>"></script><?php endif; ?>
+<?php if (in_array($step, ['start', 'c_code', 'c_unlock'], true) && Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261202g" data-next="<?= $h($odUrl()) ?>"></script><?php endif; ?>
 <?php $cPad = in_array($step, ['c_unlock', 'c_create', 'c_confirm'], true); ?>
 <?php if ($ltPixel && !(($remembered ?? null) !== null || $cPad) && !$cLock): /* pixel look: the clock on the code / mobile steps (the PIN steps already run their own) */ ?><script>(function(){var c=document.getElementById('lkClock'),d=document.getElementById('lkDate');if(!c)return;function t(){var n=new Date();c.textContent=('0'+n.getHours()).slice(-2)+':'+('0'+n.getMinutes()).slice(-2);if(d)d.textContent=n.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});}t();setInterval(t,15000);})();</script><?php endif; ?>
 <?php if (($remembered ?? null) !== null || $cPad): ?><script>
@@ -2007,6 +2028,6 @@ $doors = static function (string $title) use ($next): string {
   </div>
 </form>
 <?php if ($step === 'start' && !$agentFlow): $meUrl = Security::e('/admin/login.php' . ($next !== '' ? '?next=' . rawurlencode($next) : '')); ?>
-<?php if (Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261201r" data-next="<?= $meUrl ?>"></script><?php endif; ?>
+<?php if (Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261202g" data-next="<?= $meUrl ?>"></script><?php endif; ?>
 <?php endif; ?>
 </body></html>

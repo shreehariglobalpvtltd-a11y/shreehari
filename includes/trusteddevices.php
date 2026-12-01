@@ -85,10 +85,21 @@ final class TrustedDevices
         return self::$ready;
     }
 
-    /** Days a trusted device stays trusted without use (1..365, default 60). */
+    /**
+     * Days a trusted device stays trusted without use (1..3650). 0 = PERMANENT until the person or
+     * the office removes it (1 Dec 2026, otp3, owner: "ekchoti login vaye device permanent register").
+     */
     public static function trustDays(): int
     {
-        return max(1, min(365, Settings::getInt('otp_trust_days', 60)));
+        $d = Settings::getInt('otp_trust_days', 0);
+        return $d <= 0 ? 0 : min(3650, $d);
+    }
+
+    /** Is a device last seen at $lastSeen past the idle window? */
+    private static function idleOut(string $lastSeen): bool
+    {
+        $d = self::trustDays();
+        return $d > 0 && strtotime($lastSeen) < time() - $d * 86400;
     }
 
     /** This device's hash (mints the device cookie when there is none). '' = cannot tell. */
@@ -121,10 +132,11 @@ final class TrustedDevices
         return 'web';
     }
 
+    /** 1 Dec 2026 (otp2): only from a trusted proxy header (LoginEvents::ipCountry, geo_cf_header_on) - never a forgeable one. */
     private static function ipCountry(): ?string
     {
-        $c = strtoupper(trim((string) ($_SERVER['HTTP_CF_IPCOUNTRY'] ?? '')));
-        return preg_match('/^[A-Z]{2}$/', $c) === 1 && $c !== 'XX' ? $c : null;
+        require_once __DIR__ . '/loginevents.php';
+        return LoginEvents::ipCountry();
     }
 
     /**
@@ -200,7 +212,7 @@ final class TrustedDevices
             if ($row === null) {
                 return false;
             }
-            if (strtotime((string) $row['last_seen_at']) < time() - self::trustDays() * 86400) {
+            if (self::idleOut((string) $row['last_seen_at'])) {
                 Database::update('trusted_devices', [
                     'revoked_at' => date('Y-m-d H:i:s'), 'revoked_by' => 'system', 'revoke_reason' => 'not used for ' . self::trustDays() . ' days',
                 ], 'id = :id', ['id' => (int) $row['id']]);
@@ -286,13 +298,13 @@ final class TrustedDevices
         if (self::$deviceHashOverride === null) {
             $cur = preg_match('/^[a-f0-9]{64}$/', $cur) === 1 ? hash('sha256', $cur) : '';
         }
-        $stale = strtotime((string) $r['last_seen_at']) < time() - self::trustDays() * 86400;
+        $stale = self::idleOut((string) $r['last_seen_at']);
         $out = $r;
         unset($out['device_hash'], $out['user_agent']);
         $out['id']      = (int) $r['id'];
         $out['current'] = $cur !== '' && hash_equals((string) $r['device_hash'], $cur);
         $out['active']  = $r['revoked_at'] === null && !$stale;
-        $out['expires'] = date('Y-m-d', strtotime((string) $r['last_seen_at']) + self::trustDays() * 86400);
+        $out['expires'] = self::trustDays() > 0 ? date('Y-m-d', strtotime((string) $r['last_seen_at']) + self::trustDays() * 86400) : '∞';
         return $out;
     }
 
@@ -360,7 +372,7 @@ final class TrustedDevices
     /** Revoke rows idle longer than the window (cron / admin page housekeeping). */
     public static function expireIdle(): int
     {
-        if (!self::ensure()) {
+        if (!self::ensure() || self::trustDays() <= 0) {
             return 0;
         }
         try {

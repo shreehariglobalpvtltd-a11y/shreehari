@@ -589,6 +589,24 @@ admin_header('Bus Control', 'bus-control');
           </ol>
         </details>
         <?php endif; ?>
+        <?php /* ops3 (owner 1 Dec): the office writes to THIS bus's crew - their driver app rings + vibrates */
+        if (!$cx && (Auth::isSuperadmin() || Auth::can('schedules.manage')) && is_file(INCLUDE_PATH . '/crewinbox.php')): ?>
+        <details class="pc-ann pc-crew" data-sid="<?= $sid ?>">
+          <summary>📨 चालकलाई सन्देश · Message the crew</summary>
+          <form method="post" action="/admin/api/crew-message.php" class="pc-crew-f">
+            <?= Security::csrfField() ?><input type="hidden" name="back" value="1"><input type="hidden" name="date" value="<?= $e($date) ?>"><input type="hidden" name="sid" value="<?= $sid ?>">
+            <label class="pc-ann-t"><span class="pc-ann-l">सन्देश · Message (200)</span>
+              <input class="pc-in" name="text" maxlength="200" required autocomplete="off" list="crewPresets<?= $sid ?>" placeholder="जस्तै: अफिसमा फोन गर्नुहोस् · e.g. Call the office"></label>
+            <datalist id="crewPresets<?= $sid ?>">
+              <option value="अफिसमा फोन गर्नुहोस् · Please call the office"><option value="अर्को स्टपमा २ यात्रु थपिए · 2 more passengers at the next stop">
+              <option value="ढिला नगर्नुहोस्, समयमै हिँड्नुहोस् · Please leave on time"><option value="यात्रुको फोन उठेन, स्टपमा हेर्नुहोस् · A passenger is not answering, look for them at the stop">
+            </datalist>
+            <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="urgent" value="1" style="width:22px;height:22px"> 🚨 जरुरी — लगातार बज्छ · Urgent</label>
+            <button class="pc-btn pri" type="submit" style="min-height:48px">📨 पठाउनुहोस् · Send to the crew</button>
+            <p class="pc-note">चालकको S Hari Driver एपमा घण्टी बज्छ (अर्को अपडेटमा, करिब १ मिनेट) · Rings in the crew's driver app on its next update (~1 min).</p>
+          </form>
+        </details>
+        <?php endif; ?>
       </div>
       <div class="pc-card-f">
         <?php if (Auth::can('bookings.view')): ?><a class="pc-btn pri sm" href="/admin/quick-ticket.php"><?= pc_icon('plus') ?>टिकट काट्ने · Ticket</a><?php endif; ?>

@@ -173,6 +173,15 @@ final class AiSensyAuto
             }
             self::save($s);
             Settings::flush();
+            /* 1 Dec 2026 (otp3): with the plan active, the login-code template looks after itself
+               (an APPROVED authentication template is picked up; none -> asked for once a day). */
+            if ($p['active']) {
+                try {
+                    require_once __DIR__ . '/otpservice.php';
+                    OtpService::autoTemplate();
+                } catch (Throwable $e) {
+                }
+            }
         } catch (Throwable $e) {
             $out['why'] = 'tick failed: ' . $e->getMessage();
             try { Logger::warning('AiSensyAuto tick failed: ' . $e->getMessage(), [], 'whatsapp'); } catch (Throwable $ignored) {}

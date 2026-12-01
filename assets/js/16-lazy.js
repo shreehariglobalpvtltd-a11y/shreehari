@@ -657,7 +657,7 @@ function tcOwnStyle() {
     var me = document.querySelector('script[src*="13-admin-routes.js"]');
     var ver = me ? ((me.getAttribute('src') || '').split('?v=')[1] || '') : '';
     var s = document.createElement('script');
-    s.src = '/assets/nav/own-style.js' + (ver ? '?v=' + encodeURIComponent(ver) : '');
+    s.src = (window.SHG_ASSET_URLS && window.SHG_ASSET_URLS['/assets/nav/own-style.js']) || ('/assets/nav/own-style.js' + (ver ? '?v=' + encodeURIComponent(ver) : ''));   // speed1: content-named when the page says so
     s.onload = function () { res(); }; s.onerror = function () { res(); };
     document.head.appendChild(s);
   }).then(function () {

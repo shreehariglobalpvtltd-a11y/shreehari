@@ -304,6 +304,73 @@ final class TripEvents
     }
 
     /**
+     * ops4 (owner 1 Dec 2026): an SOS from a crew phone with NO running trip (parked bus, before
+     * the trip, between trips). Same office bell + WhatsApp as the trip SOS (alertOffice); the
+     * row has no live trip, the crew's bus and - when the bus has a departure in its duty window -
+     * that schedule. Re-sent taps (same phone second) are the row already stored.
+     *
+     * @param array<string,mixed> $driver DriverAuth::current() row
+     * @param array<string,mixed> $in     {lat?, lng?, t? (ms), note?}
+     * @return array{event: array<string,mixed>, repeat: bool, alert: ?array}
+     */
+    public static function crewSos(array $driver, ?int $busId, ?int $scheduleId, array $in, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        if (!self::enabled()) {
+            throw new TripEventRefused('These buttons are switched off by the office.', 503);
+        }
+        if (!self::available()) {
+            throw new TripEventRefused('These buttons are not set up on this server yet.', 503);
+        }
+        if (!Security::rateLimit('driver_sos', 'drv' . (int) $driver['driverId'], 10, 600)) {
+            throw new TripEventRefused('धेरै पटक थिचियो — अफिसमा फोन गर्नुहोस् · Too many taps. Call the office.', 429);
+        }
+        $at  = self::clientTime($in['t'] ?? null, $now);
+        $lat = is_numeric($in['lat'] ?? null) ? (float) $in['lat'] : null;
+        $lng = is_numeric($in['lng'] ?? null) ? (float) $in['lng'] : null;
+        if ($lat === null || $lng === null || $lat < 6 || $lat > 37.5 || $lng < 68 || $lng > 98) {
+            $lat = $lng = null;   // India + Nepal only; no place is better than a wrong one
+        }
+        $note = Security::clean((string) (is_scalar($in['note'] ?? null) ? $in['note'] : ''), 200);
+        $bus  = '';
+        try {
+            if ($busId !== null && $busId > 0) {
+                $b = Database::fetch('SELECT bus_number, bus_name FROM buses WHERE id = :b', ['b' => $busId]);
+                $bus = $b !== null ? trim((string) (($b['bus_number'] ?? '') !== '' ? $b['bus_number'] : ($b['bus_name'] ?? ''))) : '';
+            }
+        } catch (Throwable $e) {
+        }
+        $driverRef = 'D' . (int) $driver['driverId'];
+        $dup = Database::scalar(
+            'SELECT id FROM ' . self::TABLE . " WHERE driver_ref = :d AND kind = 'sos' AND live_trip_id IS NULL AND created_at = :c LIMIT 1",
+            ['d' => $driverRef, 'c' => date('Y-m-d H:i:s', $at)]
+        );
+        $row = [
+            'live_trip_id' => null,
+            'schedule_id'  => $scheduleId,
+            'bus_label'    => $bus !== '' ? mb_substr($bus, 0, 40) : null,
+            'driver_ref'   => $driverRef,
+            'kind'         => 'sos',
+            'stop_name'    => null,
+            'minutes'      => null,
+            'note'         => mb_substr(trim('[no trip] ' . $note), 0, 200),
+            'lat'          => $lat,
+            'lng'          => $lng,
+            'created_at'   => date('Y-m-d H:i:s', $at),
+        ];
+        if ($dup !== null && (int) $dup > 0) {
+            $row['id'] = (int) $dup;
+            return ['event' => self::shape($row), 'repeat' => true, 'alert' => null];
+        }
+        $row['id'] = (int) Database::insert(self::TABLE, $row);
+        Logger::audit('trip.driver_sos', 'schedule', (string) ($scheduleId ?? ''), null,
+            ['event' => $row['id'], 'bus' => $bus, 'trip' => null, 'note' => 'no running trip'], 'driver app · driver #' . (int) $driver['driverId']);
+        $ctx = ['bus' => $bus, 'route' => 'ट्रिप बाहिर · no running trip', 'date' => date('Y-m-d', $at), 'dep' => ''];
+        $alert = self::alertOffice($row, $ctx + ['driver' => $driver, 'approx' => false, 'fixAt' => null]);
+        return ['event' => self::shape($row), 'repeat' => false, 'alert' => $alert];
+    }
+
+    /**
      * Store one event once. With $dedupe (the tap carries the phone's own
      * time) a re-sent tap - same trip, kind, stop, minutes, note and phone
      * second - is the row already stored: the answer to the first send was
@@ -704,6 +771,13 @@ final class TripEvents
         );
         if ($n > 0) {
             Logger::audit('trip.driver_alert_resolved', 'driver_event', (string) $eventId, null, ['by' => $adminId], 'office');
+            /* ops3 (owner 1 Dec): the crew hears it on the phone - "✅ अफिसले देख्यो, सहयोग आउँदैछ" (urgent) */
+            try {
+                require_once __DIR__ . '/crewinbox.php';
+                CrewInbox::sosAck($eventId, $adminId);
+            } catch (Throwable $e) {
+                Logger::warning('crew sos ack failed', ['e' => $e->getMessage()]);
+            }
         }
         return $n > 0;
     }

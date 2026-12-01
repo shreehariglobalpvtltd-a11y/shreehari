@@ -105,6 +105,9 @@ if ($b !== null) {
         'hi'       => 'https://wa.me/' . $metaNo . '?text=' . rawurlencode('Hi ' . $pnr),
         'agent'    => $agent !== null ? (string) $agent['name'] : '',
         'agentWa'  => $agentWa !== '' ? 'https://wa.me/' . $agentWa . '?text=' . rawurlencode('Namaste, ticket ' . $pnr) : '',
+        /* app1 (1 Dec 2026, A4): "तपाईंको बस · Your bus" - the outbound coach the office shows on the website
+           with its bus phone (switch ticket_bus_line_on, default OFF). null = no bus assigned / not public. */
+        'bus'      => in_array((string) $b['status'], ['confirmed', 'pending', 'completed'], true) ? SiteFacts::publicBusForBooking($bid) : null,
     ];
 }
 
@@ -209,6 +212,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,
 .hint{color:var(--mut);font-size:12.5px;margin:6px 2px 0}
 h1{font-size:19px;margin:4px 0 6px}
 /* 15 Nov 2026 (P6): change-date / cancel-seat requests */
+/* app1 (1 Dec 2026): the "Your bus" line - two buttons side by side, 48 px */
+.row.bus-line b small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.bus-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 6px}
+.bus-acts .btn{margin:4px 0 0}
 .rq-h{font-size:16px;margin:0 0 6px}
 .rq-note{background:var(--waitbg);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;margin:0 0 4px}
 .rq-note a{color:inherit;font-weight:700}
@@ -257,6 +264,13 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php if ($facts['date'] !== ''): ?><div class="row"><span>Date · मिति</span><b><?= $e($facts['date']) ?><?= $facts['time'] !== '' ? ' · ' . $e($facts['time']) : '' ?></b></div><?php endif; ?>
     <?php if ($facts['boarding'] !== ''): ?><div class="row"><span>Boarding · चढ्ने</span><b><?= $e($facts['boarding']) ?></b></div><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>
+    <?php if (!empty($facts['bus'])): $bl = $facts['bus']; ?>
+      <div class="row bus-line"><span>तपाईंको बस · Your bus</span><b><?= $e(SiteFacts::busLineLabel($bl)) ?><?= $bl['number'] !== '' ? '<small>' . $e($bl['number']) . '</small>' : '' ?></b></div>
+      <div class="bus-acts">
+        <a class="btn wa" href="https://wa.me/<?= $e($bl['wa']) ?>?text=<?= $e(rawurlencode('Namaste ' . SiteFacts::busLineLabel($bl) . ' bus staff, ticket ' . $facts['pnr'])) ?>" target="_blank" rel="noopener" aria-label="WhatsApp <?= $e(SiteFacts::busLineLabel($bl)) ?>">💬 WhatsApp</a>
+        <a class="btn" href="tel:+<?= $e($bl['tel']) ?>" aria-label="Call <?= $e(SiteFacts::busLineLabel($bl)) ?>">📞 Call · कल</a>
+      </div>
+    <?php endif; ?>
     <?php foreach ($facts['pax'] as $p): ?>
       <div class="row"><span>Passenger · यात्रु</span><b><?= $e($p['name']) ?><?= $p['seat'] !== '' ? ' · ' . $e($p['seat']) : '' ?></b></div>
     <?php endforeach; ?>

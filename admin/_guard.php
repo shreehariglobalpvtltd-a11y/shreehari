@@ -132,6 +132,7 @@ function admin_nav(): array
         ['href' => '/navigate.html',   'icon' => 'road',      'label' => '🚌 Passenger Live Radar Map','perm' => 'schedules.view', 'section' => $S2],
         ['href' => 'locations.php',    'icon' => 'globe',     'label' => '📍 Our Locations (map · photo · phone)', 'perm' => 'dashboard.view', 'section' => $S2],
         ['href' => 'places.php',       'icon' => 'globe',     'label' => 'Places to Visit',        'perm' => 'dashboard.view',   'section' => $S2],
+        ['href' => 'travel-places.php', 'icon' => 'globe',    'label' => '🧭 AI यात्रा सहायता · AI travel help', 'perm' => 'dashboard.view', 'section' => $S2],   // app1 B1 (1 Dec 2026): places the chat may name
         ['href' => 'nav-reports.php',  'icon' => 'shield',    'label' => 'Road Reports',           'perm' => 'dashboard.view',   'section' => $S2],
 
         // 3. Ticketing & Bus Management — sell, change date / name, cancel, the alternate-day routine
@@ -142,6 +143,19 @@ function admin_nav(): array
         /* 6 Nov 2026 (owner: "bus fleet ma seat, chalani, bus management — sapai eutai setting vitra"):
            one page for the bus of a date — seats, chalani money, bus number, routes, extra seats, AI. */
         ['href' => 'bus-control.php',  'icon' => 'bus',       'label' => 'Bus Control · बस, सिट, चलानी', 'perm' => 'schedules.view', 'section' => $S3],
+        /* ops2 (owner 30 Nov): the 30-minute pickup call list (journey1) had no menu row - only its ring opened it.
+           Shown to pickups.call holders who have a list (agent: own sales, counter: own desk, office: all), with the
+           open-list count in the label (the hub menu has no badge slot yet; 'badge' carries the number for one). */
+        ...((static function () use ($S3): array {
+            if (!is_file(__DIR__ . '/pickup-calls.php') || !is_file(INCLUDE_PATH . '/pickupcalls.php') || !Auth::can('pickups.call')) {
+                return [];
+            }
+            require_once INCLUDE_PATH . '/pickupcalls.php';
+            $n = PickupCalls::navCount(Auth::admin() ?? []);
+            return $n === null ? [] : [['href' => 'pickup-calls.php', 'icon' => 'clock',
+                'label' => '📞 फोन गर्नुपर्ने यात्रु · Pickup calls' . ($n > 0 ? ' (' . $n . ')' : ''),
+                'perm' => 'pickups.call', 'section' => $S3, 'hot' => $n > 0, 'badge' => $n]];
+        })()),
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => '/index.php?counter=1#/', 'icon' => 'plus', 'label' => '+ Counter Booking', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'reschedule.php',   'icon' => 'calendar-plus',  'label' => 'Change Date / Reschedule', 'perm' => 'bookings.view',  'section' => $S3],
@@ -177,6 +191,10 @@ function admin_nav(): array
         ...(!$agentView && is_file(__DIR__ . '/agent-deposits.php') ? [['href' => 'agent-deposits.php', 'icon' => 'card', 'label' => '🏦 Agent bank deposits · एजेन्ट बैंक जम्मा', 'perm' => 'commissions.view', 'section' => $S4]] : []),   // 30 Nov 2026 (bank1): confirm / reject what agents paid by bank
         ['href' => 'agent-aging.php',  'icon' => 'clock',     'label' => 'Agent Cash Aging · नगद बाँकी दिन', 'perm' => 'reports.view', 'section' => $S4],   // 15 Nov 2026 (P4): 0-7 / 8-15 / 16-30 / 30+ days
         ['href' => 'cash-book.php',    'icon' => 'ledger',    'label' => 'Cash Book',              'perm' => 'bookings.view',    'section' => $S4],
+        ['href' => 'day-close.php',    'icon' => 'ledger',    'label' => '🧾 आजको हिसाब · Today account', 'perm' => 'bookings.view', 'section' => $S4],   // ops2 (1 Dec): counter daily cash
+        ['href' => 'branch-cash.php',  'icon' => 'ledger',    'label' => '🏦 शाखा हिसाब · Branch cash', 'perm' => 'reports.view', 'section' => $S4],   // ops2 (1 Dec): head-office board
+        ['href' => 'counter-form.php', 'icon' => 'doc',       'label' => '🧾 काउन्टर फारम · Counter form (A4)', 'perm' => 'bookings.view', 'section' => $S4],   // cc1 (1 Dec): the owner's paper form
+        ['href' => 'counter-ho-report.php', 'icon' => 'doc',  'label' => '🏢 HO संकलन विवरण · HO collection report', 'perm' => 'reports.view', 'section' => $S4],   // cc1 (1 Dec): HO daily collection report
         ['href' => 'shift.php',        'icon' => 'clock',     'label' => 'Shift & Cash Handover',  'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'reconcile.php',    'icon' => 'ledger',    'label' => 'Money Reconciliation',   'perm' => 'reports.view',     'section' => $S4],
         ['href' => 'pnl.php',          'icon' => 'chart-up',  'label' => 'Profit & Loss (route · agent)', 'perm' => 'reports.view', 'section' => $S4],   // 29 Oct 2026 (management upgrade 4.4)
@@ -201,6 +219,7 @@ function admin_nav(): array
         ...(is_file(__DIR__ . '/messenger-inbox.php') ? [['href' => 'messenger-inbox.php', 'icon' => 'msg', 'label' => 'मेसेन्जर इनबक्स · Messenger Inbox', 'perm' => 'customers.view', 'section' => $S5]] : []),
         ['href' => 'wa-outbox.php',    'icon' => 'msg',       'label' => '📤 WhatsApp outbox',      'perm' => 'marketing.send',   'section' => $S5],   // 30 Oct 2026: official Cloud API sends, contacts, wa.me fallback
         ['href' => 'wa-templates.php', 'icon' => 'msg',       'label' => 'WhatsApp Templates',     'perm' => 'customers.view',   'section' => $S5],
+        ['href' => 'wa-ai-agent.php',  'icon' => 'star',      'label' => '🤖 WhatsApp AI एजेन्ट · WhatsApp AI Agent', 'perm' => 'dashboard.view', 'section' => $S5],   // 1 Dec 2026 (waai1): the owner's one page - chats, bookings, cost, learning, switches
         ['href' => 'ai-brain.php',     'icon' => 'star',      'label' => 'One AI (WhatsApp brain)', 'perm' => 'dashboard.view',  'section' => $S5],
         ['href' => 'ai-hub.php',       'icon' => 'star',      'label' => '🛰 एआई कमाण्ड सेन्टर · AI Command Center', 'perm' => 'dashboard.view', 'section' => $S5],   // 19 Nov 2026: one live picture - channels, S Hari AI, Claude / Gemini / Local AI, outcomes
         ['href' => 'ai-center.php',    'icon' => 'star',      'label' => 'AI Control Center',      'perm' => 'dashboard.view',   'section' => $S5],   // 13 Nov 2026: spend, speed, approvals, tool permissions

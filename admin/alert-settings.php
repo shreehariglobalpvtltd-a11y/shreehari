@@ -12,6 +12,13 @@
  *   - a test button per alert and channel (super-admin only)
  *   - the log: the newest alerts, who tapped Seen, how many phones were rung - the whole
  *     log for whoever may edit the matrix, otherwise only what that role / desk is told
+ *   - ops2 (owner 30 Nov): the PHONE READINESS board - every staff member who gets rings: role,
+ *     desk, phones that ring, the last test ring and its Seen, ready yes / no, and a "test ring"
+ *     button per person (it rings that person only). The office only: the Settings permission or
+ *     staff.manage (StaffPhoneSetup::mayManage, checked again by api/alert-push.php). Link to the
+ *     one-time phone setup page (admin/phone-setup.php).
+ *   - app1 W3 (1 Dec 2026): the "Non-stop ring" card - alert_ring_nonstop_on, which kinds, give-up
+ *     minutes, the escalation ladder and the ring tone files (AlertBus::saveConfig, nonstop_card).
  *
  * Reading is dashboard.view; saving needs the Settings permission; the test
  * buttons are super-admin only (admin/notify-test.php, channel=alert).
@@ -20,6 +27,10 @@
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/alertbus.php';
+if (!defined('SHG_PHONE_SETUP_LIB')) {
+    define('SHG_PHONE_SETUP_LIB', true);           // ops2: phone-setup.php gives the StaffPhoneSetup class only
+}
+require_once __DIR__ . '/phone-setup.php';
 
 $admin   = admin_boot('dashboard.view');
 $canEdit = Auth::canManageSettings();
@@ -73,11 +84,25 @@ $nums = [
 ];
 $matrix = AlertBus::matrix();
 $prefs  = AlertBus::rolePrefs();
+/* app1 W3: the non-stop ring card */
+$ns     = AlertBus::nonstopCfg();
+$nsTone = Settings::getBool('alert_ring_tone_files_on', false);
 /* The log follows the matrix: whoever may edit "who gets what" sees all of it; everyone else only
    the alerts their own role and desk are told about (an agent's credit line is not for support). */
 $log    = AlertBus::recent(30, $canEdit ? null : ['id' => (int) ($admin['id'] ?? 0), 'role' => (string) ($admin['role'] ?? '')]);
 $phones = $canEdit ? AlertBus::ringPhones(100) : [];
 $pushOk = Settings::getBool('push_enabled', true);
+/* ops2 (owner 30 Nov): who is ready to hear the ring - the office only (names, roles, desks; never a phone number) */
+$boardOk = StaffPhoneSetup::mayManage();
+$board   = $boardOk ? StaffPhoneSetup::board() : [];
+$rdState = [
+    'ready'      => ['✅', 'तयार', 'Ready'],
+    'waiting'    => ['⏳', 'देखेँ पर्खँदै', 'Waiting for Seen'],
+    'missed'     => ['⚠️', 'जाँच घण्टी छुट्यो', 'Test ring missed'],
+    'not_tested' => ['🧪', 'जाँच बाँकी', 'Not tested yet'],
+    'no_phone'   => ['📵', 'फोनमा घण्टी छैन', 'No phone rings'],
+];
+$rdVia = static fn(?string $via): string => $via === 'push' ? 'फोन · phone' : 'प्यानल · panel';
 
 $roleName = [
     'superadmin' => ['मालिक', 'Owner'], 'manager' => ['म्यानेजर', 'Manager'], 'operations' => ['अपरेसन', 'Operations'],
@@ -102,7 +127,8 @@ admin_header('घण्टी र सूचना · Ring & alerts', 'alert-sett
 admin_page_head('नयाँ टिकट आउँदा अफिसको फोन र खुलेको प्यानल कल जस्तै बज्छ, कसैले "देखेँ" नथिचेसम्म। · A new ticket rings like a call until someone taps Seen.');
 ?>
 <style>
-.as-grid{display:grid;gap:14px}
+.as-grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}   /* ops2: a wide table scrolls inside its card instead of widening the page on a phone */
+.as-grid [hidden]{display:none!important}   /* ops2: .btn / .as-sub set display, so "Stop ringing" and "sound is off" showed while hidden */
 .as-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
 .as-card h2{font-size:17px;margin:0 0 4px}
 .as-card h2 small,.as-sub{font-size:13px;font-weight:500;color:var(--mut)}
@@ -119,6 +145,11 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
   font-size:16px;background:var(--card);color:var(--ink)}
 .as-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px}
 .as-mx{border-collapse:collapse;min-width:680px;width:100%;font-size:14px}
+/* app1 W3: the non-stop card */
+.as-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 12px;margin:4px 0 6px}
+.as-kinds label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;cursor:pointer;overflow-wrap:anywhere}
+.as-kinds input{width:24px;height:24px;flex:0 0 auto;accent-color:#C62828}
+.as-ladder{margin:8px 0 0;padding:0 0 0 18px;font-size:13.5px;color:var(--mut);line-height:1.55}
 .as-mx th,.as-mx td{padding:0;border-bottom:1px solid var(--line);text-align:center}
 .as-mx thead th{font-size:12.5px;padding:8px 4px;background:var(--soft);position:sticky;top:0}
 .as-mx thead th small{display:block;font-weight:500;color:var(--mut)}
@@ -143,6 +174,27 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
 .as-role .qq{display:contents}
 @media(max-width:560px){.as-role{grid-template-columns:1fr auto 84px}.as-role .qq{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .as-role .hd.q{display:none}.as-test{grid-template-columns:1fr 1fr}.as-test b{grid-column:1 / -1}}
+/* ops2 (owner 30 Nov): phone setup link + the readiness board */
+.as-setup{display:flex;align-items:center;gap:10px;min-height:52px;margin-top:12px;padding:10px 14px;border-radius:14px;border:2px solid #1FA35B;
+  background:rgba(31,163,91,.08);color:var(--ink);font-size:16px;font-weight:800;text-decoration:none}
+.as-setup small{display:block;font-size:13px;font-weight:500;color:var(--mut)}
+.as-rd-sum{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:15px;margin:2px 0 10px}
+.as-rd-only{display:inline-flex;align-items:center;gap:8px;min-height:48px;font-size:14px;font-weight:700;cursor:pointer}
+.as-rd-only input{width:24px;height:24px;accent-color:#1FA35B}
+.as-rd{display:grid;gap:8px}
+.as-rd.only .as-rd-row[data-ready="1"]{display:none}
+.as-rd-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;align-items:center;padding:10px 12px;border:1px solid var(--line);
+  border-left:6px solid #C62828;border-radius:12px;background:var(--card)}
+.as-rd-row.ok{border-left-color:#1FA35B}
+.as-rd-who b{font-size:16px;overflow-wrap:anywhere}
+.as-rd-who small,.as-rd-st small{display:block;font-size:12.5px;font-weight:500;color:var(--mut)}
+.as-rd-ph{font-size:15px;font-weight:800;white-space:nowrap}
+.as-rd-st{font-size:14px;font-weight:800}
+.as-rd-test{grid-column:1 / -1;font-size:13.5px;color:var(--mut);overflow-wrap:anywhere}
+.as-rd-row .btn{grid-column:1 / -1;justify-self:start;min-height:48px;font-size:15px}
+.as-rd-out{grid-column:1 / -1;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.as-rd-out:empty{display:none}
+@media(max-width:560px){.as-rd-row{grid-template-columns:minmax(0,1fr) auto}.as-rd-st{grid-column:1 / -1}.as-rd-row .btn{width:100%;justify-self:stretch}}
 </style>
 <?php if ($flash !== null): ?><div class="flash <?= $e($flash[0]) ?>" role="status"><?= $e($flash[1]) ?></div><?php endif; ?>
 <?php if (!$ready): ?>
@@ -163,7 +215,51 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
     <span class="muted" style="font-size:14px">आवाज सुन्नुहोस् · Hear the sounds:</span>
   </div>
   <p class="as-sub" id="asMuted" hidden style="margin-top:8px">🔇 यो फोनमा आवाज बन्द छ (मेनुको आवाज बटन) · Sound is off on this device (the sound button in the menu).</p>
+  <a class="as-setup" href="phone-setup.php?next=<?= $e(rawurlencode('/admin/alert-settings.php')) ?>"><span aria-hidden="true" style="font-size:26px">📱</span>
+    <span>फोन तयार गर्नुहोस् - सबै चरण र जाँच घण्टी ›<small>Phone setup: every step + a test ring that only you hear</small></span></a>
 </section>
+
+<?php if ($boardOk):
+    $rdReady  = count(array_filter($board, static fn(array $b): bool => (bool) $b['ready']));
+    $rdPhones = count(array_filter($board, static fn(array $b): bool => (int) $b['phones'] > 0)); ?>
+<section class="as-card" id="asReady">
+  <h2>✅ फोन तयारी <small>· Phone readiness (who will hear the ring)</small></h2>
+  <span class="as-sub">कसको फोनमा घण्टी बज्छ? "जाँच घण्टी" त्यो व्यक्तिको फोन र खुला प्यानलमा मात्र बज्छ, अरू कसैलाई होइन। फोनमा "देखेँ" थिचेपछि तयार। · Whose phone rings? A test ring reaches only that person; it is ready once they tap Seen.</span>
+  <?php if (!StaffPhoneSetup::ready()): ?><p class="as-sub">⚠️ database/upgrade-2026-11-30-ops2-phone-setup.sql चलाउनुहोस् · Run it once - test rings work, but answers are not remembered until then.</p><?php endif; ?>
+  <?php if ($board === []): ?>
+    <p class="as-sub">घण्टी पाउने सक्रिय स्टाफ छैन · No active staff who get rings.</p>
+  <?php else: ?>
+  <div class="as-rd-sum">
+    <span><b><?= (int) $rdReady ?> / <?= count($board) ?></b> तयार · ready</span>
+    <span>📲 <b><?= (int) $rdPhones ?></b> जनाको फोनमा घण्टी · have a ringing phone</span>
+    <label class="as-rd-only"><input type="checkbox" id="asRdOnly"> बाँकी मात्र · Not ready only</label>
+  </div>
+  <div class="as-rd" id="asRdList">
+    <?php foreach ($board as $b):
+        $s    = $rdState[$b['state']] ?? $rdState['no_phone'];
+        $rn   = $roleName[$b['role']] ?? [$b['role'], $b['role']];
+        $last = match ((string) $b['test']) {
+            'acked'   => '✓ जाँचमा देखेँ थिच्यो ' . $b['ackLabel'] . ' · ' . $rdVia($b['ackVia']) . ' · test answered',
+            'waiting' => '⏳ जाँच पठाइयो ' . $b['sentLabel'] . ', देखेँ बाँकी · sent, waiting for Seen'
+                         . ($b['ackLabel'] !== '' ? ' (पहिले ✓ ' . $b['ackLabel'] . ')' : ''),
+            'missed'  => '⚠️ ' . $b['sentLabel'] . ' को जाँच घण्टी छुट्यो · test ring missed'
+                         . ($b['ackLabel'] !== '' ? ' (पहिले ✓ ' . $b['ackLabel'] . ')' : ''),
+            default   => '— जाँच घण्टी अझै पठाइएको छैन · never tested',
+        }; ?>
+    <div class="as-rd-row<?= $b['ready'] ? ' ok' : '' ?>" data-ready="<?= $b['ready'] ? '1' : '0' ?>">
+      <div class="as-rd-who"><b><?= $e($b['name']) ?></b>
+        <small><?= $e($rn[0] . ' · ' . $rn[1]) ?><?= $b['desk'] !== '' ? ' · 🏢 ' . $e($b['desk'] . ($b['deskName'] !== '' ? ' ' . $b['deskName'] : '')) : '' ?></small></div>
+      <div class="as-rd-ph" title="घण्टी बज्ने फोन · phones that ring">📲 <?= (int) $b['phones'] ?></div>
+      <div class="as-rd-st" data-rd-st><?= $s[0] ?> <?= $e($s[1]) ?><small><?= $e($s[2]) ?></small></div>
+      <div class="as-rd-test" data-rd-test><?= $e($last) ?></div>
+      <button class="btn ghost sm" type="button" data-ps-test="<?= (int) $b['id'] ?>">🔔 जाँच घण्टी पठाउनुहोस् · Send test ring</button>
+      <div class="as-rd-out" data-rd-out role="status" aria-live="polite"></div>
+    </div>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
+</section>
+<?php endif; ?>
 
 <?php if ($canEdit): ?>
 <section class="as-card" id="asPhones">
@@ -201,6 +297,44 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
     <label><?= $e($ne) ?><small><?= $e($en) ?></small>
       <input type="number" inputmode="numeric" min="<?= (int) $lo ?>" max="<?= (int) $hi ?>" step="1" name="c[<?= $e($k) ?>]" value="<?= (int) $nums[$k] ?>"<?= $canEdit ? '' : ' readonly' ?>></label>
     <?php endforeach; ?>
+  </div>
+</section>
+
+<section class="as-card" id="asNonstop">
+  <input type="hidden" name="c[nonstop_card]" value="1">
+  <h2>🚨 नरोकिने घण्टी <small>· Non-stop ring</small></h2>
+  <span class="as-sub">SOS जस्ता जरुरी सूचना कसैले "देखेँ" नथिचेसम्म हरेक <?= (int) $nums['alert_ring_repeat_min'] ?> मिनेटमा बजिरहन्छ (माथिको "कति पटक" सीमा लाग्दैन)। जसले पनि "देखेँ" थिचे सबैको बन्द हुन्छ। · Critical alerts ring again every <?= (int) $nums['alert_ring_repeat_min'] ?> min with no repeat limit until anyone tapping Seen stops it for all.</span>
+  <div class="as-row">
+    <input type="checkbox" id="c_alert_ring_nonstop_on" name="c[alert_ring_nonstop_on]" value="1"<?= $ns['on'] ? ' checked' : '' ?><?= $canEdit ? '' : ' disabled' ?>>
+    <label for="c_alert_ring_nonstop_on"><b>नरोकिने घण्टी चालु</b> <span class="muted">· Non-stop ring on</span><small>बन्द = पहिले जस्तै, "कति पटक फेरि बज्ने" पछि रोकिन्छ · Off = as before, it stops after "Ring again (times)".</small></label>
+  </div>
+  <p class="as-sub" style="margin:6px 0 0"><b>कुन सूचना · Which alerts</b> (नयाँ टिकट जस्ता सामान्य सूचना राख्न मिल्दैन · routine sales cannot be listed)</p>
+  <div class="as-kinds">
+    <?php foreach (AlertBus::nonstopChoices() as $ev): $def = AlertBus::EVENTS[$ev]; ?>
+    <label><input type="checkbox" name="c[alert_nonstop_kinds][<?= $e($ev) ?>]" value="1"<?= in_array($ev, $ns['kinds'], true) ? ' checked' : '' ?><?= $canEdit ? '' : ' disabled' ?>>
+      <span><?= $e($def[2] . ' ' . $def[0]) ?> <small class="muted">· <?= $e($def[1]) ?></small></span></label>
+    <?php endforeach; ?>
+  </div>
+  <div class="as-nums">
+    <label>बढीमा कति मिनेट बज्ने<small>Give up after (minutes, 10–240)</small>
+      <input type="number" inputmode="numeric" min="10" max="240" step="1" name="c[alert_nonstop_max_min]" value="<?= (int) ($ns['max'] / 60) ?>"<?= $canEdit ? '' : ' readonly' ?>></label>
+    <label>कति मिनेटमा माथि पठाउने<small>Escalate every (minutes, 0 = never)</small>
+      <input type="number" inputmode="numeric" min="0" max="60" step="1" name="c[alert_escalate_after_min]" value="<?= (int) ($ns['esc'] / 60) ?>"<?= $canEdit ? '' : ' readonly' ?>></label>
+  </div>
+  <ol class="as-ladder">
+    <li>सुरुमा: माथिको तालिकाका भूमिका · First: the roles ticked in the table below.</li>
+    <li>त्यति मिनेटपछि: म्यानेजर र अपरेसन (हेड अफिस) · Then: manager + operations (head office).</li>
+    <li>फेरि त्यति मिनेटपछि: मालिक, र "अफिस WhatsApp" चालु भए मालिक / CEO को नम्बरमा एक WhatsApp (SOS बाहेक मालिकको शान्त समयमा पर्खन्छ) · Then: the owner, plus one WhatsApp to the owner / CEO number when "Also WhatsApp the office" is on (waits out the owner's quiet hours, except an SOS).</li>
+  </ol>
+  <div class="as-row" style="margin-top:8px">
+    <input type="checkbox" id="c_alert_ring_tone_files_on" name="c[alert_ring_tone_files_on]" value="1"<?= $nsTone ? ' checked' : '' ?><?= $canEdit ? '' : ' disabled' ?>>
+    <label for="c_alert_ring_tone_files_on"><b>नयाँ रिङटोन</b> <span class="muted">· New ring tones</span><small>SOS साइरन, जरुरी अलार्म, टिकटको दुई-सुरे घण्टी। फाइल नखुले पुरानै आवाज · SOS siren, urgent alarm, a two-note chime for tickets; the old sounds if a file cannot load.</small></label>
+  </div>
+  <div class="as-btns">
+    <span class="muted" style="font-size:14px">सुन्नुहोस् · Hear:</span>
+    <button class="btn ghost sm" type="button" style="min-height:44px" data-as-tone="/assets/sounds/shg-sos.wav">🆘 SOS</button>
+    <button class="btn ghost sm" type="button" style="min-height:44px" data-as-tone="/assets/sounds/shg-alarm.wav">🚨 अलार्म · Alarm</button>
+    <button class="btn ghost sm" type="button" style="min-height:44px" data-as-tone="/assets/sounds/shg-booking.wav">🎫 टिकट · Ticket</button>
   </div>
 </section>
 
@@ -316,6 +450,13 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
   var out = document.getElementById('asOut');
   function say(t) { if (out) { out.textContent = t; } }
 
+  /* app1 W3: hear a ring tone file (same-origin) */
+  Array.prototype.forEach.call(document.querySelectorAll('[data-as-tone]'), function (b) {
+    b.addEventListener('click', function () {
+      try { var a = new Audio(b.getAttribute('data-as-tone')); a.play().catch(function () {}); } catch (e) {}
+    });
+  });
+
   /* test buttons -> admin/notify-test.php (channel=alert) */
   Array.prototype.forEach.call(document.querySelectorAll('[data-as-test]'), function (b) {
     b.addEventListener('click', function () {
@@ -333,6 +474,61 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
         .then(function () { b.disabled = false; });
     });
   });
+
+<?php if ($boardOk && $board !== []): ?>
+  /* ops2 (owner 30 Nov): the readiness board. "Send test ring" rings that one person only
+     (POST /api/alert-push.php action test + admin_id - the server checks the office permission
+     again); the row then watches for their Seen (GET ?setup=1&for=&alert=) for up to 7 minutes. */
+  var rdList = document.getElementById('asRdList');
+  var RD = <?= Security::jsonForHtml($rdState) ?>;
+  function rdPaint(row, s) {
+    var st = row.querySelector('[data-rd-st]'), t = RD[s.state] || RD.no_phone, sm = document.createElement('small');
+    row.setAttribute('data-ready', s.ready ? '1' : '0');
+    row.className = 'as-rd-row' + (s.ready ? ' ok' : '');
+    st.textContent = t[0] + ' ' + t[1];
+    sm.textContent = t[2]; st.appendChild(sm);
+  }
+  function rdWatch(id, alertId, row, out, btn) {
+    var until = Date.now() + 450000, timer = setInterval(function () {
+      if (Date.now() > until) { clearInterval(timer); btn.disabled = false; return; }
+      fetch('/api/alert-push.php?setup=1&for=' + encodeURIComponent(String(id)) + '&alert=' + encodeURIComponent(String(alertId)),
+        { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          var s = j && j.ok && j.data ? j.data.setup : null, a = s ? s.alert : null;
+          if (!a) { return; }
+          if (a.acked) {
+            clearInterval(timer); btn.disabled = false; rdPaint(row, s);
+            out.textContent = '✅ देखेँ थिच्नुभयो ' + (a.ackLabel || '') + (a.ackVia === 'push' ? ' · फोनबाट · from the phone' : ' · प्यानलबाट · on the panel');
+          } else if (!a.open) {
+            clearInterval(timer); btn.disabled = false; rdPaint(row, s);
+            out.textContent = '⚠️ घण्टी सकियो, देखेँ थिचिएन · The ring ended without Seen.';
+          }
+        })
+        .catch(function () {});
+    }, 5000);
+  }
+  if (rdList) {
+    var rdOnly = document.getElementById('asRdOnly');
+    if (rdOnly) { rdOnly.addEventListener('change', function () { rdList.className = 'as-rd' + (rdOnly.checked ? ' only' : ''); }); }
+    Array.prototype.forEach.call(rdList.querySelectorAll('[data-ps-test]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = parseInt(b.getAttribute('data-ps-test') || '0', 10), row = b.parentNode, out = row.querySelector('[data-rd-out]');
+        b.disabled = true; out.textContent = 'पठाउँदै… · Sending…';
+        fetch('/api/alert-push.php', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ action: 'test', admin_id: id }) })
+          .then(function (r) { return r.json().catch(function () { return null; }); })
+          .then(function (j) {
+            if (!j || !j.ok || !j.data) { out.textContent = '⚠️ ' + ((j && j.error) || 'पठाउन सकिएन · Could not send.'); b.disabled = false; return; }
+            out.textContent = (j.data.pushed > 0 ? '📳 ' : 'ℹ️ ') + (j.data.detail || '') + ' … देखेँ पर्खँदै · waiting for Seen';
+            if (j.data.id) { rdWatch(id, j.data.id, row, out, b); } else { b.disabled = false; }
+          })
+          .catch(function () { out.textContent = '⚠️ नेटवर्क छैन · No network.'; b.disabled = false; });
+      });
+    });
+  }
+<?php endif; ?>
 
   /* this phone + the sound kit: both live in assets/js/admin-ring.js (loaded when the ring is switched on) */
   function ready() {

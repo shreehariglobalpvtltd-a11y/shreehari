@@ -214,7 +214,8 @@ try {
     check('boot payload parses with a CSRF token', $boot !== [] && $csrf !== '');
     check('push is on and the VAPID public key reaches the page',
         ($boot['push']['on'] ?? false) === true && strlen($rawKey) === 65 && $rawKey[0] === "\x04", strlen($pushKey) . ' chars');
-    check('the PWA script is on the page', str_contains($home['body'], '/assets/js/17-pwa.js?v='));
+    /* speed1 (1 Dec 2026): the page names a script by its content - /assets/m/<hash>-17-pwa.js (includes/assetpipe.php) */
+    check('the PWA script is on the page', preg_match('~(/assets/js/|/assets/m/[0-9a-f]{10}-)17-pwa\.js\?v=~', $home['body']) === 1);
     /* 12-13 Nov 2026 (20a9f067 / 45695000, two apps): the customer app is
        "S Hari Travel" (the staff app is "S Hari Manage"), so the iOS title and
        the manifest name are checked against that - and against each other. */

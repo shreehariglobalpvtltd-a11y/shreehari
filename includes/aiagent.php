@@ -566,6 +566,22 @@ final class AiAgent
     {
         require_once INCLUDE_PATH . '/aiturn.php';
         self::$deadline = microtime(true) + self::TURN_BUDGET_SEC;
+        /* 1 Dec 2026 (waai1): what we know about THIS customer (their own trips, what they asked us to
+           remember - includes/wamemory.php, wa_memory_on) rides on their latest message, never on the
+           shared system prompt, so the prompt cache still serves everyone. Not saved into the history. */
+        if (((string) ($ctx['channel'] ?? 'whatsapp')) === 'whatsapp' && ((string) ($ctx['via'] ?? '')) !== 'facebook'
+            && (string) ($ctx['phone'] ?? '') !== '' && $history !== []) {
+            try {
+                require_once INCLUDE_PATH . '/wamemory.php';
+                $memo = WaMemory::promptNote((string) (($ctx['intl'] ?? '') !== '' ? $ctx['intl'] : $ctx['phone']), (string) ($ctx['role'] ?? 'customer'));   // with the country code: India and Nepal share 10-digit mobiles
+                $lastAt = array_key_last($history);
+                if ($memo !== '' && ($history[$lastAt]['role'] ?? '') === 'user' && is_string($history[$lastAt]['content'] ?? null)) {
+                    $history[$lastAt]['content'] = $memo . $history[$lastAt]['content'];
+                }
+            } catch (Throwable $e) {
+                // memory is a help, never a blocker
+            }
+        }
         // One sender's web research never leaks into the next sender's turn.
         self::$claudeContainer = null;
         self::$webSources = [];
@@ -2381,6 +2397,7 @@ final class AiAgent
             . "13. Still decline, politely in one line: medical, legal or financial advice beyond common sense (point "
             . "them to a professional), anything harmful, hateful or sexual, and political or religious arguments.\n"
             . self::companyBriefing()
+            . (Settings::getBool('ai_travel_guide_on', false) && (require_once INCLUDE_PATH . '/travelhelp.php') ? TravelHelp::aiBrief($ctx) : '')   // app1 B1: meal halts + travel rules ('' when OFF)
             . self::offersBrief();
 
         $sell = $web ? Settings::getBool('ai_web_sell', false) : Settings::getBool('wa_agent_sell', false);

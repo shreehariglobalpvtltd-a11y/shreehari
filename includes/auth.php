@@ -902,6 +902,11 @@ final class Auth
         $adminId = (int) $pending['id'];
         $result  = self::verifyOtp('admin:' . $adminId, trim($otpCode), 'login');
         if (empty($result['ok'])) {
+            try {
+                require_once __DIR__ . '/loginevents.php';
+                LoginEvents::record('staff', $adminId, 'otp', 'bad_code', self::staffIntl(['id' => $adminId]));   // 1 Dec 2026 (otp2)
+            } catch (Throwable $e) {
+            }
             return ['ok' => false, 'twofa' => true, 'error' => (string) ($result['error'] ?? 'That code is not right.')];
         }
 
@@ -943,6 +948,10 @@ final class Auth
         self::$newDevPassed = true;
         if (!self::finishAdminSession($admin, $ip, !empty($pending['newdev']) && !empty($pending['otp']), $pw, (string) ($pending['via'] ?? ''))) {
             return ['ok' => true, 'devices' => true];   // 16 Nov 2026 (P1-5b): held at the device-limit step
+        }
+        // 1 Dec 2026 (otp2): an easy-door sign-in held for the new-device code keeps the easy door's "no PIN setup"
+        if ((string) ($pending['via'] ?? '') === 'easy' && isset($_SESSION[ADMIN_SESSION_KEY]) && is_array($_SESSION[ADMIN_SESSION_KEY])) {
+            $_SESSION[ADMIN_SESSION_KEY]['qk_ok'] = true;
         }
         return ['ok' => true];
     }
@@ -1177,6 +1186,12 @@ final class Auth
         // never be the reason someone cannot sign in.
         $newDevice = LoginLog::record((string) $admin['username'], 'success', (int) $admin['id'], $via);
         $_SESSION[ADMIN_SESSION_KEY]['new_device'] = $newDevice;
+        try {
+            // 1 Dec 2026 (otp2): the one login history (customers + staff) - who, how, which device
+            require_once __DIR__ . '/loginevents.php';
+            LoginEvents::record('staff', (int) $admin['id'], $via, 'ok', self::staffIntl($admin), '', (string) ($admin['role'] ?? ''));
+        } catch (Throwable $e) {
+        }
 
         // 29 Oct 2026: one row per signed-in browser, so the office can see
         // it and end it (admin/sessions.php). After LoginLog, which mints the
@@ -1473,7 +1488,7 @@ final class Auth
                         require_once __DIR__ . '/adminalerts.php';
                         AdminAlerts::push('otp_fail', 'लगइन कोड पठाउन सकिएन · Login code not delivered',
                             'A staff login code could not be sent on any channel (AiSensy / Meta / WhatsApp). The person signed in with password / PIN only. Check Settings -> OTP.',
-                            '/admin/otp.php', '⚠️', 'otp_fail:' . date('YmdH'));
+                            '/admin/otp.php', '⚠️', 'otp_fail:' . date('Ymd'));   // once a day
                     } catch (Throwable $e) {
                     }
                     return false;
@@ -1845,6 +1860,17 @@ final class Auth
 
         require_once __DIR__ . '/otpservice.php';
         $otpOn = OtpService::activeFor('staff', $intl);
+        /* 1 Dec 2026 (otp2, owner: "number + OTP ek choti, pachi tyo device ma number matra"): the
+           account's OWN registered phone (trusted_devices, proved with a code here before) opens
+           with the number alone - only for otp_trusted_skip_roles (default: agent - their own
+           phones; counters / scanners share desks) and only when the number is ONE account. */
+        if ($otpOn && self::trustedNumberOnly($admin, $code, $mobile, $intl)) {
+            if (!self::finishAdminSession($admin, $ip, true, null, 'device')) {
+                return ['ok' => true, 'opened' => true, 'devices' => true];
+            }
+            Logger::audit('agent.login.device', 'admin', (string) $admin['id'], null, null, 'Registered phone: signed in with the number alone (no code)');
+            return ['ok' => true, 'opened' => true];
+        }
         $otp   = self::issueOtp(self::agentOtpKey($intl), 'login', 'whatsapp', $otpOn ? OtpService::expiryMinutes() : 0);
         if (!$otp['ok']) {
             return ['ok' => false, 'error' => (string) ($otp['error'] ?? 'Could not send a code right now.')];
@@ -1907,6 +1933,11 @@ final class Auth
         $result = self::verifyOtp(self::agentOtpKey($intl), trim($otpCode), 'login');
         if (!$result['ok']) {
             LoginLog::record((string) $admin['username'], 'bad_password', (int) $admin['id']);
+            try {
+                require_once __DIR__ . '/loginevents.php';
+                LoginEvents::record('staff', (int) $admin['id'], 'otp', 'bad_code', $intl, '', (string) $admin['role']);   // 1 Dec 2026 (otp2)
+            } catch (Throwable $e) {
+            }
             return ['ok' => false, 'error' => (string) ($result['error'] ?? 'That code is not right.')];
         }
 
@@ -2039,6 +2070,75 @@ final class Auth
     /** Roles the mobile + WhatsApp-code door may open (no password typed): the member roles only, never office ones. */
     public const OTP_DOOR_ROLES = ['agent', 'counter', 'scanner'];
 
+    /** Roles that never open with a phone + code alone (money / whole-company access): password or PIN first. */
+    public const OTP_DOOR_NEVER = ['superadmin', 'manager', 'accountant', 'viewer'];
+
+    /**
+     * 1 Dec 2026 (otp2): the roles the mobile + WhatsApp-code door opens. OTP_DOOR_ROLES as before,
+     * plus otp_door_roles (Admin -> OTP & AiSensy) while the OTP system is on for staff - never an
+     * OTP_DOOR_NEVER role.
+     *
+     * @return list<string>
+     */
+    public static function otpDoorRoles(): array
+    {
+        $roles = self::OTP_DOOR_ROLES;
+        try {
+            /* 1 Dec 2026 (otp3/otp4, owner: "password required system nai hatau - number + OTP matra"):
+               login_password_free_on (default OFF) opens EVERY role (not viewer) with mobile + WhatsApp
+               ("hi" or code). It does not wait for the OTP master switch: the "hi" door needs no paid
+               template, so it works the day it is switched on. */
+            if (self::passwordFree()) {
+                foreach (['superadmin', 'manager', 'accountant', 'operations', 'support', 'staff', 'official'] as $r) {
+                    if (!in_array($r, $roles, true)) {
+                        $roles[] = $r;
+                    }
+                }
+                return $roles;
+            }
+            require_once __DIR__ . '/otpservice.php';
+            if (OtpService::masterOn() && OtpService::audienceOn('staff')) {
+                foreach (Settings::getArray('otp_door_roles', []) as $r) {
+                    $r = preg_replace('/[^a-z_]/', '', strtolower((string) $r)) ?? '';
+                    if ($r !== '' && !in_array($r, self::OTP_DOOR_NEVER, true) && !in_array($r, $roles, true)) {
+                        $roles[] = $r;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return $roles;
+    }
+
+    /** 1 Dec 2026 (otp4): the owner's "no password" switch (Admin -> OTP & AiSensy). */
+    public static function passwordFree(): bool
+    {
+        try {
+            return Settings::getBool('login_password_free_on', false);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** May this account open with the number alone on THIS device (see agentLoginStart)? */
+    private static function trustedNumberOnly(array $admin, string $code, string $mobile, string $intl): bool
+    {
+        try {
+            $role = (string) ($admin['role'] ?? '');
+            $skip = array_values(array_filter(array_map('strval', Settings::getArray('otp_trusted_skip_roles', ['agent']))));
+            if (!in_array($role, $skip, true) || in_array($role, self::OTP_DOOR_NEVER, true) || self::admin2faEnabled((int) $admin['id'])) {
+                return false;
+            }
+            if (trim($code) === '' && count(self::otpDoorAccountsFor($mobile, $intl)) !== 1) {
+                return false;   // one number, several IDs: the code + "which ID?" as before
+            }
+            require_once __DIR__ . '/trusteddevices.php';
+            return TrustedDevices::isTrusted('staff', (int) $admin['id']);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     /**
      * 30 Oct 2026 (owner: one WhatsApp number may carry up to 3 IDs): every account the
      * mobile-only WhatsApp-code door may open for this mobile — active, not locked, a
@@ -2056,7 +2156,7 @@ final class Auth
         foreach (Database::fetchAll(
             "SELECT id, username, full_name, phone, role, permissions, is_active, locked_until, must_change_pw
                FROM admins
-              WHERE is_active = 1 AND role IN ('" . implode("','", self::OTP_DOOR_ROLES) . "') AND phone IS NOT NULL AND phone <> ''
+              WHERE is_active = 1 AND role IN ('" . implode("','", self::otpDoorRoles()) . "') AND phone IS NOT NULL AND phone <> ''
               ORDER BY id ASC"
         ) as $a) {
             if (normalisePhone((string) $a['phone']) !== $mobile) {
@@ -2065,8 +2165,8 @@ final class Auth
             if (!empty($a['locked_until']) && strtotime((string) $a['locked_until']) > time()) {
                 continue;
             }
-            if (self::admin2faEnabled((int) $a['id'])) {
-                continue;
+            if (self::admin2faEnabled((int) $a['id']) && !self::passwordFree()) {
+                continue;   // 1 Dec 2026 (otp4): password-free -> the WhatsApp proof is this account's code
             }
             $out[] = $a;
         }

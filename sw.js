@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v323';   // 2026-12-01 ops1: crew/office/counter announcements to passengers (meal, tea, late, back to bus, border); asset stamp 20261201r (on pj1 v322)
+var VERSION = 'shg-v338';   // 2026-12-01 pj2: pay journey names a bank only on its own flows
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -34,7 +34,23 @@ var SHELL_CACHE = CACHE_NS + 'shell-' + VERSION;
    visit (no shell yet) still waits for the network. */
 var SHELL_WAIT_MS = 1500;
 var TILE_CACHE = CACHE_NS + 'tiles-' + VERSION;
-var ASSET_CACHE = CACHE_NS + 'assets-' + VERSION;
+/* speed1 (owner 1 Dec 2026: "speed ni gardeu"): the CODE cache is no longer
+   dropped with every VERSION. It used to be 'assets-' + VERSION, so each
+   deploy (13 on 1 Dec alone) made every phone download the whole ~0.9 MB
+   bundle again although two or three files had changed. Now:
+     - the page names each script / stylesheet by its CONTENT
+       (/assets/m/<hash>-name.js, includes/assetpipe.php): an unchanged file
+       keeps its URL and is simply found here;
+     - a file still named by the build stamp (pictures, the font, the staff
+       desk script) is asked for with If-None-Match when an older stamp of
+       it is stored: "304 Not Modified" costs ~200 bytes instead of the file
+       (fetchAsset below);
+     - activate() removes only what was replaced (pruneAssets).
+   An older worker (or a rollback to one) still deletes this cache by its own
+   rule - it does not carry its VERSION - so it can never serve a stale app. */
+var ASSET_CACHE = CACHE_NS + 'assets-p1';
+var KEEP_KEY = '/__shg-precache-keep__';   // the URLs of the last install, kept inside ASSET_CACHE
+var MAX_ASSETS = 400;                      // beyond this the oldest entries that are not part of the app shell go
 var MAX_TILES = 1500; // cap on cached map assets (FIFO eviction)
 
 /* The passenger's own ticket, kept for the border.
@@ -69,7 +85,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261201r';
+var ASSET_VER = '20261202g';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -115,6 +131,9 @@ var PRECACHE = [
   '/assets/js/22-routeline.js?v=' + ASSET_VER,
   '/assets/js/23-flags.js?v=' + ASSET_VER,
   '/assets/js/24-homeinfo.js?v=' + ASSET_VER,
+  '/assets/js/24b-busline.js?v=' + ASSET_VER,
+  '/assets/js/25-onboard.js?v=' + ASSET_VER,
+  '/assets/js/26-codotp.js?v=' + ASSET_VER,
   '/assets/js/27-smartbook.js?v=' + ASSET_VER,
   '/assets/js/19-premium.js?v=' + ASSET_VER,
   '/assets/js/01-boot.js?v=' + ASSET_VER,
@@ -175,9 +194,21 @@ self.addEventListener('install', function (event) {
          and served immutable, so the HTTP cache the page just filled is the
          right source. It used to download the whole bundle a second time on
          every first visit. */
+      /* speed1 (1 Dec 2026): the list above is by build stamp; the page loads
+         content-named copies. The server says which (api/asset-map.php) - no
+         answer = the stamped list, as before. A URL already stored is not
+         asked for again. */
+      var map = await assetMap();
+      var keep = [];
       await Promise.all(PRECACHE.map(function (u) {
-        return cache.add(new Request(u)).catch(function () {});
+        var named = map[u.split('?')[0]];
+        var url = (typeof named === 'string' && named.indexOf('/assets/') === 0) ? named : u;
+        keep.push(url);
+        return warmAsset(cache, url).catch(function () {});
       }));
+      try {
+        await cache.put(KEEP_KEY, new Response(JSON.stringify(keep), { headers: { 'Content-Type': 'application/json' } }));
+      } catch (e) {}
     } catch (e) {}
     try { await self.skipWaiting(); } catch (e) {}
   })());
@@ -192,15 +223,137 @@ self.addEventListener('activate', function (event) {
         // TICKET_CACHE is spared on purpose — see its declaration above.
         if (k === TICKET_CACHE) return null;
         if (k === PLACES_CACHE) return null;   // our places' map pictures, same reason
+        if (k === ASSET_CACHE) return null;    // speed1: the code cache survives a deploy (pruned below)
         // staff door: the code caches it held under the customer names before 13 Nov 2026
         if (STAFF_DOOR && /^shg-(shell|tiles|assets)-/.test(k)) return caches.delete(k);
         if ((k.indexOf('shg-') === 0 || k.indexOf('shm-') === 0) && k.indexOf(VERSION) === -1) return caches.delete(k);
         return null;
       }));
     } catch (e) {}
+    try { await pruneAssets(); } catch (e) {}
     try { await self.clients.claim(); } catch (e) {}
   })());
 });
+
+/* ---- speed1 (1 Dec 2026): the code cache that survives a deploy ---- */
+
+/* path -> the URL the page loads for it. {} when the server cannot say. */
+async function assetMap() {
+  try {
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 8000);
+    var res = await fetch('/api/asset-map.php', { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined });
+    clearTimeout(timer);
+    if (!res || !res.ok) return {};
+    var j = await res.json();
+    return (j && j.ok && j.map && typeof j.map === 'object') ? j.map : {};
+  } catch (e) { return {}; }
+}
+
+/* Store one asset unless it is already here. */
+async function warmAsset(cache, url) {
+  var req = new Request(url);
+  var hit = null;
+  try { hit = await cache.match(req); } catch (e) {}
+  if (hit) return;
+  await fetchAsset(cache, req);
+}
+
+/* The same file under another ?v= (an older build stamp), if we hold one. */
+async function siblingOf(cache, req) {
+  try {
+    var u = new URL(req.url);
+    if (!u.search) return null;
+    var old = await cache.match(req, { ignoreSearch: true });
+    if (!old || !old.url || old.url === req.url || old.status !== 200) return null;
+    if (new URL(old.url).pathname !== u.pathname) return null;
+    return old;
+  } catch (e) { return null; }
+}
+
+/* Fetch an asset into the cache. When an older stamp of the SAME path is
+   stored, ask with its ETag: an unchanged file answers 304 and the stored
+   bytes are kept under the new URL - nothing is downloaded. Rejects only
+   when the network does. */
+async function fetchAsset(cache, req) {
+  var old = await siblingOf(cache, req);
+  var etag = old ? old.headers.get('ETag') : null;
+  var res;
+  if (old && etag) {
+    try {
+      res = await fetch(req.url, { headers: { 'If-None-Match': etag }, credentials: 'same-origin' });
+    } catch (e) { res = null; }
+    if (res && res.status === 304) {
+      try {
+        var fresh = new Response(await old.clone().blob(), { status: 200, statusText: 'OK', headers: old.headers });
+        try { await cache.put(req, fresh.clone()); await cache.delete(old.url); } catch (e) {}
+        return fresh;
+      } catch (e) { res = null; }
+    }
+    if (res && res.ok) {
+      try { await cache.put(req, res.clone()); await cache.delete(old.url); } catch (e) {}
+      return res;
+    }
+    if (res && res.status !== 304) return res;   // 404 / 5xx: the caller sees it as it is
+  }
+  res = await fetch(req);
+  if (res && res.ok) {
+    try { await cache.put(req, res.clone()); } catch (e) {}
+    if (old) { try { await cache.delete(old.url); } catch (e) {} }
+  }
+  return res;
+}
+
+/* A stored file whose URL carries no ?v= (a picture named by hand, a vendor
+   file) may have been replaced on the server. Ask again - at most once in
+   ten minutes per URL, with the ETag, so "unchanged" is a 304 - and store
+   the new bytes for the next open. Never throws. */
+var UNSTAMPED_SEEN = {};
+async function refreshUnstamped(cache, req, hit) {
+  try {
+    var now = Date.now();
+    if (UNSTAMPED_SEEN[req.url] && now - UNSTAMPED_SEEN[req.url] < 600000) return;
+    UNSTAMPED_SEEN[req.url] = now;
+    var etag = hit && hit.headers ? hit.headers.get('ETag') : null;
+    var res = await fetch(req.url, etag ? { headers: { 'If-None-Match': etag }, credentials: 'same-origin' } : { cache: 'no-cache', credentials: 'same-origin' });
+    if (res && res.ok) { await cache.put(req, res.clone()); }
+  } catch (e) {}
+}
+
+/* After a new worker took over: drop the copies its install replaced (the
+   same script under an older content name or stamp), and keep the cache
+   bounded - never by removing a file of the current app shell. */
+async function pruneAssets() {
+  var cache = await caches.open(ASSET_CACHE);
+  var keepRes = await cache.match(KEEP_KEY);
+  if (!keepRes) return;
+  var keep = [];
+  try { keep = await keepRes.json(); } catch (e) { return; }
+  if (!Array.isArray(keep) || !keep.length) return;
+  var nameOf = function (pathname) {
+    var m = /^\/assets\/m\/[0-9a-f]{10}-(.+)$/.exec(pathname);
+    return m ? m[1] : pathname;                 // the content name is not part of "which file is this"
+  };
+  var keepUrl = {}, keepName = {};
+  keep.forEach(function (u) {
+    try { var a = new URL(u, self.location.origin); keepUrl[a.pathname + a.search] = 1; keepName[nameOf(a.pathname).replace(/^\/assets\/(js|css)\//, '')] = 1; } catch (e) {}
+  });
+  var keys = await cache.keys();
+  var rest = [];
+  for (var i = 0; i < keys.length; i++) {
+    var u = new URL(keys[i].url);
+    var id = u.pathname + u.search;
+    if (u.pathname === KEEP_KEY || keepUrl[id]) continue;
+    var isCode = /^\/assets\/(m|js|css)\//.test(u.pathname);
+    if (isCode && keepName[nameOf(u.pathname).replace(/^\/assets\/(js|css)\//, '')]) {
+      await cache.delete(keys[i]);              // replaced by the copy the new install stored
+      continue;
+    }
+    rest.push(keys[i]);
+  }
+  var over = (keys.length - MAX_ASSETS);
+  for (var k = 0; k < rest.length && over > 0; k++, over--) { await cache.delete(rest[k]); }
+}
 
 /* FIFO-trim a cache to a maximum number of entries (Cache API preserves
    insertion order, so the first keys are the oldest). */
@@ -347,13 +500,18 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache, hit;
       try { cache = await caches.open(ASSET_CACHE); hit = await cache.match(req); } catch (e) { return plainNetwork(req); }
-      if (hit) return hit;
+      if (hit) {
+        /* speed1: a URL with no ?v= can change under its name, and this cache
+           is no longer emptied by a deploy - look again, in the background */
+        if (!url.searchParams.has('v')) { try { event.waitUntil(refreshUnstamped(cache, req, hit)); } catch (e) {} }
+        return hit;
+      }
+      /* speed1 (1 Dec 2026): a new build stamp on an unchanged file costs a
+         304, not a download - fetchAsset above. */
       try {
-        var res = await fetch(req);
-        if (res && res.ok) { try { await cache.put(req, res.clone()); } catch (e) {} }
-        return res;
+        return await fetchAsset(cache, req);
       } catch (e) {
-        return hit || netError();
+        return netError();
       }
     })());
     return;
@@ -625,6 +783,13 @@ self.addEventListener('push', function (event) {
       if (im.indexOf(base + '/') === 0) { im = im.slice(base.length); }
       if (/^\/(uploads|assets)\/[A-Za-z0-9_\-\/.]+$/.test(im) && im.indexOf('..') === -1) { opts.image = im; }
     }
+    /* ops3 (owner 1 Dec): "your bus in ~1 hour" alarm - the pickup map rides as a second button
+       (Google Maps only, https), so an elderly passenger finds the stop in one tap */
+    if (data.alarm && typeof data.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(data.mapUrl)) {
+      opts.data.mapUrl = data.mapUrl;
+      opts.actions = (opts.actions || []).slice(0, 1).concat([{ action: 'map', title: '📍 नक्सा · Map' }]);
+      opts.requireInteraction = true;
+    }
   } catch (e) {}
   event.waitUntil(self.registration.showNotification(title, opts));
 });
@@ -652,6 +817,11 @@ self.addEventListener('notificationclick', function (event) {
   /* journey1 (owner 30 Nov): the big "हेर्नुहोस् · Open" button of a journey notice is a tap -
      it falls through to the same path below (focus the app on the track page, or open it). */
   if (event.action === 'open') { /* same as a plain tap */ }
+  /* ops3: the alarm's "📍 नक्सा · Map" button opens the pickup pin in Google Maps */
+  if (event.action === 'map' && typeof nd.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(nd.mapUrl)) {
+    event.waitUntil((async function () { try { if (self.clients.openWindow) { await self.clients.openWindow(nd.mapUrl); } } catch (e) {} })());
+    return;
+  }
   /* journey1: a track link on the OTHER public host (.in / .network) cannot be routed by this
      host's open window - open it directly. */
   if (!ack && typeof url === 'string' && /^https:\/\//.test(url) && url.indexOf(self.location.origin + '/') !== 0) {

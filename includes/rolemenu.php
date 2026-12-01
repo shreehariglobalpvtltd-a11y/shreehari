@@ -72,7 +72,7 @@ final class RoleMenu
                 'paper'    => ['कागजी टिकट', 'Paper tickets', ['agent-offline.php']],
             ]],
             'buses' => ['icon' => 'bus', 'ne' => 'बस र चलानी', 'en' => 'Buses & Chalani', 'tabs' => [
-                'today'   => ['आज', 'Today', ['bus-control.php', 'trip-dashboard.php', 'trips.php']],
+                'today'   => ['आज', 'Today', ['bus-control.php', 'trip-dashboard.php', 'trips.php', 'pickup-calls.php']],
                 'chalani' => ['चलानी', 'Chalani', ['manifest.php', 'parcels.php']],   // parcels.php is in admin_nav() only while parcel_book_on = 1
                 'routine' => ['रुटिन', 'Routine', ['schedule.php', 'calendar.php', '/routine.php']],
                 'fleet'   => ['बस र सिट', 'Fleet & seats', ['buses.php', 'seatmap.php', 'extra-seats.php']],
@@ -82,13 +82,13 @@ final class RoleMenu
                 'agents'    => ['एजेन्ट र स्टाफ', 'Agents & staff', ['people.php', 'agent-quick.php', 'agents.php', 'agent.php', 'team.php', 'agreements.php', 'team-invite.php', 'agent-ranking.php']],
                 'drivers'   => ['चालक', 'Drivers', ['drivers.php', 'driver-app.php']],
                 'customers' => ['ग्राहक', 'Customers', ['customers.php', 'enquiries.php', 'feedback.php']],
-                'logins'    => ['लगइन र सुरक्षा', 'Logins & security', ['staff.php', 'permissions.php', 'sessions.php', 'login-reset.php', 'login-requests.php']],
+                'logins'    => ['लगइन र सुरक्षा', 'Logins & security', ['staff.php', 'permissions.php', 'sessions.php', 'login-reset.php', 'login-requests.php', 'otp.php']],
                 'office'    => ['कार्यालय', 'Office', ['office-ops.php', 'company.php']],
                 'me'        => ['मेरो ID', 'My ID', ['/me/']],
             ]],
             'money' => ['icon' => 'card', 'ne' => 'पैसा', 'en' => 'Money', 'tabs' => [
                 'verify'   => ['भुक्तानी जाँच', 'Verify payments', ['payments.php', 'payment-center.php']],
-                'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
+                'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['day-close.php', 'counter-form.php', 'branch-cash.php', 'counter-ho-report.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
                 'agents'   => ['एजेन्टको पैसा', "Agents' money", ['settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
                 'accounts' => ['लेखा', 'Accounts', ['accounting.php', 'ledger-check.php', 'reconcile.php', 'payroll.php']],
                 'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'ops-reports.php']],
@@ -103,7 +103,7 @@ final class RoleMenu
                 'places'   => ['कार्यालय र रुट', 'Offices & routes', ['locations.php', 'routes.php', 'places.php']],
                 'offers'   => ['अफर', 'Offers', ['offers.php']],
                 'messages' => ['सन्देश', 'Messages', ['wa-manager.php', 'wa-inbox.php', 'wa-outbox.php', 'wa-templates.php', 'messages-log.php', 'messenger-inbox.php', 'facebook.php', 'social-posts.php', 'fb-comments.php']],
-                'ai'       => ['AI', 'AI', ['ai-center.php', 'ai-hub.php', 'ai-brain.php', 'ai-activity.php', 'ai-local.php', 'ai-copilot.php']],
+                'ai'       => ['AI', 'AI', ['wa-ai-agent.php', 'ai-center.php', 'ai-hub.php', 'ai-brain.php', 'ai-activity.php', 'ai-local.php', 'ai-copilot.php', 'travel-places.php']],
                 'look'     => ['रङ र थिम', 'Look', ['themes.php']],
                 'alerts'   => ['घण्टी र सूचना', 'Ring & alerts', ['alert-settings.php']],
                 'system'   => ['सिस्टम', 'System', ['activity-log.php', 'backup.php', 'health.php']],
@@ -131,7 +131,7 @@ final class RoleMenu
             'missed-bus.php' => ['बस छुटेको', 'Missed bus'], 'refunds.php' => ['रिफन्ड र रद्द', 'Refunds & cancellations'],
             'wa-queue.php' => ['WhatsApp टिकट', 'WhatsApp tickets'], 'scan.php' => ['QR स्क्यान', 'Scan boarding QR'],
             'agent-offline.php' => ['कागजी टिकट', 'Paper tickets'],
-            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'],
+            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'counter-form.php' => ['काउन्टर फारम', 'Counter form (A4)'], 'counter-ho-report.php' => ['HO संकलन विवरण', 'HO collection report'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
             'manifest.php' => ['चलानी', 'Chalani'], 'parcels.php' => ['पार्सल', 'Parcels'],
             'schedule.php' => ['बस रुटिन', 'Bus routine'], 'calendar.php' => ['बस क्यालेन्डर', 'Bus calendar'], '/routine.php' => ['रुटिन (लाइभ)', 'Routine (live)'],
             'buses.php' => ['बसहरू', 'Bus fleet'], 'seatmap.php' => ['सिट नक्सा', 'Seat map'], 'extra-seats.php' => ['थप सिट', 'Extra seats'],
@@ -162,8 +162,8 @@ final class RoleMenu
             'wa-manager.php' => ['WhatsApp म्यानेजर', 'WhatsApp manager'], 'wa-inbox.php' => ['WhatsApp इनबक्स', 'WhatsApp inbox'], 'wa-outbox.php' => ['WhatsApp पठाएको', 'WhatsApp outbox'],
             'wa-templates.php' => ['WhatsApp टेम्प्लेट', 'WhatsApp templates'], 'messages-log.php' => ['सन्देश लग', 'Message logs'], 'messenger-inbox.php' => ['मेसेन्जर इनबक्स', 'Messenger inbox'],
             'facebook.php' => ['Facebook मेसेन्जर AI', 'Facebook Messenger AI'], 'social-posts.php' => ['FB पोस्ट', 'FB posts'], 'fb-comments.php' => ['FB कमेन्ट', 'FB comments'],
-            'ai-center.php' => ['AI कन्ट्रोल', 'AI control'], 'ai-hub.php' => ['AI कमाण्ड सेन्टर', 'AI command center'], 'ai-brain.php' => ['WhatsApp AI दिमाग', 'One AI (WhatsApp brain)'],
-            'ai-activity.php' => ['AI गतिविधि', 'AI activity'], 'ai-local.php' => ['AI (VPS)', 'AI (VPS)'], 'ai-copilot.php' => ['AI सहायक', 'AI assistant'],
+            'wa-ai-agent.php' => ['WhatsApp AI एजेन्ट', 'WhatsApp AI agent'], 'ai-center.php' => ['AI कन्ट्रोल', 'AI control'], 'ai-hub.php' => ['AI कमाण्ड सेन्टर', 'AI command center'], 'ai-brain.php' => ['WhatsApp AI दिमाग', 'One AI (WhatsApp brain)'],
+            'ai-activity.php' => ['AI गतिविधि', 'AI activity'], 'ai-local.php' => ['AI (VPS)', 'AI (VPS)'], 'ai-copilot.php' => ['AI सहायक', 'AI assistant'], 'travel-places.php' => ['AI यात्रा सहायता', 'AI travel help'],
             'themes.php' => ['रङ र थिम', 'Colours & themes'],
             'activity-log.php' => ['गतिविधि र सुरक्षा', 'Activity & audit'], 'backup.php' => ['ब्याकअप', 'Backups'], 'health.php' => ['सिस्टम स्वास्थ्य', 'System health'],
         ];
@@ -185,7 +185,14 @@ final class RoleMenu
             return [count($p) > 1 ? (string) end($p) : '', $p[0]];
         }
         $map = self::pageLabels();
-        return $map[(string) ($item['href'] ?? '')] ?? ['', $raw];
+        $lbl = $map[(string) ($item['href'] ?? '')] ?? ['', $raw];
+        /* ops2 (1 Dec): a menu row with a count (pickup calls open) keeps it beside the short name */
+        $badge = (int) ($item['badge'] ?? 0);
+        if ($badge > 0 && isset($map[(string) ($item['href'] ?? '')])) {
+            $lbl[0] = $lbl[0] !== '' ? $lbl[0] . ' (' . $badge . ')' : '';
+            $lbl[1] .= ' (' . $badge . ')';
+        }
+        return $lbl;
     }
 
     /**

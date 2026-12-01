@@ -238,6 +238,57 @@
     } catch (e) {}
   }
   function buzz() { try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {} }
+
+  /* ops3 (owner 1 Dec): an ALARM like an ambulance siren for "board now" moments - a two-tone wail
+     (650 <-> 1300 Hz, 1.2 s a cycle) that keeps going until the passenger taps the big red Stop
+     (at most 60 s), plus a long call-like buzz. Only after "alerts with sound" was turned on and the
+     page was touched (phones allow page sound only then); otherwise the banner + buzz only. */
+  var SIREN = { on: false, osc: null, gain: null, t: null, vib: null, btn: null };
+  var SW = {
+    ne: { stop: '🔕 रोक्नुहोस् · Stop alarm', near: '⏰ बस करिब %s मा तपाईंको स्टप %s आइपुग्छ — तयार हुनुहोस्', hour: '⏰ तपाईंको बस करिब 1 घण्टामा आउँछ (तालिका अनुसार) — ID र सामान तयार राख्नुहोस्' },
+    hi: { stop: '🔕 बंद करें · Stop alarm', near: '⏰ बस करीब %s में आपके स्टॉप %s पहुँचेगी — तैयार रहें', hour: '⏰ आपकी बस करीब 1 घंटे में आएगी (समय सारिणी) — ID और सामान तैयार रखें' },
+    en: { stop: '🔕 Stop alarm', near: '⏰ The bus reaches your stop %s in about %s — please be ready', hour: '⏰ Your bus comes in about 1 hour (timetable) — keep your ID and bags ready' }
+  }[LANG === 'hi' ? 'hi' : (LANG === 'en' ? 'en' : 'ne')];
+  function sirenStop() {
+    SIREN.on = false;
+    clearTimeout(SIREN.t); clearInterval(SIREN.vib);
+    try { if (SIREN.gain && A.ctx) SIREN.gain.gain.setTargetAtTime(0.0001, A.ctx.currentTime, 0.05); } catch (e) {}
+    try { if (SIREN.osc) SIREN.osc.stop((A.ctx ? A.ctx.currentTime : 0) + 0.2); } catch (e) {}
+    SIREN.osc = SIREN.gain = null;
+    try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+    if (SIREN.btn) SIREN.btn.classList.add('hidden');
+  }
+  function siren() {
+    var long = [800, 250, 800, 250, 800, 250, 1600];
+    try { if (navigator.vibrate) navigator.vibrate(long); } catch (e) {}
+    if (!A.unlocked || SIREN.on) return;
+    var c = actx(); if (!c) return;
+    try {
+      if (c.state !== 'running') c.resume();
+      var o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime + 0.03, n = 50;   // 50 x 1.2 s = 60 s
+      o.type = 'sawtooth';
+      for (var i = 0; i < n; i++) {
+        o.frequency.setValueAtTime(650, t0 + i * 1.2);
+        o.frequency.linearRampToValueAtTime(1300, t0 + i * 1.2 + 0.6);
+        o.frequency.linearRampToValueAtTime(650, t0 + i * 1.2 + 1.2);
+      }
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.18, t0 + 0.15);
+      o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + n * 1.2);
+      SIREN.on = true; SIREN.osc = o; SIREN.gain = g;
+      SIREN.vib = setInterval(function () { try { if (navigator.vibrate) navigator.vibrate(long); } catch (e) {} }, 5200);
+      SIREN.t = setTimeout(sirenStop, 60000);
+      if (!SIREN.btn) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'sx-siren-stop'; b.textContent = SW.stop;
+        b.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:16px;z-index:9999;min-height:64px;border:0;border-radius:18px;background:#C62828;color:#fff;font:800 20px/1.2 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)');
+        b.addEventListener('click', sirenStop);
+        document.body.appendChild(b); SIREN.btn = b;
+      }
+      SIREN.btn.classList.remove('hidden');
+    } catch (e) { SIREN.on = false; }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && SIREN.on) sirenStop(); });
   /* a recorded clip of the navigate.html Nepali voice pack (ne-leda), resolved when it has played */
   function clip(id) {
     var c = actx();
@@ -373,6 +424,16 @@
     if (b.live && b.nextBorder && b.nextBorder.at && !(a.live && a.nextBorder && a.nextBorder.at) && once('border')) out.push({ t: X.bAt });
     var na = nextRow(a), nb = nextRow(b);
     if (b.live && src(b) === 'gps' && nb && (!na || na.name !== nb.name) && once('next:' + nb.name)) out.push({ t: fill(X.annNext, [rowName(nb)]) + (nb.eta != null ? ' · ~' + dur(nb.eta) : '') });
+    /* ops3 (owner 1 Dec): "board now" alarms for a passenger still waiting - GPS: the coach is
+       <= 15 min from THEIR stop; timetable: their pickup time is <= 60 min away (labelled). Once each. */
+    if (!b.onBoard && !b.pickupPassed && !done(b)) {
+      if (b.live && src(b) === 'gps' && b.etaMin != null && +b.etaMin <= 15 && once('board15')) {
+        out.push({ t: fill(SW.near, LANG === 'en' ? [b.stop || '', dur(+b.etaMin)] : [dur(+b.etaMin), b.stop || '']), alarm: 1 });
+      } else if (b.pickupTs && !b.live) {
+        var left = (+b.pickupTs * 1000 - Date.now()) / 60000;
+        if (left > 0 && left <= 60 && once('board60')) out.push({ t: SW.hour, alarm: 1 });
+      }
+    }
     var lb = lateMin(b);
     if (lb) {
       var bk = Math.floor(lb.m / 30), od = +b.delayMin || 0;
@@ -399,6 +460,7 @@
     var txt = ev.slice(0, 2).map(function (e) { return e.t; }).join(' · ');
     banner(txt); buzz();
     if (!A.unlocked) return;                     // no tap yet on this visit: the banner + buzz only
+    if (ev.some(function (e) { return e.alarm; })) { siren(); setTimeout(function () { say(plain(txt)); }, 2500); return; }   // ops3
     chime();
     var c = ev[0].clip && LANG === 'ne' ? ev[0].clip : '';
     setTimeout(function () { clip(c).then(function () { say(plain(txt)); }); }, 500);
@@ -450,6 +512,7 @@
     if (!A.armed) return;                        // sound only after the passenger turned it on
     buzz();
     if (!A.unlocked) return;
+    if (a.kind === 'board_back') { siren(); setTimeout(function () { say(plain(txt)); }, 2500); return; }   // ops3: "back to the bus" = alarm
     chime(); setTimeout(chime, 450);
     setTimeout(function () { say(plain(txt)); }, 1200);
   }

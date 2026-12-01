@@ -41,6 +41,12 @@ try {
     require_once INCLUDE_PATH . '/journeynotify.php';
     if (JourneyNotify::enabled()) {
         $out['journey'] = JourneyNotify::run();
+        /* ops3 (owner 1 Dec): the "board in ~1 hour" alarm for waiting passengers (timetable or GPS, labelled) */
+        try {
+            $out['board1h'] = JourneyNotify::boardingReminders();
+        } catch (Throwable $e) {
+            $out['board1h'] = ['error' => mb_substr($e->getMessage(), 0, 200)];
+        }
     }
 } catch (Throwable $e) {
     $out['journey'] = ['error' => mb_substr($e->getMessage(), 0, 200)];

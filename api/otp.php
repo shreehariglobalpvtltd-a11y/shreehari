@@ -108,6 +108,8 @@ try {
         }
 
         $user = Auth::loginUser($phone, $name, $country, false);
+        require_once INCLUDE_PATH . '/loginevents.php';
+        LoginEvents::record('customer', (int) $user['id'], 'quick', 'ok', $phone, $country, 'customer');   // 1 Dec 2026 (otp2): not proven, but who / when / device
         require_once INCLUDE_PATH . '/customerprofile.php';
         // address / photo / points only when THIS session already proved the number
         $app    = CustomerProfile::forApp((int) $user['id']);
@@ -136,10 +138,22 @@ try {
         ], 'Signed in.');
     }
 
-    if ($action === 'request') {
-        // Per-IP cap on paid SMS/WhatsApp sends. The per-phone limits inside
-        // issueOtp() never stopped one IP rotating through many numbers.
-        Security::requireRateLimit('otp_request_ip', Security::clientIp(), 10, 300);
+    /* 1 Dec 2026 (otp4): "is this phone already registered for this number?" - asked before
+       ANY door (WhatsApp hi, the bot, the code) so a registered phone opens at once and nothing
+       is sent. Not registered -> {trusted:false}, nothing else (no code, no hint about the account). */
+    if ($action === 'device') {
+        Security::requireRateLimit('otp_device_ip', Security::clientIp(), 30, 300);
+        if (!$otpOn) {
+            Response::success(['trusted' => false]);
+        }
+    }
+
+    if ($action === 'request' || $action === 'device') {
+        if ($action === 'request') {
+            // Per-IP cap on paid SMS/WhatsApp sends. The per-phone limits inside
+            // issueOtp() never stopped one IP rotating through many numbers.
+            Security::requireRateLimit('otp_request_ip', Security::clientIp(), 10, 300);
+        }
 
         /* 30 Nov 2026 (otp1): a phone that already proved THIS number with a code
            (trusted_devices, otp_trust_days idle window) signs in without a new one. */
@@ -151,15 +165,21 @@ try {
                 require_once INCLUDE_PATH . '/customerprofile.php';
                 CustomerProfile::markVerified((int) $user['id'], Security::clean(Response::field('address', ''), 255), [], 'device');
                 OtpService::log('trusted_skip', 'customer', $otpIntl, '', '', 'user:' . (int) $user['id']);
+                $fin  = CustomerProfile::finishProven(Database::fetch('SELECT * FROM users WHERE id = :id', ['id' => (int) $user['id']]) ?? $user, 'device', $country);
+                $user = Database::fetch('SELECT * FROM users WHERE id = :id', ['id' => (int) $user['id']]) ?? $user;
                 Response::success([
                     'sent'     => false,
                     'trusted'  => true,
                     'signedIn' => true,
                     'verified' => true,
                     'needsOtp' => false,
+                    'needsName' => $fin['needsName'],
                     'user'     => $signedInUser($user),
                 ], 'यो फोन दर्ता छ — कोड बिना खुल्यो · This phone is registered: signed in without a code.');
             }
+        }
+        if ($action === 'device') {
+            Response::success(['trusted' => false]);
         }
 
         /* 8 Oct 2026 (D8-M1): a GLOBAL ceiling on paid code sends. Every
@@ -286,6 +306,8 @@ try {
             if ($otpOn) {
                 OtpService::log('bad_code', 'customer', $otpIntl, '', (string) ($check['error'] ?? ''), 'phone');
             }
+            require_once INCLUDE_PATH . '/loginevents.php';
+            LoginEvents::record('customer', 0, 'otp', 'bad_code', $phone, $country);
             Response::error($check['error'] ?? 'Incorrect code.', 401);
         }
 
@@ -307,7 +329,11 @@ try {
                 OtpService::log('verified', 'customer', $otpIntl, '', '', 'user:' . (int) $user['id']);
                 TrustedDevices::trust('customer', (int) $user['id'], 'customer', 'otp');
             }
+            // 1 Dec 2026 (otp2): login history, the Facebook name into an empty name, "ask the name now?"
+            $fin  = CustomerProfile::finishProven(Database::fetch('SELECT * FROM users WHERE id = :id', ['id' => (int) $user['id']]) ?? $user, 'otp', $country);
+            $user = Database::fetch('SELECT * FROM users WHERE id = :id', ['id' => (int) $user['id']]) ?? $user;
             Response::success([
+                'needsName' => $fin['needsName'],
                 'signedIn' => true,
                 'verified' => true,
                 'needsOtp' => false,

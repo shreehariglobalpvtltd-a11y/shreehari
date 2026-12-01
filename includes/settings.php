@@ -368,6 +368,17 @@ final class Settings
             $out[$k] = self::getBool($k, true);
         }
 
+        /* 1 Dec 2026 (app1 A1): first-open onboarding sheet (25-onboard.js) and Gujarati in the
+           header language picker (19-premium.js) - both default OFF. Sent ONLY while on, so with
+           the switches off the feed (and the page) is byte-for-byte what it was. */
+        foreach (['onboard_on', 'lang_gu_pick_on'] as $k) {
+            if (self::getBool($k, false)) {
+                $out[$k] = true;
+            } else {
+                unset($out[$k]);
+            }
+        }
+
         // A dialable business number, never the Cloud API phone ID or token.
         // Chat must go to the configured sender so the booking bot receives it;
         // admin_whatsapp is a notification recipient and may be a different desk.
