@@ -154,9 +154,15 @@ $boot['login'] = (static function (): array {
             'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer'),
             'fbOn'   => FbLogin::on(),
             'skipOn' => Settings::getBool('customer_otp_skip', true),
+            /* 1 Dec 2026 (otp3): "write code to our WhatsApp, the bot answers with the code" (free) */
+            'botOn'  => OtpService::masterOn() && OtpService::audienceOn('customer') && Settings::getBool('otp_bot_code_on', true),
+            'waTo'   => (static function (): string {
+                require_once INCLUDE_PATH . '/waverify.php';
+                return WaVerify::companyNumber();
+            })(),
         ];
     } catch (Throwable $e) {
-        return ['otpOn' => false, 'fbOn' => false, 'skipOn' => true];
+        return ['otpOn' => false, 'fbOn' => false, 'skipOn' => true, 'botOn' => false, 'waTo' => ''];
     }
 })();
 /* 19 Nov 2026 (TK-1 parity): the app ticket's pay QR follows Ticket::rawUpiQrOk() - a raw

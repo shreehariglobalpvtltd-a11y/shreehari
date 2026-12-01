@@ -197,6 +197,45 @@ final class WaVerify
         return ['phone' => $phone, 'intl' => $from];
     }
 
+    /** The words that ask the bot for a login code (the whole message, any case). */
+    public const BOT_CODE_WORDS = ['code', 'otp', 'login', 'login code', 'कोड', 'लगइन', 'लगइन कोड', 'ओटीपी'];
+
+    /**
+     * 1 Dec 2026 (otp3, owner: "AI chatbot le unique OTP deos"): a person writes "code" (or कोड /
+     * OTP / login) to our WhatsApp -> the bot answers with a fresh 6-digit login code for THAT
+     * number. The message proves the number; the answer lands in the window they just opened, so
+     * it costs nothing (no template). The website / app code step takes it like any WhatsApp code.
+     * Only while the OTP system is on for customers (otp_bot_code_on, default on); null = not a
+     * code request (the bot carries on as before).
+     */
+    public static function botCode(string $fromDigits, string $text): ?string
+    {
+        try {
+            $words = mb_strtolower(trim(preg_replace('/[\s.!?।]+/u', ' ', $text) ?? ''));
+            if (!in_array($words, self::BOT_CODE_WORDS, true) || !Settings::getBool('otp_bot_code_on', true)) {
+                return null;
+            }
+            require_once __DIR__ . '/otpservice.php';
+            $from = preg_replace('/\D/', '', $fromDigits) ?? '';
+            $intl = OtpService::intl($from);
+            if ($intl === '' || !OtpService::activeFor('customer', $intl)) {
+                return null;
+            }
+            if (!Security::rateLimit('otp_bot_code', $intl, 3, 600)) {
+                return "⏳ धेरै पटक माग्नुभयो — १० मिनेटपछि फेरि 'code' पठाउनुहोस्।\nToo many requests - send 'code' again in 10 minutes.";
+            }
+            $p10 = substr($intl, -10);
+            $otp = Auth::issueOtp($p10, 'login', 'whatsapp', OtpService::expiryMinutes());
+            if (empty($otp['ok'])) {
+                return "⏳ " . (string) ($otp['error'] ?? 'Please wait a minute.') . "\nएक मिनेटपछि फेरि 'code' पठाउनुहोस्।";
+            }
+            OtpService::log('sent', 'customer', $intl, 'bot', 'asked on WhatsApp', 'phone');
+            return OtpService::text((string) $otp['code']) . "\n\n👉 वेबसाइट / app मा +" . (str_starts_with($intl, '977') ? '977' : '91') . ' ' . $p10 . " नम्बर हालेर यो कोड लेख्नुहोस्।";
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     /** Did this session prove this 10-digit number in the last hour? */
     public static function sessionVerified(string $phone10): bool
     {
@@ -255,6 +294,11 @@ final class WaVerify
 
     public static function inbound(string $fromDigits, string $text): ?string
     {
+        // 1 Dec 2026 (otp3): "code" / "कोड" / "OTP" -> the bot answers with a login code (free: they wrote first)
+        $bot = self::botCode($fromDigits, $text);
+        if ($bot !== null) {
+            return $bot;
+        }
         if (!self::ready()) {
             return null;
         }

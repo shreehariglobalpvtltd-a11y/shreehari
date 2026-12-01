@@ -103,7 +103,7 @@ try {
 
     section('boot flags');
     [, $home] = http('A', 'GET', $BASE . '/');
-    check('SHG_BOOT.login carries otpOn / fbOn / skipOn (no secret)', (bool) preg_match('/"login":\{"otpOn":false,"fbOn":false,"skipOn":(true|false)\}/', $home));
+    check('SHG_BOOT.login carries otpOn / fbOn / skipOn (no secret)', (bool) preg_match('/"login":\{"otpOn":false,"fbOn":false,"skipOn":(true|false),"botOn":false,"waTo":"\d*"\}/', $home));
 
     section('new number: code -> needsName -> name');
     $cs = csrfOf('A', $BASE . '/');

@@ -55,19 +55,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $act = (string) ($_POST['act'] ?? '');
     if (!Security::verifyCsrf()) {
         $flash = ['bad', 'फेरि प्रयास गर्नुहोस् · Session expired — please try again.'];
-    } elseif (in_array($act, ['save', 'key', 'test', 'plan', 'meta_refresh', 'doors', 'wa_token', 'fb'], true) && !$isSa) {
+    } elseif (in_array($act, ['save', 'key', 'test', 'plan', 'meta_refresh', 'doors', 'wa_token', 'fb', 'tpl_auto'], true) && !$isSa) {
         $flash = ['bad', 'सुपर एडमिनले मात्र बदल्न मिल्छ · Only a super-admin can change this.'];
     } elseif ($act === 'save') {
         $old = [
             'otp_on' => OtpService::masterOn(), 'otp_customer_on' => OtpService::audienceOn('customer'),
             'otp_staff_on' => OtpService::audienceOn('staff'),
         ];
-        foreach (['otp_on', 'otp_customer_on', 'otp_staff_on', 'otp_aisensy_on', 'otp_fail_open', 'otp_trust_skips_2fa', 'wa_auth_otp_on'] as $k) {
+        foreach (['otp_on', 'otp_customer_on', 'otp_staff_on', 'otp_aisensy_on', 'otp_fail_open', 'otp_trust_skips_2fa', 'wa_auth_otp_on', 'otp_bot_code_on'] as $k) {
             Settings::set($k, !empty($_POST[$k]), 'bool', 'security', false);
         }
         $order = (string) ($_POST['otp_channel_order'] ?? OtpService::DEFAULT_ORDER);
         Settings::set('otp_channel_order', array_key_exists($order, $presets) ? $order : OtpService::DEFAULT_ORDER, 'string', 'security', false);
-        Settings::set('otp_trust_days', max(1, min(365, (int) ($_POST['otp_trust_days'] ?? 60))), 'int', 'security', false);
+        Settings::set('otp_trust_days', max(0, min(3650, (int) ($_POST['otp_trust_days'] ?? 0))), 'int', 'security', false);   // 0 = permanent (otp3)
         Settings::set('otp_expiry_min', max(1, min(10, (int) ($_POST['otp_expiry_min'] ?? 5))), 'int', 'security', false);
         $tests = [];
         foreach (preg_split('/[,;\n]+/', (string) ($_POST['otp_test_phones'] ?? '')) ?: [] as $p) {
@@ -106,8 +106,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $skip = array_values(array_diff(array_intersect($allRoles, array_map('strval', (array) ($_POST['skip_roles'] ?? []))), Auth::OTP_DOOR_NEVER));
         Settings::set('otp_door_roles', $door, 'json', 'security', false);
         Settings::set('otp_trusted_skip_roles', $skip, 'json', 'security', false);
+        Settings::set('login_password_free_on', !empty($_POST['login_password_free_on']), 'bool', 'security', false);   // 1 Dec 2026 (otp3)
         Logger::audit('otp.door_roles', 'setting', 'otp_door_roles', null, ['door' => $door, 'skip' => $skip], 'Staff OTP door roles saved by ' . (string) ($admin['username'] ?? ''));
         $flash = ['ok', 'सेभ भयो ✓ · Saved.'];
+    } elseif ($act === 'tpl_auto') {
+        // 1 Dec 2026 (otp3): read AiSensy's templates now; an approved login template is used, none -> asked for
+        $ta = OtpService::autoTemplate(true);
+        $flash = [$ta['status'] === 'APPROVED' ? 'ok' : 'bad', 'Template: ' . $ta['name'] . ' — ' . $ta['status'] . ($ta['error'] !== '' ? ' · ' . $ta['error'] : '')];
     } elseif ($act === 'wa_token') {
         // 1 Dec 2026 (otp2): the AiSensy webhook token - without it every "hi VERIFY" login message from AiSensy is dropped
         Settings::set('aisensy_webhook_token', bin2hex(random_bytes(20)), 'string', 'whatsapp', false);
@@ -240,6 +245,19 @@ form.ot-inline{display:inline}
   <?php endif; ?>
 </div>
 
+<?php $ta = OtpService::autoState(); ?>
+<div class="panel">
+  <h2>📄 लगइन कोड template (AiSensy) · OTP template</h2>
+  <p class="ot-note">AiSensy प्लान चालु भएपछि हरेक ६ घण्टामा आफैं जाँचिन्छ: Approved "Authentication" template भेटियो भने त्यही प्रयोग हुन्छ; भेटिएन भने <b><?= $e(OtpService::DEFAULT_AISENSY_TPL) ?></b> दिनको एक पटक API बाट मागिन्छ।</p>
+  <div class="ot-grid">
+    <div><b>Template</b><span><?= $e($ta['name'] !== '' ? $ta['name'] : OtpService::aisensyTemplate()) ?></span></div>
+    <div><b>अवस्था · Status</b><span class="<?= $ta['status'] === 'APPROVED' ? 'ot-ok' : 'ot-bad' ?>"><?= $e($ta['status'] !== '' ? $ta['status'] : '—') ?></span></div>
+    <div><b>पछिल्लो जाँच · Checked</b><span><?= $ta['at'] > 0 ? $e(date('d M H:i', $ta['at'])) : '—' ?></span></div>
+  </div>
+  <?php if ($ta['error'] !== ''): ?><p class="ot-bad">⚠️ <?= $e($ta['error']) ?></p><?php endif; ?>
+  <?php if ($isSa): ?><form method="post" class="ot-inline"><?= Security::csrfField() ?><input type="hidden" name="act" value="tpl_auto"><button class="btn alt" type="submit">🔄 Template अहिले जाँच्नुहोस् / बनाउनुहोस्</button></form><?php endif; ?>
+</div>
+
 <div class="panel">
   <h2>🧭 AiSensy किनेपछि के गर्ने · After buying AiSensy</h2>
   <ol class="ot-steps">
@@ -265,6 +283,7 @@ form.ot-inline{display:inline}
     echo $sw('otp_aisensy_on', Settings::getBool('otp_aisensy_on', true), 'AiSensy बाट पठाउने · Send via AiSensy', 'AiSensy Authentication template. Skipped automatically while the AiSensy plan is not active.');
     echo $sw('wa_auth_otp_on', Settings::getBool('wa_auth_otp_on', true), 'Meta (आफ्नै WhatsApp API) बाट पठाउने', 'Our own Meta template ' . WaAuthOtp::NAME . '.');
     echo $sw('otp_fail_open', Settings::getBool('otp_fail_open', true), 'कोड जान सकेन भने स्टाफलाई PIN/पासवर्डले नै खोल्न दिने (सिफारिस)', 'No lockout: when no channel can carry the code, staff sign in with password / PIN alone and the office gets a bell.');
+    echo $sw('otp_bot_code_on', Settings::getBool('otp_bot_code_on', true), 'WhatsApp मा "code" लेखे बोटले कोड दिने (फ्री)', 'Customers write "code" / "कोड" / "OTP" to our WhatsApp - the bot answers with a login code in the chat they opened (no template cost).');
     echo $sw('otp_trust_skips_2fa', Settings::getBool('otp_trust_skips_2fa', false), '2FA भएका खातामा पनि दर्ता यन्त्रले कोड छोड्ने', 'Off (default) = an account with 2FA still gets a code at every sign-in, as before.');
     ?>
     <div class="ot-row">
@@ -278,8 +297,8 @@ form.ot-inline{display:inline}
     <div class="ot-row">
       <label class="ot-f">कोड कति मिनेट चल्ने · Code valid (min)
         <input type="number" name="otp_expiry_min" min="1" max="10" value="<?= OtpService::expiryMinutes() ?>" <?= $isSa ? '' : 'disabled' ?>></label>
-      <label class="ot-f">यन्त्र कति दिन सम्झने (प्रयोग नभए) · Device remembered (days unused)
-        <input type="number" name="otp_trust_days" min="1" max="365" value="<?= TrustedDevices::trustDays() ?>" <?= $isSa ? '' : 'disabled' ?>></label>
+      <label class="ot-f">यन्त्र कति दिन सम्झने (0 = सधैं, हटाउँदासम्म) · Device remembered (0 = permanent)
+        <input type="number" name="otp_trust_days" min="0" max="3650" value="<?= TrustedDevices::trustDays() ?>" <?= $isSa ? '' : 'disabled' ?>></label>
     </div>
     <label class="ot-f">टेस्ट नम्बर (OTP बन्द हुँदा पनि यिनमा चल्छ) · Test numbers — comma separated, +977 for Nepal
       <input name="otp_test_phones" value="<?= $e(implode(', ', array_map(static fn(string $i): string => '+' . $i, OtpService::testPhones()))) ?>" placeholder="+91 98XXXXXXXX, +977 98XXXXXXXX" <?= $isSa ? '' : 'disabled' ?>></label>
@@ -369,6 +388,7 @@ $skipNow = array_values(array_filter(array_map('strval', Settings::getArray('otp
       <div class="ot-roles"><?php foreach (array_diff($allRoles, Auth::OTP_DOOR_NEVER) as $r): ?>
         <label><input type="checkbox" name="skip_roles[]" value="<?= $e($r) ?>"<?= in_array($r, $skipNow, true) ? ' checked' : '' ?><?= $isSa ? '' : ' disabled' ?>><?= $e($roleNp[$r] ?? $r) ?></label>
       <?php endforeach; ?></div></div>
+    <label class="ot-sw"><input type="checkbox" name="login_password_free_on" value="1"<?= Settings::getBool('login_password_free_on', false) ? ' checked' : '' ?><?= $isSa ? '' : ' disabled' ?>><span><b>पासवर्ड बिना — सबैलाई नम्बर + WhatsApp कोड · Password-free for every role</b><small>सुपर एडमिन, म्यानेजर, एकाउन्टेन्ट पनि मोबाइल + कोडले खुल्छन् (OTP चालु हुँदा)। पहिलो पटक कोड पछि त्यो फोन दर्ता हुन्छ। ⚠️ WhatsApp नम्बर हराए / अरूको हातमा गए खाता खुल्न सक्छ — फोनमा स्क्रिन लक राख्नुहोस्।</small></span></label>
     <?php if ($isSa): ?><button class="btn" type="submit">💾 सेभ</button><?php endif; ?>
   </form>
 </div>

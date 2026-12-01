@@ -2086,6 +2086,17 @@ final class Auth
         try {
             require_once __DIR__ . '/otpservice.php';
             if (OtpService::masterOn() && OtpService::audienceOn('staff')) {
+                /* 1 Dec 2026 (otp3, owner: "password required system nai hatau - number + OTP matra"):
+                   login_password_free_on (default OFF) opens EVERY role (not viewer) with mobile + code;
+                   the device is then registered, the next sign-in there needs only the number + code. */
+                if (Settings::getBool('login_password_free_on', false)) {
+                    foreach (['superadmin', 'manager', 'accountant', 'operations', 'support', 'staff', 'official'] as $r) {
+                        if (!in_array($r, $roles, true)) {
+                            $roles[] = $r;
+                        }
+                    }
+                    return $roles;
+                }
                 foreach (Settings::getArray('otp_door_roles', []) as $r) {
                     $r = preg_replace('/[^a-z_]/', '', strtolower((string) $r)) ?? '';
                     if ($r !== '' && !in_array($r, self::OTP_DOOR_NEVER, true) && !in_array($r, $roles, true)) {

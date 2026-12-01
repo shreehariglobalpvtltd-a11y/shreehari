@@ -173,7 +173,8 @@ function lgAvatarHTML(u, size) {
    ------------------------------------------------------------------- */
 function lgBootLogin() {
   const L = (window.SHG_BOOT && window.SHG_BOOT.login) || null;
-  return { otpOn: !!(L && L.otpOn), fbOn: !!(L && L.fbOn), skipOn: !(L && L.skipOn === false) };
+  return { otpOn: !!(L && L.otpOn), fbOn: !!(L && L.fbOn), skipOn: !(L && L.skipOn === false),
+    botOn: !!(L && L.botOn && /^\d{11,15}$/.test(String(L.waTo || ''))), waTo: String((L && L.waTo) || '') };
 }
 /* One flow at a time: every step bumps _lgGen, so an older WhatsApp poll, resend
    countdown or WebOTP wait sees it is stale and ends (reopening the sheet or
@@ -251,6 +252,7 @@ function openLoginModal(opts) {
     <div class="lg2-alts" id="lgDoors" role="group" aria-label="Other ways to sign in">
       <small class="lg-doors-or lg2-or">${t('lgPkOr')}</small>
       ${L.otpOn ? hiBtn('lg2-alt') : codeBtn('lg2-alt')}
+      ${L.botOn ? '<button type="button" class="lg2-alt" id="lgBotDoor">🤖 ' + esc(t('lg2Bot')) + '</button>' : ''}
       <button type="button" class="lg2-alt" id="lgEmDoor">📧 ${esc(t('lgEmDoor'))}</button>
       <button type="button" class="lg2-alt" id="lgPkDoor" hidden>👆 ${esc(t('lgPkDoor'))}</button>
       ${L.fbOn ? '<a class="lg2-alt lg2-fb" id="lgFbDoor" href="' + esc(fbHref) + '" rel="nofollow"><b aria-hidden="true">f</b> ' + esc(t('lg2Fb')) + '</a>' : ''}
@@ -281,6 +283,7 @@ function openLoginModal(opts) {
   /* 23 Oct 2026: WhatsApp "hi" (no credit needed), e-mail code, the phone's own lock */
   const wd = $('#lgWaDoor'); if (wd) wd.onclick = () => lgDoor('wa');
   const ed = $('#lgEmDoor'); if (ed) ed.onclick = () => lgDoor('email');
+  const bd = $('#lgBotDoor'); if (bd) bd.onclick = lgBotCode;
   lgPkShow();
   const primary = L.otpOn ? sendOtp : () => lgDoor('wa');
   ph.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); primary(); } });
@@ -443,7 +446,36 @@ function lgFinish(v, s) {
   if (v && v.needsName) { lgNameStep(su, s); return; }
   lgStopAll();
   lgSetUserFrom(su, s.p, { name: s.name, address: '' });
-  lgAfterSignIn(); lgPkOffer();
+  lgAfterSignIn(); lgAppOrPk();
+}
+
+/* otp3 (1 Dec 2026, owner: "app install garna focus"): after a sign-in in the browser, the
+   install sheet once a day (the app keeps the phone registered); inside the app the passkey offer. */
+function lgAppOrPk() {
+  try {
+    const I = window.SHGInstall;
+    let last = 0; try { last = Number(localStorage.getItem('shg:installNudge') || 0); } catch (e) {}
+    if (I && typeof I.available === 'function' && I.available() && Date.now() - last > 86400000) {
+      try { localStorage.setItem('shg:installNudge', String(Date.now())); } catch (e) {}
+      setTimeout(() => { try { I.show(); } catch (e) {} }, 1400);
+      return;
+    }
+  } catch (e) {}
+  lgPkOffer();
+}
+
+/* otp3: the free bot door - the traveller writes "code" to our WhatsApp, the bot answers with a
+   login code in that chat; the code step takes it like any WhatsApp code. */
+function lgBotCode() {
+  const s = lgCollect(); if (!s) return;
+  const L = lgBootLogin();
+  const text = 'code';
+  const url = 'https://wa.me/' + L.waTo + '?text=' + encodeURIComponent(text);
+  try {
+    if (window.ShgWa && typeof window.ShgWa.open === 'function') window.ShgWa.open(L.waTo, text, url);
+    else window.open(url, '_blank', 'noopener');
+  } catch (e) { location.href = url; }
+  lgOtpStep(Object.assign({ via: 'bot', botUrl: url }, s), { sent: true, channel: 'bot', resendIn: 30, canSkip: L.skipOn });
 }
 
 /* Step 3 (only for an account with no name): one big box, then done. */
@@ -470,7 +502,7 @@ function lgNameStep(su, s) {
       const r = await shgApi.post('/profile.php', { action: 'name', name: nm });
       su = Object.assign({}, su, (r && r.profile) || {}, { name: nm });
       lgSetUserFrom(su, s.p, { name: nm, address: '' });
-      lgAfterSignIn(); lgPkOffer();
+      lgAfterSignIn(); lgAppOrPk();
     } catch (e) { busy = false; go.disabled = false; toast((e && e.message) || t('apiErr')); }
   };
   go.onclick = save;
@@ -636,7 +668,7 @@ function lgOtpStep(s, result) {
   openModal(`
     <div class="lg2" data-lg2-step="code">
     <h3 class="m-title lg2-title">🔐 ${s.via === 'email' ? t('lgEmT') : t('lgOtpTitle')}</h3>
-    <p class="m-sub lg2-sub">${s.via === 'email' ? tf('lgEmSent', { e: esc(result.to || '') }) : failed ? t('lgOtpFail') : tf('lgOtpSent', { p: '+' + esc(s.cc) + ' ' + esc(s.p) }) + (via === 'SMS' ? ' (SMS)' : '')}</p>
+    <p class="m-sub lg2-sub">${s.via === 'bot' ? tf('lg2BotSub', { p: '+' + esc(s.cc) + ' ' + esc(s.p) }) : s.via === 'email' ? tf('lgEmSent', { e: esc(result.to || '') }) : failed ? t('lgOtpFail') : tf('lgOtpSent', { p: '+' + esc(s.cc) + ' ' + esc(s.p) }) + (via === 'SMS' ? ' (SMS)' : '')}</p>
     ${demoNote ? '<div class="verify-note" style="margin-bottom:14px">🧪 <span>' + demoNote + '</span></div>' : ''}
     <div class="field lg2-code-f"><label for="otpCode">${t('lblOtpCode')}</label>
       <div class="lg2-boxes"><input id="otpCode" class="lg2-code" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" enterkeyhint="done" maxlength="12" aria-describedby="lg2CodeHelp">
@@ -686,6 +718,11 @@ function lgOtpStep(s, result) {
   rs.textContent = tf('lgResendIn', { s: Math.ceil((until - Date.now()) / 1000) });
   rs.onclick = async () => {
     rs.disabled = true;
+    if (s.via === 'bot') {   // otp3: ask the bot again
+      until = Date.now() + 30000;
+      try { if (window.ShgWa) window.ShgWa.open(lgBootLogin().waTo, 'code', s.botUrl); else window.open(s.botUrl, '_blank', 'noopener'); } catch (e) {}
+      return;
+    }
     try {
       const r = s.via === 'email' ? await shgApi.post('/customer-login.php', { action: 'email-request', phone: s.p, cc: s.cc })
         : await shgApi.post('/otp.php', { action: 'request', phone: s.p, name: '', purpose: 'login', country: s.country });
