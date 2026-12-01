@@ -29,13 +29,21 @@ header('Cache-Control: no-store, max-age=0');
 header('Referrer-Policy: no-referrer');
 
 $key = (string) ($_GET['k'] ?? '');
+/* 1 Dec 2026 (fp1, owner: "permanent ground staff lai whatsapp live link chalani ko - kati xa,
+   name, number, pura details, kati jana aaja"): ?c=<crew key> is the GROUND-STAFF copy of this
+   page - the passengers' full phone numbers (tap to call / WhatsApp), every passenger's name, the
+   day's head-count and the money strip (cash / online / due) per bus - with its own key and switch
+   (OpsHub::checkCrewKey; Bus Control -> Share link). ?k= stays the agents' copy: phones masked,
+   no money. The crew copy shows yesterday .. +3 days only. */
+$ckey = (string) ($_GET['c'] ?? '');
+$crew = $ckey !== '' && OpsHub::checkCrewKey($ckey);
 /* 26 Nov 2026 (fx1): the key is checked FIRST and the two cases are counted apart.
    One budget of 600 an hour per address covered both: the page re-reads itself every
    30 s (120 an hour per open copy, plus a hit per QR picture), so five phones behind
    one office Wi-Fi or one mobile-carrier address locked everybody out with a 429.
    A WRONG key is now held much tighter than before (60 an hour - guessing the key gets
    harder, not easier); a RIGHT key gets room for a whole office on one address. */
-$keyOk = OpsHub::checkPublicKey($key);
+$keyOk = $crew || OpsHub::checkPublicKey($key);
 if (!Security::rateLimit($keyOk ? 'chalani_live' : 'chalani_live_bad', Security::clientIp(), $keyOk ? 6000 : 60, 3600)) {
     http_response_code(429);
     exit('Too many requests — try again in a while.');
@@ -70,7 +78,10 @@ if (isset($_GET['qr'])) {
     exit;
 }
 $date  = (string) ($_GET['d'] ?? $today);
-if (!Security::isValidDate($date) || $date < date('Y-m-d', strtotime($today . ' -3 days')) || $date > date('Y-m-d', strtotime($today . ' +30 days'))) {
+/* fp1: the crew copy (full phone numbers) opens yesterday .. +3 days only; the agents' copy -3 .. +30 */
+$winLo = $crew ? -1 : -3;
+$winHi = $crew ? 3 : 30;
+if (!Security::isValidDate($date) || $date < date('Y-m-d', strtotime($today . ' ' . $winLo . ' days')) || $date > date('Y-m-d', strtotime($today . ' +' . $winHi . ' days'))) {
     $date = $today;
 }
 /* 12 Nov 2026 (owner: "chalani ko link daily change garnu napros — link tei,
@@ -83,7 +94,7 @@ if (!isset($_GET['d'])) {
         $nx = (string) Database::scalar(
             "SELECT MIN(s.travel_date) FROM schedules s JOIN routes r ON r.id = s.route_id
               WHERE s.travel_date >= :a AND s.travel_date <= :b AND r.is_active = 1 AND s.status <> 'cancelled'",
-            ['a' => $today, 'b' => date('Y-m-d', strtotime($today . ' +7 days'))], '');
+            ['a' => $today, 'b' => date('Y-m-d', strtotime($today . ' +' . min(7, $winHi) . ' days'))], '');
         if ($nx !== '' && $nx !== $today && Security::isValidDate($nx)) {
             $autoNext = $nx;
             $date     = $nx;
@@ -132,7 +143,7 @@ $bkMoney = static function (float $inr, array $r): string {
 };
 foreach ($deps as $dep) {
     $rows = Database::fetchAll(
-        "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.gender, b.id AS booking_id, b.pnr, b.booking_mode, b.contact_phone,
+        "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.gender, b.id AS booking_id, b.pnr, b.booking_mode, b.contact_phone, b.contact_country_code,
                 b.is_cod, b.total_amount" . $xCols . ",
                 bl.boarding_stop, bl.drop_stop,
                 p.status AS pay_status, p.method AS pay_method, p.utr_number AS pay_utr, p.admin_note AS pay_note,
@@ -176,7 +187,54 @@ if ($idList !== '') {
     }
 }
 $extrasOf = static fn(array $r): float => round(max(0.0, (float) ($r['luggage_fee'] ?? 0)) + max(0.0, (float) ($r['infant_fee'] ?? 0)), 2);
-$qrBase   = '?k=' . rawurlencode($key) . '&qr=';
+/* fp1: the link's own key travels on (?k= agents' copy, ?c= crew copy) */
+$lk       = $crew ? 'c=' . rawurlencode($ckey) : 'k=' . rawurlencode($key);
+$qrBase   = '?' . $lk . '&qr=';
+
+/* fp1: the crew copy's money - the office chalani's own strip (ChalaniPng::departureMoney ->
+   ChalaniStrip: every rupee of a bus in exactly one of cash / online / due / other, the same
+   figures as admin/manifest.php), per bus and for the whole day, plus how much of the cash still
+   sits with agents. The agents' copy (?k=) never shows money. */
+$crewMoney = [];
+$crewDay   = ['buses' => 0, 'passengers' => 0, 'amount' => 0.0, 'cash' => 0.0, 'online' => 0.0, 'due' => 0.0, 'dueN' => 0, 'other' => 0.0, 'agent' => 0.0];
+if ($crew) {
+    foreach ($trips as $t) {
+        $sidX = (int) $t['dep']['sid'];
+        $crewDay['buses']++;
+        $crewDay['passengers'] += count($t['rows']);
+        if (!ChalaniStrip::on()) {
+            continue;
+        }
+        try {
+            $dmX = ChalaniPng::departureMoney($sidX);
+            $sX  = ChalaniStrip::fromDm($dmX);
+        } catch (Throwable $ex) {
+            continue;   // a bus whose money cannot be read: its list still shows
+        }
+        $agX = 0.0;
+        foreach ((array) $sX['rows'] as $lnX) {
+            if ((string) (($dmX['pmBook'] ?? [])[(int) ($lnX['bid'] ?? 0)] ?? '') === 'agent') {
+                $agX += (float) $lnX['cash'] + (float) $lnX['online'];
+            }
+        }
+        $crewMoney[$sidX] = $sX + ['agent' => round($agX, 2)];
+        foreach (['amount', 'cash', 'online', 'due', 'other', 'agent'] as $kX) {
+            $crewDay[$kX] += (float) $crewMoney[$sidX][$kX];
+        }
+        $crewDay['dueN'] += (int) $sX['dueN'];
+    }
+}
+$crewMoneyBox = static function (array $m) use ($e): string {
+    $l = ChalaniStrip::labels();
+    $box = static fn(string $cls, string $lab, string $val, string $sub = ''): string =>
+        '<div class="mb ' . $cls . '"><small>' . $lab . '</small><b>' . $val . '</b>' . ($sub !== '' ? '<i>' . $sub . '</i>' : '') . '</div>';
+    return '<div class="money">'
+        . $box('m-cash', $e($l['cash']), $e(ChalaniStrip::money((float) $m['cash'])), (float) ($m['agent'] ?? 0) >= 0.5 ? $e('🟠 एजेन्टसँग · with agents ' . ChalaniStrip::money((float) $m['agent'])) : '')
+        . $box('m-online', $e($l['online']), $e(ChalaniStrip::money((float) $m['online'])))
+        . $box('m-due', $e($l['due']), $e(ChalaniStrip::money((float) $m['due'])), (int) ($m['dueN'] ?? 0) > 0 ? $e((int) $m['dueN'] . ' जना · pax') : '')
+        . (ChalaniStrip::hasOther($m) ? $box('m-other', $e($l['other']), $e(ChalaniStrip::money((float) $m['other']))) : '')
+        . '</div>';
+};
 
 $stopShort = static function (string $label): string {
     $s = (string) preg_replace('/\s*\[[^\]]*\]\s*/u', ' ', $label);
@@ -195,7 +253,7 @@ $seller = static function (array $r) use ($company): string {
 <html lang="ne"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Live Chalani · <?= $e(formatDate($date, 'j M')) ?> · <?= $e($company) ?></title>
+<title><?= $crew ? 'Crew Chalani' : 'Live Chalani' ?> · <?= $e(formatDate($date, 'j M')) ?> · <?= $e($company) ?></title>
 <link rel="icon" type="image/png" href="/assets/img/favicon-32.png">
 <style>
 :root{--navy:#12264E;--blue:#2E5FA8;--orange:#F07C1F;--ink:#16233C;--mut:#5C6B85;--line:#DCE3EE;--bg:#F4F6FB;--card:#fff}
@@ -262,18 +320,36 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
 .pq .pq-x{width:44px;height:44px}
 .pq h3{margin-right:44px}
 .pq .pq-link input{min-height:44px;font-size:16px}
+/* fp1: the crew copy - day total, money boxes, tap-to-call */
+.day{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 14px;margin:0 0 14px}
+.day h2{margin:0 0 8px;font-size:16px}
+.money{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0 0 10px}
+.mb{border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:grid;gap:2px;min-width:0}
+.mb small{font-size:12px;color:var(--mut);font-weight:700}.mb b{font-size:17px}.mb i{font-style:normal;font-size:11.5px;color:var(--mut);overflow-wrap:anywhere}
+.m-cash{border-left:5px solid #16A34A}.m-online{border-left:5px solid #2E5FA8}.m-due{border-left:5px solid #DC2626}.m-other{border-left:5px solid #F59E0B}
+.bk .ph a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:800;text-decoration:none}
+.bk .ph a.tel{color:var(--blue)}.bk .ph a.wa{color:#128C4A}
+.bk .pax{color:var(--ink)}
+@media (prefers-color-scheme:dark){.bk .ph a.tel{color:#93C5FD}.bk .ph a.wa{color:#6EE7A0}}
 @media print{.days,.tools,.qrb{display:none}body{background:#fff}.trip{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
-<header><h1>🚌 <?= $e($company) ?> — Live Chalani</h1>
+<header><h1>🚌 <?= $e($company) ?> — <?= $crew ? 'Ground Staff Chalani' : 'Live Chalani' ?></h1>
 <p><?= $e(formatDate($date, 'l, j F Y')) ?> · <span id="upd">updated <?= $e(date('g:i:s A')) ?></span> · हरेक ३० सेकेन्डमा आफैं update</p></header>
 <div class="wrap">
   <nav class="days" aria-label="Date">
-    <?php for ($i = -1; $i <= 6; $i++): $d = date('Y-m-d', strtotime($today . ' ' . ($i >= 0 ? '+' : '') . $i . ' days')); ?>
-      <a class="<?= $d === $date ? 'on' : '' ?>" href="?k=<?= $e(rawurlencode($key)) ?>&amp;d=<?= $e($d) ?>"><?= $e(formatDate($d, 'j M')) ?><small><?= $i === 0 ? 'आज' : ($i === 1 ? 'भोलि' : ($i === -1 ? 'हिजो' : $e(formatDate($d, 'D')))) ?></small></a>
+    <?php for ($i = -1; $i <= min(6, $winHi); $i++): $d = date('Y-m-d', strtotime($today . ' ' . ($i >= 0 ? '+' : '') . $i . ' days')); ?>
+      <a class="<?= $d === $date ? 'on' : '' ?>" href="?<?= $e($lk) ?>&amp;d=<?= $e($d) ?>"><?= $e(formatDate($d, 'j M')) ?><small><?= $i === 0 ? 'आज' : ($i === 1 ? 'भोलि' : ($i === -1 ? 'हिजो' : $e(formatDate($d, 'D')))) ?></small></a>
     <?php endfor; ?>
   </nav>
   <?php if ($autoNext !== ''): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">आज बस छैन — अर्को बस <?= $e(formatDate($autoNext, 'l, j M')) ?> को चलानी देखाइएको छ · No bus today; showing the next one.</p><?php endif; ?>
   <div class="tools"><button type="button" onclick="location.reload()">🔄 Refresh</button><button type="button" onclick="window.print()">🖨 Print</button></div>
+  <?php if ($crew): /* fp1: the ground staff's day at a glance - how many buses and people, and the money */ ?>
+    <section class="day" aria-label="Day total">
+      <h2>📋 <?= $e(formatDate($date, 'l, j M')) ?> · जम्मा</h2>
+      <div class="chips"><span class="c-n">🚌 <?= (int) $crewDay['buses'] ?> बस · buses</span><span class="c-n">👥 <?= (int) $crewDay['passengers'] ?> यात्री · passengers</span></div>
+      <?= $crewMoney !== [] ? $crewMoneyBox($crewDay) : '' ?>
+    </section>
+  <?php endif; ?>
 
   <?php if ($trips === []): ?>
     <div class="empty">यो दिन बस छैन वा बुकिङ छैन · No bus / no booking on this date.</div>
@@ -304,6 +380,7 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
           }
           $groups[$place][$bid]['n']++;
           $groups[$place][$bid]['seats'][] = Seats::displayLabel((string) $r['seat_no'], $coach, (string) (($r['booking_mode'] ?? '') ?: 'sharing'));
+          $groups[$place][$bid]['pax'][] = [trim((string) $r['full_name']), (string) end($groups[$place][$bid]['seats']), strtolower(trim((string) ($r['gender'] ?? '')))];   // fp1: the crew copy names every passenger
           try {
               foreach (Seats::physicalSeats((string) $r['seat_no'], (string) (($r['booking_mode'] ?? '') ?: 'sharing'), $coach) as $bed) { $beds[$bed] = $st; }
           } catch (Throwable $ex) {
@@ -348,12 +425,14 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
         <span class="c-paid">✅ Paid <?= $cnt['paid'] ?></span><span class="c-agent">🟠 Agent <?= $cnt['agent'] ?></span><span class="c-due">🔴 Due <?= $cnt['due'] ?></span>
         <span class="<?= $boardDue > 0 ? 'c-board' : 'c-n' ?>">🚌 बसमा उठाउनु पर्ने · To collect on boarding: <?= (int) $boardDueN ?> जना · ₹<?= $e(number_format($boardDue)) ?></span>
       </div>
+      <?php if ($crew && isset($crewMoney[(int) $dep['sid']])): echo $crewMoneyBox($crewMoney[(int) $dep['sid']]); endif; ?>
       <?php foreach ($groups as $place => $bks): $paxHere = array_sum(array_map(static fn(array $g): int => $g['n'], $bks)); ?>
         <div class="place">📍 <?= (int) ($placeNo[$place] ?? 0) ?> · <?= $e($place) ?> · <?= $paxHere ?> यात्रु</div>
         <?php foreach ($bks as $g): [$lbl, $cls] = OpsHub::payLabel($g['state']); $r = $g['r']; ?>
           <div class="bk <?= $e($g['state']) ?>">
             <b><?= $e($g['lead']) ?><?= $g['n'] > 1 ? ' + ' . ($g['n'] - 1) : '' ?> · 💺 <?= $e(implode(', ', $g['seats'])) ?></b>
-            <div class="row"><span>➡️ <?= $e($stopShort((string) ($r['drop_stop'] ?: $dep['to_city']))) ?></span><span>📱 <?= $e(OpsHub::maskPhone((string) $r['contact_phone'])) ?></span><span>🧑‍💼 <?= $e($seller($r)) ?></span><span><?= $e($r['pnr']) ?></span></div>
+            <?php if ($crew && $g['n'] > 1): ?><div class="row pax">👥 <?= $e(implode(' · ', array_map(static fn(array $p): string => $p[0] . ($p[2] === 'female' || $p[2] === 'f' ? ' ♀' : '') . ' (' . $p[1] . ')', (array) ($g['pax'] ?? [])))) ?></div><?php endif; ?>
+            <div class="row"><span>➡️ <?= $e($stopShort((string) ($r['drop_stop'] ?: $dep['to_city']))) ?></span><?php if ($crew): $dp = OpsHub::dialPhone((string) $r['contact_phone'], (string) ($r['contact_country_code'] ?? '')); ?><span class="ph"><?php if ($dp !== null): ?>📱 <a class="tel" href="tel:<?= $e($dp['tel']) ?>"><?= $e($dp['show']) ?></a> <a class="wa" href="https://wa.me/<?= $e($dp['wa']) ?>" target="_blank" rel="noopener">WhatsApp</a><?php else: ?>📱 —<?php endif; ?></span><?php else: ?><span>📱 <?= $e(OpsHub::maskPhone((string) $r['contact_phone'])) ?></span><?php endif; ?><span>🧑‍💼 <?= $e($seller($r)) ?></span><span><?= $e($r['pnr']) ?></span></div>
             <?php $xLug = max(0, (int) ($r['luggage_pieces'] ?? 0)); $xInf = max(0, (int) ($r['infant_count'] ?? 0));
                   $xAmt = max(0.0, (float) ($r['luggage_fee'] ?? 0)) + max(0.0, (float) ($r['infant_fee'] ?? 0));
                   if ($xLug > 0 || $xInf > 0): ?>
@@ -384,7 +463,11 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
       <div class="leg"><span><i style="background:#16A34A"></i>भुक्तानी भयो · Paid</span><span><i style="background:#F59E0B"></i>एजेन्टसँग · With agent</span><span><i style="background:#DC2626"></i>बाँकी · Due</span><span><i style="border:1px solid #ccc"></i>खाली · Free</span></div>
     </section>
   <?php endforeach; ?>
+  <?php if ($crew): ?>
+  <p class="foot">© <?= $e($company) ?> · Ground staff link — यात्रुको पूरा फोन नम्बर छ, अरूलाई नपठाउनुहोस् · Office ले बदलेको तुरुन्त यहाँ देखिन्छ</p>
+  <?php else: ?>
   <p class="foot">© <?= $e($company) ?> · यो link गोप्य राख्नुहोस् · Mobile number लुकेको · Office ले बदलेको तुरुन्त यहाँ देखिन्छ</p>
+  <?php endif; ?>
 </div>
 <?php /* 16 Nov 2026: the 💳 QR card - shows the passenger's pay page as a QR. Nothing here marks a payment. */ ?>
 <dialog class="pq" id="lvPayQr" aria-labelledby="lvPayQrH">

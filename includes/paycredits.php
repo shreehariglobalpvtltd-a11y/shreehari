@@ -66,6 +66,24 @@
  *  agent money is never offered to a customer booking and never confirmed here; the office
  *  confirms it on admin/agent-deposits.php.
  *
+ *  FONEPAY + THE CUSTOMER'S OWN RRN (1 Dec 2026, fp1 - owner: "yei gmail ma aunx payment
+ *  notification nepali account ma ayko paisa ko, tyo watcher auto accept system chalos"):
+ *    - a Fonepay box (DKIM domain fonepay.com, BankMailAccounts::isToBox) has no account digits
+ *      to compare: its "our money" proof is BankMailAccounts::TO_BOX_MARK, stored by
+ *      BankMail::handle only for an alert addressed To: that very Gmail inside a fonepay.com
+ *      DKIM signature that covers To: (one To:, one From:);
+ *    - an alert with NO PNR (Fonepay never carries one) whose transaction id (the RRN) is
+ *      EXACTLY the reference ONE customer sent as their payment claim for a pending booking
+ *      (pay page / WhatsApp screenshot; latest payments row still 'pending') names that booking
+ *      (claimFor, match_kind 'ref'): every rule above still applies (account / To proof, unused
+ *      txn, pending, not pay-at-boarding, the NPR amount exactly) and the money must have come
+ *      AFTER the booking was made. With the two auto switches on it is PAID; else a suggestion.
+ *      pay_bankmail_claim_ref_on (default on) turns the claim match off;
+ *    - a claim that arrives AFTER its credit re-checks that waiting credit (claimArrived, from
+ *      BookingService::submitPaymentProof);
+ *    - with no claim, the amount-only SUGGESTION as before: never auto - the Nepal counters take
+ *      money on the same Fonepay QR without writing its RRN, and every fare is the same रकम.
+ *
  *  Never writes bookings.status itself. Quietly off when the table is missing.
  * =====================================================================
  */
@@ -107,6 +125,16 @@ final class PayCredits
     private const PREFIX_GMAIL_INR = 'INBANK-';
     /** No single booking is a crore: a bigger figure means the alert was misread (and would not fit DECIMAL(12,2) safely). */
     public const MAX_AMOUNT = 10000000.0;
+    /** fp1: the note of a suggestion / confirm made from the customer's own RRN claim. */
+    public const REF_NOTE = 'ग्राहकले पठाएको RRN मिल्यो · customer RRN match';
+    /** fp1: how old a booking may be for its customer's claim to name a credit. */
+    public const CLAIM_WINDOW_D = 15;
+    /** fp1: proofs the system itself writes on a payment (never a customer's claim). */
+    private const SYSTEM_REF_RE = '/^\s*(?:GIME|UPIAPI|INBANK|ICICI|BANK)-/i';
+    /** fp1: words a customer may type in front of the id ("RRN 12394165", "Txn: FT26…"). */
+    private const REF_WORDS = ['RRN', 'UTR', 'TXN', 'TXNID', 'TXNNO', 'REF', 'REFNO', 'TRACE', 'TRACEID', 'TRANSACTION', 'TRANSACTIONID', 'ID', 'NO'];
+    /** fp1: true while tryAutoConfirm runs - its own proof (submitPaymentProof) must not re-enter claimArrived. */
+    private static bool $busy = false;
 
     private static ?bool $ready = null;
     private static ?bool $acctCol = null;
@@ -154,7 +182,7 @@ final class PayCredits
      * no box - the old single-box settings (bankmail_on, bankmail_from, NPR, bankmail_account_hint).
      *
      * @param array<string,mixed> $c a bank_credits row
-     * @return array{acct:?array, off:string, currency:string, hint:string, noHint:string, sender:callable(string):bool, ready:bool}
+     * @return array{acct:?array, off:string, currency:string, hint:string, noHint:string, sender:callable(string):bool, ready:bool, toBox:bool}
      */
     public static function gmailRules(array $c): array
     {
@@ -166,6 +194,7 @@ final class PayCredits
                 'currency' => 'NPR', 'hint' => self::accountHint(),
                 'noHint' => 'Our Global IME account digits (bankmail_account_hint) are not saved — cannot tell the money came to us',
                 'sender' => static fn(string $f): bool => self::senderAllowed($f),
+                'toBox' => false,
             ];
         }
         require_once __DIR__ . '/bankmailaccounts.php';
@@ -175,6 +204,7 @@ final class PayCredits
                 'acct' => null, 'ready' => false, 'off' => 'The bank Gmail box this credit came from was removed — link it by hand',
                 'currency' => (string) ($c['currency'] ?? 'NPR'), 'hint' => '', 'noHint' => 'The bank Gmail box was removed',
                 'sender' => static fn(string $f): bool => false,
+                'toBox' => false,
             ];
         }
         return [
@@ -183,6 +213,8 @@ final class PayCredits
             'currency' => (string) $a['currency'], 'hint' => BankMailAccounts::hint($a),
             'noHint' => 'Our account digits for ' . $a['email'] . ' are not saved — cannot tell the money came to us',
             'sender' => static fn(string $f): bool => BankMailAccounts::senderAllowed($a, $f),
+            /* fp1: a Fonepay box - "our money" = the alert was addressed To: this Gmail (TO_BOX_MARK), not account digits */
+            'toBox' => BankMailAccounts::isToBox($a),
         ];
     }
 
@@ -603,6 +635,19 @@ final class PayCredits
      */
     public static function tryAutoConfirm(int $id): array
     {
+        /* fp1: while this runs, the proof it records (submitPaymentProof) never re-enters claimArrived() */
+        $was = self::$busy;
+        self::$busy = true;
+        try {
+            return self::tryAutoConfirmNow($id);
+        } finally {
+            self::$busy = $was;
+        }
+    }
+
+    /** @return array{ok:bool, state:string, why:string, bookingId:?int} */
+    private static function tryAutoConfirmNow(int $id): array
+    {
         $c = self::get($id);
         if ($c === null) {
             return ['ok' => false, 'state' => '', 'why' => 'no such credit', 'bookingId' => null];
@@ -644,18 +689,26 @@ final class PayCredits
             }
             /* a genuine, DKIM-signed alert for money paid into SOMEONE ELSE's account can be re-sent
                to our box unchanged: the money must have come to OUR account */
-            $hint = $rules['hint'];
-            if ($hint === '') {
-                return self::unmatched($id, $rules['noHint'], null);
-            }
             $acct = self::accountCol() ? trim((string) ($c['credit_account'] ?? '')) : '';
-            if (!self::accountMatches($acct, $hint)) {
-                return self::unmatched($id, match (true) {
-                    !self::accountCol() => 'Credited account not stored (run the mp1-pay-credits migration again) — check the bank statement',
-                    $acct === ''        => 'No credited account in the alert — cannot tell the money came to our account',
-                    $acct === '?'       => 'Two different accounts in the alert — cannot tell which one was credited',
-                    default             => 'Credit not to our account (alert says A/C …' . substr($acct, -4) . ')',
-                }, null);
+            if (!empty($rules['toBox'])) {
+                /* fp1: a Fonepay box - the alert names no account. BankMail::handle stored TO_BOX_MARK only
+                   for an alert addressed To: this very Gmail inside a fonepay.com DKIM signature covering To: */
+                if ($acct !== BankMailAccounts::TO_BOX_MARK) {
+                    return self::unmatched($id, 'Fonepay alert not proved to be ours (To: this Gmail inside the DKIM signature) — check the Fonepay app', null);
+                }
+            } else {
+                $hint = $rules['hint'];
+                if ($hint === '') {
+                    return self::unmatched($id, $rules['noHint'], null);
+                }
+                if (!self::accountMatches($acct, $hint)) {
+                    return self::unmatched($id, match (true) {
+                        !self::accountCol() => 'Credited account not stored (run the mp1-pay-credits migration again) — check the bank statement',
+                        $acct === ''        => 'No credited account in the alert — cannot tell the money came to our account',
+                        $acct === '?'       => 'Two different accounts in the alert — cannot tell which one was credited',
+                        default             => 'Credit not to our account (alert says A/C …' . substr($acct, -4) . ')',
+                    }, null);
+                }
             }
         } else {
             if (!PayAuto::on() || !Settings::getBool('bankapi_on', false) || Settings::getString('bankapi_mode', 'sandbox') !== 'live') {
@@ -691,8 +744,21 @@ final class PayCredits
                confirms the agent's deposit on admin/agent-deposits.php */
             return self::unmatched($id, AgentDeposits::creditNote($hit), null);
         }
+        $kind = 'pnr';
         if ($pnrs === [] && $source === 'gmail' && self::mailCols()) {
-            return self::amountOnly($id, $txn, $amount, $cur, (string) ($c['received_at'] ?? ''));   // mp2: no PNR - exactly one booking owing exactly this = a suggestion, never auto
+            /* fp1: no PNR (a Fonepay alert never has one) - a customer's own payment claim carrying
+               THIS transaction id (the RRN they typed on the pay page / read from their screenshot)
+               names the booking; nobody sent it = the amount-only suggestion as before */
+            $claim = self::claimRefOn() ? self::claimFor($txn) : null;
+            if ($claim !== null && $claim['many'] !== []) {
+                return self::unmatched($id, mb_substr('ग्राहकको RRN धेरै टिकटमा · this transaction id was sent on several bookings ('
+                    . implode(', ', array_slice($claim['many'], 0, 5)) . ') — check, then Link to PNR', 0, 255), null);
+            }
+            if ($claim === null) {
+                return self::amountOnly($id, $txn, $amount, $cur, (string) ($c['received_at'] ?? ''));   // mp2: no PNR - exactly one booking owing exactly this = a suggestion, never auto
+            }
+            $pnrs = [(string) $claim['pnr']];
+            $kind = 'ref';
         }
         if ($pnrs === []) {
             return self::unmatched($id, 'No PNR in the remarks', null);
@@ -711,6 +777,15 @@ final class PayCredits
         }
         if ((int) ($b['is_cod'] ?? 0) === 1) {
             return self::unmatched($id, (string) $b['pnr'] . ' is pay-at-boarding — settle it on Payments / Cash book', $bid);
+        }
+        if ($kind === 'ref') {
+            /* fp1: money that came BEFORE this booking existed cannot be its payment (e.g. the RRN of a
+               counter sale typed again on a later online booking): a person checks */
+            $rts = strtotime((string) ($c['received_at'] ?? ''));
+            $cts = strtotime((string) ($b['created_at'] ?? ''));
+            if ($rts === false || $cts === false || $rts < $cts - self::AMOUNT_SLACK_S) {
+                return self::unmatched($id, (string) $b['pnr'] . ': the money came before this booking was made — the RRN of another payment? Check the Fonepay app', $bid);
+            }
         }
         $ref = self::proofRef($source, $txn, $cur);
         $elsewhere = (int) Database::scalar('SELECT COUNT(*) FROM payments WHERE (utr_number = :u OR utr_number = :t) AND booking_id <> :b',
@@ -732,11 +807,11 @@ final class PayCredits
               the booking stays pending, nothing is recorded on it. A credit from a bank Gmail box (mp2)
               also needs bankmail_on for auto-PAID (PayAuto's own gate reads it): else a suggestion too. */
         if ($source === 'gmail' && (!self::gmailAutoOn() || ($rules['acct'] !== null && !Settings::getBool('bankmail_on', false)))) {
-            return self::suggest($id, $b, $amount, $cur, $expected, 'pnr');
+            return self::suggest($id, $b, $amount, $cur, $expected, $kind);
         }
 
         /* 6. record the proof, then the same gate a person uses */
-        $tag = $source === 'gmail' ? ($cur === 'INR' ? 'Bank credit alert (Gmail)' : 'Global IME credit (Gmail)') : 'Bank UPI API';
+        $tag = $source === 'gmail' ? ($cur === 'INR' ? 'Bank credit alert (Gmail)' : (!empty($rules['toBox']) ? 'Fonepay credit (Gmail)' : 'Global IME credit (Gmail)')) : 'Bank UPI API';
         try {
             self::recordProof($b, $source, $txn, $ref, $due, $amount, $cur, $tag, 'auto');
         } catch (Throwable $e) {
@@ -749,9 +824,157 @@ final class PayCredits
         self::tick($bid, $source === 'gmail' ? self::gmailLabel($cur, 'auto') : self::LABEL_AUTO[$source], $due, $txn, PayAuto::systemAdmin() ?? ['id' => 0, 'role' => 'superadmin']);
         Database::update('bank_credits', [
             'state' => 'matched', 'booking_id' => $bid, 'pnr' => (string) $b['pnr'], 'acted_at' => date('Y-m-d H:i:s'),
-            'note' => mb_substr('Auto-confirmed ' . $b['pnr'] . ' (' . $cur . ' ' . number_format($amount, 2) . ')', 0, 255),
-        ] + (self::mailCols() ? ['match_kind' => 'pnr'] : []), 'id = :i', ['i' => $id]);
+            'note' => mb_substr('Auto-confirmed ' . $b['pnr'] . ' (' . $cur . ' ' . number_format($amount, 2) . ')' . ($kind === 'ref' ? ' · ' . self::REF_NOTE : ''), 0, 255),
+        ] + (self::mailCols() ? ['match_kind' => $kind] : []), 'id = :i', ['i' => $id]);
         return ['ok' => true, 'state' => 'matched', 'why' => 'confirmed', 'bookingId' => $bid];
+    }
+
+    /* =================================================================
+     *  fp1: the customer's own RRN claim names the booking
+     * ================================================================= */
+
+    /** May a customer's claimed reference name the booking of a credit with no PNR? (default on) */
+    public static function claimRefOn(): bool
+    {
+        return Settings::getBool('pay_bankmail_claim_ref_on', true);
+    }
+
+    /** A proof the system wrote itself (GIME-…, INBANK-…, UPIAPI-…, ICICI-…, BANK-…) - never a customer's claim. */
+    public static function isSystemRef(string $s): bool
+    {
+        return preg_match(self::SYSTEM_REF_RE, $s) === 1;
+    }
+
+    /** A reference as its letters and digits only, upper-case (Devanagari digits read as ASCII). */
+    public static function refKey(string $s): string
+    {
+        $s = strtr($s, ['०' => '0', '१' => '1', '२' => '2', '३' => '3', '४' => '4', '५' => '5', '६' => '6', '७' => '7', '८' => '8', '९' => '9']);
+        return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $s));
+    }
+
+    /**
+     * Is the reference a customer typed ($claim) THIS bank transaction id ($txn)? The same letters
+     * and digits; a label word in front ("RRN 12394165", "Txn: FT26…", REF_WORDS); or - for an
+     * all-digit id - exactly its digits and no other digit ("12394165 (Fonepay)"). At least 6
+     * characters; a proof the system wrote is never a claim.
+     */
+    public static function refSame(string $claim, string $txn): bool
+    {
+        if (self::isSystemRef($claim)) {
+            return false;
+        }
+        $t = self::refKey($txn);
+        $c = self::refKey($claim);
+        if (strlen($t) < 6 || $c === '') {
+            return false;
+        }
+        if ($c === $t) {
+            return true;
+        }
+        foreach (self::REF_WORDS as $w) {
+            if ($c === $w . $t) {
+                return true;
+            }
+        }
+        if (ctype_digit($t)) {
+            $digits = (string) preg_replace('/\D/', '', strtr($claim, ['०' => '0', '१' => '1', '२' => '2', '३' => '3', '४' => '4', '५' => '5', '६' => '6', '७' => '7', '८' => '8', '९' => '9']));
+            return $digits === $t;
+        }
+        return false;
+    }
+
+    /**
+     * The ONE booking whose customer sent THIS transaction id as their payment claim: the booking
+     * is pending and made in the last CLAIM_WINDOW_D days, its LATEST payments row is still
+     * 'pending' and its utr_number is the same reference (refSame). Several bookings = 'many'
+     * (their PNRs) for a person to choose; nobody = null.
+     *
+     * @return array{pnr:string, booking_id:int, many:list<string>}|null
+     */
+    public static function claimFor(string $txn): ?array
+    {
+        $t = self::refKey($txn);
+        if (strlen($t) < 6) {
+            return null;
+        }
+        /* the SQL only narrows (letters and digits of the id inside the typed text, separators dropped);
+           refSame() decides. $t is [A-Z0-9] only: nothing in it is a LIKE wildcard. */
+        $rows = Database::fetchAll(
+            "SELECT p.booking_id, p.utr_number, b.pnr
+               FROM payments p
+               JOIN bookings b ON b.id = p.booking_id
+              WHERE p.status = 'pending'
+                AND UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.utr_number, ' ', ''), '-', ''), '.', ''), '/', ''), ':', '')) LIKE :lk
+                AND p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = p.booking_id)
+                AND b.status = 'pending' AND b.created_at >= :since
+              ORDER BY p.booking_id DESC LIMIT 50",
+            ['lk' => '%' . $t . '%', 'since' => date('Y-m-d H:i:s', time() - self::CLAIM_WINDOW_D * 86400)]
+        );
+        $hit = [];
+        foreach ($rows as $r) {
+            if (self::refSame((string) ($r['utr_number'] ?? ''), $txn)) {
+                $hit[(int) $r['booking_id']] = (string) $r['pnr'];
+            }
+        }
+        if ($hit === []) {
+            return null;
+        }
+        if (count($hit) > 1) {
+            return ['pnr' => '', 'booking_id' => 0, 'many' => array_values($hit)];
+        }
+        return ['pnr' => (string) reset($hit), 'booking_id' => (int) array_key_first($hit), 'many' => []];
+    }
+
+    /**
+     * A customer has just sent a payment claim with a reference (BookingService::submitPaymentProof:
+     * the pay page, a WhatsApp screenshot): the ONE Gmail credit that already came with THAT
+     * transaction id and is still waiting for a person - unmatched and not tied to another booking,
+     * or a suggestion for this same booking - is looked at again now (tryAutoConfirm: every rule
+     * still applies, the claim now names the booking). Never while tryAutoConfirm itself is
+     * recording a proof. Never throws past the caller's try.
+     *
+     * @return array{ok:bool, state:string, why:string, bookingId:?int}|null null = nothing to look at
+     */
+    public static function claimArrived(int $bookingId, string $ref): ?array
+    {
+        if (self::$busy || $bookingId <= 0 || trim($ref) === '' || self::isSystemRef($ref) || !self::ready() || !self::mailCols() || !self::claimRefOn()) {
+            return null;
+        }
+        $k = self::refKey($ref);
+        if (strlen($k) < 6) {
+            return null;
+        }
+        $rows = Database::fetchAll(
+            "SELECT id, txn_id, state FROM bank_credits
+              WHERE source = 'gmail' AND txn_id IS NOT NULL AND txn_id <> '' AND dkim_ok = 1
+                AND ((state = 'unmatched' AND (booking_id IS NULL OR booking_id = :b1))
+                     OR (state = 'matched' AND acted_at IS NULL AND booking_id = :b2))
+                AND received_at >= :since
+              ORDER BY id DESC LIMIT 50",
+            ['b1' => $bookingId, 'b2' => $bookingId, 'since' => date('Y-m-d H:i:s', time() - self::CLAIM_WINDOW_D * 86400)]
+        );
+        $hits = array_values(array_filter($rows, static fn(array $r): bool => self::refSame($ref, (string) $r['txn_id'])));
+        if (count($hits) !== 1) {
+            return null;   // none - or two credits with one id: a person decides
+        }
+        if ((string) $hits[0]['state'] === 'matched' && !self::gmailAutoOn()) {
+            return null;   // already this booking's suggestion, and auto-PAID is off: looking again changes nothing
+        }
+        $cid = (int) $hits[0]['id'];
+        /* back to what the ALERT said: an amount-only / RRN suggestion wrote the booking's PNR on the row,
+           but that alert carried none - left there it would be read as the alert's own PNR */
+        $n = Database::query(
+            "UPDATE bank_credits SET state = 'new', booking_id = NULL, note = NULL,
+                    pnr = CASE WHEN match_kind IN ('amount', 'ref') THEN NULL ELSE pnr END, match_kind = NULL
+              WHERE id = :i AND ((state = 'unmatched' AND (booking_id IS NULL OR booking_id = :b1))
+                                 OR (state = 'matched' AND acted_at IS NULL AND booking_id = :b2))",
+            ['i' => $cid, 'b1' => $bookingId, 'b2' => $bookingId]
+        )->rowCount();
+        if ($n !== 1) {
+            return null;   // somebody (a poll, a person) acted on it just now
+        }
+        Logger::info('bank credit re-checked on a customer claim', ['id' => $cid, 'booking' => $bookingId], 'payment');
+        return self::tryAutoConfirm($cid);
     }
 
     /**
@@ -916,8 +1139,9 @@ final class PayCredits
             throw new RuntimeException(sprintf('Amount does not match: credit %s %s, %s needs %s %s.', $cur, number_format($amount, 2), (string) $b['pnr'], $cur, number_format($expected, 2)));
         }
         $byAmount = $suggested && self::mailCols() && (string) ($c['match_kind'] ?? '') === 'amount';
-        $bank = $cur === 'INR' ? 'Bank credit alert' : 'Global IME credit';
-        $tag = $source === 'gmail' ? ($suggested ? $bank . ' (Gmail, confirmed' . ($byAmount ? ', amount-only' : '') . ')' : $bank . ' (Gmail, linked)') : 'Bank UPI API (linked)';
+        $byRef = $suggested && self::mailCols() && (string) ($c['match_kind'] ?? '') === 'ref';   // fp1: the customer's RRN named it
+        $bank = $cur === 'INR' ? 'Bank credit alert' : ($source === 'gmail' && !empty(self::gmailRules($c)['toBox']) ? 'Fonepay credit' : 'Global IME credit');
+        $tag = $source === 'gmail' ? ($suggested ? $bank . ' (Gmail, confirmed' . ($byAmount ? ', amount-only' : ($byRef ? ', customer RRN' : '')) . ')' : $bank . ' (Gmail, linked)') : 'Bank UPI API (linked)';
         if (!Database::exists('SELECT 1 FROM payments WHERE booking_id = :b AND utr_number = :u', ['b' => $bid, 'u' => $ref])) {
             self::recordProof($b, $source, $txn, $ref, $due, $amount, $cur, $tag, $suggested ? 'confirm' : 'link');
         }
@@ -1070,7 +1294,10 @@ final class PayCredits
         $hint = (string) $rules['hint'];
         $checks = [
             ['DKIM', (int) $c['dkim_ok'] === 1],
-            ['A/C …' . ($hint !== '' ? substr($hint, -4) : '?'), $hint !== '' && self::accountMatches(trim((string) ($c['credit_account'] ?? '')), $hint)],
+            /* fp1: a Fonepay box has no account digits - its proof is "addressed To: this Gmail" (TO_BOX_MARK) */
+            !empty($rules['toBox'])
+                ? ['To: ' . (string) ($rules['acct']['email'] ?? 'this Gmail'), trim((string) ($c['credit_account'] ?? '')) === BankMailAccounts::TO_BOX_MARK]
+                : ['A/C …' . ($hint !== '' ? substr($hint, -4) : '?'), $hint !== '' && self::accountMatches(trim((string) ($c['credit_account'] ?? '')), $hint)],
             ['Sender', ($rules['sender'])((string) ($c['sender'] ?? ''))],
         ];
         if ($rules['off'] !== '') {
@@ -1143,18 +1370,22 @@ final class PayCredits
         $pnr = (string) $b['pnr'];
         $amt = number_format($amount, 2);
         $byAmount = $kind === 'amount';
+        $byRef = $kind === 'ref';   // fp1: the customer's own RRN claim named the booking
+        $kind = $byAmount ? 'amount' : ($byRef ? 'ref' : 'pnr');
         Database::update('bank_credits', [
             'state' => 'matched', 'booking_id' => $bid, 'pnr' => $pnr, 'acted_by' => null, 'acted_at' => null,
-            'note' => mb_substr(self::SUGGEST_NOTE . $pnr . ' ' . $cur . ' ' . $amt . ($byAmount ? ' · ' . self::AMOUNT_NOTE : ''), 0, 255),
-        ] + (self::mailCols() ? ['match_kind' => $byAmount ? 'amount' : 'pnr'] : []), 'id = :i', ['i' => $id]);
-        self::alert('बैंक इमेल: ' . ($cur === 'INR' ? '₹' : 'रू') . ' ' . $amt . ' आयो · PNR ' . $pnr . ($byAmount ? ' (रकम मात्र मिल्यो)' : '') . ' — Payment Management मा Confirm थिच्नुहोस्',
+            'note' => mb_substr(self::SUGGEST_NOTE . $pnr . ' ' . $cur . ' ' . $amt . ($byAmount ? ' · ' . self::AMOUNT_NOTE : ($byRef ? ' · ' . self::REF_NOTE : '')), 0, 255),
+        ] + (self::mailCols() ? ['match_kind' => $kind] : []), 'id = :i', ['i' => $id]);
+        self::alert('बैंक इमेल: ' . ($cur === 'INR' ? '₹' : 'रू') . ' ' . $amt . ' आयो · PNR ' . $pnr . ($byAmount ? ' (रकम मात्र मिल्यो)' : ($byRef ? ' (ग्राहकको RRN मिल्यो)' : '')) . ' — Payment Management मा Confirm थिच्नुहोस्',
             'Gmail credit #' . $id . ': ' . $cur . ' ' . $amt . ' for ' . $pnr . ' (due ' . $cur . ' ' . number_format($expected, 2) . '). '
             . ($byAmount
                 ? 'The alert has NO PNR: only the amount matches this one booking (last ' . self::AMOUNT_WINDOW_H . ' h) — नाम / फोन र बैंक app हेरेर मात्र Confirm थिच्नुहोस्।'
-                : 'DKIM, sender, our account, PNR and amount all match, but Gmail auto-PAID is off: बैंक app मा पैसा आएको हेरेर Confirm थिच्नुहोस्।'),
+                : ($byRef
+                    ? 'The alert has no PNR, but its transaction id (RRN) is the one this customer sent, and the amount matches; Gmail auto-PAID is off: बैंक / Fonepay app मा पैसा आएको हेरेर Confirm थिच्नुहोस्।'
+                    : 'DKIM, sender, our account, PNR and amount all match, but Gmail auto-PAID is off: बैंक app मा पैसा आएको हेरेर Confirm थिच्नुहोस्।')),
             $bid, $cur === 'INR' ? 'in' : 'np');
         Logger::info('bank credit suggested', ['id' => $id, 'pnr' => $pnr, 'amount' => $amount, 'kind' => $kind], 'payment');
-        return ['ok' => false, 'state' => 'matched', 'why' => 'suggested', 'bookingId' => $bid, 'kind' => $byAmount ? 'amount' : 'pnr'];
+        return ['ok' => false, 'state' => 'matched', 'why' => 'suggested', 'bookingId' => $bid, 'kind' => $kind];
     }
 
     /** @return array{ok:bool, state:string, why:string, bookingId:?int} */

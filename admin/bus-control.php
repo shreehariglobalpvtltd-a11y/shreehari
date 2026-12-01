@@ -185,6 +185,19 @@ if (Security::isPost()) {
                 OpsHub::rotatePublicKey((int) $admin['id']);
                 $back(['ok', '🔑 New public link made — the old link stops working. Share the new one.'], $date, 'link');
 
+            /* fp1 (1 Dec 2026): the ground-staff (crew) link - full phone numbers, its own switch and key */
+            case 'crew_toggle':
+                if (!$canSet || Auth::bookingScopeAdminId() !== null) { throw new RuntimeException('Settings managers only.'); }
+                $on = !OpsHub::crewOn();
+                Settings::set('chalani_crew_on', $on, 'bool', 'chalani');
+                Logger::audit('chalani.crew_toggle', 'settings', 'chalani_crew_on', null, ['on' => $on], 'via Bus Control');
+                $back(['ok', $on ? '🔗 Ground staff link ON' : '🔒 Ground staff link OFF — the old link shows nothing now'], $date, 'link');
+
+            case 'crew_new':
+                if (!$canSet || Auth::bookingScopeAdminId() !== null) { throw new RuntimeException('Settings managers only.'); }
+                OpsHub::rotateCrewKey((int) $admin['id']);
+                $back(['ok', '🔑 New ground staff link made — the old link stops working. Share the new one.'], $date, 'link');
+
             default:
                 throw new RuntimeException('Unknown action.');
         }
@@ -827,6 +840,28 @@ admin_header('Bus Control', 'bus-control');
       </div>
     <?php endif; ?>
   </section>
+  <?php if (Auth::bookingScopeAdminId() === null): /* fp1 (1 Dec 2026): the ground-staff link - never on an agent login */ ?>
+  <section class="pc-card" id="crewLink">
+    <div class="pc-card-h"><h3>Ground staff link · पूरा फोन नम्बर सहित</h3><?= OpsHub::crewOn() ? pc_badge('Link on', 'ok') : pc_badge('Link off', 'mute') ?></div>
+    <div class="pc-card-b" style="display:grid;gap:12px">
+      <?php if (OpsHub::crewLinkForViewer()): $crewUrl = OpsHub::crewUrl(); ?>
+        <div class="pc-bar"><input class="pc-in" id="crewLinkIn" style="flex:1 1 360px" readonly value="<?= $e($crewUrl) ?>" onclick="this.select()">
+          <button class="pc-btn" type="button" onclick="var i=document.getElementById('crewLinkIn');i.select();try{navigator.clipboard.writeText(i.value)}catch(e){document.execCommand('copy')}this.lastChild.textContent='Copied'"><?= pc_icon('link') ?><span>Copy</span></button>
+          <a class="pc-btn ok" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode(Settings::getString('company_name', APP_NAME) . ' — ground staff live chalani (आज कति जना, नाम, फोन, नगद / अनलाइन): ' . $crewUrl) ?>"><?= pc_icon('share') ?>WhatsApp</a>
+          <a class="pc-btn" target="_blank" href="<?= $e($crewUrl) ?>"><?= pc_icon('right') ?>Open</a></div>
+        <p class="pc-note">एउटै स्थायी link — ground staff (driver, helper, counter) लाई मात्र: हरेक यात्रुको नाम र पूरा फोन नम्बर (थिचेर call / WhatsApp), आज कति जना, र हरेक बसको नगद / अनलाइन / बाँकी। Office मा बदलेको ३० सेकेन्डमा देखिन्छ। Link आफैं बदलिँदैन — "New link" थिचे मात्र बदलिन्छ। हिजोदेखि ३ दिन पछिसम्म मात्र खुल्छ।</p>
+      <?php else: ?>
+        <p class="pc-note">The ground staff link is switched off.</p>
+      <?php endif; ?>
+    </div>
+    <?php if ($canSet): ?>
+      <div class="pc-card-f">
+        <form method="post" class="pc-form"><?= Security::csrfField() ?><input type="hidden" name="act" value="crew_toggle"><input type="hidden" name="date" value="<?= $e($date) ?>"><button class="pc-switch<?= OpsHub::crewOn() ? ' on' : '' ?>" type="submit"><i></i><?= OpsHub::crewOn() ? 'Link on' : 'Link off' ?></button></form>
+        <form method="post" class="pc-form" onsubmit="return confirm('Make a new ground staff link? The old link stops working.')"><?= Security::csrfField() ?><input type="hidden" name="act" value="crew_new"><input type="hidden" name="date" value="<?= $e($date) ?>"><button class="pc-btn sm" type="submit"><?= pc_icon('refresh') ?>New link</button></form>
+      </div>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
 <?php endif; ?>
 </div>
 <?php if ($tab === 'trips' && $annOk !== []): ?>

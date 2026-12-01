@@ -189,6 +189,8 @@ $ES_NEW = [
         'pay_app_chooser_on'      => ['📱 App छान्ने · Phone app chooser', 'bool', 'Let the phone offer its own app chooser for the UPI link.', ['def' => false]],
         'pay_claim_screenshot_on' => ['🖼 Screenshot सहित claim · Payment claim with a screenshot', 'bool', 'The pay page asks for a screenshot with the UTR. The office still confirms by hand.', ['def' => true]],
         'search_low_seats_at'     => ['🪑 "केवल N सिट बाँकी" · Low-seats badge at', 'int', 'Search results say "Only N seats left" at or below this. 0 = never.', ['def' => 6, 'min' => 0, 'max' => 60, 'unit' => 'seats']],
+        /* fp1 (1 Dec 2026): a bank / Fonepay alert with no PNR - the customer's own claimed RRN names the booking */
+        'pay_bankmail_claim_ref_on' => ['🔗 ग्राहकको RRN ले मिलाउने · Match bank alerts by the customer RRN', 'bool', 'A bank / Fonepay alert e-mail with no PNR: when its RRN is exactly the transaction number ONE customer sent for a pending booking, made before the money came, and the amount matches exactly, that booking is the match - PAID by itself while Gmail auto-PAID is on, else a suggestion to Confirm. OFF = amount-only suggestions, as before.', ['def' => true]],
         'icici_strict_fields_on'  => ['🏦 ICICI कडा जाँच · ICICI strict fields', 'bool', 'A signed ICICI success auto-confirms only when it carries the amount and merchant id (both equal ours) and, if a currency is sent, INR. Otherwise the proof waits in Verify Payments. OFF = the old check.', ['def' => true]],
     ],
     '🧾 Chalani / Reports' => [
@@ -207,6 +209,8 @@ $ES_NEW = [
         'driver_list_phones'           => ['📞 Driver list मा फोन · Passenger phones on the driver list', 'bool', 'on = the driver also gets the chalani picture with passenger phones.', ['def' => false]],
         // 25 Nov 2026 (mp1 ch): the chalani money strip + who may export it
         'chalani_money_strip_on'       => ['💰 चलानी पैसा पट्टी · Chalani money strip', 'bool', 'The paid / due money strip and the Paid / Due badge on each chalani row (screen, PNG, PDF). OFF = the old look.', ['def' => true]],
+        /* fp1 (1 Dec 2026): the ground-staff live chalani link (Bus Control -> Share link) */
+        'chalani_crew_on'              => ['📋 Ground staff link · Crew live chalani link', 'bool', 'The permanent link for the ground staff: every passenger name and full phone (tap to call / WhatsApp), how many people today, and the cash / online / due of each bus. Copy or change it on Bus Control -> Share link. OFF = the link shows nothing.', ['def' => true]],
         'chalani_export_perm_on'       => ['🔏 चलानी export अनुमति · Chalani export needs its permission', 'bool', 'Chalani PNG / PDF / WhatsApp share need the chalani.export permission. OFF = bookings.view, as before. Only a super-admin can switch this.', ['def' => true, 'super' => true]],
     ],
 ];

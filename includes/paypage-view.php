@@ -105,7 +105,7 @@ $ways = static function (bool $withBank, bool $gwOk) use ($e, $pnr, $due, $hasUp
       <?php if ((string) $w['id'] !== ''): ?><div class="row"><span><?= $e($npW) ?> ID</span><code id="esewaId"><?= $e($w['id']) ?></code></div><?php endif; ?>
       <?php if ((string) $w['name'] !== ''): ?><div class="row"><span data-t="payee">Payee</span><b><?= $e($w['name']) ?></b></div><?php endif; ?>
       <div class="row"><span data-t="amtNpr">Amount (NPR)</span><b>NPR <?= $e(number_format((float) $w['npr'])) ?></b></div>
-      <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks.</p>
+      <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks, then type the RRN / transaction number from the receipt below.</p>
       <?php if ((string) $w['qr'] !== ''):
           $qsrc = (string) $w['qr'];
           $qext = preg_match('~^data:image/(jpe?g|png|webp|gif)~i', $qsrc, $qm) === 1 ? strtolower($qm[1]) : strtolower((string) pathinfo((string) parse_url($qsrc, PHP_URL_PATH), PATHINFO_EXTENSION));
@@ -160,7 +160,7 @@ $proofForm = static function (string $id, string $title, bool $pick = false) use
     </div>
     <?php endif; ?>
     <div class="pp1-utr">
-      <label for="<?= $e($id) ?>Utr" data-t="utr">UTR / transaction number</label>
+      <label for="<?= $e($id) ?>Utr" data-t="utr">UTR / RRN / transaction number</label>
       <input type="text" id="<?= $e($id) ?>Utr" name="utr" inputmode="text" maxlength="40" autocapitalize="characters" spellcheck="false" placeholder="e.g. 4321 8765 1234" value="<?= $e($posted('utr')) ?>">
     </div>
     <?php if ($shotOn): ?>
@@ -285,7 +285,7 @@ $waBtn = static function (string $text, string $label, string $en = 'WhatsApp th
       <label><input type="radio" name="method" value="upi"<?= $mNow !== 'esewa' ? ' checked' : '' ?>> UPI</label>
       <?php if ($hasEsewa): ?><label><input type="radio" name="method" value="esewa"<?= $mNow === 'esewa' ? ' checked' : '' ?>> <?= $e($npW) ?></label><?php endif; ?>
     </div>
-    <label for="pp1ClaimUtr" data-t="utr">UTR / transaction number</label>
+    <label for="pp1ClaimUtr" data-t="utr">UTR / RRN / transaction number</label>
     <input type="text" id="pp1ClaimUtr" name="utr" maxlength="40" required inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="UPI: १२ अङ्क · 12 digits" value="<?= $e($posted('utr')) ?>">
     <?php if ($askPhone): ?>
     <label for="pp1ClaimPhone" data-t="phone">Booking mobile</label>

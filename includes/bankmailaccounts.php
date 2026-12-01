@@ -23,6 +23,10 @@
  *  A box is READY only with a DKIM domain AND our account digits; until then it
  *  reads and logs what arrives ("अधुरो · setup incomplete") but stores no credit
  *  and makes no suggestion.
+ *  fp1 (1 Dec 2026): a FONEPAY box (DKIM domain fonepay.com - TO_BOX_DOMAINS) is ready
+ *  with its DKIM domain alone: a Fonepay merchant alert names no account, so "our money"
+ *  is proved by the alert being addressed To: this very Gmail inside a fonepay.com DKIM
+ *  signature that covers To: (BankMail::handle -> TO_BOX_MARK).
  *
  *  bank_mail_log = the box's "updates" feed (every mail looked at + what became of
  *  it); the newest LOG_KEEP rows per box are kept.
@@ -48,8 +52,9 @@ final class BankMailAccounts
     public const LOG_KEEP = 200;
     /** The marker that the old single-box settings were looked at (account id, or 0 = skipped). */
     public const LEGACY_KEY = 'bankmail_legacy_account';
-    /** What a box without its rules says: it is NOT read until DKIM domain + account digits are saved. */
-    public const NOT_READY_MSG = 'अधुरो — Edit मा DKIM domain + खाताको अन्तिम अंक राख्नुहोस्; त्यसपछि मात्र mail पढिन्छ · setup incomplete, not reading yet';
+    /** What a box without its rules says: it is NOT read until DKIM domain + account digits are saved
+        (a Fonepay box - DKIM fonepay.com - needs no digits: isToBox). */
+    public const NOT_READY_MSG = 'अधुरो — Edit मा DKIM domain + खाताको अन्तिम अंक राख्नुहोस् (Fonepay: DKIM fonepay.com मात्र); त्यसपछि मात्र mail पढिन्छ · setup incomplete, not reading yet';
     public const OUTCOMES = ['suggestion', 'suggestion-amount', 'confirmed', 'unmatched', 'duplicate', 'debit-ignored',
                              'not-credit', 'not-bank-sender', 'setup-incomplete', 'unreadable', 'gone'];
 
@@ -159,10 +164,60 @@ final class BankMailAccounts
         return array_values(array_filter(array_map(static fn(string $s): string => strtolower(trim($s)), explode(',', (string) ($a['senders'] ?? '')))));
     }
 
-    /** A DKIM domain AND our account digits: the box may store credits and make suggestions. */
+    /** A DKIM domain AND our account digits: the box may store credits and make suggestions.
+        fp1 (1 Dec 2026): a "to the box" box (Fonepay) needs only its DKIM domain - see isToBox(). */
     public static function isReady(array $a): bool
     {
-        return self::dkimDomain($a) !== '' && self::hint($a) !== '';
+        return self::dkimDomain($a) !== '' && (self::hint($a) !== '' || self::isToBox($a));
+    }
+
+    /**
+     * fp1 (1 Dec 2026, owner: "yei gmail ma aunx payment notification nepali account ma ayko paisa
+     * ko, tyo watcher auto accept system chalos"): signers whose credit alerts never name an
+     * account. A Fonepay merchant alert ("Received Rs.6000.0 from N/A for RRN 12394165") goes to
+     * the merchant's own registered e-mail only, so for such a box "the money came to US" is
+     * proved by the alert being ADDRESSED to this very Gmail (To:), in a DKIM signature from the
+     * signer that covers the To: header - BankMail::handle() checks it and stores TO_BOX_MARK as
+     * the credited account; PayCredits wants that mark instead of our account digits.
+     */
+    public const TO_BOX_DOMAINS = ['fonepay.com'];
+    /** bank_credits.credit_account for a "to the box" alert that passed the To: + DKIM check. */
+    public const TO_BOX_MARK = 'TO-BOX:OK';
+
+    /** The box's DKIM domain is a "to the box" signer (Fonepay): no account digits in its alerts. */
+    public static function isToBox(array $a): bool
+    {
+        $dk = self::dkimDomain($a);
+        if ($dk === '') {
+            return false;
+        }
+        foreach (self::TO_BOX_DOMAINS as $d) {
+            if ($dk === $d || str_ends_with($dk, '.' . $d)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * An address as one mailbox: lower-case; for Gmail (gmail.com / googlemail.com) without the
+     * dots and the +tag of the local part (Gmail delivers all of those to one inbox).
+     */
+    public static function mailbox(string $email): string
+    {
+        $e = strtolower(trim($email));
+        $at = strrpos($e, '@');
+        if ($at === false || $at === 0) {
+            return '';
+        }
+        $local = substr($e, 0, $at);
+        $dom   = substr($e, $at + 1);
+        if ($dom === 'gmail.com' || $dom === 'googlemail.com') {
+            $plus = strpos($local, '+');
+            $local = str_replace('.', '', $plus === false ? $local : substr($local, 0, $plus));
+            $dom = 'gmail.com';
+        }
+        return $local !== '' && $dom !== '' ? $local . '@' . $dom : '';
     }
 
     /**

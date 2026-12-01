@@ -402,7 +402,7 @@ a{color:var(--primary)}
       <?php if ($qr['esewa']['id'] !== ''): /* mp4: a library QR without a payee shows the picture only */ ?><div class="row"><span><?= $e((string) ($qr['esewa']['kind'] ?? 'eSewa')) ?> ID</span><code id="esewaId"><?= $e($qr['esewa']['id']) ?></code></div><?php endif; ?>
       <?php if ($qr['esewa']['name'] !== ''): ?><div class="row"><span data-t="payee">Payee</span><b><?= $e($qr['esewa']['name']) ?></b></div><?php endif; ?>
       <div class="row"><span data-t="amtNpr">Amount (NPR)</span><b>NPR <?= $e(number_format((float) $qr['esewa']['npr'])) ?></b></div>
-      <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks.</p>
+      <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks, then type the RRN / transaction number from the receipt below.</p>
       <?php if ($qr['esewa']['qr'] !== ''):
           /* pg2: save the QR to the gallery / share it, so the wallet app can scan it from the photos
              (pg2 review: the link takes the picture from the <img> at the tap - never a second copy in the page) */
@@ -432,7 +432,7 @@ a{color:var(--primary)}
 
   <form class="card" id="proof" enctype="multipart/form-data" autocomplete="off">
     <b data-t="paid">Paid? Tell us</b>
-    <label for="utr" data-t="utr">UTR / transaction number</label>
+    <label for="utr" data-t="utr">UTR / RRN / transaction number</label>
     <input type="text" id="utr" name="utr" inputmode="text" maxlength="40" placeholder="e.g. 4321 8765 1234">
     <label for="shot" data-t="shot">or a screenshot</label>
     <input type="file" id="shot" name="screenshot" accept="image/*">
@@ -484,8 +484,8 @@ if ($booking !== null && PayJourney::on()) {
       errPaid: 'This booking already has a payment — it is being confirmed. Please do not pay again.', holdQr: 'Long-press the QR to save it' },
     hi: { who: 'यह पेज बुकिंग करने वाले फ़ोन से खोलें, या मोबाइल से My Bookings में देखें।', myB: 'My Bookings', pay: 'भुगतान राशि', held: 'बर्थ रखी गई है', card: 'कार्ड / बैंक',
       scan: 'GPay / PhonePe / Paytm / BHIM से स्कैन करें — राशि और PNR भरे हुए हैं।', payee: 'प्राप्तकर्ता', copyUpi: 'UPI ID कॉपी करें', openUpi: 'UPI ऐप खोलें',
-      amtNpr: 'राशि (NPR)', esewaNote: 'eSewa ऐप से यह राशि भेजें, remarks में PNR लिखें।', copyEsewa: 'eSewa ID कॉपी करें', gwNote: 'बैंक पेज के बाद आप यहीं लौटेंगे। टिकट ऑफिस पक्का करता है।',
-      paid: 'भुगतान किया? बताइए', utr: 'UTR / ट्रांज़ैक्शन नंबर', shot: 'या स्क्रीनशॉट', send: 'जाँच के लिए भेजें', verifying: 'भुगतान की जाँच हो रही है',
+      amtNpr: 'राशि (NPR)', esewaNote: 'eSewa ऐप से यह राशि भेजें, remarks में PNR लिखें, फिर रसीद का RRN / ट्रांज़ैक्शन नंबर नीचे लिखें।', copyEsewa: 'eSewa ID कॉपी करें', gwNote: 'बैंक पेज के बाद आप यहीं लौटेंगे। टिकट ऑफिस पक्का करता है।',
+      paid: 'भुगतान किया? बताइए', utr: 'UTR / RRN / ट्रांज़ैक्शन नंबर', shot: 'या स्क्रीनशॉट', send: 'जाँच के लिए भेजें', verifying: 'भुगतान की जाँच हो रही है',
       verifyNote: 'ऑफिस जाँचता है, आमतौर पर', leave: 'आप यह पेज छोड़ सकते हैं — टिकट WhatsApp और My Bookings में आएगा।', rejected: 'भुगतान सत्यापित नहीं हुआ। कृपया ऑफिस को फ़ोन करें।',
       over: 'समय खत्म — बर्थ फिर बिक्री में। आपकी जानकारी बुकिंग कार्ड में है।', late: 'होल्ड का समय खत्म — भुगतान कर दिया हो तो अभी UTR भेजें।', again: 'फिर बुक करें', help: 'मदद', home: 'होम', copied: 'कॉपी हुआ', need: 'UTR लिखें या स्क्रीनशॉट जोड़ें',
       paidT: 'भुगतान सफल', openT: 'टिकट खोलें', instT: 'Instant UPI — सेकंडों में टिकट', instS: 'UPI ऐप में भुगतान करें; बैंक यहीं अपने आप पक्का करता है।', instAny: 'किसी भी UPI ऐप से भुगतान', instQr: 'स्कैन के लिए QR दिखाएँ', otherWays: 'भुगतान के दूसरे तरीके',
@@ -497,8 +497,8 @@ if ($booking !== null && PayJourney::on()) {
       errPaid: 'इस बुकिंग का भुगतान पहले ही आ चुका है — पक्का हो रहा है। दोबारा भुगतान न करें।', holdQr: 'QR को देर तक दबाकर सेव करें' },
     ne: { who: 'यो पेज बुकिङ गरेको फोनबाट खोल्नुहोस्, वा मोबाइलले My Bookings मा हेर्नुहोस्।', myB: 'My Bookings', pay: 'तिर्नुपर्ने रकम', held: 'बर्थ राखिएको छ', card: 'कार्ड / बैंक',
       scan: 'GPay / PhonePe / Paytm / BHIM ले स्क्यान गर्नुहोस् — रकम र PNR भरिएको छ।', payee: 'पाउने', copyUpi: 'UPI ID कपी', openUpi: 'UPI एप खोल्नुहोस्',
-      amtNpr: 'रकम (NPR)', esewaNote: 'eSewa एपबाट यो रकम पठाउनुहोस्, remarks मा PNR लेख्नुहोस्।', copyEsewa: 'eSewa ID कपी', gwNote: 'बैंक पेजपछि यहीँ फर्किनुहुन्छ। टिकट अफिसले पक्का गर्छ।',
-      paid: 'तिर्नुभयो? भन्नुहोस्', utr: 'UTR / कारोबार नम्बर', shot: 'वा स्क्रिनसट', send: 'जाँचका लागि पठाउनुहोस्', verifying: 'भुक्तानी जाँच हुँदैछ',
+      amtNpr: 'रकम (NPR)', esewaNote: 'eSewa एपबाट यो रकम पठाउनुहोस्, remarks मा PNR लेख्नुहोस्, अनि रसिदको RRN / कारोबार नम्बर तल लेख्नुहोस्।', copyEsewa: 'eSewa ID कपी', gwNote: 'बैंक पेजपछि यहीँ फर्किनुहुन्छ। टिकट अफिसले पक्का गर्छ।',
+      paid: 'तिर्नुभयो? भन्नुहोस्', utr: 'UTR / RRN / कारोबार नम्बर', shot: 'वा स्क्रिनसट', send: 'जाँचका लागि पठाउनुहोस्', verifying: 'भुक्तानी जाँच हुँदैछ',
       verifyNote: 'अफिसले जाँच्छ, प्रायः', leave: 'यो पेज छोड्न सक्नुहुन्छ — टिकट WhatsApp र My Bookings मा आउँछ।', rejected: 'भुक्तानी पुष्टि भएन। कृपया अफिसमा फोन गर्नुहोस्।',
       over: 'समय सकियो — बर्थ फेरि बिक्रीमा। तपाईंको विवरण बुकिङ कार्डमा छ।', late: 'होल्ड समय सकियो — तिरिसक्नुभएको भए अहिले UTR पठाउनुहोस्।', again: 'फेरि बुक गर्नुहोस्', help: 'सहयोग', home: 'होम', copied: 'कपी भयो', need: 'UTR लेख्नुहोस् वा स्क्रिनसट थप्नुहोस्',
       paidT: 'भुक्तानी सफल', openT: 'टिकट खोल्नुहोस्', instT: 'Instant UPI — सेकेन्डमै टिकट', instS: 'UPI एपमा तिर्नुहोस्; बैंकले यहीँ आफैँ पक्का गर्छ।', instAny: 'जुनसुकै UPI एपबाट तिर्नुहोस्', instQr: 'स्क्यान गर्न QR देखाउनुहोस्', otherWays: 'तिर्ने अरू तरिका',

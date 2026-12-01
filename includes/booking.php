@@ -2106,6 +2106,23 @@ final class BookingService
         // UTR + screenshot pair from one checkout pings once).
         EventBus::emit('booking.payment_uploaded', ['booking' => $booking, 'kind' => $utr !== '' ? 'UTR' : 'screenshot']);
 
+        /* fp1 (1 Dec 2026): a bank / Fonepay alert that already came with THIS transaction id (the RRN
+           the customer just typed or sent in a screenshot) and is still waiting for a person is looked
+           at again now that the customer named their booking - PayCredits::claimArrived (every money
+           rule still applies there; a proof the system writes itself, GIME-…, never triggers it). */
+        if ($utr !== '') {
+            try {
+                if (!class_exists('PayCredits') && is_file(__DIR__ . '/paycredits.php')) {
+                    require_once __DIR__ . '/paycredits.php';
+                }
+                if (class_exists('PayCredits')) {
+                    PayCredits::claimArrived((int) $booking['id'], $utr);
+                }
+            } catch (Throwable $e) {
+                Logger::warning('PayCredits: claim re-check failed', ['pnr' => $pnr, 'err' => $e->getMessage()], 'payment');
+            }
+        }
+
         return Database::fetch('SELECT * FROM payments WHERE id = :id', ['id' => $payment['id']]) ?? [];
     }
 

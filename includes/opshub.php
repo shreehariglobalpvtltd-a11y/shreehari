@@ -469,6 +469,91 @@ final class OpsHub
             . ($date !== null && $date !== '' ? '&d=' . rawurlencode($date) : '');
     }
 
+    /* -----------------------------------------------------------------
+     *  fp1 (1 Dec 2026): the permanent GROUND-STAFF (crew) chalani link.
+     *  Owner: "permanent ticket ground staff lai whatsapp live link chalani ko -
+     *  kati xa, name, number, pura details, kati jana aaja; change nahos".
+     *  chalani-live.php?c=<crew key>: the same live page as the public link, but
+     *  with the passengers' FULL phone numbers (tap to call / WhatsApp), the day's
+     *  head-count on top and the money strip (cash / online / due) per bus. Its own
+     *  key (chalani_crew_key) and switch (chalani_crew_on, default on), so the
+     *  agents' masked link and this one are switched off / changed apart. The key
+     *  never changes by itself - only "New crew link" on Bus Control changes it.
+     *  Never handed to an agent login (crewLinkForViewer).
+     * ----------------------------------------------------------------- */
+
+    public static function crewOn(): bool
+    {
+        return Settings::getBool('chalani_crew_on', true);
+    }
+
+    public static function crewKey(bool $create = true): string
+    {
+        $k = Settings::getString('chalani_crew_key', '');
+        if ($k === '' && $create) {
+            $k = bin2hex(random_bytes(16));
+            Settings::set('chalani_crew_key', $k, 'string', 'chalani');
+        }
+        return $k;
+    }
+
+    public static function rotateCrewKey(int $by): string
+    {
+        $k = bin2hex(random_bytes(16));
+        Settings::set('chalani_crew_key', $k, 'string', 'chalani');
+        Logger::audit('chalani.crew_key_changed', 'settings', 'chalani_crew_key', null, null, 'Crew (ground staff) chalani link changed by admin #' . $by);
+        return $k;
+    }
+
+    public static function checkCrewKey(string $k): bool
+    {
+        $real = self::crewKey(false);
+        return self::crewOn() && $real !== '' && $k !== '' && hash_equals($real, $k);
+    }
+
+    /** May THIS login see / share the crew link (full phone numbers)? Never an agent (a scoped login). */
+    public static function crewLinkForViewer(): bool
+    {
+        if (!self::crewOn()) {
+            return false;
+        }
+        try {
+            return Auth::bookingScopeAdminId() === null;
+        } catch (Throwable $e) {
+            return false;   // unsure who is looking: do not hand the link out
+        }
+    }
+
+    public static function crewUrl(?string $date = null): string
+    {
+        return self::staffBase() . '/chalani-live.php?c=' . rawurlencode(self::crewKey())
+            . ($date !== null && $date !== '' ? '&d=' . rawurlencode($date) : '');
+    }
+
+    /**
+     * A passenger's number for tap-to-call / WhatsApp: ['tel' => '+9779812345678', 'wa' => '9779812345678',
+     * 'show' => '+977 9812345678'], or null for no usable number (a walk-in placeholder too). A 10-digit
+     * local number takes the booking's country code (977 / 91), else 91 - the Bus Control rule.
+     *
+     * @return array{tel:string, wa:string, show:string}|null
+     */
+    public static function dialPhone(string $phone, string $cc = ''): ?array
+    {
+        if (function_exists('isPlaceholderPhone') && isPlaceholderPhone($phone)) {
+            return null;
+        }
+        $d = (string) preg_replace('/\D+/', '', $phone);
+        if (strlen($d) < 7) {
+            return null;
+        }
+        $cc = (string) preg_replace('/\D+/', '', $cc);
+        if (strlen($d) === 10) {
+            $d = (in_array($cc, ['91', '977'], true) ? $cc : '91') . $d;
+        }
+        $show = str_starts_with($d, '977') ? '+977 ' . substr($d, 3) : (str_starts_with($d, '91') && strlen($d) === 12 ? '+91 ' . substr($d, 2) : '+' . $d);
+        return ['tel' => '+' . $d, 'wa' => $d, 'show' => $show];
+    }
+
     /** "98•••••123" — enough for an agent to recognise, not to harvest. */
     public static function maskPhone(string $p): string
     {
