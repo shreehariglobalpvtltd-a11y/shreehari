@@ -304,6 +304,22 @@ async function fetchAsset(cache, req) {
   return res;
 }
 
+/* A stored file whose URL carries no ?v= (a picture named by hand, a vendor
+   file) may have been replaced on the server. Ask again - at most once in
+   ten minutes per URL, with the ETag, so "unchanged" is a 304 - and store
+   the new bytes for the next open. Never throws. */
+var UNSTAMPED_SEEN = {};
+async function refreshUnstamped(cache, req, hit) {
+  try {
+    var now = Date.now();
+    if (UNSTAMPED_SEEN[req.url] && now - UNSTAMPED_SEEN[req.url] < 600000) return;
+    UNSTAMPED_SEEN[req.url] = now;
+    var etag = hit && hit.headers ? hit.headers.get('ETag') : null;
+    var res = await fetch(req.url, etag ? { headers: { 'If-None-Match': etag }, credentials: 'same-origin' } : { cache: 'no-cache', credentials: 'same-origin' });
+    if (res && res.ok) { await cache.put(req, res.clone()); }
+  } catch (e) {}
+}
+
 /* After a new worker took over: drop the copies its install replaced (the
    same script under an older content name or stamp), and keep the cache
    bounded - never by removing a file of the current app shell. */
@@ -484,7 +500,12 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache, hit;
       try { cache = await caches.open(ASSET_CACHE); hit = await cache.match(req); } catch (e) { return plainNetwork(req); }
-      if (hit) return hit;
+      if (hit) {
+        /* speed1: a URL with no ?v= can change under its name, and this cache
+           is no longer emptied by a deploy - look again, in the background */
+        if (!url.searchParams.has('v')) { try { event.waitUntil(refreshUnstamped(cache, req, hit)); } catch (e) {} }
+        return hit;
+      }
       /* speed1 (1 Dec 2026): a new build stamp on an unchanged file costs a
          304, not a download - fetchAsset above. */
       try {

@@ -204,6 +204,23 @@ function swWith(version, stamp) {
   await lifecycle(w, 'activate');
   check('…and the content-named copies it replaced are removed', !has('/assets/m/aaaaaaaaaa-app.css?v=aaaaaaaaaa') && !has('/assets/m/cccccccccc-05-router.js?v=cccccccccc'));
 
+  /* ---- a file with no ?v= can change under its name ---- */
+  files['/assets/img/hand.webp'] = { body: 'HAND-1', etag: '"h-1"' };
+  srv = makeServer(files, null);
+  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v502', '29990101c'));
+  const h1 = await doFetch(w, '/assets/img/hand.webp');
+  files['/assets/img/hand.webp'] = { body: 'HAND-2', etag: '"h-2"' };
+  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v502', '29990101c'));   // a later open (the worker restarted)
+  const h2 = await doFetch(w, '/assets/img/hand.webp');
+  const h3 = await doFetch(w, '/assets/img/hand.webp');
+  check('an unstamped file: the stored copy answers at once, the new one is fetched behind it for the next open', h1._body === 'HAND-1' && h2._body === 'HAND-1' && h3._body === 'HAND-2', [h1._body, h2._body, h3._body].join(','));
+  const before = srv.log.length;
+  await doFetch(w, '/assets/img/hand.webp');
+  check('…and it is not asked again within ten minutes', srv.log.length === before);
+  const before2 = srv.log.length;
+  await doFetch(w, '/assets/img/logo.png?v=29990101c');
+  check('a stamped file that is stored is never asked again', srv.log.length === before2);
+
   /* ---- offline ---- */
   w = loadWorker(async () => { throw new Error('offline'); }, caches, swWith('shg-v502', '29990101c'));
   const r4 = await doFetch(w, '/assets/js/05-router.js?v=29990101c');

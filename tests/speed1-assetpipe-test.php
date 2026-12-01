@@ -98,6 +98,25 @@ check("$n files copied, none refused", $refused === [], implode(', ', $refused))
 check($node !== '' ? 'every script copy parses (node --check)' : 'node is not installed: the parse check is skipped', $bad === [], implode(' | ', $bad));
 check('the copies are at least 15% smaller', $raw > 0 && $small < 0.85 * $raw, "$raw -> $small");
 
+echo "-- 3b. scripts that read their own URL --\n";
+$tpl = (string) file_get_contents($root . '/app.template.html');
+preg_match_all('~<script defer src="(/assets/js/[^"?]+)[?]v=~', $tpl, $mm);
+$handled = ['/assets/js/13-admin-routes.js'];   // shgLazyLoad reads window.SHG_ASSET_URLS first
+$loose = [];
+foreach (array_unique($mm[1]) as $p) {
+    $srcJs = (string) @file_get_contents($root . $p);
+    if ((str_contains($srcJs, 'currentScript') || str_contains($srcJs, 'script[src*=')) && !in_array($p, AssetPipe::LEAVE, true) && !in_array($p, $handled, true)) {
+        $loose[] = $p;
+    }
+}
+check(count($mm[1]) . ' page scripts: one that reads its own <script src> keeps its stamp (AssetPipe::LEAVE) or reads SHG_ASSET_URLS', count($mm[1]) > 20 && $loose === [], implode(', ', $loose));
+check('the journey strip and the staff desk keep their stamp', in_array('/assets/js/18-journey.js', AssetPipe::LEAVE, true) && in_array('/assets/js/14-counter.js', AssetPipe::LEAVE, true));
+check('the two lazy loaders ask the page for the content name first',
+    str_contains((string) file_get_contents($root . '/assets/js/13-admin-routes.js'), "window.SHG_ASSET_URLS['/assets/js/16-lazy.js']")
+    && str_contains((string) file_get_contents($root . '/assets/js/16-lazy.js'), "window.SHG_ASSET_URLS['/assets/nav/own-style.js']"));
+check('index.php sends the page through the pipe, and only when the class file is there',
+    str_contains((string) file_get_contents($root . '/index.php'), "if (is_file(INCLUDE_PATH . '/assetpipe.php'))") && str_contains((string) file_get_contents($root . '/index.php'), 'AssetPipe::rewriteHtml($html)'));
+
 echo "-- 4. URLs on a scratch tree --\n";
 $T = sys_get_temp_dir() . '/shg-speed1-tree-' . getmypid();
 foreach (['/assets/js', '/assets/css', '/assets/nav', '/assets/img'] as $d) { @mkdir($T . $d, 0777, true); }
