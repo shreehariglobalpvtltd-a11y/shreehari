@@ -1066,6 +1066,17 @@ if (is_array($shgOffer) && (float) ($shgOffer['value'] ?? 0) > 0) {
     $html = (string) preg_replace('~<a class="offer-ribbon hide" id="offerRibbon"[^>]*>.*?</a>~s', str_replace(['\\', '$'], ['\\\\', '\\$'], $ribHtml), $html, 1);
 }
 
+/* speed1 (owner 1 Dec 2026: "speed ni gardeu"): every stamped script / stylesheet URL becomes its
+   content-named, comment-free copy (assets/m/, made once per content) - includes/assetpipe.php.
+   A file that did not change keeps its URL across deploys, so a phone downloads only what
+   changed. Switches asset_pipe_on / asset_min_on; any failure sends the page exactly as it was. */
+try {
+    require_once INCLUDE_PATH . '/assetpipe.php';
+    $html = AssetPipe::rewriteHtml($html);
+} catch (Throwable $shgErr) {
+    Logger::error('AssetPipe failed: ' . $shgErr->getMessage());
+}
+
 header('Content-Type: text/html; charset=UTF-8');
 /* Oct 2026: a page that carries a signed-in customer's or staff member's data
    (phone, name, CSRF token, the staff agent list) is marked personal, and
