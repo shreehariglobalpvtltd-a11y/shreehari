@@ -145,8 +145,8 @@ final class WaBot
         if (in_array($kind, ['text', 'button', 'interactive'], true) && $body !== '' && $senderDigits !== '') {   // a tapped button arrives as 'interactive' / 'button'
             try {
                 require_once INCLUDE_PATH . '/wareview.php';
-                $rvAns = WaReview::handle($from, $body);
-                if ($rvAns === null) {
+                $rvAns = WaReview::handle($from, $body, $kind);
+                if ($rvAns === null && $kind === 'text') {
                     require_once INCLUDE_PATH . '/wamemory.php';
                     $rvAns = WaMemory::handle($from, $body);
                     if ($rvAns !== null) {

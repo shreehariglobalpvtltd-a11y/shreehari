@@ -63,8 +63,11 @@ function cleanup(): void {
             try { Database::run("DELETE FROM kv_store WHERE kscope = 'wa_pay_nudge' AND kkey = :k", ['k' => (string) $b]); } catch (Throwable $e) {}
             Database::delete('bookings', 'id = :i', ['i' => $b]);
         }
-        try { Database::delete('wa_customer_notes', 'phone = :p', ['p' => $p]); } catch (Throwable $e) {}
-        try { Database::delete('wa_trip_reviews', 'phone = :p', ['p' => $p]); } catch (Throwable $e) {}
+        foreach ([$p, '91' . $p, '977' . $p] as $k) {
+            try { Database::delete('wa_customer_notes', 'phone = :p', ['p' => $k]); } catch (Throwable $e) {}
+            try { Database::delete('wa_trip_reviews', 'phone = :p', ['p' => $k]); } catch (Throwable $e) {}
+            try { Database::run("DELETE FROM kv_store WHERE kscope = 'wa_mem_off' AND kkey = :k", ['k' => $k]); } catch (Throwable $e) {}
+        }
         try { Database::delete('mk_optout', 'phone IN (:a, :b)', ['a' => $p, 'b' => '91' . $p]); } catch (Throwable $e) {}
         foreach (Database::fetchAll("SELECT id FROM support_tickets WHERE phone IN (:a, :b)", ['a' => '91' . $p, 'b' => $p]) as $t) {
             try { Database::run('DELETE FROM support_messages WHERE ticket_id = :t', ['t' => (int) $t['id']]); } catch (Throwable $e) {}
@@ -87,7 +90,7 @@ $SCHED = (int) Database::scalar('SELECT id FROM schedules ORDER BY id LIMIT 1', 
 function mkBooking(string $phone, array $over = [], ?array $leg = null): int {
     global $SCHED;
     $id = Database::insert('bookings', $over + [
-        'pnr' => 'W1T' . strtoupper(bin2hex(random_bytes(4))), 'contact_phone' => $phone, 'contact_country_code' => '+91',
+        'pnr' => 'W1T' . strtoupper(bin2hex(random_bytes(4))), 'contact_phone' => $phone, 'contact_country_code' => '91',
         'status' => 'confirmed', 'total_amount' => 2500, 'currency' => 'INR', 'source' => 'web',
     ]);
     if ($leg !== null) {
@@ -114,6 +117,11 @@ check('A3 two notes stored', count($n) === 2);
 check('A4 long digits masked', isset($n[1]) && str_contains($n[1]['note'], '[number]') && !str_contains($n[1]['note'], '5678'), $n[1]['note'] ?? '');
 $r = WaMemory::handle('+91' . W1_PHONE, 'mero notes');
 check('A5 list shows the note', is_array($r) && str_contains($r['text'], 'window seat'));
+check('A6b no colon = not a note (a request for the office / AI)', WaMemory::handle('+91' . W1_PHONE, 'remember to send my ticket') === null
+    && WaMemory::handle('+91' . W1_PHONE, 'yaad rakha maile paisa pathaye') === null);
+check('A6c a question is never a note', WaMemory::handle('+91' . W1_PHONE, 'yaad rakha: mero bus kati baje?') === null);
+check('A6d dotted / slashed card numbers masked', !str_contains(WaMemory::clean('card 4111.1111.1111.1111 ok'), '1111')
+    && !str_contains(WaMemory::clean('id 12/34/56/78/90'), '56'));
 check('A6 a normal line is not a command', WaMemory::handle('+91' . W1_PHONE, 'mero ticket') === null
     && WaMemory::handle('+91' . W1_PHONE, 'bholi 2 seat chahiyo') === null);
 WaMemory::$roleOf = static fn(string $f): string => 'staff';
@@ -132,8 +140,13 @@ check('A10 profile: upcoming PNR listed', isset($p['upcoming'][0]) && str_starts
 $note = WaMemory::promptNote(W1_PHONE);
 check('A11 AI note is private + has pickup + note', str_contains($note, 'PRIVATE NOTES') && str_contains($note, 'Ahmedabad') && str_contains($note, 'note number 11'));
 check('A12 AI note empty for staff role', WaMemory::promptNote(W1_PHONE, 'staff') === '');
+check('A12b a Nepal number with the same 10 digits shares nothing', WaMemory::notes('+977' . W1_PHONE) === []
+    && WaMemory::profile('+977' . W1_PHONE)['trips'] === 0 && WaMemory::promptNote('+977' . W1_PHONE) === '');
 $r = WaMemory::handle('+91' . W1_PHONE, 'notes mitau');
 check('A13 forget deletes all', is_array($r) && WaMemory::notes(W1_PHONE) === []);
+check('A13b after forget the trip profile no longer reaches the AI', WaMemory::promptNote(W1_PHONE) === '');
+WaMemory::add(W1_PHONE, 'new note after forget');
+check('A13c a new note turns memory back on', str_contains(WaMemory::promptNote(W1_PHONE), 'new note after forget'));
 check('A14 "forget me" is a forget command', WaMemory::handle('+91' . W1_PHONE, 'forget me') !== null);
 
 /* ---------------- B review ---------------- */
@@ -142,6 +155,10 @@ $sent = []; $tpl = []; $win = true;
 WaReview::$send = static function (string $intl, string $text, ?array $ui, string $purpose, ?int $bid) use (&$sent): bool { $sent[] = compact('intl', 'text', 'ui', 'bid'); return true; };
 WaReview::$template = static function (string $intl, string $t, array $params) use (&$tpl): bool { $tpl[] = compact('intl', 't', 'params'); return true; };
 WaReview::$windowOpen = static function (string $intl) use (&$win): bool { return $win; };
+WaReview::$roleOf = static fn(string $raw): string => 'customer';
+$hourNow = 11;
+WaReview::$hour = static function () use (&$hourNow): int { return $hourNow; };
+$rid = static fn(int $bid): int => (int) Database::scalar('SELECT id FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $bid], 0);
 $arr = static function (int $bid, string $ago): void {
     global $SCHED;
     Database::run("INSERT INTO trip_events (booking_id, schedule_id, event, channels, ok, created_at) VALUES (:b, :s, 'arrived', 'whatsapp', 1, NOW() - INTERVAL $ago)",
@@ -155,19 +172,31 @@ setKeep('wa_review_on', '1', 'bool');
 setKeep('wa_review_delay_h', '3', 'int');
 setKeep('google_review_url', 'https://g.page/r/test-review', 'string');
 setKeep('aisensy_tpl_review', '', 'string');
+$hourNow = 23;
+WaReview::tick();
+check('B1b at night nothing is claimed or sent', $sent === [] && $rid($b1) === 0);
+$hourNow = 11;
 $t = WaReview::tick();
 $mine = array_values(array_filter($sent, static fn($s) => $s['bid'] === $b1));
 check('B2 one free ask with 3 buttons', count($mine) === 1 && count($mine[0]['ui']['buttons'] ?? []) === 3
-    && ($mine[0]['ui']['buttons'][0]['id'] ?? '') === 'shg:rv 5 ' . $pnrOf($b1), json_encode($t));
+    && ($mine[0]['ui']['buttons'][0]['id'] ?? '') === 'shg:rv 5 r' . $rid($b1)
+    && !str_contains((string) json_encode($mine[0]['ui']), $pnrOf($b1)), json_encode($t));
 check('B2b sent to the intl number', ($mine[0]['intl'] ?? '') === '91' . W1_PHONE2);
 $sent = [];
 WaReview::tick();
 check('B3 second tick never asks again', array_filter($sent, static fn($s) => $s['bid'] === $b1) === []);
 check('B4 a bare "5" from a number with no open ask is not swallowed', WaReview::handle('+91' . W1_PHONE3, '5') === null);
-$r = WaReview::handle('+91' . W1_PHONE2, 'rv 5 ' . $pnrOf($b1));
+check('B4b with an OPEN ask, a typed "2" / tapped booking option "2" / "good" is NOT a rating',
+    WaReview::handle('+91' . W1_PHONE2, '2') === null && WaReview::handle('+91' . W1_PHONE2, '2', 'interactive') === null
+    && WaReview::handle('+91' . W1_PHONE2, 'good', 'text') === null && WaReview::handle('+91' . W1_PHONE2, 'acha') === null
+    && (string) Database::scalar('SELECT status FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b1]) === 'asked');
+check('B4c another number cannot rate this review', WaReview::handle('+91' . W1_PHONE3, 'rv 1 r' . $rid($b1), 'interactive') === null);
+$r = WaReview::handle('+91' . W1_PHONE2, 'rv 5 r' . $rid($b1), 'interactive');
 check('B5 5 stars: thanks + Google link', is_array($r) && str_contains($r['text'], 'https://g.page/r/test-review'));
 check('B5b stored as rated 5', (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b1]) === 5);
 check('B6 after rating, an ordinary line carries on', WaReview::handle('+91' . W1_PHONE2, 'bholi ko bus kati baje') === null);
+check('B6b a second tap says "already have it"', str_contains((string) (WaReview::handle('+91' . W1_PHONE2, 'rv 1 r' . $rid($b1), 'interactive')['text'] ?? ''), 'already')
+    && (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b1]) === 5);
 // window closed: skipped without a template, template when named
 $b2 = mkBooking(W1_PHONE3);
 $arr($b2, '5 HOUR');
@@ -181,9 +210,12 @@ WaReview::tick();
 check('B8 window closed + template named = template with [name, PNR]', count($tpl) === 1 && $tpl[0]['t'] === 'shg_trip_review'
     && ($tpl[0]['params'][1] ?? '') === $pnrOf($b2), json_encode($tpl));
 // bad rating -> Help Desk ticket, comment kept
-$r = WaReview::handle('+91' . W1_PHONE3, 'naramro');
+check('B9a typed "naramro" (kind text) is not a rating', WaReview::handle('+91' . W1_PHONE3, 'naramro') === null);
+$r = WaReview::handle('+91' . W1_PHONE3, '😞 नराम्रो · Bad', 'button');
 $rv = Database::fetch('SELECT * FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b2]);
-check('B9 "naramro" = 1 star', (int) ($rv['stars'] ?? 0) === 1);
+check('B9 the template quick-reply "😞 नराम्रो · Bad" = 1 star', (int) ($rv['stars'] ?? 0) === 1);
+check('B9b STOP / cancel / a question right after a bad rating is NOT swallowed', WaReview::handle('+91' . W1_PHONE3, 'STOP') === null
+    && WaReview::handle('+91' . W1_PHONE3, 'cancel garnu cha') === null && WaReview::handle('+91' . W1_PHONE3, 'mero bus kati baje aaucha?') === null);
 check('B10 bad rating opens a Help Desk ticket', (int) ($rv['ticket_id'] ?? 0) > 0 && is_array($r) && str_contains($r['text'], 'फोन'), json_encode($r, JSON_UNESCAPED_UNICODE));
 $r = WaReview::handle('+91' . W1_PHONE3, 'driver le dherai dhilo garyo');
 check('B11 the next line is kept as the comment', is_array($r)
@@ -198,9 +230,17 @@ $win = true; $sent = [];
 WaReview::tick();
 check('B12 opted-out number never asked', array_filter($sent, static fn($s) => $s['bid'] === $b3) === []
     && (string) Database::scalar('SELECT detail FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b3]) === 'opted out');
-check('B13 words: naramro=1 ramro=5 thikai=3 "4"=4, long sentence=null',
-    WaReview::starsFromWords('naramro') === 1 && WaReview::starsFromWords('Ramro!') === 5 && WaReview::starsFromWords('thikai') === 3
-    && WaReview::starsFromWords('4') === 4 && WaReview::starsFromWords('ramro bus thiyo kati baje aaucha') === null);
+check('B13 template titles: Bad=1 Good=5 OK=3, other text=null',
+    WaReview::starsFromButton('😞 Bad') === 1 && WaReview::starsFromButton('⭐ राम्रो · Good') === 5 && WaReview::starsFromButton('🙂 ठीकै · OK') === 3
+    && WaReview::starsFromButton('book ticket') === null && WaReview::starsFromButton('2') === null);
+$b4 = mkBooking(W1_PHONE2);
+$arr($b4, '7 HOUR');
+WaReview::$roleOf = static fn(string $raw): string => 'staff';
+$sent = [];
+WaReview::tick();
+check('B14 a staff / agent number is never asked', array_filter($sent, static fn($s) => $s['bid'] === $b4) === []
+    && (string) Database::scalar('SELECT detail FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b4]) === 'staff number');
+WaReview::$roleOf = static fn(string $raw): string => 'customer';
 
 /* ---------------- C pay reminder ---------------- */
 echo "-- C pay reminder\n";
@@ -243,7 +283,8 @@ check('D1 summary has every key', true);
 check('D2 an unknown key is refused', WaAiDash::save('mk_auto_mode', 'auto') === null && WaAiDash::save('ai_cancel_request_all_on', '0') === null);
 check('D3 int clamped', WaAiDash::save('wa_review_delay_h', '99') === '24');
 check('D4 http (not https) review link refused', WaAiDash::save('google_review_url', 'http://evil.example/x') === null);
-check('D5 template name must be a plain name', WaAiDash::save('aisensy_tpl_review', 'bad name; drop') === null && WaAiDash::save('aisensy_tpl_review', 'shg_trip_review') === 'shg_trip_review');
+check('D5 template name must be a plain name, stored lower-case', WaAiDash::save('aisensy_tpl_review', 'bad name; drop') === null
+    && WaAiDash::save('aisensy_tpl_review', 'Shg_Trip_Review') === 'shg_trip_review');
 $k = WaAiDash::aisensyKey();
 check('D6 key info never carries the key itself', !array_key_exists('key', $k) && isset($k['source']));
 Settings::flush();
@@ -261,17 +302,17 @@ check('E2 stored for that number', count(WaMemory::notes(W1_PHONE3)) === 1);
 setKeep('wa_review_on', '1', 'bool');
 $b9 = mkBooking(W1_PHONE3);
 Database::run("INSERT INTO wa_trip_reviews (booking_id, pnr, phone, status, asked_at) VALUES (:b, :p, :ph, 'asked', NOW())",
-    ['b' => $b9, 'p' => $pnrOf($b9), 'ph' => W1_PHONE3]);
-$out = WaBot::reply('+91' . W1_PHONE3, 'rv 5 ' . $pnrOf($b9), 'interactive');
+    ['b' => $b9, 'p' => $pnrOf($b9), 'ph' => '91' . W1_PHONE3]);
+$out = WaBot::reply('+91' . W1_PHONE3, 'rv 5 r' . $rid($b9), 'interactive');
 check('E3 a tapped review button (interactive) is answered by the review', str_contains((string) ($out['text'] ?? ''), 'धन्यवाद')
     && (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b9]) === 5, mb_substr((string) ($out['text'] ?? ''), 0, 120));
 $b10 = mkBooking(W1_PHONE2);
 Database::run("INSERT INTO wa_trip_reviews (booking_id, pnr, phone, status, asked_at) VALUES (:b, :p, :ph, 'asked', NOW())",
-    ['b' => $b10, 'p' => $pnrOf($b10), 'ph' => W1_PHONE2]);
+    ['b' => $b10, 'p' => $pnrOf($b10), 'ph' => '91' . W1_PHONE2]);
 $out = WaBot::reply('+91' . W1_PHONE2, '😞 Bad', 'button');
 check('E4 a template quick-reply ("😞 Bad", kind button) = 1 star + Help Desk', (int) Database::scalar('SELECT stars FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $b10]) === 1);
 
-WaReview::$send = WaReview::$template = WaReview::$windowOpen = null;
+WaReview::$send = WaReview::$template = WaReview::$windowOpen = WaReview::$roleOf = WaReview::$hour = null;
 WaPayNudge::$send = WaPayNudge::$windowOpen = null;
 echo "\n  $pass passed, $fail failed\n";
 exit($fail > 0 ? 1 : 0);

@@ -573,7 +573,7 @@ final class AiAgent
             && (string) ($ctx['phone'] ?? '') !== '' && $history !== []) {
             try {
                 require_once INCLUDE_PATH . '/wamemory.php';
-                $memo = WaMemory::promptNote((string) $ctx['phone'], (string) ($ctx['role'] ?? 'customer'));
+                $memo = WaMemory::promptNote((string) (($ctx['intl'] ?? '') !== '' ? $ctx['intl'] : $ctx['phone']), (string) ($ctx['role'] ?? 'customer'));   // with the country code: India and Nepal share 10-digit mobiles
                 $lastAt = array_key_last($history);
                 if ($memo !== '' && ($history[$lastAt]['role'] ?? '') === 'user' && is_string($history[$lastAt]['content'] ?? null)) {
                     $history[$lastAt]['content'] = $memo . $history[$lastAt]['content'];

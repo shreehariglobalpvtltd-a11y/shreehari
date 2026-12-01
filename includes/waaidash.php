@@ -146,8 +146,11 @@ final class WaAiDash
                 if ($key === 'google_review_url' && $v !== '' && preg_match('#^https://\S{6,300}$#i', $v) !== 1) {
                     return null;
                 }
-                if ($key !== 'google_review_url' && $v !== '' && preg_match('/^[a-z0-9_]{2,80}$/i', $v) !== 1) {
-                    return null;
+                if ($key !== 'google_review_url') {
+                    $v = strtolower($v);     // AiSensy template names are lower-case; sendMessage refuses anything else
+                    if ($v !== '' && preg_match('/^[a-z0-9_]{2,80}$/', $v) !== 1) {
+                        return null;
+                    }
                 }
                 Settings::set($key, $v, 'string', $grp);
                 return $v;

@@ -8,22 +8,34 @@
  *
  *  tick() (cron/reminders.php) — for every booking whose bus ARRIVED
  *  (trip_events 'arrived') between wa_review_delay_h (3) and 48 hours ago:
+ *    - only between 09:00 and 20:59 (nothing is claimed at night; the 48 h
+ *      look-back picks it up in the morning);
  *    - one ask per booking (wa_trip_reviews.booking_id UNIQUE = the claim),
  *      and one per number per 20 days (a family with 3 tickets hears once);
- *    - never a STOP / opted-out number (mk_optout), never a placeholder;
+ *    - never a number that said STOP (mk_optout or wa_marketing_consents
+ *      opted_out — CustomerDirectory::optedOut), never a placeholder, never
+ *      a staff / agent / office number;
  *    - FREE first: inside the person's 24 h window it is a message with
- *      three buttons  ⭐ राम्रो · 🙂 ठीकै · 😞 नराम्रो ;
+ *      three buttons  ⭐ राम्रो · 🙂 ठीकै · 😞 नराम्रो  whose ids carry the
+ *      REVIEW row id ("shg:rv 5 r123"), never the PNR (a PNR in the tapped
+ *      text would make the ticket queue resend the ticket);
  *    - window closed: the approved UTILITY template named in
  *      aisensy_tpl_review (AiSensy, ~₹0.13 in India) when the owner set
  *      one; otherwise the ask is skipped (status 'skipped', never paid
  *      without a template the owner chose).
  *
- *  handle() — the answer: the button ("shg:rv 5 PNR") or, while an ask is
- *  open for that number (72 h), a plain 1–5 / "ramro" / "naramro":
+ *  handle() — ONLY an unmistakable answer is taken as a rating:
+ *    - our button ("rv N r<id>", kind interactive) for that same number, or
+ *    - a template quick-reply (kind 'button') whose text is a rating title.
+ *  A typed "2", "good", "acha" is NEVER a rating: within 72 h of an ask the
+ *  same person is often choosing a seat count or a pickup in a new booking.
  *    4–5  thanks + the Google review link (google_review_url) when set
- *    3    thanks + "what could be better?" (next line saved as a comment)
- *    1–2  sorry + a HelpDesk ticket for the office (category other,
- *         system note), the office calls back. Never a refund promise.
+ *    3    thanks + "what could be better?"
+ *    1–2  sorry + a HelpDesk ticket for the office, the office calls back.
+ *  The one line after a 1–3 rating (30 min) is kept as the comment only when
+ *  it reads like a comment (two words or more, no question, no code, no
+ *  command word such as STOP / cancel / ho / a PNR); anything else carries
+ *  on to the normal flow untouched. Never a refund promise.
  *
  *  Switch: wa_review_on (default 0).
  * =====================================================================
@@ -44,11 +56,17 @@ final class WaReview
     public static ?Closure $windowOpen = null;
     /** Tests: fn(string $intl, string $template, array $params): bool */
     public static ?Closure $template = null;
+    /** Tests: fn(string $raw): string role ('customer' | 'staff' | 'admin') */
+    public static ?Closure $roleOf = null;
+    /** Tests: fn(): int the local hour 0-23 */
+    public static ?Closure $hour = null;
 
-    private const GOOD_WORDS = ['ramro', 'raamro', 'badhiya', 'badiya', 'achha', 'accha', 'acha', 'good', 'great', 'excellent', 'nice', 'राम्रो', 'बढिया', 'अच्छा', '⭐'];
-    /* not "ok" / "thik": those are how people acknowledge ANY message in the 72 h after the ask */
-    private const OK_WORDS   = ['thikai', 'thikkai', 'average', 'ठीकै', '🙂'];
-    private const BAD_WORDS  = ['naramro', 'naraamro', 'kharab', 'bekar', 'bad', 'poor', 'worst', 'नराम्रो', 'खराब', 'बेकार', '😞'];
+    public const DAY_FROM = 9;
+    public const DAY_TO   = 21;   // exclusive
+
+    /* Words that mean the line is a command for someone else, never a review comment. */
+    private const COMMAND_WORDS = ['stop', 'band', 'बन्द', 'unsubscribe', 'cancel', 'radd', 'रद्द', 'ho', 'haa', 'han', 'yes', 'no', 'hoina',
+        'naya', 'new', 'book', 'ticket', 'टिकट', 'menu', 'hi', 'hello', 'start', 'offers', 'login', 'otp', 'resend', 'status', 'track'];
 
     public static function on(): bool
     {
@@ -66,20 +84,23 @@ final class WaReview
         if (!self::on()) {
             return $out;
         }
+        $h = self::$hour !== null ? (int) (self::$hour)() : (int) date('G');
+        if ($h < self::DAY_FROM || $h >= self::DAY_TO) {
+            return $out;                         // nothing claimed at night
+        }
         self::ensure();
         $delay = max(1, min(24, Settings::getInt('wa_review_delay_h', 3)));
         try {
             $rows = Database::fetchAll(
-                "SELECT b.id, b.pnr, b.contact_phone, b.contact_country_code, b.status, b.source, MAX(te.created_at) AS arrived_at
-                   FROM trip_events te
-                   JOIN bookings b ON b.id = te.booking_id
-                   LEFT JOIN wa_trip_reviews r ON r.booking_id = b.id
-                  WHERE te.event = 'arrived'
-                    AND te.created_at <= NOW() - INTERVAL " . $delay . " HOUR
-                    AND te.created_at >= NOW() - INTERVAL 48 HOUR
+                "SELECT b.id, b.pnr, b.contact_phone, b.contact_country_code, b.status, b.source
+                   FROM bookings b
+                  WHERE b.id IN (
+                        SELECT te.booking_id FROM trip_events te
+                         WHERE te.event = 'arrived'
+                           AND te.created_at <= NOW() - INTERVAL " . $delay . " HOUR
+                           AND te.created_at >= NOW() - INTERVAL 48 HOUR)
                     AND b.status IN ('confirmed','completed')
-                    AND r.id IS NULL
-                  GROUP BY b.id
+                    AND NOT EXISTS (SELECT 1 FROM wa_trip_reviews r WHERE r.booking_id = b.id)
                   ORDER BY b.id ASC
                   LIMIT " . max(1, $limit)
             );
@@ -87,19 +108,29 @@ final class WaReview
             Logger::warning('review tick failed: ' . $e->getMessage(), [], 'whatsapp');
             return $out;
         }
+        if ($rows === []) {
+            return $out;
+        }
         require_once INCLUDE_PATH . '/waagentroute.php';
+        $optedOut = [];
+        try {
+            require_once INCLUDE_PATH . '/customerdirectory.php';
+            $optedOut = CustomerDirectory::optedOut();
+        } catch (Throwable $e) {
+            // mk_optout alone is checked again below
+        }
         foreach ($rows as $b) {
-            $intl   = WaAgentRoute::customerIntl($b);
-            $digits = normalisePhone((string) $b['contact_phone']);
+            $intl = WaAgentRoute::customerIntl($b);
             // the claim: a second cron never asks twice
             $claimed = Database::run(
                 "INSERT IGNORE INTO wa_trip_reviews (booking_id, pnr, phone, status, asked_at) VALUES (:b, :p, :ph, 'claim', NOW())",
-                ['b' => (int) $b['id'], 'p' => (string) $b['pnr'], 'ph' => $digits]
+                ['b' => (int) $b['id'], 'p' => (string) $b['pnr'], 'ph' => $intl]
             );
             if ($claimed < 1) {
                 continue;
             }
-            $why = self::skipReason($intl, $digits, (int) $b['id']);
+            $rid = (int) Database::scalar('SELECT id FROM wa_trip_reviews WHERE booking_id = :b', ['b' => (int) $b['id']], 0);
+            $why = self::skipReason($intl, (int) $b['id'], $optedOut);
             if ($why !== '') {
                 self::setStatus((int) $b['id'], 'skipped', $why);
                 $out['skipped']++;
@@ -107,12 +138,12 @@ final class WaReview
             }
             $pnr = (string) $b['pnr'];
             if (self::windowOpen($intl)) {
-                $ok = self::sendFree($intl, self::askText($pnr), self::askUi($pnr), (int) $b['id']);
+                $ok = self::sendFree($intl, self::askText($pnr), self::askUi($rid), (int) $b['id']);
                 self::setStatus((int) $b['id'], $ok ? 'asked' : 'skipped', $ok ? 'free' : 'send failed');
                 $ok ? $out['asked']++ : $out['skipped']++;
                 continue;
             }
-            $tpl = trim(Settings::getString('aisensy_tpl_review', ''));
+            $tpl = strtolower(trim(Settings::getString('aisensy_tpl_review', '')));
             if ($tpl === '') {
                 self::setStatus((int) $b['id'], 'skipped', 'window closed, no template');
                 $out['skipped']++;
@@ -129,59 +160,58 @@ final class WaReview
     /**
      * The customer's answer.
      *
-     * @return array{text:string}|null null = not a review answer
+     * @return array{text:string}|null null = not a review answer (the message carries on as before)
      */
-    public static function handle(string $fromRaw, string $body): ?array
+    public static function handle(string $fromRaw, string $body, string $kind = 'text'): ?array
     {
         if (!self::on()) {
             return null;
         }
         $body = trim($body);
-        $digits = normalisePhone($fromRaw);
-        if ($body === '' || $digits === '' || mb_strlen($body) > 400) {
+        require_once INCLUDE_PATH . '/waagentroute.php';
+        $intl = WaAgentRoute::intl($fromRaw);
+        if ($body === '' || $intl === '' || mb_strlen($body) > 400) {
             return null;
         }
         self::ensure();
         $stars = null;
-        $pnr = '';
-        if (preg_match('/^rv\s+([1-5])(?:\s+([A-Z0-9-]{4,40}))?$/i', $body, $m) === 1) {
-            $stars = (int) $m[1];
-            $pnr = strtoupper((string) ($m[2] ?? ''));
-        }
+        $open  = null;
         try {
-            $open = Database::fetch(
-                "SELECT * FROM wa_trip_reviews WHERE phone = :p AND asked_at >= NOW() - INTERVAL 72 HOUR
-                    AND status IN ('asked','rated')" . ($pnr !== '' ? ' AND pnr = :pnr' : '') . "
-                  ORDER BY id DESC LIMIT 1",
-                $pnr !== '' ? ['p' => $digits, 'pnr' => $pnr] : ['p' => $digits]
-            );
+            if (preg_match('/^rv\s+([1-5])\s+r(\d{1,10})$/i', $body, $m) === 1) {
+                // our own button: that review row, that number
+                $stars = (int) $m[1];
+                $open = Database::fetch(
+                    "SELECT * FROM wa_trip_reviews WHERE id = :i AND phone = :p AND asked_at >= NOW() - INTERVAL 7 DAY",
+                    ['i' => (int) $m[2], 'p' => $intl]
+                );
+                if ($open === null) {
+                    return null;
+                }
+                if ((string) $open['status'] === 'rated') {
+                    return ['text' => "🙏 धन्यवाद, तपाईंको रेटिङ पहिले नै आइसक्यो। · Thanks, we already have your rating."];
+                }
+            } elseif ($kind === 'button' && ($s = self::starsFromButton($body)) !== null) {
+                // a quick-reply on the approved review template
+                $stars = $s;
+                $open = Database::fetch(
+                    "SELECT * FROM wa_trip_reviews WHERE phone = :p AND status = 'asked' AND asked_at >= NOW() - INTERVAL 7 DAY
+                      ORDER BY id DESC LIMIT 1",
+                    ['p' => $intl]
+                );
+                if ($open === null) {
+                    return null;
+                }
+            } else {
+                return self::maybeComment($intl, $body, $kind);
+            }
         } catch (Throwable $e) {
             return null;
         }
-        if ($open === null) {
-            return null;
-        }
-        // a comment after a 1-3 rating: kept, and the message carries on to the normal flow
-        if ($stars === null && (string) $open['status'] === 'rated') {
-            if ((int) $open['stars'] <= 3 && (string) ($open['comment'] ?? '') === ''
-                && strtotime((string) $open['rated_at']) >= time() - 1800 && mb_strlen($body) >= 4) {
-                Database::run('UPDATE wa_trip_reviews SET comment = :c WHERE id = :i',
-                    ['c' => mb_substr(WaMemoryClean::text($body), 0, 500), 'i' => (int) $open['id']]);
-                if ((int) $open['stars'] <= 2 && (int) ($open['ticket_id'] ?? 0) > 0) {
-                    self::ticketNote((int) $open['ticket_id'], $body);
-                }
-                return ['text' => "🙏 धन्यवाद, तपाईंको कुरा कार्यालयसम्म पुर्‍याएँ। · Thank you, the office has your words."];
-            }
-            return null;
-        }
-        if ($stars === null) {
-            $stars = self::starsFromWords($body);
-        }
-        if ($stars === null || (string) $open['status'] !== 'asked') {
+        if ((string) $open['status'] !== 'asked' || self::role($fromRaw) !== 'customer') {
             return null;
         }
         Database::run(
-            "UPDATE wa_trip_reviews SET stars = :s, status = 'rated', rated_at = NOW() WHERE id = :i",
+            "UPDATE wa_trip_reviews SET stars = :s, status = 'rated', rated_at = NOW() WHERE id = :i AND status = 'asked'",
             ['s' => $stars, 'i' => (int) $open['id']]
         );
         if ($stars >= 4) {
@@ -193,40 +223,59 @@ final class WaReview
         if ($stars === 3) {
             return ['text' => "🙏 धन्यवाद। अझ राम्रो के गर्न सक्थ्यौं? एक लाइनमा लेखिदिनुहोस्।\nThank you — what could we do better?"];
         }
-        $ref = self::openTicket($digits, $fromRaw, (string) $open['pnr'], $stars, (int) $open['id']);
+        $ref = self::openTicket($fromRaw, (string) $open['pnr'], $stars, (int) $open['id']);
         return ['text' => "😔 माफ गर्नुहोस्, यात्रा राम्रो भएन। कार्यालयले तपाईंलाई छिट्टै फोन गर्छ"
             . ($ref !== '' ? " (उजुरी नं. " . $ref . ")" : '') . "।\nके भयो, एक लाइनमा लेखिदिनुहोस्।\n"
             . "Sorry about your trip — the office will call you."];
     }
 
-    public static function starsFromWords(string $body): ?int
+    /** The text of a tapped TEMPLATE quick-reply → stars (null = not a rating title). */
+    public static function starsFromButton(string $body): ?int
     {
         $t = mb_strtolower(trim($body));
-        if (preg_match('/^\s*([1-5])\s*(?:\/\s*5|star|stars|⭐)?\s*$/u', $t, $m) === 1) {
-            return (int) $m[1];
-        }
-        $t = trim(preg_replace('/[!.।,]+/u', ' ', $t) ?? $t);
-        $words = preg_split('/\s+/u', $t) ?: [];
-        if (count($words) > 4) {
+        $t = trim(preg_replace('/[^\p{L}\p{M}\s]+/u', ' ', $t) ?? $t);   // drop emoji, stars, dots
+        $t = preg_replace('/\s+/u', ' ', $t) ?? $t;
+        if ($t === '' || mb_strlen($t) > 30) {
             return null;
         }
-        // "naramro" contains "ramro": the bad words are read first
-        foreach ($words as $w) {
-            if (in_array($w, self::BAD_WORDS, true) || in_array($t, self::BAD_WORDS, true)) {
+        $words = explode(' ', $t);
+        foreach (['naramro', 'नराम्रो', 'bad'] as $w) {
+            if (in_array($w, $words, true)) {
                 return 1;
             }
         }
-        foreach ($words as $w) {
-            if (in_array($w, self::GOOD_WORDS, true)) {
+        foreach (['ramro', 'राम्रो', 'good'] as $w) {
+            if (in_array($w, $words, true)) {
                 return 5;
             }
         }
-        foreach ($words as $w) {
-            if (in_array($w, self::OK_WORDS, true)) {
+        foreach (['thikai', 'ठीकै', 'ok'] as $w) {
+            if (in_array($w, $words, true)) {
                 return 3;
             }
         }
         return null;
+    }
+
+    /** Is this line a plain comment (and not a command, a code, a PNR or a question)? */
+    public static function looksLikeComment(string $body): bool
+    {
+        $t = trim($body);
+        if (mb_strlen($t) < 6 || mb_strlen($t) > 400 || preg_match('/[?？]/u', $t) === 1) {
+            return false;
+        }
+        if (preg_match('/\d{4,}|[A-Z]{2,}[-\s]?\d{3,}/u', $t) === 1) {        // codes, PNRs, amounts
+            return false;
+        }
+        $words = preg_split('/\s+/u', mb_strtolower($t)) ?: [];
+        if (count($words) < 2) {
+            return false;
+        }
+        $first = trim((string) $words[0], ".,!:;-");
+        if (in_array($first, self::COMMAND_WORDS, true) || in_array(mb_strtolower($t), self::COMMAND_WORDS, true)) {
+            return false;
+        }
+        return true;
     }
 
     public static function askText(string $pnr): string
@@ -236,13 +285,13 @@ final class WaReview
             . "How was your trip? Tap below.";
     }
 
-    /** @return array<string,mixed> */
-    public static function askUi(string $pnr): array
+    /** @return array<string,mixed> the ids carry the REVIEW row id, never the PNR */
+    public static function askUi(int $reviewId): array
     {
         return ['kind' => 'buttons', 'buttons' => [
-            ['id' => 'shg:rv 5 ' . $pnr, 'title' => '⭐ राम्रो · Good'],
-            ['id' => 'shg:rv 3 ' . $pnr, 'title' => '🙂 ठीकै · OK'],
-            ['id' => 'shg:rv 1 ' . $pnr, 'title' => '😞 नराम्रो · Bad'],
+            ['id' => 'shg:rv 5 r' . $reviewId, 'title' => '⭐ राम्रो · Good'],
+            ['id' => 'shg:rv 3 r' . $reviewId, 'title' => '🙂 ठीकै · OK'],
+            ['id' => 'shg:rv 1 r' . $reviewId, 'title' => '😞 नराम्रो · Bad'],
         ]];
     }
 
@@ -295,28 +344,72 @@ final class WaReview
 
     /* ----------------------------------------------------------------- */
 
-    private static function skipReason(string $intl, string $digits, int $bookingId): string
+    /** The one line after a 1-3 rating: kept + thanked when it reads like a comment, otherwise left alone. */
+    private static function maybeComment(string $intl, string $body, string $kind): ?array
     {
-        if ($intl === '' || $digits === '') {
+        if ($kind !== 'text') {
+            return null;
+        }
+        $row = Database::fetch(
+            "SELECT * FROM wa_trip_reviews WHERE phone = :p AND status = 'rated' AND stars <= 3 AND comment = ''
+                AND rated_at >= NOW() - INTERVAL 30 MINUTE ORDER BY id DESC LIMIT 1",
+            ['p' => $intl]
+        );
+        if ($row === null || !self::looksLikeComment($body)) {
+            return null;
+        }
+        Database::run('UPDATE wa_trip_reviews SET comment = :c WHERE id = :i AND comment = \'\'',
+            ['c' => mb_substr(WaMemoryClean::text($body), 0, 500), 'i' => (int) $row['id']]);
+        if ((int) $row['stars'] <= 2 && (int) ($row['ticket_id'] ?? 0) > 0) {
+            self::ticketNote((int) $row['ticket_id'], $body);
+        }
+        return ['text' => "🙏 धन्यवाद, तपाईंको कुरा कार्यालयसम्म पुर्‍याएँ। · Thank you, the office has your words."];
+    }
+
+    /** @param array<string,true> $optedOut 10-digit keys */
+    private static function skipReason(string $intl, int $bookingId, array $optedOut): string
+    {
+        if ($intl === '') {
             return 'no number';
         }
+        $d10 = substr($intl, -10);
+        if (isset($optedOut[$d10])) {
+            return 'opted out';
+        }
         try {
-            if (Database::exists('SELECT 1 FROM mk_optout WHERE phone IN (:a, :b)', ['a' => $digits, 'b' => $intl])) {
+            if (Database::exists('SELECT 1 FROM mk_optout WHERE phone IN (:a, :b)', ['a' => $d10, 'b' => $intl])) {
                 return 'opted out';
             }
         } catch (Throwable $e) {
+        }
+        if (self::role('+' . $intl) !== 'customer') {
+            return 'staff number';
         }
         try {
             if (Database::exists(
                 "SELECT 1 FROM wa_trip_reviews WHERE phone = :p AND booking_id <> :b AND status IN ('asked','rated')
                     AND asked_at >= NOW() - INTERVAL 20 DAY",
-                ['p' => $digits, 'b' => $bookingId]
+                ['p' => $intl, 'b' => $bookingId]
             )) {
                 return 'asked recently';
             }
         } catch (Throwable $e) {
         }
         return '';
+    }
+
+    private static function role(string $raw): string
+    {
+        if (self::$roleOf !== null) {
+            return (string) (self::$roleOf)($raw);
+        }
+        try {
+            require_once INCLUDE_PATH . '/aitools.php';
+            $r = (string) (AiTools::whoIs($raw)['role'] ?? 'customer');
+            return in_array($r, ['staff', 'admin'], true) ? $r : 'customer';
+        } catch (Throwable $e) {
+            return 'staff';     // unsure = leave this number alone
+        }
     }
 
     private static function setStatus(int $bookingId, string $status, string $detail): void
@@ -375,7 +468,7 @@ final class WaReview
         return mb_substr((string) $first, 0, 30);
     }
 
-    private static function openTicket(string $digits, string $fromRaw, string $pnr, int $stars, int $reviewId): string
+    private static function openTicket(string $fromRaw, string $pnr, int $stars, int $reviewId): string
     {
         try {
             require_once INCLUDE_PATH . '/helpdesk.php';
@@ -418,6 +511,6 @@ final class WaMemoryClean
     public static function text(string $s): string
     {
         $s = trim(preg_replace('/\s+/u', ' ', strip_tags($s)) ?? '');
-        return preg_replace('/\d[\d\s\-]{8,}\d/u', '[number]', $s) ?? $s;
+        return preg_replace('/\d(?:[\s\-.\/,]*\d){7,}/u', '[number]', $s) ?? $s;
     }
 }
