@@ -343,6 +343,11 @@ final class OneDoor
         $intl = self::loginIntl((string) $s['phone'], (string) $s['cc']);
         $_SESSION[self::KEY]['code_intl'] = $intl;
         $r = Auth::agentLoginStart('', (string) $s['phone'], $intl);
+        if (!empty($r['opened'])) {
+            // 1 Dec 2026 (otp2): this account's own registered phone - opened with the number alone
+            self::clear();
+            return ['go' => 'home'];
+        }
         if (!$r['ok'] && empty($r['nomatch']) && str_contains((string) ($r['error'] ?? ''), 'Too many attempts')) {
             // the per-IP throttle: about this browser, not the number
             return ['step' => 'mobile', 'error' => 'धेरै पटक भयो — ' . LOGIN_LOCKOUT_MIN . ' मिनेटपछि फेरि · Too many tries, wait ' . LOGIN_LOCKOUT_MIN . ' minutes.'];

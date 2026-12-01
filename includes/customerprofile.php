@@ -101,6 +101,43 @@ final class CustomerProfile
         Database::update('users', $set, 'id = :id', ['id' => $userId]);
     }
 
+    /**
+     * 1 Dec 2026 (otp2): every PROVEN customer door ends here after markVerified (WhatsApp code,
+     * WhatsApp hi, registered phone, e-mail code, passkey): the login history row, the Facebook
+     * name (only into an EMPTY name - the name on file prints on tickets and is never replaced
+     * by a Facebook display name), and whether the app should ask for a name now.
+     *
+     * @param array<string, mixed> $user users row (id, phone, full_name, country_code)
+     * @return array{needsName: bool, how: string}
+     */
+    public static function finishProven(array $user, string $how, string $country = ''): array
+    {
+        $uid = (int) ($user['id'] ?? 0);
+        $name = trim((string) ($user['full_name'] ?? ''));
+        $fb = $_SESSION['fb_login'] ?? null;
+        if (is_array($fb) && (int) ($fb['at'] ?? 0) > time() - 1800 && trim((string) ($fb['name'] ?? '')) !== '') {
+            unset($_SESSION['fb_login']);
+            $how = $how === 'device' ? $how : 'facebook';
+            if ($uid > 0 && mb_strlen($name) < 2) {
+                $name = mb_substr(trim((string) $fb['name']), 0, 120);
+                try {
+                    Database::update('users', ['full_name' => $name], 'id = :id', ['id' => $uid]);
+                    if (isset($_SESSION[USER_SESSION_KEY])) {
+                        $_SESSION[USER_SESSION_KEY]['name'] = $name;
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+        }
+        try {
+            require_once __DIR__ . '/loginevents.php';
+            LoginEvents::record('customer', $uid, $how, 'ok', (string) ($user['phone'] ?? ''),
+                $country !== '' ? $country : (string) ($user['country_code'] ?? ''), 'customer');
+        } catch (Throwable $e) {
+        }
+        return ['needsName' => mb_strlen($name) < 2, 'how' => $how];
+    }
+
     public const ID_TYPES = ['Passport', 'Voter ID', 'Aadhaar Card', 'Nepali Citizenship Card', 'Driving Licence'];
 
     /**

@@ -4338,3 +4338,36 @@ body.wa-open{overflow:hidden}
 .seat-extra .sx-hint{display:block;margin:4px 0 10px;color:var(--muted,#64748b);font-size:12px;line-height:1.4}
 .seat-extra .sx-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .seat-extra .sx-seat{min-width:0;min-height:44px;font-size:13px}
+
+/* ==================================================================
+   otp2 sign-in (1 Dec 2026): number first -> 6-box code -> done.
+   Theme colours come from the variables, so dark / AMOLED / palettes
+   (depth.css, themes.css) recolour it with no extra rules.
+   ================================================================== */
+.lg2 .lg2-title{font-size:22px;line-height:1.25}
+.lg2 .lg2-sub{font-size:14.5px;line-height:1.5}
+.lg2-phone{display:flex;gap:8px;align-items:stretch}
+.lg2-cc{flex:0 0 112px;min-height:52px;padding:0 10px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:inherit;font:inherit;font-weight:700;font-size:16px}
+.lg2-num{flex:1;min-width:0;min-height:52px;font-size:20px !important;font-weight:700;letter-spacing:.04em;font-family:var(--f-code)}
+.lg2-name{font-family:inherit;letter-spacing:0;width:100%}
+.lg2-go{margin-top:6px}
+.lg2 .lg2-primary{width:100%;min-height:52px;font-size:16.5px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.lg2 .lg2-green{background:#1faa59 !important;background-image:none !important;color:#fff !important;box-shadow:0 4px 0 #127a3e !important}
+.lg2 .lg2-green:disabled{opacity:.7}
+.lg2-alts{display:flex;flex-wrap:wrap;gap:6px 8px;justify-content:center;margin-top:12px}
+.lg2-or{flex-basis:100%}
+.lg2-alt{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:inherit;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;text-decoration:none}
+.lg2-alt:disabled{opacity:.6;cursor:default}
+.lg2-alt[hidden]{display:none}
+.lg2-fb b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#1877f2;color:#fff;font:800 14px/1 Arial,sans-serif}
+/* the code: one real input drawn as 6 boxes (autofill, paste and screen readers see one field) */
+.lg2-boxes{position:relative;height:58px}
+.lg2-code{position:absolute;inset:0;width:100%;height:100%;opacity:.01;border:0;font-size:16px;caret-color:transparent;z-index:2;letter-spacing:0}
+.lg2-cells{position:absolute;inset:0;display:grid;grid-template-columns:repeat(6,1fr);gap:8px;pointer-events:none}
+.lg2-cells i{display:grid;place-items:center;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font:800 24px/1 var(--f-code);font-style:normal;color:inherit}
+.lg2-cells i.full{border-color:var(--blue)}
+.lg2-cells i.on{border-color:var(--orange);box-shadow:0 0 0 3px var(--orange-100)}
+.lg2-code-f.invalid .lg2-cells i{border-color:var(--bad)}
+.lg2-help{display:block;margin-top:6px;font-size:12px;color:var(--muted)}
+.lg2-hist-t{margin:14px 0 4px;font-size:14px}
+@media (max-width:380px){.lg2-cc{flex-basis:96px}.lg2-cells{gap:6px}.lg2-num{font-size:18px !important}}

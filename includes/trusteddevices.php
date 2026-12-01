@@ -121,10 +121,11 @@ final class TrustedDevices
         return 'web';
     }
 
+    /** 1 Dec 2026 (otp2): only from a trusted proxy header (LoginEvents::ipCountry, geo_cf_header_on) - never a forgeable one. */
     private static function ipCountry(): ?string
     {
-        $c = strtoupper(trim((string) ($_SERVER['HTTP_CF_IPCOUNTRY'] ?? '')));
-        return preg_match('/^[A-Z]{2}$/', $c) === 1 && $c !== 'XX' ? $c : null;
+        require_once __DIR__ . '/loginevents.php';
+        return LoginEvents::ipCountry();
     }
 
     /**

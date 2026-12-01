@@ -81,6 +81,16 @@ try {
                 'idNumber' => Security::clean((string) Response::field('idNumber', ''), 60),
             ]
         );
+    } elseif ($action === 'name') {
+        // 1 Dec 2026 (otp2): the name step after the first code - the name alone, nothing else cleared
+        $nm = trim(Security::clean((string) Response::field('name', ''), 120));
+        if (mb_strlen($nm) < 2) {
+            Response::invalid(['name' => 'Please enter your name.']);
+        }
+        Database::update('users', ['full_name' => $nm], 'id = :id', ['id' => $uid]);
+        if (isset($_SESSION[USER_SESSION_KEY])) {
+            $_SESSION[USER_SESSION_KEY]['name'] = $nm;
+        }
     } elseif ($action === 'photo') {
         CustomerProfile::savePhoto($uid, is_array($_FILES['photo'] ?? null) ? $_FILES['photo'] : []);
     } elseif ($action === 'photo_remove') {
