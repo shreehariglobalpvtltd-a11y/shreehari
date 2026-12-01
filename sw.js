@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v341';   // 2026-12-01 speed2: one language per phone (04-i18n.js with English + the phone's language, the third on demand), the offline shell is stored with its code; stamp 20261202j (on pj3 v340)
+var VERSION = 'shg-v342';   // 2026-12-01 acct1: auto WhatsApp for counter forms / HO report / day account, evening reminder + HO summary, company rules (crew poster, passenger rules), ticket rules + payment taker + bus phone; stamp 20261202k (on speed2 v341)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -85,7 +85,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261202j';
+var ASSET_VER = '20261202k';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
