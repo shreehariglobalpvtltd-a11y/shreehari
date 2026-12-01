@@ -1659,6 +1659,18 @@ final class Notify
                     }
                 }
             }
+            /* 1 Dec 2026 (Nepal saver): a Nepal customer's reminder / trip / offer template is not paid for -
+               it goes as free text inside the 24 h window, else not at all (the ticket always goes). */
+            if ($template !== '' && $templateVars !== []) {
+                $np = WaRoute::nepalRefusal($number, $template);
+                if ($np !== '') {
+                    $template = '';
+                    if (!WaRoute::metaWindowOpen($number)) {
+                        self::$lastProviderError = $np;
+                        return false;
+                    }
+                }
+            }
             /* 1 Dec 2026 (wad1): a free message outside the 24 h window is refused by Meta every
                time (131070) - it is not sent; the hold also ends the moment the person writes. */
             if ($template === '' || $templateVars === []) {
