@@ -88,7 +88,7 @@ final class RoleMenu
             ]],
             'money' => ['icon' => 'card', 'ne' => 'पैसा', 'en' => 'Money', 'tabs' => [
                 'verify'   => ['भुक्तानी जाँच', 'Verify payments', ['payments.php', 'payment-center.php']],
-                'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['day-close.php', 'branch-cash.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
+                'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['day-close.php', 'counter-form.php', 'branch-cash.php', 'counter-ho-report.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
                 'agents'   => ['एजेन्टको पैसा', "Agents' money", ['settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
                 'accounts' => ['लेखा', 'Accounts', ['accounting.php', 'ledger-check.php', 'reconcile.php', 'payroll.php']],
                 'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'ops-reports.php']],
@@ -131,7 +131,7 @@ final class RoleMenu
             'missed-bus.php' => ['बस छुटेको', 'Missed bus'], 'refunds.php' => ['रिफन्ड र रद्द', 'Refunds & cancellations'],
             'wa-queue.php' => ['WhatsApp टिकट', 'WhatsApp tickets'], 'scan.php' => ['QR स्क्यान', 'Scan boarding QR'],
             'agent-offline.php' => ['कागजी टिकट', 'Paper tickets'],
-            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
+            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'counter-form.php' => ['काउन्टर फारम', 'Counter form (A4)'], 'counter-ho-report.php' => ['HO संकलन विवरण', 'HO collection report'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
             'manifest.php' => ['चलानी', 'Chalani'], 'parcels.php' => ['पार्सल', 'Parcels'],
             'schedule.php' => ['बस रुटिन', 'Bus routine'], 'calendar.php' => ['बस क्यालेन्डर', 'Bus calendar'], '/routine.php' => ['रुटिन (लाइभ)', 'Routine (live)'],
             'buses.php' => ['बसहरू', 'Bus fleet'], 'seatmap.php' => ['सिट नक्सा', 'Seat map'], 'extra-seats.php' => ['थप सिट', 'Extra seats'],
