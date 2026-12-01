@@ -69,6 +69,7 @@ require_once INCLUDE_PATH . '/tripevents.php';
 require_once INCLUDE_PATH . '/tripexpense.php';
 require_once INCLUDE_PATH . '/journeynotify.php';
 require_once INCLUDE_PATH . '/crewinbox.php';   // ops3: office -> crew messages (alerts[])
+require_once INCLUDE_PATH . '/crewduty.php';    // ops4: the crew's duty window (#36)
 
 header('X-Content-Type-Options: nosniff');
 
@@ -231,6 +232,10 @@ try {
         /* ops1 (owner 30 Nov): the crew tells the passengers (meal / tea / late / back to the bus ...) */
         $annOn = JourneyNotify::announceOn() && JourneyNotify::annAvailable();
         $crew += ['announce' => $annOn, 'announceKinds' => $annOn ? JourneyNotify::announceKinds() : []];
+        /* ops4 (owner 1 Dec, MAP #36): the parked-bus share runs only inside this window (unix s; state on |
+           before | none). The app keeps it off outside - a crew member at home is never tracked. */
+        $duty = CrewDuty::window($busId, (int) $driver['driverId']);
+        $crew += ['dutyFrom' => $duty['from'], 'dutyTo' => $duty['to'], 'dutyState' => $duty['state'], 'crewSos' => true];
         Response::success([
             'driver'  => ['name' => $driver['name'], 'phone' => $driver['phone'], 'role' => $driver['role']],
             'trip'    => $trip,
@@ -298,6 +303,24 @@ try {
             $res = LiveTrips::storeCrewFix($busId, $driver['driverId'], array_values($points), Response::field('battery', null));
         }
         Response::success($res + ['busId' => $busId, 'parkSec' => 60, 'trip' => $trip, 'pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts()]);
+    }
+
+    /* ---------------- ops4: SOS WITHOUT a running trip (parked, before the trip, between trips) ----------------
+       The crew's emergency must never wait for a trip: the same office bell + WhatsApp as the trip SOS,
+       with the crew's bus and the phone's place. A phone that runs a trip keeps using action 'event'. */
+    if ($action === 'sos') {
+        /* ops4: NEVER refused for bookkeeping, and never through $runningTrip() - that one may start a
+           due trip by itself. A phone with a running trip still gets its SOS stored here (no trip link);
+           the trip SOS (action 'event') stays the app's first choice while a trip runs. */
+        try {
+            $busId = LiveTrips::crewBus((int) $driver['driverId']);
+            $duty  = CrewDuty::window($busId, (int) $driver['driverId']);
+            $res   = TripEvents::crewSos($driver, $busId, $duty['scheduleId'], Response::input());
+        } catch (TripEventRefused $e) {
+            $code = (int) $e->getCode();
+            Response::error($e->getMessage(), in_array($code, [409, 422, 429, 503], true) ? $code : 422);
+        }
+        Response::success($res + ['alerts' => $crewAlerts()]);
     }
 
     /* ---------------- GPS points / End Trip / buttons: only on this phone's trip ---------------- */
