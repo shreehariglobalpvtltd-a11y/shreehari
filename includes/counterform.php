@@ -354,6 +354,93 @@ final class CounterForm
         return self::linkUrl($desk);
     }
 
+    /** The words a counter sends to our WhatsApp for its form link (the whole message, any case). */
+    public const BOT_WORDS = ['hisab', 'hisaab', 'hishab', 'हिसाब', 'हिसाब फारम', 'दैनिक हिसाब', 'काउन्टर हिसाब', 'hisab form', 'counter form', 'form', 'फारम'];
+
+    /**
+     * The counters a WhatsApp number belongs to: the counter's own phone / WhatsApp / in-charge phone
+     * (counter_locations), or an active staff member with that phone whose profile names a counter.
+     * Matched on the last 10 digits. @return list<string> desk codes
+     */
+    public static function desksForPhone(string $digits): array
+    {
+        $d = (string) preg_replace('/\D/', '', $digits);
+        if (strlen($d) < 10) {
+            return [];
+        }
+        $p10 = substr($d, -10);
+        $clean = static fn(string $col): string => "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE($col, ''), ' ', ''), '-', ''), '+', ''), '(', '')";
+        $out = [];
+        try {
+            foreach (Database::fetchAll(
+                'SELECT code FROM counter_locations WHERE is_active = 1 AND (' . $clean('phone') . ' LIKE :a OR ' . $clean('whatsapp') . ' LIKE :b OR '
+                . $clean('incharge_phone') . ' LIKE :c) ORDER BY sort_order, code', ['a' => '%' . $p10, 'b' => '%' . $p10, 'c' => '%' . $p10]) as $r) {
+                $out[] = (string) $r['code'];
+            }
+        } catch (Throwable $e) {
+            // an older counter_locations without whatsapp / incharge_phone: phone only
+            foreach (Database::fetchAll('SELECT code FROM counter_locations WHERE is_active = 1 AND ' . $clean('phone') . ' LIKE :a', ['a' => '%' . $p10]) as $r) {
+                $out[] = (string) $r['code'];
+            }
+        }
+        foreach (Database::fetchAll(
+            'SELECT DISTINCT ap.counter_code FROM admins a JOIN admin_profiles ap ON ap.admin_id = a.id
+              WHERE a.is_active = 1 AND COALESCE(ap.counter_code, \'\') <> \'\' AND ' . $clean('a.phone') . ' LIKE :a', ['a' => '%' . $p10]) as $r) {
+            $out[] = strtoupper((string) $r['counter_code']);
+        }
+        $ok = [];
+        foreach (array_unique($out) as $k) {
+            $dk = CounterDesk::get($k);
+            if ($dk !== null && (int) ($dk['is_active'] ?? 1) === 1) {
+                $ok[] = $k;
+            }
+        }
+        return array_slice($ok, 0, 3);
+    }
+
+    /**
+     * cc1b (owner 1 Dec: "आफ्नो नम्बरले लिंक"): a counter writes "हिसाब" (hisab / form …) to our WhatsApp
+     * from ITS OWN registered number -> the bot answers with that counter's morning link. The message
+     * proves the number; the answer lands in the window they just opened (free). null = not a counter's
+     * number or not this word: the bot carries on as before (a customer's "form" is untouched).
+     * Switch counter_form_bot_on (default on); needs counter_form_link_on.
+     */
+    public static function botLink(string $fromDigits, string $text): ?string
+    {
+        try {
+            $words = mb_strtolower(trim((string) preg_replace('/[\s.!?।]+/u', ' ', $text)));
+            if (!in_array($words, self::BOT_WORDS, true) || !self::ready() || !self::on()
+                || !Settings::getBool('counter_form_bot_on', true)) {
+                return null;
+            }
+            $desks = self::desksForPhone($fromDigits);
+            if ($desks === []) {
+                return null;
+            }
+            $from = (string) preg_replace('/\D/', '', $fromDigits);
+            if (!self::linkOn()) {
+                return "🔒 काउन्टर फारमको लिंक अहिले बन्द छ - हेड अफिस (" . self::HO_PHONE . ") लाई सोध्नुहोस्।\nCounter form links are switched off - ask the head office.";
+            }
+            if (!Security::rateLimit('cform_bot', $from, 5, 600)) {
+                return "⏳ धेरै पटक माग्नुभयो - १० मिनेटपछि फेरि 'हिसाब' पठाउनुहोस्।\nToo many requests - send 'hisab' again in 10 minutes.";
+            }
+            $base = 'https://www.shreehariglobal.in';
+            if (defined('APP_URL') && preg_match('#^https?://#', (string) APP_URL) === 1 && !str_contains((string) APP_URL, '.network')) {
+                $base = rtrim((string) APP_URL, '/');
+            }
+            $lines = [];
+            foreach ($desks as $k) {
+                $lines[] = '🧾 ' . self::desk($k)['name'] . ' (' . $k . "):\n" . self::linkUrl($k, $base);
+            }
+            Logger::audit('counterform.bot_link', 'counter_forms', implode(',', $desks), null, ['from' => substr($from, 0, -4) . '****'], 'Counter form link sent on WhatsApp');
+            return "S Hari Global - दैनिक काउन्टर हिसाब फारम (लगइन चाहिँदैन):\n\n" . implode("\n\n", $lines)
+                . "\n\n👉 बस ✓ → ⚡ सिस्टमबाट भर्ने → मिलाउने → \"फारम भर्ने\" मा नाम → 💾 सेभ → 🖨️ प्रिन्ट।"
+                . "\n🔒 यो लिंक अरूलाई नदिनुहोस्। · Do not share this link.";
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     /** The edit key a link-saved form answers (only that phone can reopen it). */
     public static function editKey(int $id, string $desk): string
     {

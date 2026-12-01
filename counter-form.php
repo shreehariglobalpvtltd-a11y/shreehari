@@ -94,6 +94,8 @@ echo CounterFormView::pageOpen($title);
 </div>
 <div class="cf-msg info no-print">🖊️ यो खाली फारम हो - प्रिन्ट गरेर कलमले भर्नुहोस्। यहाँ टाइप गरेर पनि प्रिन्ट गर्न सकिन्छ, तर यहाँबाट सेभ हुँदैन।
   · A blank form: print it and fill by pen. You may type and print too, but nothing is saved from this page.</div>
+<div class="cf-msg ok no-print">📲 काउन्टरको आफ्नै फोनबाट WhatsApp <b>+<?= $e(Settings::chatWhatsApp()) ?></b> मा <b>हिसाब</b> लेखेर पठाउनुहोस् - भर्ने र सेभ गर्ने लिंक तुरुन्तै आउँछ (लगइन चाहिँदैन)।
+  · From the counter's own phone, send "hisab" to our WhatsApp - the fill-and-save link comes back at once.</div>
 <?php
 if ($form === 'ho') {
     $ho = CounterForm::hoBlank();

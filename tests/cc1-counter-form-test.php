@@ -97,7 +97,7 @@ const CC_BUS   = 'CCT-09';
 const CC_ROUTE = 'CC1-CF';
 const CC_HODAY = '2025-03-03';
 
-$KEYS = ['counter_form_on', 'counter_form_link_on', 'counter_form_link_autofill_on', 'counter_form_link_ver', 'counter_form_ho_desks',
+$KEYS = ['counter_form_on', 'counter_form_link_on', 'counter_form_link_autofill_on', 'counter_form_bot_on', 'counter_form_link_ver', 'counter_form_ho_desks',
          'branch_cash_check_roles', 'counter_desk_isolation'];
 $saved = [];
 foreach ($KEYS as $k) { $saved[$k] = Database::fetch('SELECT skey, svalue, stype, sgroup, label, is_public FROM settings WHERE skey = :k', ['k' => $k]); }
@@ -440,6 +440,30 @@ try {
         && str_contains($p['body'], 'स्वीकृत'), $p['err'] . mb_substr($p['body'], 0, 300));
     $p = page('admin/counter-ho-report.php', [], $A);
     check('admin/counter-ho-report.php as a counter: refused', $p['http'] === 403 || $p['http'] === 302 || str_contains($p['body'], 'Not for your role') || str_contains($p['body'], 'Access'), (string) $p['http']);
+
+    /* ================================================================= */
+    section('10. WhatsApp "हिसाब" from the counter own number (cc1b)');
+    require_once INCLUDE_PATH . '/waverify.php';
+    Database::run('UPDATE admins SET phone = :p WHERE id = :i', ['p' => '+91 98760 31313', 'i' => $B]);   // counter B's staff phone
+    Database::run("DELETE FROM rate_limits WHERE bucket = 'cform_bot' AND identifier IN ('919157001507','919876031313','919000031399')");
+    $r = CounterForm::botLink('919157001507', 'हिसाब');
+    check('the counter own phone writes "हिसाब": its live link comes back', $r !== null && str_contains($r, '/counter-form.php?k=' . rawurlencode(CounterForm::linkToken('CCT1')))
+        && str_contains($r, 'Cc1 Test One') && !str_contains($r, 'CCT2'), (string) $r);
+    check('"Hisab!" / "hisaab" / " Form " count too', CounterForm::botLink('919157001507', 'Hisab!') !== null && CounterForm::botLink('919157001507', ' Form ') !== null);
+    $rb = CounterForm::botLink('919876031313', 'hisab');
+    check('a staff member phone gets the link of the counter in its profile', $rb !== null && str_contains($rb, rawurlencode(CounterForm::linkToken('CCT2'))) && !str_contains($rb, 'CCT1'), (string) $rb);
+    check('a stranger "हिसाब" / other words from a counter: not ours (the bot carries on)', CounterForm::botLink('919000031399', 'हिसाब') === null
+        && CounterForm::botLink('919157001507', 'hisab kati bhayo') === null && CounterForm::botLink('919157001507', 'hello') === null);
+    check('through WaVerify::inbound (the webhook path)', str_contains((string) WaVerify::inbound('919157001507', 'हिसाब'), 'counter-form.php?k='));
+    for ($i = 0; $i < 4; $i++) { CounterForm::botLink('919157001507', 'hisab'); }
+    check('rate limit: 5 in 10 minutes, then a wait note', str_contains((string) CounterForm::botLink('919157001507', 'hisab'), '१० मिनेट'));
+    Settings::set('counter_form_bot_on', false, 'bool', 'counter'); Settings::flush();
+    check('switch counter_form_bot_on off: no answer', CounterForm::botLink('919876031313', 'hisab') === null);
+    Database::run("DELETE FROM settings WHERE skey = 'counter_form_bot_on'"); Settings::flush();
+    Settings::set('counter_form_link_on', false, 'bool', 'counter'); Settings::flush();
+    check('links switched off: the counter is told, no link', ($off = (string) CounterForm::botLink('919876031313', 'hisab')) !== '' && !str_contains($off, '?k='));
+    Settings::set('counter_form_link_on', true, 'bool', 'counter'); Settings::flush();
+    Database::run("DELETE FROM rate_limits WHERE bucket = 'cform_bot' AND identifier IN ('919157001507','919876031313','919000031399')");
 
     /* ================================================================= */
     section('9. menus');

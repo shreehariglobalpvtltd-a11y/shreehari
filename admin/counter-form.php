@@ -126,7 +126,9 @@ echo CounterFormView::pageOpen('दैनिक काउन्टर हिस�
   <h2>☀️ बिहानको लिंक (लगइन बिना) · Morning links, no login</h2>
   <p class="muted">हरेक काउन्टरको आफ्नै लिंक: आज / हिजोको फारम भर्ने, ⚡ सिस्टमबाट भर्ने र सेभ गर्ने मात्र - अरू हिसाब देखिँदैन। फोन हरायो वा लिंक अरूले पायो भने "🔄 नयाँ लिंक" थिच्नुहोस्, पुरानो लिंक बन्द हुन्छ।
     · One link per counter: fill today's / yesterday's form, auto-fill and save - nothing else. Lost phone? Press Reset: the old link stops.
-    <?= CounterForm::linkOn() ? '' : '<b style="color:#b42318">लिंक बन्द छ (counter_form_link_on = 0) · Links are switched off.</b>' ?></p>
+    <?= CounterForm::linkOn() ? '' : '<b style="color:#b42318">लिंक बन्द छ (counter_form_link_on = 0) · Links are switched off.</b>' ?><br>
+    📲 सजिलो बाटो: काउन्टरको आफ्नै (दर्ता भएको) फोनबाट WhatsApp +<?= $e(Settings::chatWhatsApp()) ?> मा <b>हिसाब</b> पठाउँदा बोटले यही लिंक फर्काउँछ। नम्बर यहाँको काउन्टर फोन, WhatsApp, इन्चार्ज फोन वा काउन्टरमा राखिएको स्टाफको फोन हुनुपर्छ।
+    · Easy way: from the counter's own registered phone, send "hisab" to our WhatsApp - the bot replies with this link.</p>
   <div class="scroll"><table><tbody>
   <?php foreach (CounterForm::linkDesks() as $d): $url = CounterForm::linkUrl($d['key']); ?>
     <tr><td><b><?= $e($d['key']) ?></b><br><span class="muted"><?= $e($d['name']) ?> <?= $e($d['mobile']) ?></span></td>
