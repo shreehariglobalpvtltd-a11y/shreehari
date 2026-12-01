@@ -264,6 +264,21 @@ HTML;
     private static function deletion(array $c): string
     {
         $msg = rawurlencode("DELETE MY DATA\nName:\nMobile used for booking:\nPNR (if any):");
+        // 1 Dec 2026 (otp2): the Facebook paragraph follows the "Continue with Facebook" switch
+        $fbText = "<p>We do not offer \"Log in with Facebook\" and do not receive your Facebook profile. Our Meta app is used only to send\n"
+            . "and receive WhatsApp business messages. WhatsApp keeps its own copy of chats on your phone; to remove it there, delete\n"
+            . "the chat in WhatsApp.</p>";
+        try {
+            require_once __DIR__ . '/fblogin.php';
+            if (FbLogin::on()) {
+                $fbText = '<p>"Continue with Facebook" reads only your public name, once, to fill the name on your account. We keep no'
+                    . ' Facebook id, token, e-mail or friends list, and your account is still tied to your mobile number by a WhatsApp'
+                    . ' code. To remove the app\'s access, open Facebook → Settings → Apps and websites. To delete your account data,'
+                    . ' use the steps on this page. Our Meta app also sends and receives WhatsApp business messages; delete a chat in'
+                    . ' WhatsApp to remove it there.</p>';
+            }
+        } catch (Throwable $e) {
+        }
         return <<<HTML
 <p class="lead">You can ask {$c['legal']} to delete the personal data we hold about you — booking contact details,
 ID documents and photos you uploaded, payment screenshots, WhatsApp chat history with our business number, and your
@@ -292,9 +307,7 @@ check with you first.</li>
 </ul>
 
 <h2>Facebook / Meta</h2>
-<p>We do not offer "Log in with Facebook" and do not receive your Facebook profile. Our Meta app is used only to send
-and receive WhatsApp business messages. WhatsApp keeps its own copy of chats on your phone; to remove it there, delete
-the chat in WhatsApp.</p>
+{$fbText}
 
 <p>More about how we handle data: <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms-of-service">Terms of Service</a></p>
 HTML;

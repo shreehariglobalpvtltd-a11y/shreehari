@@ -143,6 +143,22 @@ $boot = [
    offline pill's "N queued") - default OFF. Always in the feed, so the saved page a
    phone opens with no signal knows the answer even before the settings row exists. */
 $boot['settings']['offline_callback_on'] = Settings::getBool('offline_callback_on', false);
+/* 1 Dec 2026 (otp2): the sign-in sheet's doors. otpOn = the WhatsApp code system is on for every
+   customer (Admin -> OTP & AiSensy), so the code is the main button; fbOn = "Continue with
+   Facebook" is set up; skipOn = "continue without code" is allowed. No secret in here. */
+$boot['login'] = (static function (): array {
+    try {
+        require_once INCLUDE_PATH . '/otpservice.php';
+        require_once INCLUDE_PATH . '/fblogin.php';
+        return [
+            'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer'),
+            'fbOn'   => FbLogin::on(),
+            'skipOn' => Settings::getBool('customer_otp_skip', true),
+        ];
+    } catch (Throwable $e) {
+        return ['otpOn' => false, 'fbOn' => false, 'skipOn' => true];
+    }
+})();
 /* 19 Nov 2026 (TK-1 parity): the app ticket's pay QR follows Ticket::rawUpiQrOk() - a raw
    UPI code with the amount only while this is on (default on, like the server ticket). */
 $boot['settings']['ticket_pay_qr_upi'] = Settings::getBool('ticket_pay_qr_upi', true);
@@ -187,11 +203,20 @@ try {
 $boot['settings']['ticket_cod_no_payqr']   = Settings::getBool('ticket_cod_no_payqr', true);
 $boot['settings']['customer_currency_choice_on'] = Settings::getBool('customer_currency_choice_on', true);   // wx4: the classic checkout's INR | NPR chips follow the switch
 $boot['settings']['app_boot_bus_on']    = Settings::getBool('app_boot_bus_on', true);    // wx6: 3D coach in the boot scene
+if (Settings::getBool('app_boot_v2_on', false)) {                                          // app1 A2: boot v2 (transform/opacity only, 1.2 s / 0.4 s)
+    $boot['settings']['app_boot_v2_on'] = true;                                            // sent only while ON - off = the page exactly as before
+}
 $boot['settings']['ticket_magic_on']    = Settings::getBool('ticket_magic_on', true);    // wx6: ticket animation on PayWatch confirm
 $boot['settings']['app_perm_card_on']   = Settings::getBool('app_perm_card_on', true);   // wx6: one-tap permission card in the app
 $boot['settings']['ticket_maps_qr']        = Settings::getBool('ticket_maps_qr', true);
 $boot['settings']['nepal_pickup_two_only'] = Settings::getBool('nepal_pickup_two_only', true);
 $boot['settings']['family_share_btn_on']   = Settings::getBool('family_share_btn_on', true);
+/* app1 (1 Dec 2026, A4): iPhone Add-to-Home-Screen guide in every iOS browser + the desktop
+   "open on your phone" QR (17-pwa.js), the "Directions" button on the home office / pickup
+   cards, the "Your bus" line on the ticket. All default OFF = exactly as before. */
+$boot['settings']['install_guide_v2_on'] = Settings::getBool('install_guide_v2_on', false);
+$boot['settings']['place_directions_on'] = Settings::getBool('place_directions_on', false);
+$boot['settings']['ticket_bus_line_on']  = Settings::getBool('ticket_bus_line_on', false);
 
 /* Counter mode (3 Sep 2026): when a staff member who may sell is signed in,
    tell the app so it runs the SAME search -> seats -> checkout as a counter

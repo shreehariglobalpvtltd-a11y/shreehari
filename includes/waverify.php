@@ -149,6 +149,9 @@ final class WaVerify
         if ($r === null) {
             return ['status' => 'unknown', 'phone' => $phone];
         }
+        if (str_ends_with((string) $r['purpose'], '_used')) {
+            return ['status' => 'used', 'phone' => $phone];   // 1 Dec 2026 (otp2): a proof is spent once
+        }
         if (!empty($r['verified_at'])) {
             if (in_array((string) $r['purpose'], self::FORM_PURPOSES, true)) {
                 $at = strtotime((string) $r['verified_at']) ?: time();
@@ -163,6 +166,35 @@ final class WaVerify
             return ['status' => 'confirm', 'phone' => $phone];   // the hi came; the YES has not yet
         }
         return ['status' => !empty($r['mismatch_from']) ? 'mismatch' : 'waiting', 'phone' => $phone];
+    }
+
+    /**
+     * 1 Dec 2026 (otp2): take a customer "hi VERIFY" proof ONCE ('customer' -> 'customer_used').
+     * It was made in THIS browser session, verified, and not expired. Returns the proven 10-digit
+     * number and the whole number the message came FROM (its country decides the account's
+     * country, never the page's picker), or null.
+     *
+     * @return array{phone: string, intl: string}|null
+     */
+    public static function consumeCustomer(string $token): ?array
+    {
+        $token = strtoupper(trim($token));
+        $phone = (string) ($_SESSION['wa_tokens'][$token] ?? '');
+        if ($token === '' || $phone === '' || !self::ready()) {
+            return null;
+        }
+        $r = Database::fetch('SELECT * FROM wa_verify WHERE token = :t', ['t' => $token]);
+        if ($r === null || (string) $r['purpose'] !== 'customer' || empty($r['verified_at'])
+            || (string) $r['phone'] !== $phone || strtotime((string) $r['expires_at']) < time()) {
+            return null;
+        }
+        $won = Database::run("UPDATE wa_verify SET purpose = 'customer_used' WHERE id = :id AND purpose = 'customer'", ['id' => (int) $r['id']]);
+        unset($_SESSION['wa_tokens'][$token]);
+        if ($won !== 1) {
+            return null;
+        }
+        $from = preg_replace('/\D/', '', (string) ($r['verified_from'] ?? '')) ?: (string) $r['intl'];
+        return ['phone' => $phone, 'intl' => $from];
     }
 
     /** Did this session prove this 10-digit number in the last hour? */

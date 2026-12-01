@@ -47,6 +47,29 @@
   var ua = navigator.userAgent || '';
   var isIOS = /iPhone|iPad|iPod/i.test(ua) && !window.MSStream;
   var isIOSSafari = isIOS && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+  /* app1 (1 Dec 2026, A4) - switch install_guide_v2_on (default OFF = everything below as before):
+     the Add-to-Home-Screen guide in EVERY iOS browser, not only Safari. Safari and Chrome on
+     iOS 16.4+ have Share -> "Add to Home Screen": a 3-step picture guide. Edge, Firefox, in-app
+     browsers and an older Chrome: "Safari मा खोल्नुहोस्" + a copy-link button. An iPad that
+     asks for the desktop site says "Macintosh" with touch points - still an iPad. */
+  var guideV2 = function () { var v = settings().install_guide_v2_on; return v === true || v === 1 || v === '1'; };
+  var isIOSAny = isIOS || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+  var iosVer = (function () { var m = /OS (\d+)_(\d+)/.exec(ua); return m ? (+m[1]) + (+m[2]) / 100 : 0; })();
+  var iosKind = function () {
+    if (!isIOSAny) return '';
+    if (/FBAN|FBAV|Instagram|Line\/|GSA\/|Snapchat|MicroMessenger/i.test(ua)) return 'other';   // in-app browsers: no Add to Home Screen
+    if (/CriOS/i.test(ua)) return (!iosVer || iosVer >= 16.04) ? 'chrome' : 'other';
+    if (/FxiOS|EdgiOS|OPiOS/i.test(ua)) return 'other';
+    return /Safari/i.test(ua) ? 'safari' : 'other';
+  };
+  // May this iPhone / iPad be shown the iOS install steps? (v2: any iOS browser; off: Safari only, as before)
+  var iosCan = function () { return guideV2() ? (isIOSAny && !isStandalone()) : isIOSSafari; };
+  var isDesktop = function () {
+    try {
+      return !/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Tablet/i.test(ua) && !isIOSAny
+        && !!(window.matchMedia && window.matchMedia('(min-width: 900px)').matches);
+    } catch (e) { return false; }
+  };
 
   /* ================================================================
      1. INSTALL SHEET
@@ -119,7 +142,7 @@
       beacon('install_prompt', { source: deferred ? 'android' : 'ios' });
     }
     function head() {
-      return '<div class="pwa-head"><img src="/assets/img/icon-192.png?v=20261201s" alt="" width="52" height="52">'
+      return '<div class="pwa-head"><img src="/assets/img/icon-192.png?v=20261201u" alt="" width="52" height="52">'
         + '<div><b>' + E(T('pwaInstallT')) + '</b><small>' + E(T('pwaInstallP')) + '</small></div></div>';
     }
     // force = the passenger asked (menu Install, the iOS alerts card): no quiet rule applies.
@@ -143,12 +166,118 @@
       });
     }
     function showIOS(force) {
-      if (!isIOSSafari || (!force && quiet()) || shown) return;
+      if (!iosCan() || (!force && quiet()) || shown) return;
+      if (guideV2()) { showIOS2(); return; }
       sheet(head()
         + '<ol class="pwa-steps"><li><span class="pwa-ico">' + shareIcon() + '</span>' + E(T('pwaIos1')) + '</li>'
         + '<li><span class="pwa-ico">➕</span>' + E(T('pwaIos2')) + '</li>'
         + '<li><span class="pwa-ico">✅</span>' + E(T('pwaIos3')) + '</li></ol>'
         + '<div class="pwa-actions"><button type="button" class="btn btn-blue" id="pwaInstallNo">' + E(T('pwaGotIt')) + '</button></div>');
+    }
+    /* app1 (A4): the v2 guide - three small phone pictures drawn here (inline SVG, no image files) */
+    var GW = {
+      ne: { s1s: 'तलको Share ⬆ थिच्नुहोस् · Tap Share at the bottom', s1c: 'माथि ठेगाना बारको Share ⬆ थिच्नुहोस् · Tap Share in the address bar',
+            s2: '"Add to Home Screen" ➕ छान्नुहोस् · Choose "Add to Home Screen"', s2n: 'नदेखिए सूची तल सार्नुहोस् · scroll the list if you do not see it',
+            s3: 'माथि दायाँ "Add" थिच्नुहोस् · Tap "Add" at the top right',
+            oT: 'Safari मा खोल्नुहोस् · Open in Safari', oP: 'यो ब्राउजरबाट एप राख्न मिल्दैन। लिंक कपी गरेर Safari मा खोल्नुहोस्, अनि Share ⬆ → "Add to Home Screen"। · This browser cannot add the app. Copy the link, open it in Safari, then Share → "Add to Home Screen".',
+            copy: '📋 लिंक कपी गर्नुहोस् · Copy link', copied: '✅ लिंक कपी भयो - Safari मा टाँस्नुहोस् · Link copied - paste it in Safari',
+            qrT: 'फोनमा खोल्नुहोस् · Open on your phone', qrP: 'फोनको क्यामेराले QR स्क्यान गर्नुहोस् · Scan the QR with your phone camera' },
+      hi: { s1s: 'नीचे Share ⬆ दबाएँ · Tap Share at the bottom', s1c: 'ऊपर एड्रेस बार में Share ⬆ दबाएँ · Tap Share in the address bar',
+            s2: '"Add to Home Screen" ➕ चुनें · Choose "Add to Home Screen"', s2n: 'न दिखे तो सूची नीचे खिसकाएँ · scroll the list if you do not see it',
+            s3: 'ऊपर दाएँ "Add" दबाएँ · Tap "Add" at the top right',
+            oT: 'Safari में खोलें · Open in Safari', oP: 'इस ब्राउज़र से ऐप नहीं जुड़ता। लिंक कॉपी करके Safari में खोलें, फिर Share ⬆ → "Add to Home Screen"। · This browser cannot add the app. Copy the link, open it in Safari, then Share → "Add to Home Screen".',
+            copy: '📋 लिंक कॉपी करें · Copy link', copied: '✅ लिंक कॉपी हुआ - Safari में पेस्ट करें · Link copied - paste it in Safari',
+            qrT: 'फ़ोन में खोलें · Open on your phone', qrP: 'फ़ोन के कैमरे से QR स्कैन करें · Scan the QR with your phone camera' },
+      en: { s1s: 'Tap Share ⬆ at the bottom', s1c: 'Tap Share ⬆ in the address bar', s2: 'Choose "Add to Home Screen" ➕', s2n: 'scroll the list if you do not see it',
+            s3: 'Tap "Add" at the top right', oT: 'Open in Safari',
+            oP: 'This browser cannot add the app. Copy the link, open it in Safari, then Share ⬆ → "Add to Home Screen".',
+            copy: '📋 Copy link', copied: '✅ Link copied - paste it in Safari', qrT: 'Open on your phone', qrP: 'Scan the QR with your phone camera' }
+    };
+    function gw(k) { var x = GW[lang()] || GW.ne; return x[k] || GW.ne[k] || ''; }
+    function guideCss() {
+      if (q('#pwaGuideCss')) return;
+      var st = document.createElement('style'); st.id = 'pwaGuideCss';
+      st.textContent = '.pwa-guide{margin:0 0 12px;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;counter-reset:pg}'
+        + '.pwa-guide li{counter-increment:pg;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 6px 10px;border-radius:12px;background:var(--bg,#F4F6F9);border:1px solid var(--line,#DCE3EE);font-size:12.5px;line-height:1.3;text-align:center;min-width:0;overflow-wrap:anywhere}'
+        + '.pwa-guide li::before{content:counter(pg);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--royal,#0054A8);color:#fff;font-weight:700;font-size:12px}'
+        + '.pwa-guide svg{width:64px;height:auto;color:var(--ink,#16233C)}.pwa-guide small{display:block;color:var(--muted,#5B6474);font-size:11.5px}'
+        + '.pwa-other{margin:0 0 12px;padding:12px;border-radius:12px;background:var(--bg,#F4F6F9);border:1px solid var(--line,#DCE3EE);font-size:13.5px;line-height:1.45}'
+        + '.pwa-other b{display:block;font-size:15px;margin:0 0 4px}'
+        + '@media (max-width:340px){.pwa-guide{grid-template-columns:1fr}.pwa-guide li{flex-direction:row;text-align:left}}';
+      document.head.appendChild(st);
+    }
+    // a phone outline + what the step shows inside; HOT = the thing to tap
+    function phone(inner) {
+      return '<svg viewBox="0 0 64 100" aria-hidden="true"><rect x="3" y="2" width="58" height="96" rx="10" fill="none" stroke="currentColor" stroke-width="2.5"/>'
+        + '<rect x="24" y="6" width="16" height="3" rx="1.5" fill="currentColor" opacity=".35"/>' + inner + '</svg>';
+    }
+    var HOT = '#E8731A';
+    function shareGlyph(x, y) {   // the iOS share square with an arrow, centred on x,y
+      return '<g fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M' + (x - 2.5) + ' ' + (y - 1) + 'h-3v7.5h11v-7.5h-3"/><path d="M' + x + ' ' + (y + 2.5) + 'v-9m-3 3l3-3 3 3"/></g>';
+    }
+    function pic1(chrome) {
+      return chrome
+        ? phone('<rect x="8" y="13" width="48" height="12" rx="4" fill="currentColor" opacity=".12"/><circle cx="48" cy="19" r="8" fill="' + HOT + '"/>' + shareGlyph(48, 19)
+          + '<rect x="10" y="32" width="44" height="5" rx="2" fill="currentColor" opacity=".18"/><rect x="10" y="41" width="34" height="5" rx="2" fill="currentColor" opacity=".18"/>')
+        : phone('<rect x="10" y="16" width="44" height="5" rx="2" fill="currentColor" opacity=".18"/><rect x="10" y="25" width="34" height="5" rx="2" fill="currentColor" opacity=".18"/>'
+          + '<rect x="6" y="80" width="52" height="14" rx="4" fill="currentColor" opacity=".12"/><circle cx="32" cy="87" r="8" fill="' + HOT + '"/>' + shareGlyph(32, 87));
+    }
+    function pic2() {
+      return phone('<rect x="7" y="38" width="50" height="56" rx="6" fill="currentColor" opacity=".10"/>'
+        + '<rect x="11" y="44" width="42" height="10" rx="3" fill="currentColor" opacity=".18"/>'
+        + '<rect x="11" y="58" width="42" height="12" rx="3" fill="' + HOT + '"/>'
+        + '<rect x="15" y="60.5" width="7" height="7" rx="1.5" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M18.5 62v4m-2-2h4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>'
+        + '<rect x="25" y="62.5" width="24" height="3" rx="1.5" fill="#fff"/>'
+        + '<rect x="11" y="74" width="42" height="10" rx="3" fill="currentColor" opacity=".18"/>');
+    }
+    function pic3() {
+      return phone('<rect x="8" y="14" width="13" height="4" rx="2" fill="currentColor" opacity=".3"/>'
+        + '<rect x="38" y="11" width="20" height="11" rx="4" fill="' + HOT + '"/><text x="48" y="19.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">Add</text>'
+        + '<rect x="22" y="32" width="20" height="20" rx="5" fill="#0054A8"/><text x="32" y="45.5" text-anchor="middle" font-size="8" font-weight="800" fill="#fff" font-family="system-ui,sans-serif">SH</text>'
+        + '<rect x="14" y="58" width="36" height="4" rx="2" fill="currentColor" opacity=".25"/>');
+    }
+    function copyLink() {
+      var v = location.origin + '/';
+      var ok = function () { say(gw('copied')); var c = q('#pwaCopyLink'); if (c) c.textContent = gw('copied'); };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(v).then(ok).catch(function () { window.prompt('Link', v); }); return; }
+      } catch (e) {}
+      window.prompt('Link', v);
+    }
+    function showIOS2() {
+      guideCss();
+      var kind = iosKind();
+      if (kind === 'other') {
+        sheet(head()
+          + '<div class="pwa-other"><b>🧭 ' + E(gw('oT')) + '</b>' + E(gw('oP')) + '</div>'
+          + '<div class="pwa-actions"><button type="button" class="btn btn-orange" id="pwaCopyLink">' + E(gw('copy')) + '</button>'
+          + '<button type="button" class="btn btn-ghost" id="pwaInstallNo">' + E(T('pwaGotIt')) + '</button></div>');
+        var cb = q('#pwaCopyLink'); if (cb) cb.addEventListener('click', copyLink);
+        beacon('install_prompt', { source: 'ios-other' });
+        return;
+      }
+      var chrome = kind === 'chrome';
+      sheet(head()
+        + '<ol class="pwa-guide" aria-label="' + E(T('pwaInstallT')) + '">'
+        + '<li>' + pic1(chrome) + '<span>' + E(gw(chrome ? 's1c' : 's1s')) + '</span></li>'
+        + '<li>' + pic2() + '<span>' + E(gw('s2')) + '<small>' + E(gw('s2n')) + '</small></span></li>'
+        + '<li>' + pic3() + '<span>' + E(gw('s3')) + '</span></li></ol>'
+        + '<div class="pwa-actions"><button type="button" class="btn btn-blue" id="pwaInstallNo">' + E(T('pwaGotIt')) + '</button></div>');
+    }
+    /* app1 (A4): a computer gets a small "open on your phone" card in the footer (#pwaPhoneQr) - a QR of
+       this site from the project's own QR helper (makeQR, 02-config.js). Never in the installed app,
+       never on the staff door. */
+    function phoneQr() {
+      try {
+        var box = q('#pwaPhoneQr');
+        if (!box || !guideV2() || !isDesktop() || isStandalone() || onStaffDoor() || typeof makeQR !== 'function') return;
+        makeQR(location.origin + '/', 132).then(function (src) {
+          if (!src) return;
+          box.innerHTML = '<img src="' + E(src) + '" width="104" height="104" alt="QR ' + E(location.host) + '">'
+            + '<span><b>📱 ' + E(gw('qrT')) + '</b><small>' + E(gw('qrP')) + '</small><code>' + E(location.host) + '</code></span>';
+          box.hidden = false;
+        }).catch(function () {});
+      } catch (e) {}
     }
     function shareIcon() {
       return '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3l4 4h-3v8h-2V7H8l4-4zm-7 9h2v7h10v-7h2v9H5v-9z"/></svg>';
@@ -185,7 +314,7 @@
     function inviteGone() { var n = q('#pwaInvite'); if (n && n.parentNode) n.parentNode.removeChild(n); }
     function invite() {
       if (isStaff() || onStaffDoor() || quiet() || shown || q('#pwaInvite')) return;
-      if (!deferred && !isIOSSafari) return;
+      if (!deferred && !iosCan()) return;
       var h = location.hash || '#/';
       if (h !== '#/' && h !== '#') return;
       if (!q('#pwaInviteCss')) {
@@ -200,7 +329,7 @@
         document.head.appendChild(st);
       }
       var n = document.createElement('div'); n.id = 'pwaInvite'; n.setAttribute('role', 'region'); n.setAttribute('aria-label', T('pwaInstallT'));
-      n.innerHTML = '<img src="/assets/img/icon-192.png?v=20261201s" alt="" width="36" height="36"><b>' + E(T('pwaInstallT')) + '</b>'
+      n.innerHTML = '<img src="/assets/img/icon-192.png?v=20261201u" alt="" width="36" height="36"><b>' + E(T('pwaInstallT')) + '</b>'
         + '<button type="button" id="pwaInviteGo">' + E(T('pwaInstallBtn')) + '</button>'
         + '<button type="button" id="pwaInviteNo">' + E(T('pwaContinue')) + '</button>';
       document.body.appendChild(n);
@@ -237,7 +366,7 @@
        opens the sheet even after "Not now" - the passenger asked for it. */
     function menuSync(gone) {
       var m = q('#pwaInstallMenu'); if (!m) return;
-      m.hidden = !!gone || onStaffDoor() || isStandalone() || !(deferred || (isIOSSafari && !isStandalone()));
+      m.hidden = !!gone || onStaffDoor() || isStandalone() || !(deferred || (iosCan() && !isStandalone()));
     }
     function menuWire() {
       var m = q('#pwaInstallMenu'); if (!m || m.getAttribute('data-wired')) return;
@@ -252,9 +381,9 @@
       menuSync();
     }
     // iOS: a later visit (or staff after 25 s) — never on a customer's first paint.
-    if (isIOSSafari && !isStandalone() && !quiet() && eligible()) {
+    if (iosCan() && !isStandalone() && !quiet() && eligible()) {
       setTimeout(laterHome, (visits >= 2 || booked()) ? 6000 : 25000);
-    } else if (isIOSSafari && !isStandalone() && !quiet()) {
+    } else if (iosCan() && !isStandalone() && !quiet()) {
       setTimeout(invite, 2500);   // 13 Nov 2026: iOS first visit - the small strip
     }
     /* After a completed booking: remember it (so the next visit may offer the
@@ -288,13 +417,16 @@
     window.addEventListener('hashchange', watchTicket);
     watchTicket();
     var api = {
-      available: function () { return !!deferred || (isIOSSafari && !isStandalone()); },
+      available: function () { return !!deferred || (iosCan() && !isStandalone()); },
       // Asked for (menu, alerts card): opens even inside the quiet period (P2-1h).
-      show: function () { if (deferred) { shown = false; showAndroid(true); } else if (isIOSSafari && !isStandalone()) { shown = false; showIOS(true); } else say(T('pwaNotNow')); },
+      show: function () { if (deferred) { shown = false; showAndroid(true); } else if (iosCan() && !isStandalone()) { shown = false; showIOS(true); } else say(T('pwaNotNow')); },
       afterBooking: afterBooking,
-      hide: hide
+      hide: hide,
+      /* app1 (A4): which install path this device gets ('android' | 'safari' | 'chrome' | 'other' | 'desktop' | '') */
+      kind: function () { return deferred ? 'android' : (iosCan() ? (guideV2() ? iosKind() : 'safari') : (guideV2() && isDesktop() ? 'desktop' : '')); }
     };
     menuWire();
+    phoneQr();
     return api;
   })();
   window.SHGInstall = SHGInstall;

@@ -18,6 +18,7 @@ require_once __DIR__ . '/_init.php';
 require_once INCLUDE_PATH . '/customerprofile.php';
 require_once INCLUDE_PATH . '/otpservice.php';
 require_once INCLUDE_PATH . '/trusteddevices.php';
+require_once INCLUDE_PATH . '/loginevents.php';
 
 try {
     $uid = CustomerProfile::verifiedUserId();
@@ -42,6 +43,7 @@ try {
         Security::requireRateLimit('devices_get', Security::clientIp(), 60, 60);
         Response::success([
             'devices'   => $list(),
+            'history'   => LoginEvents::forSubject('customer', $uid, 10),   // 1 Dec 2026 (otp2): my last sign-ins
             'trustDays' => TrustedDevices::trustDays(),
             'on'        => OtpService::masterOn() && OtpService::audienceOn('customer'),
         ]);

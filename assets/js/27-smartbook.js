@@ -1909,6 +1909,8 @@
       S.busy = false; btn.classList.remove('sb-busy'); lbl.textContent = old;
       printNext = false;
       failBeacon(er, pay);   // pg3-01: the cause word only (net / timeout / http_5xx / http_4xx / json)
+      // app1 A3: a customer's Cash - the WhatsApp code first (26-codotp.js), then the same sale again
+      if (window.ShgCodOtp && ShgCodOtp.handle(er, function () { okGo = true; try { book(pay, wantPrint, verify, tap); } finally { okGo = false; } })) { syncButtons(); return; }
       if (er && er.fields && er.fields.code === 'verify') { openCash(er.fields.field, er.message); }
       else if (er && er.fields && er.fields.code === 'changed' && er.fields.quote) { closeCash(); S.q = er.fields.quote; renderDates(); renderQuote(true); say(tr('changed')); S.idem = null; }
       else if (er && er.fields && er.fields.field === 'agent' && $('sbAgent')) {   // the server refused the agent pick

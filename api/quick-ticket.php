@@ -189,7 +189,25 @@ try {
             // Optional agent code (SHG-NNN); an unknown code is a direct sale, never a refusal.
             'agentCode'  => Security::clean($in['agentCode'] ?? '', 20),
         ];
+        /* app1 A3 (1 Dec 2026, cod_otp_on - default off): this one-tap sale is pay at boarding while
+           allow_cod is on - the mobile is proven first (includes/codotp.php); never blocks when no
+           code can be sent. A signed-in passenger books on their own number (sellCustomer's rule). */
+        $codGate = null;
+        if ($staff === null && Settings::getBool('allow_cod', true)) {
+            require_once INCLUDE_PATH . '/codotp.php';
+            $qtMe    = Auth::user();
+            $qtPhone = $qtMe !== null && normalisePhone((string) ($qtMe['phone'] ?? '')) !== '' ? (string) $qtMe['phone'] : (string) $input['phone'];
+            $qtCc    = $qtCountry !== '' || $qtMe === null ? $qtCountry
+                : ((string) Database::scalar('SELECT country_code FROM users WHERE id = :id', ['id' => (int) $qtMe['id']], '') === '977' ? 'NP' : '');
+            $codGate = CodOtp::gate($qtPhone, $qtCc);
+            if ($codGate['state'] === 'need_otp') {
+                CodOtp::respondNeedOtp($codGate);
+            }
+        }
         $result = QuickTicket::sellCustomer($input, Auth::user());
+        if ($codGate !== null) {
+            CodOtp::stamp((int) ($result['bookingId'] ?? 0), $codGate);   // only an is_cod booking is marked
+        }
 
         /* Passengers teach the bot too: what the one-click card proposed
            (`bot` = the pre-filled pickup / direction / party size) versus

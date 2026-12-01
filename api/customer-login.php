@@ -6,7 +6,7 @@
  *
  *   POST (X-CSRF-Token / csrf from SHG_BOOT), application/json, action =
  *   wa-start   {phone, cc}                        -> {token, url, text, to, qr}
- *   wa-check   {token, name, address, ...extras}  -> {status: waiting|mismatch|expired|unknown}
+ *   wa-check   {token, name, address, ...extras}  -> {status: waiting|confirm|mismatch|expired|unknown|used}
  *                                                    | {status:'verified', signedIn:true, user:{…}}
  *   email-request {phone, cc}                     -> {sent:true, to:'r•••@gmail.com'} | {sent:false, reason:'no_email'|'wait'}
  *   email-verify  {phone, cc, code, name, …}      -> {signedIn:true, user:{…}}
@@ -51,8 +51,9 @@ try {
             'idNumber' => Security::clean((string) Response::field('idNumber', ''), 60),
         ], $how);   // 19 Nov 2026 (u7): a proven door — this phone stays signed in (customer_remember_days)
         Logger::audit('customer.login.' . $how, 'user', (string) $user['id'], null, null, 'Passenger signed in: ' . $how);
+        $fin = CustomerProfile::finishProven(Database::fetch('SELECT * FROM users WHERE id = :id', ['id' => (int) $user['id']]) ?? $user, $how, $country);   // 1 Dec 2026 (otp2): history + Facebook name
         Response::success([
-            'status' => 'verified', 'signedIn' => true, 'verified' => true, 'needsOtp' => false,
+            'status' => 'verified', 'signedIn' => true, 'verified' => true, 'needsOtp' => false, 'needsName' => $fin['needsName'],
             'user' => CustomerProfile::forApp((int) $user['id']) + [
                 'phone' => $user['phone'], 'name' => $user['full_name'], 'role' => $user['role'],
                 'points' => (int) $user['loyalty_points'], 'tier' => $user['loyalty_tier'],
@@ -86,16 +87,20 @@ try {
     }
     if ($action === 'wa-check') {
         Security::requireRateLimit('cust_wa_check', $ip, 150, 600);
-        $r = WaVerify::check((string) Response::field('token', ''));
+        $tok = (string) Response::field('token', '');
+        $r = WaVerify::check($tok);
         if ($r['status'] !== 'verified') {
             Response::success(['status' => $r['status']]);
         }
-        $p = (string) $r['phone'];
-        if (strlen($p) !== 10) {
-            Response::error('That proof is not usable.', 403);
+        /* 1 Dec 2026 (otp2): the proof is spent ONCE (a second browser holding the same token gets
+           'used'), and the account's country is the one the WhatsApp message came FROM - the page's
+           picker used to decide it and could flip a Nepal number to India on file. */
+        $proof = WaVerify::consumeCustomer($tok);
+        if ($proof === null || strlen($proof['phone']) !== 10) {
+            Response::success(['status' => 'used']);
         }
-        // the token was for the country the page sent: cc is what the page says, the number is the proven one
-        $signIn($p, $country, 'whatsapp');
+        $fromCc = str_starts_with($proof['intl'], '977') ? 'NP' : (str_starts_with($proof['intl'], '91') ? 'IN' : $country);
+        $signIn($proof['phone'], $fromCc, 'whatsapp');
     }
 
     /* ---------------- e-mail code: only to the address already on the account ---------------- */
@@ -128,6 +133,8 @@ try {
         $code  = Security::digits(Response::field('code', ''), OTP_LENGTH);
         $check = Auth::verifyOtp('email:' . $phone, $code, 'login');
         if (!$check['ok']) {
+            require_once INCLUDE_PATH . '/loginevents.php';
+            LoginEvents::record('customer', 0, 'email', 'bad_code', $phone, $country);
             Response::error($check['error'] ?? 'Incorrect code.', 401);
         }
         $signIn($phone, $country, 'email');
