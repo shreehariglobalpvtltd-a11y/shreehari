@@ -55,7 +55,7 @@ $scene = static fn(array $m, string $side, array $d): ApScene => ApCard::scene($
 
 try {
     echo "\n  The catalogue\n";
-    check('five templates', count(ApTpl::TEMPLATES) === 5);
+    check('six templates (five + Filigree)', count(ApTpl::TEMPLATES) === 6 && isset(ApTpl::TEMPLATES['filigree']));
     check('every template has a palette that exists', array_filter(ApTpl::TEMPLATES, static fn(array $t): bool => !isset(ApTpl::PALETTES[$t[2]])) === []);
     check('every template key is an ID style the card API accepts', array_diff_key(ApTpl::TEMPLATES, ApCard::ID_STYLES) === []);
     check('the three old designs are still the only prerendered ones', ApCard::VARIANTS === ['royal', 'modern', 'heritage']);
@@ -91,7 +91,20 @@ try {
         check("$tpl id-front at 300 dpi is a CR80 card (638x1011)", is_array($print) && abs($print[0] - 638) <= 1 && abs($print[1] - 1011) <= 1);
         check("$tpl vc-front draws as SVG too", str_starts_with(ltrim(ApCard::svg($scene($base, 'vc-front', ['tpl' => $tpl]))), '<svg'));
     }
-    check('the five ID fronts are five different drawings', count(array_unique(array_map(static fn(string $t): string => $hashes[$t . 'id-front'], array_keys(ApTpl::TEMPLATES)))) === 5);
+    check('every ID front is a different drawing', count(array_unique(array_map(static fn(string $t): string => $hashes[$t . 'id-front'], array_keys(ApTpl::TEMPLATES)))) === count(ApTpl::TEMPLATES));
+    // Filigree: an engraved field of many lines parting round the photo, and exactly ONE warm line
+    foreach (['id-front' => 60, 'vc-front' => 40] as $side => $min) {
+        $fs = $scene($base, $side, ['tpl' => 'filigree']);
+        $pal = ApTpl::pal('ink');
+        $ink = 0; $warm = 0; $round = false;
+        foreach ($fs->ops as $op) {
+            if ($op['t'] === 'line' && $op['color'] === $pal['dark']) { $ink++; }
+            if ($op['t'] === 'line' && $op['color'] === $pal['accent']) { $warm++; }
+            if ($op['t'] === 'image' && $op['shape'] === 'circle') { $round = true; }
+        }
+        check("filigree $side: $ink engraved lines (>= $min), one warm line, the photo in a round aperture", $ink >= $min && $warm === 1 && ($round || $photoRel === ''));
+    }
+    check('filigree: the microprint carries the card\'s own code', str_contains($texts($scene($base, 'id-front', ['tpl' => 'filigree'])), 'SHG-0041 · S HARI GLOBAL · SHG-0041'));
     check('a palette changes the drawing', ApCard::sceneHash($scene($base, 'id-front', ['tpl' => 'spine', 'pal' => 'night']), 1.0) !== $hashes['spineid-front']);
     foreach (array_keys(ApTpl::BACKGROUNDS) as $bg) {
         if ($bg === 'plain') { continue; }

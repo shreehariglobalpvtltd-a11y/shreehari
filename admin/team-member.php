@@ -390,7 +390,7 @@ endif; ?>
       <p class="ph-sub">Issued <?= $e($m['cardIssued'] !== '' ? formatDate(substr($m['cardIssued'], 0, 10), 'j M Y') : '—') ?> · valid till <?= $e($m['validUntil'] !== '' ? formatDate($m['validUntil'], 'j M Y') : '—') ?></p>
       <div class="mm-acts" aria-label="Card design">
         <span class="ph-sub" style="margin:0;font-weight:700">डिजाइन · Design:</span>
-        <?php if ($canManage || Auth::isSuperadmin()): ?><a class="btn sm ghost" href="/admin/agent-cards.php?id=<?= (int) $id ?>">🎨 कार्ड स्टुडियो · Card Studio (5 designs)</a><?php endif; ?>
+        <?php if ($canManage || Auth::isSuperadmin()): ?><a class="btn sm ghost" href="/admin/agent-cards.php?id=<?= (int) $id ?>">🎨 कार्ड स्टुडियो · Card Studio (6 designs)</a><?php endif; ?>
         <?php foreach ($designChips as $dv => $dl): ?>
           <a class="btn sm <?= $dv === $design ? '' : 'ghost' ?>" href="/admin/team-member.php?id=<?= $id ?><?= $dv !== '' ? '&amp;design=' . $e($dv) : '' ?>"<?= $dv === $design ? ' aria-current="true"' : '' ?>><?= $e($dl) ?></a>
         <?php endforeach; ?>

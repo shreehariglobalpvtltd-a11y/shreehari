@@ -586,6 +586,7 @@ final class ApCard
         'bold'     => 'Studio · Bold Portrait',
         'corp'     => 'Studio · Corporate Clean',
         'trust'    => 'Studio · Travel Partner',
+        'filigree' => 'Studio · Filigree',
     ];
 
     /** The three designs that come with every card (the API's ?variant=). */

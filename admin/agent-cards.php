@@ -275,7 +275,7 @@ admin_header('Card Studio', 'agent-cards');
 .cs-chip input:checked+span{border-color:var(--blue);box-shadow:0 0 0 3px rgba(46,95,168,.16)}
 .cs-chip input:focus-visible+span{outline:2px solid var(--orange);outline-offset:2px}
 .cs-sw{width:22px;height:22px;border-radius:6px;border:1px solid rgba(0,0,0,.14);flex:none}
-.cs-tpls{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.cs-tpls{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 .cs-tpl{position:relative;display:block;text-align:center}
 .cs-tpl input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1}
 .cs-tpl img{display:block;width:100%;aspect-ratio:540/856;border-radius:9px;border:2px solid var(--line);background:#e9edf5}
@@ -310,7 +310,7 @@ admin_header('Card Studio', 'agent-cards');
 @media (prefers-reduced-motion:reduce){.cs-face img{transition:none}}
 </style>
 <div class="cs-wrap">
-<p class="cs-lead">फोटो र नाम हाल्नुहोस् — ID कार्ड र भिजिटिङ कार्ड आफैं बन्छ। · Add a photo and a name: the ID card and the visiting card are made for you, in five designs.</p>
+<p class="cs-lead">फोटो र नाम हाल्नुहोस् — ID कार्ड र भिजिटिङ कार्ड आफैं बन्छ। · Add a photo and a name: the ID card and the visiting card are made for you, in six designs.</p>
 
 <?php if ($flash !== null): ?><div class="flash <?= $e($flash[0]) ?>"><?= $e($flash[1]) ?></div><?php endif; ?>
 <?php if ($error !== ''): ?>
@@ -375,7 +375,7 @@ admin_header('Card Studio', 'agent-cards');
     </div>
 
     <div class="cs-box">
-      <h2>५ डिजाइन · Five designs <small style="font-weight:600;color:var(--mut)">— नाम लेख्दै जाँदा यहाँ देखिन्छ · your name shows here as you type</small></h2>
+      <h2>६ डिजाइन · Six designs <small style="font-weight:600;color:var(--mut)">— नाम लेख्दै जाँदा यहाँ देखिन्छ · your name shows here as you type</small></h2>
       <div class="cs-tpls" id="csDemo">
         <?php foreach (ApTpl::TEMPLATES as $k => $t): ?>
           <label class="cs-tpl"><input type="radio" name="demoTpl" value="<?= $e($k) ?>" form="csNone">

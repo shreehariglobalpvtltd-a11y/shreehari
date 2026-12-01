@@ -39,6 +39,8 @@ final class ApTpl
         'bold'  => ['Bold Portrait', 'बोल्ड पोर्ट्रेट', 'forest', 'Dark field, bright photo panel and foot'],
         'corp'  => ['Corporate Clean', 'कर्पोरेट', 'corporate', 'White, corner bars, neat detail rows'],
         'trust' => ['Travel Partner', 'ट्राभल पार्टनर', 'brand', 'The S Hari look: big wordmark, round photo, scan to chat'],
+        // 1 Dec 2026 (owner: "ok thapdeu"): the engraved look of the Filigree Passage plate
+        'filigree' => ['Filigree', 'मसिनो रेखा', 'ink', 'Fine engraved lines parting round the photo, one warm line'],
     ];
 
     /** key => label. Any palette works on any template. */
@@ -50,6 +52,7 @@ final class ApTpl
         'corporate' => 'Corporate blue & red',
         'night'     => 'Night & gold',
         'nepal'     => 'Nepal crimson & blue',
+        'ink'       => 'Ivory & ink',
     ];
 
     /** key => label: the faint pattern laid over the coloured field. */
@@ -85,6 +88,8 @@ final class ApTpl
                             'ink' => '#17305C', 'muted' => '#5D6680', 'soft' => '#EEF3FB', 'paper' => '#FFFFFF', 'line' => '#D9E2F1', 'on' => '#FFFFFF'],
             'night' => ['dark' => '#15171C', 'dark2' => '#2A2E38', 'accent' => '#D4A841', 'accentL' => '#F0D78C', 'accentD' => '#8A6A16',
                         'ink' => '#15171C', 'muted' => '#62666F', 'soft' => '#F1F1F3', 'paper' => '#FFFFFF', 'line' => '#DDDEE2', 'on' => '#15171C'],
+            'ink' => ['dark' => '#16264C', 'dark2' => '#0F1B38', 'accent' => '#E46F1A', 'accentL' => '#F6C9A3', 'accentD' => '#B4520C',
+                      'ink' => '#16264C', 'muted' => '#5E6A84', 'soft' => '#E7E1D2', 'paper' => '#F2EDE1', 'line' => '#D6CFBD', 'on' => '#FFFFFF'],
             'nepal' => ['dark' => '#B3122D', 'dark2' => '#7E0C1F', 'accent' => '#1D4FA3', 'accentL' => '#C9D8F2', 'accentD' => '#12264E',
                         'ink' => '#3B0A12', 'muted' => '#7A5A5E', 'soft' => '#FCECEE', 'paper' => '#FFFFFF', 'line' => '#F0D0D5', 'on' => '#FFFFFF'],
             default => ['dark' => '#1D4FA3', 'dark2' => '#12264E', 'accent' => '#F07C1F', 'accentL' => '#FFD2A8', 'accentD' => '#C25A0B',
@@ -268,6 +273,7 @@ final class ApTpl
                 'frame' => self::idFrame($m, $d, $p),
                 'bold'  => self::idBold($m, $d, $p),
                 'corp'  => self::idCorp($m, $d, $p),
+                'filigree' => self::idFiligree($m, $d, $p),
                 default => self::idTrust($m, $d, $p),
             },
             'id-back'  => self::idBack($m, $d, $p),
@@ -706,6 +712,149 @@ final class ApTpl
     }
 
     /* =================================================================
+     *  6 · Filigree — the engraved card (1 Dec 2026)
+     * ================================================================= */
+
+    /**
+     * The engraved field: ideal flow parting round a circle (centre $cx,$cy, radius
+     * $a), inclined 31.5 degrees, ruled at psi = k x $pitch and cut to the box. Every
+     * fifth line is an index line; the middle one arrives at the circle square-on and
+     * leaves on the far side. Line $warm is the one drawn in the accent colour: it
+     * alone may run past the box, as far as $warmBox [x0, y0, x1, y1].
+     *
+     * @param array{0: float, 1: float, 2: float, 3: float} $warmBox
+     */
+    private static function field(ApScene $s, float $bx, float $by, float $bw, float $bh, float $cx, float $cy, float $a,
+                                  array $p, float $pitch, int $warm, array $warmBox): void
+    {
+        $th = deg2rad(31.5);
+        $eu = [cos($th), -sin($th)];                          // along the flow, rising to the right
+        $ev = [sin($th), cos($th)];                           // across it
+        $at = static fn(float $u, float $v): array => [round($cx + $u * $eu[0] + $v * $ev[0], 2), round($cy + $u * $eu[1] + $v * $ev[1], 2)];
+        // v(u) on the streamline psi: v (1 - a^2 / (u^2 + v^2)) = psi, outside the circle
+        $vOn = static function (float $psi, float $u) use ($a): float {
+            $q  = abs($psi);
+            $lo = abs($u) < $a ? sqrt($a * $a - $u * $u) : 0.0;
+            $hi = $q + $a + 1;
+            for ($i = 0; $i < 34; $i++) {
+                $mid = ($lo + $hi) / 2;
+                if ($mid * (1 - $a * $a / ($u * $u + $mid * $mid)) - $q < 0) { $lo = $mid; } else { $hi = $mid; }
+            }
+            return ($psi < 0 ? -1 : 1) * ($lo + $hi) / 2;
+        };
+        $reach = hypot(max($cx - $bx, $bx + $bw - $cx), max($cy - $by, $by + $bh - $cy)) + 10;
+        // the run of one streamline that crosses a box (a little either side, so the cut is clean)
+        $run = static function (float $psi, array $box) use ($at, $vOn, $a, $reach): array {
+            $all = [];
+            for ($u = -$reach; $u <= $reach; $u += abs($u) < 2.4 * $a ? 2.4 : 6.5) {
+                $all[] = $at($u, $vOn($psi, $u));
+            }
+            $in = static fn(array $q): bool => $q[0] >= $box[0] - 7 && $q[0] <= $box[2] + 7 && $q[1] >= $box[1] - 7 && $q[1] <= $box[3] + 7;
+            $first = null;
+            $last  = null;
+            foreach ($all as $i => $q) {
+                if ($in($q)) { $first ??= $i; $last = $i; }
+            }
+            return $first === null ? [] : array_slice($all, max(0, $first - 1), $last - $first + 3);
+        };
+        $box = [$bx, $by, $bx + $bw, $by + $bh];
+        $s->clip($bx, $by, $bw, $bh);
+        $K = (int) ceil($reach / $pitch);
+        for ($k = -$K; $k <= $K; $k++) {
+            if ($k === $warm) {
+                continue;
+            }
+            if ($k === 0) {                                   // the dividing line: straight in, straight out
+                $s->line([$at(-$reach, 0), $at(-$a, 0)], $p['dark'], 1.5);
+                $s->line([$at($a, 0), $at($reach, 0)], $p['dark'], 1.5);
+                continue;
+            }
+            $pts = $run($k * $pitch, $box);
+            if (count($pts) > 1) {
+                $s->line($pts, $p['dark'], $k % 5 === 0 ? 1.5 : 0.75);
+            }
+        }
+        $s->unclip();
+        $s->line([[$bx, $by], [$bx + $bw, $by], [$bx + $bw, $by + $bh], [$bx, $by + $bh], [$bx, $by]], $p['dark'], 1.6);
+        $pts = $run($warm * $pitch, $warmBox);
+        if (count($pts) > 1) {
+            // cut exactly at its own limits (on a visiting card it may not run on into the words)
+            $s->clip($warmBox[0], $warmBox[1], $warmBox[2] - $warmBox[0], $warmBox[3] - $warmBox[1]);
+            $s->line($pts, $p['accent'], 2.6);
+            $s->unclip();
+        }
+    }
+
+    /** The aperture the field parts round, holding the photo: a ring, a hairline, the picture. */
+    private static function aperture(ApScene $s, array $m, array $d, float $cx, float $cy, float $a, array $p): void
+    {
+        $s->circle($cx, $cy, $a, $p['paper']);
+        $s->ring($cx, $cy, $a, 1.7, $p['dark']);
+        $s->ring($cx, $cy, $a - 4.5, 0.7, $p['dark']);
+        $R = $a - 9;
+        self::photo($s, $m, $d, $cx - $R, $cy - $R, 2 * $R, 2 * $R, $R, 'circle', $p);
+        ApCard::kycMark($s, $m, $cx + $R * 0.74, $cy + $R * 0.74, $cx, $cy + $R + 2);
+    }
+
+    /** One line of microprint (0.5 mm type) filling $w: the card's own code and the company, over and over. */
+    private static function microprint(ApScene $s, float $x, float $y, float $w, string $unit, string $color): void
+    {
+        $size = 5.2;
+        $uw = ApCard::measure('mono', $size, $unit, 0.5);
+        if ($uw <= 0 || preg_match('/^[\x20-\x7E\x{00B7}]+$/u', $unit) !== 1) {
+            return;
+        }
+        $text = rtrim(str_repeat($unit, max(1, (int) floor($w / $uw))), " \u{00B7}");
+        $s->text($x, $y, $text, 'mono', $size, $color, 'start', 0.5, 0.82, $w);
+    }
+
+    /** 6 · Filigree: fine engraved lines parting round the photo; the one warm line leaves the frame. */
+    private static function idFiligree(array $m, array $d, array $p): ApScene
+    {
+        $co = (array) $m['company'];
+        $nf = !empty($m['nepalFirst']);
+        [$w1, $w2] = ApCard::proWordmark($co);
+        $s = new ApScene(540, 856, 32);
+        $s->rect(0, 0, 540, 856, $p['paper']);
+
+        $s->art(28, 22, 104, 64, ApCard::LOGO);
+        $s->text(146, 50, $w1, 'popB', 21, $p['dark'], 'start', 0.5, 1.0, 290);
+        if ($w2 !== '') {
+            $s->text(147, 69, $w2, 'popM', 10, $p['muted'], 'start', 2.4, 1.0, 290);
+        }
+        ApCard::flags($s, 512, 32, 20, 'end', $nf, false);
+
+        [$bx, $by, $bw, $bh] = [28.0, 104.0, 484.0, 420.0];
+        [$cx, $cy, $a] = [270.0, 314.0, 128.0];
+        self::field($s, $bx, $by, $bw, $bh, $cx, $cy, $a, $p, 7.2, -3, [0.0, 0.0, 540.0, 856.0]);
+        self::aperture($s, $m, $d, $cx, $cy, $a, $p);
+        self::microprint($s, $bx, $by + $bh + 12, $bw, self::code($m) . " \u{00B7} " . $w1 . " \u{00B7} ", $p['dark']);
+
+        $last = $s->textFit(270, 586, trim((string) ($m['name'] ?? '')), 'popB', 33, $p['ink'], 'middle', 470);
+        $s->text(270, $last + 29, self::role($m, $d), 'popM', 13.5, $p['muted'], 'middle', 3.2, 1.0, 460);
+        $s->rect(40, $last + 46, 460, 1.2, $p['line']);
+
+        $y = $last + 58;
+        $s->text(40, $y + 16, ApCard::codeLabel($m), 'popM', 11, $p['muted'], 'start', 1.6);
+        $s->text(40, $y + 52, self::code($m), 'monoB', 30, $p['dark'], 'start', 0.6, 1.0, 320);
+        $ph1 = self::phone($m);
+        if ($ph1 !== '') {
+            ApCard::waGlyph($s, 51, $y + 78, 11);
+            $s->text(70, $y + 84, $ph1, 'popS', 15.5, $p['ink'], 'start', 0.2, 1.0, 290);
+        }
+        $vt = self::validTill($m);
+        if ($vt !== '') {
+            $s->text(40, $y + 110, 'VALID TILL  ' . $vt, 'popM', 11, $p['muted'], 'start', 1.2, 1.0, 320);
+        }
+        $cap = self::agentQr($s, $m, 388, $y + 2, 112, $p);
+        $s->text(444, $y + 130, $cap, 'popS', 9.5, $p['ink'], 'middle', 1.4);
+
+        $s->rect(40, 812, 460, 1.2, $p['line']);
+        $s->text(270, 838, 'www.' . ApCard::web($co), 'popM', 13, $p['dark'], 'middle', 1.6, 1.0, 440);
+        return $s;
+    }
+
+    /* =================================================================
      *  ID back — one layout, dressed per template:
      *  the COMPANY half (WhatsApp QR, numbers, website) over the AGENT half
      *  (own WhatsApp QR, name, code).
@@ -735,6 +884,9 @@ final class ApTpl
             $s->rect(32, 30, 476, 100, '#FFFFFF', 12, ['stroke' => $p['dark'], 'sw' => 3]);
         } elseif ($tpl === 'corp') {
             self::corners($s, 540, 856, $p);
+        } elseif ($tpl === 'filigree') {
+            $s->rect(36, 133, 468, 1.6, $p['dark']);
+            $s->rect(36, 132.4, 72, 2.8, $p['accent']);
         } else {
             $s->shape([['M', 540, 808], ['C', 518, 834, 476, 850, 410, 856], ['L', 540, 856], ['Z']], $p['dark2'], 0.92);
             $s->rect(36, 134, 468, 2.4, $p['accent']);
@@ -824,6 +976,9 @@ final class ApTpl
         } elseif ($tpl === 'frame') {
             $s->rect(170, 802, 200, 30, $p['dark'], 8);
             $s->text(270, 822, $web, 'popM', 11.5, '#FFFFFF', 'middle', 1, 1.0, 184);
+        } elseif ($tpl === 'filigree') {
+            $s->rect(36, 810, 468, 1.2, $p['line']);
+            $s->text(270, 838, $web, 'popM', 13, $p['dark'], 'middle', 1.6, 1.0, 440);
         } elseif ($tpl === 'corp') {
             $s->text(36, 826, $web, 'popS', 12.5, $p['dark'], 'start', 1.2, 1.0, 290);
         } else {
@@ -866,6 +1021,12 @@ final class ApTpl
                 self::pattern($s, $d['bg'], 0, 0, $W, 420, $p['accent'], 0.07);
                 $s->rect(0, 424, $W, 84, $p['accent']);
                 return ['#FFFFFF', $p['accentL'], $p['accent'], '#FFFFFF', $p['accentL'], true];
+            case 'filigree':
+                $s->rect(0, 0, $W, $H, $p['paper']);
+                self::pattern($s, $d['bg'], 340, 108, $W - 340, $H - 108, $p['dark'], 0.045);
+                $s->rect(34, 103, $W - 68, 1.6, $p['dark']);
+                $s->rect(34, 102.4, 72, 2.8, $p['accent']);
+                return [$p['ink'], $p['muted'], $p['accentD'], $p['dark'], $p['muted'], false];
             case 'corp':
                 $s->rect(0, 0, $W, $H, $p['paper']);
                 self::pattern($s, $d['bg'], 0, 0, $W, $H, $p['dark'], 0.05);
@@ -920,6 +1081,11 @@ final class ApTpl
             self::photo($s, $m, $d, $px, $py + 6, 2 * $R, 2 * $R, $R, 'circle', $p);
             ApCard::kycMark($s, $m, $px + $R + 88, $py + $R + 94, $px + $R, $py + 2 * $R + 10);
             $pw = 2 * $R;
+        } elseif ($tpl === 'filigree') {
+            // the field in its own frame, parting round the photo; the warm line leaves by the left edge only
+            [$px, $pw] = [34, 292];
+            self::field($s, 34.0, 122.0, 292.0, 290.0, 180.0, 267.0, 112.0, $p, 7.2, -3, [0.0, 122.0, 326.0, 412.0]);
+            self::aperture($s, $m, $d, 180.0, 267.0, 112.0, $p);
         } else {
             $frame = $tpl === 'bold' ? $p['accent'] : ($tpl === 'frame' ? $p['dark'] : ($tpl === 'corp' ? $p['dark'] : '#FFFFFF'));
             $r = $tpl === 'bold' ? 30 : ($tpl === 'corp' ? 8 : 18);
