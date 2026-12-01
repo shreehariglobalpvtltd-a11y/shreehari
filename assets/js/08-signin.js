@@ -532,6 +532,9 @@ async function lgDoor(kind, again) {
   try {
     if (kind === 'wa') {
       const d = await shgApi.post('/customer-login.php', { action: 'wa-start', phone: s.p, cc: s.cc });
+      /* otp5 (1 Dec 2026): WhatsApp opens in the same tap on a phone - no second "Open WhatsApp" tap
+         (the waiting screen keeps the button for a browser that held it back, and the QR on a PC). */
+      try { if (d && d.to && d.text && window.ShgWa && window.ShgWa.mobile) window.ShgWa.open(d.to, d.text, d.url); } catch (e) {}
       lgWaStep(s, d || {});
     } else {
       const d = await shgApi.post('/customer-login.php', { action: 'email-request', phone: s.p, cc: s.cc });
@@ -561,6 +564,7 @@ function lgWaStep(s, d) {
     <p class="m-sub lg2-sub">${tf('lgWaP', { p: '+' + esc(s.cc) + ' ' + esc(s.p) })}</p>
     <a class="btn btn-orange lg2-primary lg2-green" id="lgWaGo" href="${esc(d.url || '#')}" ${pc ? 'target="_blank" rel="noopener"' : ''}>💬 ${t('lgWaOpen')}</a>
     ${pc && d.qr ? '<div class="lg-wa-qr"><img src="' + esc(d.qr) + '" width="168" height="168" alt="WhatsApp QR"><small>' + t('lgWaScan') + '</small></div>' : ''}
+    <ol class="lg2-steps"><li>${t('lg2Step1')}</li><li>${t('lg2Step2')}</li></ol>
     <p class="lg-wa-wait" id="lgWaWait" aria-live="polite">⏳ ${t('lgWaWait')}</p>
     <div class="lg-links"><button type="button" class="lg-link" id="lgWaAgain" hidden>🔄 ${esc(t('lg2Again'))}</button><button type="button" class="lg-link" id="lgBack">✏️ ${t('lgChange')}</button></div>
     </div>`);

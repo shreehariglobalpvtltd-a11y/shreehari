@@ -1347,9 +1347,27 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
 
   <?php elseif ($step === 'wa'): ?>
   <div class="who"><span><?= $h(OneDoor::masked($st)) ?></span></div>
-  <a class="btn wa" href="<?= $h($waPoll['url']) ?>" target="_blank" rel="noopener" id="waGo">WhatsApp खोल्नुहोस् · Open WhatsApp<small><?= $h($waPoll['text']) ?></small></a>
+  <a class="btn wa" href="<?= $h($waPoll['url']) ?>" target="_blank" rel="noopener" id="waGo">💬 WhatsApp खोल्नुहोस् · Open WhatsApp<small><?= $h($waPoll['text']) ?></small></a>
   <?php if ($qr !== ''): ?><div class="qr"><img src="<?= $h($qr) ?>" alt="WhatsApp QR" width="150" height="150"><p class="note">फोनको क्यामेराले स्क्यान गर्नुहोस् · Scan with your phone</p></div><?php endif; ?>
-  <p class="note">Send थिचेर, जवाफमा YES पठाएर यहाँ फर्कनुहोस् · Tap Send, reply YES, then come back</p>
+  <ol class="wa-steps" style="margin:10px 0 0;padding-left:22px;line-height:1.75;font-size:15px;font-weight:600">
+    <li>WhatsApp मा <b>Send ➤</b> थिच्नुहोस् · Tap Send</li>
+    <li>जवाफमा आउने <b>✅ हो, म नै हुँ</b> बटन थिच्नुहोस् · Tap the "हो" button</li>
+    <li>यहीँ फर्कनुहोस् — आफैं खुल्छ · Come back, it opens by itself</li>
+  </ol>
+  <script>
+  /* 1 Dec 2026 (otp5): on a phone WhatsApp opens by itself (the tap that brought the person here);
+     if the browser holds it back, the big green button is right there. Once per token. */
+  (function () {
+    try {
+      var a = document.getElementById('waGo'); if (!a) return;
+      if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+      var k = 'shg:waAuto:' + <?= json_encode((string) $waPoll['token']) ?>;
+      if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1');
+      var u = new URL(a.href), ph = u.pathname.replace(/\D/g, ''), tx = u.searchParams.get('text') || '';
+      setTimeout(function () { location.href = 'whatsapp://send?phone=' + ph + '&text=' + encodeURIComponent(tx); }, 350);
+    } catch (e) {}
+  })();
+  </script>
   <p class="wait" id="waWait">⏳ तपाईंको सन्देश पर्खँदै… · Waiting for your message…</p>
   <div class="msg warn">🔒 आफैं लगइन गर्दा मात्र पठाउनुहोस् — अरूले मागे नपठाउनुहोस् · Send it only when YOU are signing in.</div>
   <form method="post" action="/admin/login.php" id="waDone"><?= $hid() ?><input type="hidden" name="mode" value="wa_finish">
