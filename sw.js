@@ -625,6 +625,13 @@ self.addEventListener('push', function (event) {
       if (im.indexOf(base + '/') === 0) { im = im.slice(base.length); }
       if (/^\/(uploads|assets)\/[A-Za-z0-9_\-\/.]+$/.test(im) && im.indexOf('..') === -1) { opts.image = im; }
     }
+    /* ops3 (owner 1 Dec): "your bus in ~1 hour" alarm - the pickup map rides as a second button
+       (Google Maps only, https), so an elderly passenger finds the stop in one tap */
+    if (data.alarm && typeof data.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(data.mapUrl)) {
+      opts.data.mapUrl = data.mapUrl;
+      opts.actions = (opts.actions || []).slice(0, 1).concat([{ action: 'map', title: '📍 नक्सा · Map' }]);
+      opts.requireInteraction = true;
+    }
   } catch (e) {}
   event.waitUntil(self.registration.showNotification(title, opts));
 });
@@ -652,6 +659,11 @@ self.addEventListener('notificationclick', function (event) {
   /* journey1 (owner 30 Nov): the big "हेर्नुहोस् · Open" button of a journey notice is a tap -
      it falls through to the same path below (focus the app on the track page, or open it). */
   if (event.action === 'open') { /* same as a plain tap */ }
+  /* ops3: the alarm's "📍 नक्सा · Map" button opens the pickup pin in Google Maps */
+  if (event.action === 'map' && typeof nd.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(nd.mapUrl)) {
+    event.waitUntil((async function () { try { if (self.clients.openWindow) { await self.clients.openWindow(nd.mapUrl); } } catch (e) {} })());
+    return;
+  }
   /* journey1: a track link on the OTHER public host (.in / .network) cannot be routed by this
      host's open window - open it directly. */
   if (!ack && typeof url === 'string' && /^https:\/\//.test(url) && url.indexOf(self.location.origin + '/') !== 0) {
