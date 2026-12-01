@@ -134,6 +134,9 @@
         settle();
       });
       vt.finished.then(done, done);
+      /* an aborted transition (resize, rotate) rejects .ready: swallow it, the route already ran */
+      if (vt.ready) vt.ready.then(null, function () {});
+      if (vt.updateCallbackDone) vt.updateCallbackDone.then(null, function () {});
     } catch (e) { done(); fn(); }
   }
 
