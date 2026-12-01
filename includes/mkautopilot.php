@@ -134,7 +134,18 @@ final class MkAutopilot
     public static function festivals(): array
     {
         $out = [];
-        foreach (preg_split('/\R/', Settings::getString('mk_auto_festivals', '')) ?: [] as $line) {
+        /* 2 Dec 2026 (wc1 MK1): festival_cal_on -> the owner-checked calendar (festival_days,
+           VERIFIED rows only, each with its own go/back window); nothing verified -> the old text. */
+        if (Settings::getBool('festival_cal_on', false)) {
+            try {
+                require_once __DIR__ . '/festivals.php';
+                $out = Festivals::forAutopilot();
+            } catch (Throwable $e) {
+                Logger::exception($e, 'marketing');
+                $out = [];
+            }
+        }
+        foreach ($out !== [] ? [] : (preg_split('/\R/', Settings::getString('mk_auto_festivals', '')) ?: []) as $line) {
             if (preg_match('/^\s*(\d{4}-\d{2}-\d{2})\s*[|,]\s*(.{2,60}?)\s*$/u', $line, $m) === 1 && strtotime($m[1]) !== false) {
                 $out[] = ['date' => $m[1], 'name' => $m[2]];
             }
@@ -153,10 +164,10 @@ final class MkAutopilot
         $go = $back = null;
         foreach (self::festivals() as $f) {
             $d = (int) round((strtotime($f['date']) - $t) / 86400);
-            if ($go === null && $d >= 2 && $d <= 20) {
+            if ($go === null && $d >= 2 && $d <= ($f['go_days'] ?? 20)) {   // go_days / back_days: calendar rows only
                 $go = $f + ['days' => $d];
             }
-            if ($d <= -2 && $d >= -14) {
+            if ($d <= -2 && $d >= -($f['back_days'] ?? 14)) {
                 $back = $f + ['days' => -$d];
             }
         }

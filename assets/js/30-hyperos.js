@@ -39,7 +39,7 @@
   function readOn(key) {
     try { var v = localStorage.getItem(key); return v === null ? true : v === '1'; } catch (e) { return true; }
   }
-  function motionOff() { return document.documentElement.getAttribute('data-motion') === 'reduced'; }
+  function motionOff() { return document.documentElement.getAttribute('data-motion') === 'reduced' || document.documentElement.classList.contains('shm-still'); }   // wc1 MO-10
 
   function HyperEngine() {
     this.ctx = null;
@@ -200,6 +200,7 @@
     var tk = host.querySelector('.sb-tk');
     if (!tk || tk.getAttribute('data-hx') || !tk.querySelector('.sb-tk-pnr')) return;
     tk.setAttribute('data-hx', '1');
+    if (document.documentElement.classList.contains('shm-t1') && document.getElementById('tkMagic')) return;   // wc1 MO-5: tkMagic is the one reveal (its own buzz)
     hyperOS.playAiTicketMagic();
     if (motionOff()) return;
     tk.classList.add('shg-holo-foil');

@@ -38,6 +38,13 @@ try {
     require_once INCLUDE_PATH . '/customerprofile.php';
     $verified = CustomerProfile::verifiedUserId() === (int) ($me['id'] ?? 0);
 
+    /* wc1 SRV-5 (2 Dec 2026): Auth::user() above made the only session write (last_seen);
+       Auth::ownPnrs() and BookingService::detail() below only read. Release the
+       session-file lock so the app's other calls do not wait for this list. */
+    if (session_status() === PHP_SESSION_ACTIVE && Settings::getBool('api_early_unlock_on', false)) {
+        session_write_close();
+    }
+
     $phone = normalisePhone((string) ($me['phone'] ?? ''));
 
     $tab = strtolower(Security::clean((string) ($_GET['tab'] ?? 'all'), 20));

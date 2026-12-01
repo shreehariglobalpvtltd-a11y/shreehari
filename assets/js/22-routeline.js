@@ -146,6 +146,10 @@
     var p;
     if (typeof window.shgTimetableGet === 'function') {
       p = Promise.resolve().then(function () { return window.shgTimetableGet(k); });
+    } else if (window.SHGNet && window.SHGNet.on) {
+      /* wc1 NET-2: deadline + safe retry when the app memo is missing (net_kit_on) */
+      p = window.SHGNet.getJSON('/api/timetable.php' + (k ? '?date=' + encodeURIComponent(k) : ''))
+        .then(function (j) { if (!j) throw new Error('HTTP'); return j; });
     } else {
       p = fetch('/api/timetable.php' + (k ? '?date=' + encodeURIComponent(k) : ''), { credentials: 'same-origin' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });

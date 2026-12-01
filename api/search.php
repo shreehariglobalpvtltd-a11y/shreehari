@@ -34,6 +34,15 @@ try {
         // departed-within-24h buses the agent panel does, without typing a code.
         || (Auth::admin() !== null && (Auth::can('bookings.edit') || Auth::can('schedules.edit') || Auth::isSuperadmin()));
 
+    /* wc1 SRV-5 (2 Dec 2026): the sign-in reads above are the last session WRITES this
+       answer makes (Auth::admin's last_seen / re-check). Later Auth reads and
+       Seats::availability's lock token only read $_SESSION, which stays readable after
+       the close - so release the session-file lock and let the app's parallel calls
+       (seats, timetable, occupancy) stop queueing behind this one. */
+    if (session_status() === PHP_SESSION_ACTIVE && Settings::getBool('api_early_unlock_on', false)) {
+        session_write_close();
+    }
+
     if ($date < todayISO() && !$agentMode) {
         Response::invalid(['date' => 'Travel date cannot be in the past.']);
     }

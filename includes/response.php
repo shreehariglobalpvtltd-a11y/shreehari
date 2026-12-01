@@ -36,6 +36,16 @@ final class Response
      */
     public static int $maxInputBytes = 0;
 
+    /**
+     * Opt-in per endpoint (2 Dec 2026, wc1 SRV-2): tag a public 200 answer
+     * with an ETag and answer a matching If-None-Match with 304. Set only by
+     * HttpCache::optIn() (includes/httpcache.php) while api_etag_on is on.
+     */
+    public static bool $etag = false;
+
+    /** Gzip request bodies (wc1 SRV-4): the unzipped cap when the endpoint set none. */
+    public const GZIP_MAX_BYTES = 1048576;
+
     public static function json(array $payload, int $status = 200): never
     {
         if (!headers_sent()) {
@@ -55,10 +65,16 @@ final class Response
             }
         }
 
-        echo json_encode(
+        $body = json_encode(
             $payload,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR
         );
+        // wc1 SRV-2: only a public, cacheable 200 is ever tagged (304 + exit on a match).
+        if (self::$etag && $status === 200 && self::$publicCacheSeconds > 0 && is_string($body)
+            && class_exists('HttpCache', false)) {
+            HttpCache::revalidate($body);
+        }
+        echo $body;
         exit;
     }
 
@@ -168,6 +184,15 @@ final class Response
 
         if (str_contains($contentType, 'application/json')) {
             $max = self::$maxInputBytes;
+            /* wc1 SRV-4 (2 Dec 2026): the driver app may gzip a GPS backlog (about
+               1 MB -> 150 KB on a roaming SIM). Only with driver_gzip_in_on; with it
+               off a gzip body goes down the old path and decodes to [] as before. */
+            if (strtolower(trim((string) ($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))) === 'gzip'
+                && Settings::getBool('driver_gzip_in_on', false)) {
+                $decoded = json_decode(self::gunzipInput($max > 0 ? $max : self::GZIP_MAX_BYTES), true);
+                $cached = is_array($decoded) ? $decoded : [];
+                return $cached;
+            }
             $raw = $max > 0
                 ? file_get_contents('php://input', false, null, 0, $max + 1)
                 : file_get_contents('php://input');
@@ -187,6 +212,49 @@ final class Response
 
         $cached = $_POST;
         return $cached;
+    }
+
+    /**
+     * Unzip a gzip request body without ever holding more than $cap
+     * unzipped bytes (a zip bomb stops at the cap, not at memory_limit).
+     * Over the cap = 413, broken gzip = 400. $source is for tests only.
+     */
+    public static function gunzipInput(int $cap, string $source = 'php://input'): string
+    {
+        // Gzip adds only a small header to data that will not shrink, so cap + 1 KB bounds the read.
+        $readCap = $cap + 1024;
+        $zipped = file_get_contents($source, false, null, 0, $readCap + 1);
+        if (!is_string($zipped) || $zipped === '') {
+            return '';
+        }
+        if (strlen($zipped) > $readCap) {
+            self::error('That is too large to send.', 413);
+        }
+        $ctx = @inflate_init(ZLIB_ENCODING_GZIP);
+        if ($ctx === false) {
+            self::error('Could not read the compressed body.', 400);
+        }
+        $out = '';
+        // 4 KB of input at a time: even a 1000:1 bomb grows by at most ~4 MB per step.
+        foreach (str_split($zipped, 4096) as $chunk) {
+            $part = @inflate_add($ctx, $chunk, ZLIB_SYNC_FLUSH);
+            if ($part === false) {
+                self::error('Could not read the compressed body.', 400);
+            }
+            $out .= $part;
+            if (strlen($out) > $cap) {
+                self::error('That is too large to send.', 413);
+            }
+        }
+        $tail = @inflate_add($ctx, '', ZLIB_FINISH);
+        if ($tail === false) {
+            self::error('Could not read the compressed body.', 400);
+        }
+        $out .= $tail;
+        if (strlen($out) > $cap) {
+            self::error('That is too large to send.', 413);
+        }
+        return $out;
     }
 
     /**

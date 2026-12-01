@@ -1,1 +1,57 @@
-/* wc1 S Hari Motion tokens - placeholder, filled by the motion build */
+/* wc1 S Hari Motion (1 Dec 2026, MO-1/3/4/5/7/8/9). Inert until 37-motion.js puts a class on <html>:
+   shm-on = motion_v2_on, shm-vt = a view transition is running, shm-lw = motion_lite_on,
+   shm-lite = lite + low tier / Save-Data, shm-t1 = motion_ticket_one_on. transform/opacity
+   (+ scale/translate) only. Loaded last, so it overrides without editing the old files. */
+html.shm-on{--shm-d1:90ms;--shm-d2:160ms;--shm-d3:220ms;--shm-d4:320ms;--shm-e-std:cubic-bezier(.2,0,0,1);--shm-e-out:cubic-bezier(.05,.7,.1,1);--shm-e-in:cubic-bezier(.3,0,.8,.15);--shm-spring:cubic-bezier(.34,1.56,.64,1)}
+@supports (transition-timing-function:linear(0,1)){html.shm-on{--shm-spring:linear(0,.25 9%,.7 20%,1.06 33%,1.12 41%,1.07 52%,1 66%,1)}}
+
+/* press: one small shrink; a separate property, so it never fights depth.css transforms */
+@media (prefers-reduced-motion:no-preference){html.shm-on:not([data-motion=reduced]) :is(.btn,.sg-btn,.bn-item,.sb-chip,.seat):not(:disabled):active{scale:.97}}
+
+/* MO-3 route glide: View Transitions, direction from html[data-shm-dir]. The view's own entry
+   animation is finished by 37-motion.js settle(), never hidden by a class (removing it would replay it). */
+html.shm-vt .bottom-nav{view-transition-name:shm-bn}
+html.shm-vt::view-transition-old(root){animation:var(--shm-d3) var(--shm-e-in) both shmVo}
+html.shm-vt::view-transition-new(root){animation:var(--shm-d3) var(--shm-e-out) both shmVi}
+html.shm-vt[data-shm-dir=back]::view-transition-old(root){animation-name:shmVoB}
+html.shm-vt[data-shm-dir=back]::view-transition-new(root){animation-name:shmViB}
+@keyframes shmVo{to{opacity:0;transform:translateX(-12px)}}
+@keyframes shmVi{from{opacity:0;transform:translateX(12px)}}
+@keyframes shmVoB{to{opacity:0;transform:translateX(12px)}}
+@keyframes shmViB{from{opacity:0;transform:translateX(-12px)}}
+
+/* MO-5 success burst: 8 dots fly out of the drawn check, once, 700 ms */
+html.shm-on .confirm-checkmark{position:relative}
+html.shm-on .shm-burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+html.shm-on .shm-burst i{position:absolute;width:8px;height:8px;margin:-4px;border-radius:50%;background:#FFD166;opacity:0;animation:shmBurst .7s .35s var(--shm-e-out) both}
+html.shm-on .shm-burst i:nth-child(even){background:#fff}
+@keyframes shmBurst{0%{opacity:1;transform:rotate(var(--a)) translateY(0) scale(.4)}100%{opacity:0;transform:rotate(var(--a)) translateY(-52px) scale(1)}}
+
+/* MO-7 stagger: results / My Trips cards arrive in order (.reveal keeps opacity !important, so translate leads) */
+html.shm-on .shm-in{animation:shmIn var(--shm-d3) calc(var(--shm-i,0) * 30ms) var(--shm-e-out) backwards}
+@keyframes shmIn{from{opacity:0;translate:0 10px}}
+
+/* MO-8 one compositor skeleton for new code */
+html.shm-on .shm-skel{position:relative;overflow:hidden;border-radius:8px;background:rgba(120,132,158,.16)}
+html.shm-on .shm-skel::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:shmSkel 1.3s linear infinite}
+@keyframes shmSkel{to{transform:translateX(100%)}}
+@keyframes shmPulse{50%{opacity:.55}}
+@keyframes shmFade{from{opacity:0}}
+
+/* ---- MO-8/9 lite profile (motion_lite_on on a low-tier / Save-Data phone). Every selector
+   is listed so one can be put back; the loading meaning of skeletons stays (perf.css:261). */
+/* old skeletons: no per-frame repaint, one opacity pulse (app.css .skel/.locss-sk, homeinfo, smartbook) */
+html.shm-lite :is(.skel,.locss-sk>span,.locss-sk>b,.hx .hx-skel,.hx-route .hx-route-skel i,.hx-route .hx-route-skel b,#smartBook .sb-skel){background:rgba(120,132,158,.18);animation:shmPulse 1.2s ease-in-out infinite}
+/* tap effects: 05-router ripple, 30-hyperos, 21-showcase, 31-liquid drops, 29-scrollfx ring */
+html.shm-lite :is(.btn .ripple,.hx-ripple,.sc-rip,.lq-layer){display:none}
+html.shm-lite :is(.p3-tap,#smartBook .sb-pay.p3-tap){animation:none}
+/* coaches that premium3d.css forces on under the OS flag: paused on lite only (owner rule kept elsewhere) */
+html.shm-lite .shg-animation .sa-journey :is(.sa-road,.sa-bus,.sa-rim),html.shm-lite .p3 :is(.p3-bus,.p3-mover,.p3-shadow),html.shm-lite #smartBook :is(.sb-road-bus,.sb-route-bus),html.shm-lite :is(.shg-bus-suspension,.shg-wheel-spin,.shg-highway-dash),html.shm-lite #hyperBus *,html.shm-lite #hyperBus *::after{animation-play-state:paused!important}
+/* box-shadow / background-position loops (views, premium3d, smartbook, hyperos, liquid); the mic, GPS dot and AI wait keep theirs */
+html.shm-lite :is(.whatsapp-fab,.paystep li.now i,.f-ceo img,.vip-badge,.jt-node,.p3-pin,.p3-fi,#smartBook .sb-route>i,#smartBook .sb-bot,#smartBook .sb-engine i,#smartBook .hx-vault i,.tc-hero.shimmer),html.shm-lite #smartBook .sb-pay.sb-ready::after,html.shm-lite #view-home>.wa-ticket-highlight::after{animation:none}
+/* the aurora is gone on low (premium3d.css:487); mid tier keeps it still when lite is on */
+html.shm-lw[data-tier=mid] .p3-aurora i{animation-play-state:paused}
+html.shm-lite :is([class^=jy-],[class^=ra3-]){will-change:auto}
+/* MO-5 lite ticket overlay: no sparks / spinning glow, letters fade instead of blur */
+html.shm-lite #tkMagic :is(.tkm-sparks,.tkm-glow){display:none}
+html.shm-lite #tkMagic :is(.tkm-name,.tkm-ph,.tkm-route) span{animation-name:shmFade}

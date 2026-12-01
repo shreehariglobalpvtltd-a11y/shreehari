@@ -27,7 +27,7 @@
 
   function reduced() {
     try {
-      return de.getAttribute('data-motion') === 'reduced'
+      return de.getAttribute('data-motion') === 'reduced' || de.classList.contains('shm-lite')   // wc1 MO-10: lite profile
         || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     } catch (e) { return false; }
   }

@@ -22,7 +22,21 @@
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function key(s) { return String(s || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-zऀ-ॿ]+/g, ' ').trim(); }
-  function get(u) { return fetch(u, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }); }
+  function get(u) {
+    /* wc1 NET-2: with net_kit_on, a deadline + safe retry, and one shared request with
+       34-roles.js (agent-directory) for a minute. Off = the old plain fetch. */
+    if (window.SHGNet && window.SHGNet.on) return window.SHGNet.getJSON(u, { ttl: 60000 }).catch(function () { return null; });
+    return fetch(u, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+  }
+  /* wc1 NET-2: the timetable through the app's one-per-minute memo (05-router.js), not a
+     second raw request; shaped back into the {ok, data} envelope build() reads. */
+  function getTT() {
+    if (window.SHGNet && window.SHGNet.on && typeof window.shgTimetableGet === 'function') {
+      return Promise.resolve().then(function () { return window.shgTimetableGet(''); })
+        .then(function (d) { return d ? { ok: true, data: d } : null; }).catch(function () { return null; });
+    }
+    return get('/api/timetable.php');
+  }
 
   function place(map, name) {
     var k = key(name);
@@ -112,7 +126,7 @@
   function load() {
     if (loaded) return;
     loaded = true;
-    Promise.all([get('/api/timetable.php'), get('/api/nav-offices.php'), get('/api/agent-directory.php')]).then(function (r) {
+    Promise.all([getTT(), get('/api/nav-offices.php'), get('/api/agent-directory.php')]).then(function (r) {
       failed = !r[0] && !r[1] && !r[2];
       places = build(r[0], r[1], r[2]);
       ready = true;

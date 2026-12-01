@@ -115,6 +115,11 @@ $amountOf = static function (array $b): string {
     $inr = (float) $b['total_amount'];
     return Ticket::isNprSale($b) ? Ticket::money($b, $inr) : inr($inr);
 };
+/* wc1 MO-6 (2 Dec 2026): the commission figures count up once (assets/js/37-motion.js), only while
+   motion_countup_on is on. Off = no attribute and no script: the page exactly as before. The script
+   ends on the server's own text, never on a recomputed figure. */
+$ahCount = Settings::getBool('motion_countup_on', false);
+$ahCu    = static fn(float $v): string => $ahCount ? ' data-shm-count="' . number_format($v, 2, '.', '') . '"' : '';
 
 admin_header($isOwn ? 'मेरो हिसाब · My home' : 'एजेन्टको हिसाब · ' . (string) ($viewing['full_name'] ?: ($viewing['username'] ?? '')), 'agent-home');
 echo LiveSync::anchor('agent:' . $viewId, 'pill');
@@ -353,9 +358,9 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
     <div class="ah-kv">
       <div><span>हातमा नगद · Cash held</span><b data-ah="cash"><?= $e(inr(max(0.0, $cash))) ?></b></div>
       <?php if ($comm >= 0): ?>
-        <div><span>कमिसन पाउन बाँकी · Commission due</span><b data-ah="commission"><?= $e(inr($comm)) ?></b></div>
+        <div><span>कमिसन पाउन बाँकी · Commission due</span><b data-ah="commission"<?= $ahCu($comm) ?>><?= $e(inr($comm)) ?></b></div>
       <?php else: ?>
-        <div><span>अग्रिम कट्न बाँकी · Advance to recover</span><b data-ah="commission"><?= $e(inr(-$comm)) ?></b></div>
+        <div><span>अग्रिम कट्न बाँकी · Advance to recover</span><b data-ah="commission"<?= $ahCu(-$comm) ?>><?= $e(inr(-$comm)) ?></b></div>
       <?php endif; ?>
     </div>
     <?php if ((float) $credit['limit'] > 0.009):
@@ -397,7 +402,7 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
       <div class="n"><?= (int) $h['today']['tickets'] ?> टिकट · <?= (int) $h['today']['heads'] ?> जना</div>
       <dl>
         <dt>टिकट मूल्य<br><small>ticket value</small></dt><dd data-ah="today-sales"><?= $e(inr((float) $h['today']['sales'])) ?></dd>
-        <dt>कमिसन<br><small>commission</small></dt><dd data-ah="today-commission"><?= $e(inr((float) $h['today']['commission'])) ?></dd>
+        <dt>कमिसन<br><small>commission</small></dt><dd data-ah="today-commission"<?= $ahCu((float) $h['today']['commission']) ?>><?= $e(inr((float) $h['today']['commission'])) ?></dd>
       </dl>
     </div>
     <div class="ah-tile" id="ahMonth">
@@ -405,7 +410,7 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
       <div class="n"><?= (int) $h['month']['tickets'] ?> टिकट · <?= (int) $h['month']['heads'] ?> जना</div>
       <dl>
         <dt>टिकट मूल्य<br><small>ticket value</small></dt><dd data-ah="month-sales"><?= $e(inr((float) $h['month']['sales'])) ?></dd>
-        <dt>कमिसन<br><small>commission</small></dt><dd data-ah="month-commission"><?= $e(inr((float) $h['month']['commission'])) ?></dd>
+        <dt>कमिसन<br><small>commission</small></dt><dd data-ah="month-commission"<?= $ahCu((float) $h['month']['commission']) ?>><?= $e(inr((float) $h['month']['commission'])) ?></dd>
       </dl>
     </div>
   </div>
@@ -415,6 +420,15 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
     <?php if ($isNpDesk): ?><br>हिसाब INR (₹) मा राखिन्छ · the account is kept in INR<?php endif; ?>
     <?php if (!$h['balanced']): ?><br>⚠️ स्टेटमेन्ट मिलेन — अफिसलाई भन्नुहोस् · the statement does not balance, tell the office<?php endif; ?>
   </p>
+
+  <?php
+  /* wc1 (2 Dec 2026): card slots. Each admin/_ah-card-NN-*.php checks its own switch and prints
+     nothing while it is off (10 earnings, 20 payout requests, 30 return leads), so new agent
+     cards never need another edit here. They run in this scope ($viewId, $isOwn, $q). */
+  foreach (glob(__DIR__ . '/_ah-card-*.php') ?: [] as $ahCard) {
+      include $ahCard;
+  }
+  ?>
 
   <!-- last five tickets -->
   <h2 class="ah-h">पछिल्ला ५ टिकट · Last 5 tickets</h2>
@@ -454,5 +468,9 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
     <?php endif; ?>
   </div>
 </div>
+<?php if ($ahCount): /* MO-6: the flag 37-motion.js reads on an admin page (no SHG_BOOT here) */ ?>
+<script>window.SHG_MOTION = 1; document.documentElement.setAttribute('data-shm-on', '1');</script>
+<script defer src="/assets/js/37-motion.js?v=20261202a"></script>
+<?php endif; ?>
 <?php
 admin_footer();

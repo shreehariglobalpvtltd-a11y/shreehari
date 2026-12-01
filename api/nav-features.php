@@ -10,7 +10,10 @@
  */
 declare(strict_types=1);
 define('SHG_APP', true);
+// wc1 SRV-1: no PHP session for this public read-only answer while api_stateless_on is on
+define('SHG_STATELESS', true);
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once INCLUDE_PATH . '/httpcache.php';
 
 try {
     Security::requireRateLimit('nav_features', Security::clientIp(), 60, 60);
@@ -54,6 +57,7 @@ try {
         }
     }
     Response::$publicCacheSeconds = 3600;
+    HttpCache::optIn();   // wc1 SRV-2: ETag / 304 while api_etag_on is on
     Response::success(['features' => $out]);
 } catch (Throwable $e) {
     Response::serverError($e);

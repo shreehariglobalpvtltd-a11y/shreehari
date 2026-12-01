@@ -26,7 +26,10 @@
 declare(strict_types=1);
 
 if (!defined('SHG_APP_VERSION_LIB')) {
+    // wc1 SRV-1: no PHP session for this public read-only answer while api_stateless_on is on
+    define('SHG_STATELESS', true);
     require_once __DIR__ . '/_init.php';
+    require_once INCLUDE_PATH . '/httpcache.php';
 }
 
 if (!class_exists('AppVersions', false)) {
@@ -127,6 +130,7 @@ try {
     }
     Security::requireRateLimit('app_version', Security::clientIp(), 120, 60);
     Response::$publicCacheSeconds = 300;
+    HttpCache::optIn();   // wc1 SRV-2: ETag / 304 while api_etag_on is on
     Response::json(['ok' => true] + AppVersions::get($app));
 } catch (Throwable $e) {
     Logger::exception($e);

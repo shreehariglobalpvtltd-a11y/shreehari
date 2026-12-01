@@ -18,7 +18,10 @@
  */
 
 declare(strict_types=1);
+// wc1 SRV-1: no PHP session for this public read-only answer while api_stateless_on is on
+define('SHG_STATELESS', true);
 require_once __DIR__ . '/_init.php';
+require_once INCLUDE_PATH . '/httpcache.php';
 
 try {
     $from  = Security::clean((string) ($_GET['from'] ?? Response::field('from', '')), 80);
@@ -107,6 +110,7 @@ try {
     }
 
     Response::$publicCacheSeconds = 120;
+    HttpCache::optIn();   // wc1 SRV-2: ETag / 304 while api_etag_on is on
     Response::success(['from' => $from, 'to' => $to, 'start' => $start, 'days' => $out]);
 } catch (Throwable $e) {
     Response::serverError($e);

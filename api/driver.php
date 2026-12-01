@@ -61,6 +61,13 @@
 declare(strict_types=1);
 
 define('SHG_APP', true);
+/* 2 Dec 2026 (wc1 SRV-1): the phones keep no cookie, so every ping / busping / me opened a new
+   PHP session file. This only ASKS for no session: bootstrap.php honours it only while the
+   setting api_stateless_on is on (off = a session as before). The driver is known by the
+   X-Driver-Token header (DriverAuth), never by the PHP session. */
+if (!defined('SHG_STATELESS')) {
+    define('SHG_STATELESS', true);
+}
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/etaalerts.php';
 require_once INCLUDE_PATH . '/livetrips.php';
@@ -75,6 +82,13 @@ header('X-Content-Type-Options: nosniff');
 
 try {
     Response::$maxInputBytes = 96 * 1024;   // 300 points ≈ 30 KB
+    /* wc1 (DRV-1): the app gzips a big body only after the server said gzipIn:true. If the office
+       switched driver_gzip_in_on off since, say 415 (not a silent "unknown action"): the app 1.7.0
+       then turns gzip off and sends the same body plain at once. */
+    if (strtolower(trim((string) ($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))) === 'gzip'
+        && !Settings::getBool('driver_gzip_in_on', false)) {
+        Response::error('Send this without gzip.', 415);
+    }
     $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $action = (string) Response::field('action', $method === 'GET' ? 'me' : '');
 
@@ -175,6 +189,27 @@ try {
     $clockFix   = Settings::getBool('driver_clock_fix_on', true);
     $appNet     = static fn(): array => ['netTimeoutSec' => $netTimeout, 'clockFix' => $clockFix]
         + ($clockFix ? ['nowMs' => (int) round(microtime(true) * 1000)] : []);
+    /* 2 Dec 2026 (wc1, driver app 1.7.0): how the native app uses the network and the battery.
+       In `me` they ride in crew; start / ping / busping carry them as `net`, so a running phone
+       follows a change without the screen open. All off / 0 = the 1.6.0 behaviour; an older
+       app ignores them.
+         netBackoff  driver_net_backoff_on  wait longer after each failed send (with jitter,
+                     Retry-After honoured), skip sends while the phone has no network, send at
+                     once when it comes back, drain a dead-zone backlog every 3 s, write the
+                     queue file at most once a minute
+         parkSec     driver_park_sec        the parked-bus share sends at most this often (0 = pingSec)
+         gzipIn      driver_gzip_in_on      big bodies may come gzipped (Response::input unzips)
+         batterySave driver_battery_save_on compass only below ~8 km/h, screen polls stop while
+                     the app is in the background
+         updateCard  driver_update_card_on  the app asks /api/app-version.php?app=driver and shows
+                     "new version" when its versionCode is higher (admin/driver-app.php fills it) */
+    $netCfg = static fn(): array => [
+        'netBackoff'  => Settings::getBool('driver_net_backoff_on', false),
+        'parkSec'     => max(0, min(600, Settings::getInt('driver_park_sec', 0))),
+        'gzipIn'      => Settings::getBool('driver_gzip_in_on', false),
+        'batterySave' => Settings::getBool('driver_battery_save_on', false),
+        'updateCard'  => Settings::getBool('driver_update_card_on', false),
+    ];
     /* ops3 (owner 1 Dec): the office's messages + the SOS "office has seen it" reply ride in every
        me / ping / busping answer; the app (1.2.0+) rings each id once on its alert channel */
     $crewAlerts = static function () use ($driver): array {
@@ -236,6 +271,7 @@ try {
            before | none). The app keeps it off outside - a crew member at home is never tracked. */
         $duty = CrewDuty::window($busId, (int) $driver['driverId']);
         $crew += ['dutyFrom' => $duty['from'], 'dutyTo' => $duty['to'], 'dutyState' => $duty['state'], 'crewSos' => true];
+        $crew += $netCfg();   // wc1: netBackoff, parkSec, gzipIn, batterySave
         Response::success([
             'driver'  => ['name' => $driver['name'], 'phone' => $driver['phone'], 'role' => $driver['role']],
             'trip'    => $trip,
@@ -283,7 +319,7 @@ try {
             Response::error($e->getMessage(), 422);
         }
         Response::success(['trip' => ['tripId' => (int) $row['id'], 'scheduleId' => (int) $row['schedule_id'],
-            'lastSeq' => (int) $row['last_seq']], 'pingSec' => LiveTrips::pingSeconds()] + $appNet());
+            'lastSeq' => (int) $row['last_seq']], 'pingSec' => LiveTrips::pingSeconds(), 'net' => $netCfg()] + $appNet());
     }
 
     /* ---------------- crew1: a parked bus's place from its crew phone (no trip running) ---------------- */
@@ -302,7 +338,11 @@ try {
         if ($busId !== null && $trip === null) {
             $res = LiveTrips::storeCrewFix($busId, $driver['driverId'], array_values($points), Response::field('battery', null));
         }
-        Response::success($res + ['busId' => $busId, 'parkSec' => 60, 'trip' => $trip, 'pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts()]);
+        /* wc1: parkSec was a fixed 60 no app read; now the office's driver_park_sec (0 = not set ->
+           the old 60 stays in this field). The 1.7.0 app reads net.parkSec, where 0 means "use pingSec". */
+        $net = $netCfg();
+        Response::success($res + ['busId' => $busId, 'parkSec' => $net['parkSec'] > 0 ? $net['parkSec'] : 60, 'trip' => $trip,
+            'pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts(), 'net' => $net]);
     }
 
     /* ---------------- ops4: SOS WITHOUT a running trip (parked, before the trip, between trips) ----------------
@@ -420,7 +460,7 @@ try {
         }
         $res = LiveTrips::ingest($trip, array_values($points));
         TripEvents::noteBattery($tripId, Response::field('battery', null));   // optional, never throws
-        Response::success($res + ['pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts()] + $appNet());
+        Response::success($res + ['pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts(), 'net' => $netCfg()] + $appNet());
     }
 
     /* ---------------- ops3: the crew read the office's messages ---------------- */

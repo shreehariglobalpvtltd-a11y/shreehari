@@ -12,7 +12,10 @@
  */
 declare(strict_types=1);
 define('SHG_APP', true);
+// wc1 SRV-1: no PHP session for this public read-only answer while api_stateless_on is on
+define('SHG_STATELESS', true);
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once INCLUDE_PATH . '/httpcache.php';
 require_once INCLUDE_PATH . '/etaalerts.php';
 
 try {
@@ -75,6 +78,7 @@ try {
     }
     usort($spots, static fn(array $a, array $b): int => $a['km'] <=> $b['km']);
     Response::$publicCacheSeconds = 3600;
+    HttpCache::optIn();   // wc1 SRV-2: ETag / 304 while api_etag_on is on
     Response::success(['ours' => array_slice($ours, 0, 6), 'spots' => array_slice($spots, 0, 12)]);
 } catch (Throwable $e) {
     Response::serverError($e);

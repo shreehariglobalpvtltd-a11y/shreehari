@@ -1395,6 +1395,7 @@ function admin_footer(): void
         } catch (Throwable $e) {
             // the ring must never break a page
         }
+        try { require_once INCLUDE_PATH . '/voicefeed.php'; echo VoiceFeed::staffScriptTag(); } catch (Throwable $e) { /* wc1 VR6: the voice speaks the ring; '' while voice_remind_staff_on is off */ }
         echo '<script>' . admin_poll_js() . '</script>';
     }
 

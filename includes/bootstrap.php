@@ -194,7 +194,19 @@ register_shutdown_function(static function (): void {
  *  5. Session
  * ===================================================================== */
 
-if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+/* 2 Dec 2026 (wc1 SRV-1): a public read-only endpoint (or the driver API, whose phones
+   keep no cookies) may define('SHG_STATELESS', true) BEFORE requiring this file. With
+   api_stateless_on it then starts no session: no new session file per driver ping, no
+   Set-Cookie (so Response can say "public"), no wait on the session-file lock. $_SESSION
+   is an empty array there, so a stray read or write never warns and is never saved.
+   Settings is read only when the endpoint asked, so every other request is unchanged. */
+$shgStateless = PHP_SAPI !== 'cli' && defined('SHG_STATELESS') && SHG_STATELESS === true
+    && session_status() === PHP_SESSION_NONE && Settings::getBool('api_stateless_on', false);
+if ($shgStateless) {
+    $_SESSION = [];
+}
+
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE && !$shgStateless) {
     session_name(SESSION_NAME);
 
     session_set_cookie_params([

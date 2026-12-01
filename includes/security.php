@@ -351,6 +351,11 @@ final class Security
         int $windowSeconds = 60
     ): void {
         if (!self::rateLimit($bucket, $identifier, $maxHits, $windowSeconds)) {
+            /* wc1 SRV-3 (2 Dec 2026): tell the app how long to wait, so the web kit
+               and the driver app back off instead of retrying on a fixed beat. */
+            if (!headers_sent() && Settings::getBool('api_retry_after_on', false)) {
+                header('Retry-After: ' . max(1, $windowSeconds));
+            }
             Response::error('Too many attempts. Please wait a minute and try again.', 429);
         }
     }

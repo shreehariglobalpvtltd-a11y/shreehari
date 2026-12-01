@@ -643,8 +643,32 @@ self.addEventListener('push', function (event) {
       opts.requireInteraction = true;
     }
   } catch (e) {}
-  event.waitUntil(self.registration.showNotification(title, opts));
+  /* wc1 VR2 (2 Dec 2026): the "बोल्ने सहायक" voice. The event name rides in the notification (for the
+     tap) and every push is also handed to the open windows, so an open app can SAY it at once.
+     A worker cannot speak itself (no speech in a service worker); nobody listening = no change. */
+  try {
+    if (data.event) { opts.data.ev = String(data.event).slice(0, 40); }
+    if (data.bookingId) { opts.data.bookingId = parseInt(data.bookingId, 10) || 0; }
+  } catch (e) {}
+  var shown = self.registration.showNotification(title, opts);
+  event.waitUntil(shown.then(function () { return shgVoiceTell(data, title, opts); }, function () { return shgVoiceTell(data, title, opts); }));
 });
+
+/* wc1 VR2: one message to every open window of this site - read by assets/js/39-voice-remind.js and
+   assets/js/admin-voice.js only (17-pwa.js listens for 'shg-open' alone). Never throws. */
+function shgVoiceTell(data, title, opts) {
+  try {
+    return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      var msg = {
+        type: 'shg-push', event: String(data.event || '').slice(0, 40), bookingId: parseInt(data.bookingId, 10) || 0,
+        tag: String(opts.tag || ''), title: String(title || '').slice(0, 160), body: String(opts.body || '').slice(0, 300),
+        lang: String(opts.lang || ''), alarm: !!data.alarm, ring: !!data.ring, loud: !!data.loud,
+        alertId: data.alertId || 0, pnr4: String(data.pnr4 || '').slice(0, 4), silent: data.silent === true
+      };
+      for (var i = 0; i < list.length; i++) { try { list[i].postMessage(msg); } catch (e) {} }
+    }).catch(function () {});
+  } catch (e) { return Promise.resolve(); }
+}
 
 self.addEventListener('notificationclick', function (event) {
   var nd = (event.notification && event.notification.data) || {};
@@ -707,10 +731,25 @@ self.addEventListener('notificationclick', function (event) {
       for (var i = 0; i < list.length; i++) {
         var c = list[i];
         if (c.url && c.url.indexOf(self.location.origin) === 0) {
-          try { c.postMessage({ type: 'shg-open', url: url }); } catch (e) {}
+          /* wc1 VR2: + the event, so the voice can offer "🔊 सुन्नुहोस्" for the reminder just tapped */
+          var om = { type: 'shg-open', url: url };
+          if (nd.ev) {
+            om.ev = nd.ev; om.bookingId = nd.bookingId || 0;
+            om.title = (event.notification && event.notification.title) || ''; om.body = (event.notification && event.notification.body) || '';
+          }
+          try { c.postMessage(om); } catch (e) {}
           if ('focus' in c) { await c.focus(); }
           return;
         }
+      }
+      /* wc1 VR2: a NEW window has no tap of its own for speech - leave the tapped reminder (10 min) for its card */
+      if (nd.ev) {
+        try {
+          var vc = await caches.open('shg-voice-tap-v1');
+          await vc.put('/__voice_tap', new Response(JSON.stringify({ ev: nd.ev, bookingId: nd.bookingId || 0,
+            title: (event.notification && event.notification.title) || '', body: (event.notification && event.notification.body) || '',
+            at: Date.now() }), { headers: { 'Content-Type': 'application/json' } }));
+        } catch (e) {}
       }
       if (self.clients.openWindow) { await self.clients.openWindow(url); }
     } catch (e) {}

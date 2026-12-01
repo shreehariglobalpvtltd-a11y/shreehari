@@ -1238,6 +1238,13 @@ $ceoPhoto = dirname(__DIR__) . '/assets/img/ceo.jpg';
       'app_ui_style'                        => 'Pixel = rounded cards, pill buttons, soft shadows and spring motion (Android Pixel / Material You). Classic 3D = the raised, deep buttons and cards. Visitors can switch in the Appearance sheet.',
       'app_sound_pack'                      => 'The sound style for taps, seats, switches and the ticket chime. All sounds are generated in the phone (no download) and follow the phone\'s silent mode. Visitors can turn sound off or switch the style.',
       'app_motion_on'                       => 'On = smooth, springy movement. Off = a calm screen for every visitor who has not chosen otherwise (phones set to "reduce motion" are always calm).',
+      // 2 Dec 2026 (wc1 S Hari Motion: assets/css/motion.css + assets/js/37-motion.js). Each part rolls back with its own switch.
+      'motion_v2_on'                        => 'थिच्दा सानो खुम्चिने, सिट छान्दा हल्का उफ्रने, टिकट पक्का हुँदा ✓ वरिपरि थोप्ला, बसका कार्ड क्रमैसँग आउने। Press shrink, seat pop, success burst, list stagger. Phones set to "reduce motion" stay still.',
+      'motion_vt_on'                        => 'पेज बदल्दा अगाडि/पछाडि चिप्लिने (करिब 0.2 सेकेन्ड)। Forward/back glide between views; needs Motion v2. Old phones without the browser feature open pages as before.',
+      'motion_lite_on'                      => 'कमजोर (2 GB) वा Save-Data फोनमा सजावटी एनिमेसन रोक्छ: ripple, थोप्ला, चम्किने घेरा, बस लूप। Visual only - the booking works the same. Recommended ON after a test on a cheap phone.',
+      'motion_ticket_one_on'                => 'टिकट बन्दा एउटै ठूलो एनिमेसन मात्र (३ वटा एकैचोटि होइन), एउटै कम्पन। One ticket reveal and one buzz instead of three stacked.',
+      'motion_haptic_one_on'                => 'एक थिचाइमा एक पटक मात्र कम्पन। One tap = one buzz (vibrations within 80 ms merge). The passenger\'s own Vibration switch still decides.',
+      'motion_countup_on'                   => 'एजेन्टको कमिसन/कमाइ रकम ० बाट गनिँदै देखिन्छ, अन्त्यमा सर्भरकै अंक। Earnings count up once; the final figure is always the server\'s own text.',
       /* 10 Oct 2026 (trust): the company's channels and its domain mailbox (includes/sitefacts.php brand.social / brand.email2).
          Shown on the home page footer, the content pages and in the search-engine card only once a valid value is typed. */
       'company_email_alt'                   => 'The official mailbox on your own domain, e.g. info@shreehariglobal.in. Once filled it replaces the Gmail in the top bar, is shown beside the Gmail in the footer and the contact section, and goes first in the search-engine card. Blank = the Gmail only.',

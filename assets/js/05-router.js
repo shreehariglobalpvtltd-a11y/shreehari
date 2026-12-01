@@ -161,7 +161,7 @@ function router() {
   else                         { showView('home'); try { renderNextTrip(); } catch (e) {} }
   updateBottomNav(h);
 }
-window.addEventListener('hashchange', router);
+window.addEventListener('hashchange', () => { if (window.SHGMotion && window.SHGMotion.route) window.SHGMotion.route(router); else router(); });   // wc1 MO-3: view glide (motion_vt_on), else as before
 
 /* Scroll to a home-page section (8 Oct 2026, D3-01): one function for the
    menu / footer [data-scroll] links, the bottom bar and the offer ribbon.
@@ -401,6 +401,7 @@ const cio = new IntersectionObserver((es) => {
     if (!en.isIntersecting) return;
     cio.unobserve(en.target);
     const el = en.target, end = parseInt(el.getAttribute('data-count'), 10) || 0;
+    if (window.SHGMotion && window.SHGMotion.still()) { el.textContent = end.toLocaleString('en-IN'); return; }   // wc1 MO-6: reduced / low-end = final figure
     const t0 = performance.now(), dur = 1400;
     (function tick(t) {
       const p = Math.min(1, (t - t0) / dur);
@@ -512,6 +513,7 @@ $('#hamburger').addEventListener('click', () => {
 /* Ripple on primary buttons (CSS does the animation) */
 document.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('.btn'); if (!b || b.disabled) return;
+  if (document.documentElement.classList.contains('shm-still')) return;   // wc1 MO-10: lite / reduced (motion_lite_on)
   const r = b.getBoundingClientRect();
   const rip = document.createElement('span');
   rip.className = 'ripple';

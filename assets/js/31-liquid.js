@@ -39,7 +39,7 @@
   var TICKET_RHYTHM = [12, 28, 12, 28, 46];
 
   function still() {
-    return de.getAttribute('data-motion') === 'reduced';
+    return de.getAttribute('data-motion') === 'reduced' || de.classList.contains('shm-still');   // wc1 MO-10: lite / reduced (motion_lite_on)
   }
   function hapticsOn() {
     try { return !window.SHGFeel || window.SHGFeel.haptics !== false; } catch (e) { return true; }
@@ -158,7 +158,7 @@
         if (!tk.querySelector('.sb-tk-pnr')) continue;
         if (seen) { if (seen.has(tk)) continue; seen.add(tk); }
         else if (tk._lq) continue; else tk._lq = true;
-        if (still()) continue;
+        if (still() || (de.classList.contains('shm-t1') && document.getElementById('tkMagic'))) continue;   // wc1 MO-5: tkMagic is the one reveal
         tk.classList.add('lq-land');
         (function (n) { setTimeout(function () { n.classList.remove('lq-land'); }, 1600); })(tk);
         vibrate(TICKET_RHYTHM);

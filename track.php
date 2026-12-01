@@ -755,6 +755,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
 </script>
 <script defer src="/assets/js/track-live.js?v=<?= (int) @filemtime(__DIR__ . '/assets/js/track-live.js') ?>"></script>
 <?php if ($simpleOn): ?><script defer src="/assets/js/track-simple.js?v=<?= (int) @filemtime(__DIR__ . '/assets/js/track-simple.js') ?>"></script><?php endif; ?>
+<?php /* wc1 VR9: "बोल्ने सहायक" reads this ticket's reminders aloud (switch voice_remind_customer_on; opt-in per phone) */ require_once INCLUDE_PATH . '/voicefeed.php'; if (VoiceFeed::customerOn()): ?><script defer src="/assets/js/38-voice.js?v=<?= (int) @filemtime(__DIR__ . '/assets/js/38-voice.js') ?>" data-cfg="<?= $e((string) json_encode(VoiceFeed::config() + ['on' => 1, 'cust' => 1])) ?>"></script><script defer src="/assets/js/39-voice-remind.js?v=<?= (int) @filemtime(__DIR__ . '/assets/js/39-voice-remind.js') ?>" data-pnr="<?= $e($pnr) ?>" data-k="<?= $e($tok) ?>" data-lang="<?= $e($lang) ?>"></script><?php endif; ?>
 <?php endif; ?>
 </div>
 </body>

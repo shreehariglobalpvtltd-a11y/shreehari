@@ -14,7 +14,10 @@
  */
 
 declare(strict_types=1);
+// wc1 SRV-1: no PHP session for this public read-only answer while api_stateless_on is on
+define('SHG_STATELESS', true);
 require_once __DIR__ . '/_init.php';
+require_once INCLUDE_PATH . '/httpcache.php';
 require_once INCLUDE_PATH . '/sitefacts.php';
 
 try {
@@ -210,6 +213,7 @@ try {
     // browser and any proxy keep it for a minute (every other endpoint stays
     // no-store — this is the one opt-in, see Response::$publicCacheSeconds).
     Response::$publicCacheSeconds = 60;
+    HttpCache::optIn();   // wc1 SRV-2: ETag / 304 while api_etag_on is on
     Response::success([
         'date'          => $date,
         // Master switch (4 Sep 2026): the board still lists the run, but the

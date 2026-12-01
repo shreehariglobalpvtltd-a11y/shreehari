@@ -1725,6 +1725,11 @@ final class AlertBus
             'ackUrl'             => '/api/alert-ack.php',
             'ackToken'           => self::ackToken($it['id'], $adminId, $many),
             'ackAll'             => $many ? 1 : 0,
+            /* wc1 VR3: what kind of ring it is, so the staff voice (assets/js/admin-voice.js) says the
+               right line without reading the title. Additive - sw.js ignores fields it does not know. */
+            'event'              => $many ? 'many' : $it['event'],
+            'loud'               => $it['loud'] ? 1 : 0,
+            'pnr4'               => $many ? '' : substr($it['pnr'], -4),
         ];
     }
 

@@ -154,7 +154,12 @@
   });
 
   var tLoaded = false, lLoaded = false;
-  function get(url) { return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }); }
+  function get(url) {
+    /* wc1 NET-2: with net_kit_on, a deadline + safe retry, and agent-directory shared with
+       35-homehub.js for a minute. Off = the old plain fetch. */
+    if (window.SHGNet && window.SHGNet.on) return window.SHGNet.getJSON(url, { ttl: 60000 });
+    return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; });
+  }
   function loadTop() {
     if (tLoaded) return; tLoaded = true;
     get('/api/top-people.php').then(function (j) {
@@ -178,7 +183,10 @@
   if ('IntersectionObserver' in window && !want) {
     var w = new IntersectionObserver(function (en) { if (en.some(function (x) { return x.isIntersecting; })) { w.disconnect(); loadTop(); } }, { rootMargin: '500px 0px' });
     w.observe(root);
-    setTimeout(loadTop, 3000);
+    /* wc1 NET-2: with net_kit_on the observer alone loads it - no 3 forced requests on a
+       home visit that never scrolls this far. (36-netkit.js runs after this file, so the
+       switch is asked when the timer fires.) */
+    setTimeout(function () { if (!(window.SHGNet && window.SHGNet.on)) loadTop(); }, 3000);
   } else {
     loadTop();
     if (want) setTimeout(function () { var b = box(want); if (b) b.scrollIntoView({ block: 'start' }); }, 600);
