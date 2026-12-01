@@ -18,6 +18,8 @@
  *  back to /api/nav-live.php (long-poll), which reads the same tables.
  *
  *  Channels:  share:<token>   bus   rep
+ *             trk:<hash>   map2 (1 Dec 2026): ONE departure's coach, for the
+ *                          passengers' road map on track.php (trackChannel)
  * ===================================================================== */
 
 declare(strict_types=1);
@@ -124,6 +126,150 @@ final class NavLive
             rewind($lock); ftruncate($lock, 0); fwrite($lock, (string) $now); fflush($lock);
             self::publish('bus', self::buses());
         } finally { flock($lock, LOCK_UN); fclose($lock); }
+    }
+
+    /* ---------------------------------------------------------------
+     *  map2 (1 Dec 2026, MAP-100 Wave 2): the track map's own push
+     *
+     *  track.php hands its road map the name of ONE channel - a keyed hash
+     *  of the departure, given out only after WhereIs::authorised - and the
+     *  coach's position is pushed there the moment a fix arrives (driver
+     *  app ping, GPS tracker) plus a 5 s sweep in cron/nav-live.php (the
+     *  older shared livebus key, and "not live any more"). The frame holds
+     *  ONLY what the public bus feed already shows of a coach: position,
+     *  speed, heading, accuracy, fix time and its place on the road line.
+     *  No PNR, no stop, no crew, no passenger. Nothing is computed for a
+     *  departure nobody is watching (the hub's stats list the channels).
+     *  The page keeps its 15 s poll as the authority (ETA, state, stops).
+     *  Switch track_push_on (default on; 0 = the page polls as before).
+     * ------------------------------------------------------------- */
+
+    public const TRACK_MIN_GAP = 2.0;   /* seconds between two frames of one departure */
+
+    public static function trackPushOn(): bool
+    {
+        return Settings::getBool('track_push_on', true);
+    }
+
+    /** trk:<32 hex> for one departure; '' without the hub key (then the page never opens a socket). */
+    public static function trackChannel(int $scheduleId): string
+    {
+        $key = self::key();
+        return $key === '' || $scheduleId <= 0 ? '' : 'trk:' . substr(hash_hmac('sha256', 'trk|' . $scheduleId, $key), 0, 32);
+    }
+
+    /**
+     * The trk channels someone is subscribed to right now (hub stats, at
+     * most 30 s old), as their 32 hex names; null = no fresh stats.
+     *
+     * @return list<string>|null
+     */
+    public static function trackWatched(): ?array
+    {
+        $st = json_decode((string) @file_get_contents('/run/shg-live/stats.json'), true);
+        if (!is_array($st) || time() - (int) ($st['t'] ?? 0) >= 30) {
+            return null;
+        }
+        return array_values(array_filter((array) ($st['trk'] ?? []), 'is_string'));
+    }
+
+    /**
+     * What a departure's track map may be pushed: the coach-level part of
+     * WhereIs::core() - the same fix (EtaAlerts::fixForTrip), the same 25 km
+     * route band, the same road km. Not live = {live:false} only.
+     *
+     * @return array<string,mixed>
+     */
+    public static function trackFrame(int $scheduleId, int $routeId, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        require_once __DIR__ . '/whereis.php';
+        [$fix, , $age] = EtaAlerts::fixForTrip($scheduleId, $routeId, $now);
+        if ($fix === null) {
+            return ['live' => false];
+        }
+        $geo = EtaAlerts::routeLine($routeId);
+        $pos = EtaAlerts::locate($geo, (float) $fix['lat'], (float) $fix['lng']);
+        if ($pos === null || $pos['off'] > EtaAlerts::OFF_ROUTE_KM) {
+            return ['live' => false];
+        }
+        $brg = $fix['bearing'] ?? ($fix['brg'] ?? null);
+        return [
+            'live'  => true,
+            'lat'   => round((float) $fix['lat'], 6),
+            'lng'   => round((float) $fix['lng'], 6),
+            'kmh'   => isset($fix['kmh']) && $fix['kmh'] !== null ? (int) round((float) $fix['kmh']) : null,
+            'brg'   => $brg !== null && is_numeric($brg) ? (int) round((float) $brg) : null,
+            'acc'   => isset($fix['acc']) && is_numeric($fix['acc']) ? (int) round((float) $fix['acc']) : null,
+            'fixAt' => ($now - max(0, (int) ($age ?? 0))) * 1000,
+            'road'  => WhereIs::roadAt($routeId, (float) $fix['lat'], (float) $fix['lng']),
+        ];
+    }
+
+    /**
+     * Push one departure's frame - only when its channel is watched, the
+     * switches are on, and not more often than TRACK_MIN_GAP. Never throws,
+     * never costs the caller more than a few small queries + one UDP datagram.
+     *
+     * @param list<string>|null $watched trackWatched(), when the caller already has it
+     */
+    public static function publishTrip(int $scheduleId, ?array $watched = null): bool
+    {
+        try {
+            $ch = self::trackChannel($scheduleId);
+            if ($ch === '' || !self::trackPushOn() || !self::followLinksOn()) {
+                return false;
+            }
+            $watched ??= self::trackWatched();
+            if ($watched === null || !in_array(substr($ch, 4), $watched, true)) {
+                return false;
+            }
+            $gapFile = sys_get_temp_dir() . '/shg-trk-' . substr($ch, 4, 12) . '.t';
+            $prev = (float) @file_get_contents($gapFile);
+            $t = microtime(true);
+            if ($t - $prev < self::TRACK_MIN_GAP) {
+                return false;
+            }
+            @file_put_contents($gapFile, (string) $t);
+            $routeId = (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :s', ['s' => $scheduleId], 0);
+            if ($routeId <= 0) {
+                return false;
+            }
+            self::publish($ch, self::trackFrame($scheduleId, $routeId));
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * cron/nav-live.php, every 5 s: the departures around now whose channel
+     * someone watches get a fresh frame (the shared livebus key has no ping
+     * of its own, and a coach that went silent must turn "not live").
+     *
+     * @return int frames pushed
+     */
+    public static function trackSweep(?int $now = null): int
+    {
+        if (self::key() === '' || !self::trackPushOn()) {
+            return 0;
+        }
+        $watched = self::trackWatched();
+        if ($watched === null || $watched === []) {
+            return 0;
+        }
+        $now = $now ?? time();
+        $n = 0;
+        $ids = Database::fetchAll(
+            "SELECT id FROM schedules WHERE status IN ('scheduled','departed') AND travel_date BETWEEN :a AND :b",
+            ['a' => date('Y-m-d', $now - 2 * 86400), 'b' => date('Y-m-d', $now)]
+        );
+        foreach ($ids as $r) {
+            if (self::publishTrip((int) $r['id'], $watched)) {
+                $n++;
+            }
+        }
+        return $n;
     }
 
     /* ---------------------------------------------------------------

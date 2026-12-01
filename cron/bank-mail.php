@@ -20,8 +20,19 @@ declare(strict_types=1);
 require __DIR__ . '/_cron.php';
 require_once INCLUDE_PATH . '/bankmail.php';
 
+/* fp1 (1 Dec 2026): Fonepay matches that waited their 10 minutes (a walk-in counter sale of the same money is
+   seen first) are looked at again: PAID by themselves, or kept for a person (PayCredits::releaseWaiting).
+   Before the box check on purpose: a credit that waits while its box gets paused / removed is still
+   looked at once more (and then says "box paused - link it by hand") instead of waiting for ever. */
+$released = 0;
+try {
+    $released = PayCredits::releaseWaiting();
+} catch (Throwable $e) {
+    Logger::warning('bank-mail: releaseWaiting failed', ['err' => $e->getMessage()], 'payment');
+}
+
 if (!BankMail::anythingToRun()) {
-    cron_done(['skipped' => BankMailAccounts::ready() ? 'no active bank Gmail account' : 'bankmail_on off']);
+    cron_done(['skipped' => BankMailAccounts::ready() ? 'no active bank Gmail account' : 'bankmail_on off', 'released' => $released]);
     return;
 }
 
@@ -36,5 +47,6 @@ cron_done([
     'suggested'  => $r['suggested'] ?? 0,
     'unmatched'  => $r['unmatched'],
     'duplicates' => $r['duplicates'],
+    'released'   => $released,
     'last_uid'   => $r['last_uid'] ?? 0,
 ], (bool) $r['ok']);

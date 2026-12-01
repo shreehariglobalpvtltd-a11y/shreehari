@@ -238,6 +238,7 @@ admin_header('⚡ Quick Agent · नाम + नम्बर', 'agent-quick');
       <?php if ($waTo !== ''): ?><a class="btn" style="background:#25d366;color:#fff;border-color:#25d366" target="_blank" rel="noopener" href="https://wa.me/<?= $e($waTo) ?>?text=<?= rawurlencode($waTxt) ?>">📲 WhatsApp मा पठाउने</a><?php endif; ?>
       <a class="btn ghost" href="/join.php?office=1&amp;d=<?= $e($done['key']) ?>">✍️ बाँकी विवरण थप्ने · Add details later</a>
       <a class="btn ghost" href="/admin/team-member.php?id=<?= (int) $done['id'] ?>">🪪 ID card · record</a>
+      <a class="btn ghost" href="/admin/agent-cards.php?id=<?= (int) $done['id'] ?>">🎨 कार्ड स्टुडियो · Card Studio</a>
       <a class="btn ok" href="/admin/agent-quick.php">＋ अर्को · Add another</a>
     </div>
     <?php /* 19 Nov 2026: the member's ID card in its three styles + the visiting card

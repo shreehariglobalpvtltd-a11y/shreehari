@@ -169,6 +169,44 @@ final class WaTplMeta
             'footer'   => 'S Hari Global',
             'button'   => ['type' => 'FLOW', 'text' => 'Book ticket'],
         ],
+        /* 1 Dec 2026 (wad1b, owner: "Yes, create them"): BODY-only copies. On this WABA Meta's send
+           API finds only templates that are a BODY alone (shg_booking_received, shg_office_alert,
+           shg_booking_cancelled, shg_payment_received: 4 of 4 accepted) and answers 132001 "does not
+           exist in en" for every APPROVED template with a footer, a button or a media header (0 of
+           6). These three carry the same words and variables with no footer and no button (the pay
+           link is the last variable). 'purpose' is empty on purpose: nameFor() swaps to a copy only
+           once Meta has APPROVED it (BODY_ONLY), until then nothing changes. */
+        'shg_trip_reminder_v2' => [
+            'title'    => 'Trip reminder (body only)',
+            'purpose'  => [],
+            'header'   => '',
+            'vars'     => ['name', 'route', 'date', 'time', 'boarding'],
+            'examples' => ['Ram Bahadur', 'Surat to Rupaidiha', '20 Nov 2026', '1:00 PM', 'Surat Kamrej Char Rasta'],
+            'body'     => "Namaste {{1}}, this is a reminder of your S Hari Global bus journey.\nRoute: {{2}}\nDate: {{3}}\nTime: {{4}}\nBoarding point: {{5}}\nPlease reach the boarding point 15 minutes early with your ticket and a photo ID.",
+        ],
+        'shg_daily_collection_v2' => [
+            'title'    => 'Daily collection report (body only)',
+            'purpose'  => [],
+            'header'   => '',
+            'vars'     => ['date', 'counter', 'tickets', 'passengers', 'cash', 'online', 'total'],
+            'examples' => ['19 Nov 2026', 'Nepalgunj counter', '18', '23', '₹31,200', '₹12,600', '₹43,800'],
+            'body'     => "S Hari Global daily collection report for {{1}}.\nCounter: {{2}}\nTickets: {{3}}\nPassengers: {{4}}\nCash: {{5}}\nOnline: {{6}}\nTotal: {{7}}\nSent by the S Hari Global booking system.",
+        ],
+        'shg_pay_request_v2' => [
+            'title'    => 'Payment request (body only, pay link in the text)',
+            'purpose'  => [],
+            'header'   => '',
+            'vars'     => ['amount', 'seat', 'date', 'pay_link'],
+            'examples' => ['₹2,800', 'L3, L4', '20 Nov 2026', '{BASE}/pay.php?pnr=SHG-2026-00584'],
+            'body'     => "Your S Hari Global seat booking is received. Amount to pay: {{1}}\nSeat: {{2}}\nTravel date: {{3}}\nPay here: {{4}}\nPay by UPI, then send the UTR number or a screenshot in this chat. The office issues your ticket after checking the payment.",
+        ],
+    ];
+
+    /** 1 Dec 2026 (wad1b): original => its BODY-only copy, used once that copy is ready(). */
+    public const BODY_ONLY = [
+        'shg_trip_reminder'    => 'shg_trip_reminder_v2',
+        'shg_daily_collection' => 'shg_daily_collection_v2',
+        'shg_pay_request'      => 'shg_pay_request_v2',
     ];
 
     /** Tests replace the Graph call: fn(string $method, string $path, ?array $body): array{http:int, json:array} */
@@ -199,6 +237,7 @@ final class WaTplMeta
             if (isset($d['button']['url'])) {
                 $d['button']['url'] = str_replace('{BASE}', $base, (string) $d['button']['url']);
             }
+            $d['examples'] = array_map(static fn($ex): string => str_replace('{BASE}', $base, (string) $ex), (array) ($d['examples'] ?? []));   // wad1b: a link example
             $out[$name] = $d;
         }
         return $out;
@@ -444,10 +483,17 @@ final class WaTplMeta
         }
         foreach (self::DEFS as $name => $d) {
             if (in_array($p, (array) $d['purpose'], true)) {
-                return $name;
+                return self::bodyOnly($name);
             }
         }
         return '';
+    }
+
+    /** wad1b: the BODY-only copy of this template while Meta has it APPROVED and has not just refused it, else the name itself. */
+    public static function bodyOnly(string $name): string
+    {
+        $copy = self::BODY_ONLY[$name] ?? '';
+        return ($copy !== '' && self::ready($copy)) ? $copy : $name;
     }
 
     /** Variable names + header kind for a template name this registry knows. @return array{vars: list<string>, header: string, button: array}|null */
@@ -518,6 +564,15 @@ final class WaTplMeta
             }
             if ($name === 'shg_booking_form' && self::flowPublished() === '') {
                 return null;
+            }
+            /* wad1b: a BODY-only pay request has no button - its last variable is the pay link,
+               built from the same PNR the button used; without a PNR that template cannot go. */
+            if (in_array('pay_link', $s['vars'], true) && trim((string) ($ctx['pay_link'] ?? '')) === '') {
+                $pp = trim((string) ($ctx['pnr'] ?? ''));
+                if ($pp === '') {
+                    return null;
+                }
+                $ctx['pay_link'] = rtrim(function_exists('appUrl') ? appUrl('') : '', '/') . '/pay.php?pnr=' . rawurlencode($pp);
             }
             $vars = [];
             foreach ($s['vars'] as $k) {

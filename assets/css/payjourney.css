@@ -1,4 +1,7 @@
 /* =====================================================================
+ * pj4 (1 Dec 2026, owner: "color orange use rakhnu hai background"): S Hari orange
+ * (#C2410C / #9A3412, white text >= 5:1) on a light orange stage; paid stays green,
+ * a problem stays red / amber.
  * assets/css/payjourney.css — PayJourney (pj1, 1 Dec 2026)
  * The full-screen pay journey drawn ON TOP of PaySheet (includes/paysheet.php):
  * opening the bank's secure page → confirming (coin) → success receipt +
@@ -7,14 +10,14 @@
  * S Hari brand only (navy / royal / green). transform + opacity only.
  * Loaded inline by includes/payjourney.php only when pay_journey_on = 1.
  * ===================================================================== */
-.pj{position:fixed;inset:0;z-index:89;display:flex;align-items:stretch;justify-content:center;background:rgba(6,14,32,.56);opacity:0;visibility:hidden;transition:opacity .25s ease,visibility 0s .25s;font-family:inherit;-webkit-tap-highlight-color:transparent}
+.pj{position:fixed;inset:0;z-index:89;display:flex;align-items:stretch;justify-content:center;background:rgba(40,16,4,.58);opacity:0;visibility:hidden;transition:opacity .25s ease,visibility 0s .25s;font-family:inherit;-webkit-tap-highlight-color:transparent}
 .pj.on{opacity:1;visibility:visible;transition:opacity .25s ease}
 html.pj-open{overflow:hidden}
 .pj *{box-sizing:border-box}
-.pj-card{--pj-c:#0054A8;--pj-d:#0C306C;position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:#fff;color:#122445;overflow:hidden;transform:translateY(24px) scale(.985);transition:transform .45s cubic-bezier(.2,.9,.22,1.1)}
+.pj-card{--pj-c:#C2410C;--pj-d:#9A3412;position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:linear-gradient(180deg,#FFF7F0 0%,#FFE6CF 100%);color:#2A1709;overflow:hidden;transform:translateY(24px) scale(.985);transition:transform .45s cubic-bezier(.2,.9,.22,1.1)}
 .pj.on .pj-card{transform:none}
 /* summary: a strip on phones, the left panel on computers */
-.pj-side{position:relative;flex:0 0 auto;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 60px 12px 16px;background:linear-gradient(135deg,var(--pj-d),var(--pj-c));color:#fff;transition:background .5s ease}
+.pj-side{position:relative;z-index:2;flex:0 0 auto;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 60px 12px 16px;background:linear-gradient(135deg,var(--pj-d),var(--pj-c));color:#fff;transition:background .5s ease}
 .pj-brand{display:flex;align-items:center;gap:8px;font-weight:900;font-size:13px;letter-spacing:.02em;grid-column:1/-1;opacity:.95}
 .pj-brand svg{width:22px;height:22px;flex:0 0 22px}
 .pj-sum small{display:block;font-size:11.5px;font-weight:700;opacity:.8;text-transform:uppercase;letter-spacing:.05em}
@@ -24,15 +27,15 @@ html.pj-open{overflow:hidden}
 .pj-lock{display:none}
 .pj-art-side{display:none}
 /* the stage */
-.pj-main{position:relative;flex:1 1 auto;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:18px 18px calc(16px + env(safe-area-inset-bottom));transition:background .5s ease,color .5s ease}
+.pj-main{position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:18px 18px calc(16px + env(safe-area-inset-bottom));transition:background .5s ease,color .5s ease}
 .pj-x{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;z-index:2;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:24px;line-height:44px;cursor:pointer}
 .pj-x[hidden]{display:none}
 .pj-stage{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;max-width:420px;width:100%;margin:0 auto;gap:4px}
 .pj-stage h2{margin:6px 0 2px;font-size:21px;font-weight:900;line-height:1.25;outline:none}
-.pj-stage p{margin:0;font-size:14.5px;line-height:1.45;color:#4f6283}
+.pj-stage p{margin:0;font-size:14.5px;line-height:1.45;color:#6B4430}
 .pj-tag{display:inline-block;margin:0 0 6px;padding:2px 10px;border-radius:99px;background:#fff4e5;color:#7a4b00;border:1px solid #f0c27a;font-size:11.5px;font-weight:900;letter-spacing:.04em}
 .pj-tag[hidden]{display:none}
-.pj-foot{margin:12px 0 0;text-align:center;font-size:12px;color:#7a8aa6;font-weight:700}
+.pj-foot{margin:12px 0 0;text-align:center;font-size:12px;color:#8A5A3C;font-weight:700}
 .pj-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* art: one box, the state picks what shows */
@@ -46,11 +49,11 @@ html.pj-open{overflow:hidden}
 .pj[data-s=fail] .pj-bad,.pj[data-s=held] .pj-held{opacity:1;transform:none}
 
 /* shield (our own drawing) */
-.pj-shield{width:96px;height:112px;filter:drop-shadow(0 12px 26px rgba(12,48,108,.35))}
+.pj-shield{width:96px;height:112px;filter:drop-shadow(0 12px 26px rgba(154,52,18,.35))}
 .pj-shield svg{width:100%;height:100%;animation:pj-float 2.2s ease-in-out infinite}
-.pj-shield:after{content:"";position:absolute;inset:-18px;border-radius:50%;border:2px solid rgba(0,84,168,.25);animation:pj-ring 1.6s ease-out infinite}
+.pj-shield:after{content:"";position:absolute;inset:-18px;border-radius:50%;border:2px solid rgba(194,65,12,.28);animation:pj-ring 1.6s ease-out infinite}
 /* card picture (no numbers, no inputs: card + OTP are typed on the bank's own page) */
-.pj-bcard{width:190px;height:118px;border-radius:14px;background:linear-gradient(130deg,#0C306C,#1A44C8 55%,#3b6fe0);color:#fff;padding:12px 14px;text-align:left;box-shadow:0 18px 38px rgba(12,48,108,.35);transform:translateY(60px) rotate(-4deg)}
+.pj-bcard{width:190px;height:118px;border-radius:14px;background:linear-gradient(130deg,#9A3412,#EA580C 55%,#FB923C);color:#fff;padding:12px 14px;text-align:left;box-shadow:0 18px 38px rgba(154,52,18,.35);transform:translateY(60px) rotate(-4deg)}
 .pj[data-s=bank] .pj-bcard{animation:pj-cardin .7s cubic-bezier(.2,.9,.22,1.15) both}
 .pj-bcard i{display:block;width:30px;height:22px;border-radius:5px;background:linear-gradient(135deg,#f6d77b,#c99a2e);margin:6px 0 14px}
 .pj-bcard b{display:block;font-size:15px;letter-spacing:.18em;font-weight:800;opacity:.9}
@@ -59,7 +62,7 @@ html.pj-open{overflow:hidden}
 .pj-dots{display:inline-flex;gap:5px;margin-left:6px;vertical-align:middle}
 .pj-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.3;animation:pj-dot 1.2s ease-in-out infinite}
 .pj-dots i:nth-child(2){animation-delay:.2s}.pj-dots i:nth-child(3){animation-delay:.4s}
-.pj-bar{display:none;align-items:center;justify-content:space-between;gap:8px;width:min(260px,100%);margin:8px auto 0;padding:10px 14px;border-radius:12px;background:#0f1e3a;color:#fff;font-size:13.5px;font-weight:800}
+.pj-bar{display:none;align-items:center;justify-content:space-between;gap:8px;width:min(260px,100%);margin:8px auto 0;padding:10px 14px;border-radius:12px;background:#431407;color:#fff;font-size:13.5px;font-weight:800}
 .pj[data-s=bank] .pj-bar{display:flex}
 /* coin: a CSS 3-D flip, gold */
 .pj-coin{width:92px;height:92px;perspective:400px}
@@ -68,10 +71,10 @@ html.pj-open{overflow:hidden}
 /* tick */
 .pj-tick{width:110px;height:110px}
 .pj-tick svg{width:100%;height:100%}
-.pj-tick circle{fill:rgba(255,255,255,.18);stroke:#fff;stroke-width:4;stroke-dasharray:302;stroke-dashoffset:302}
-.pj-tick path{fill:none;stroke:#fff;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:70;stroke-dashoffset:70}
-.pj[data-s=ok] .pj-tick circle{animation:pj-draw .55s ease-out .1s forwards}
-.pj[data-s=ok] .pj-tick path{animation:pj-draw .35s ease-out .55s forwards}
+.pj-tick circle{fill:#fff;stroke:rgba(255,255,255,.5);stroke-width:6}
+.pj-tick path{fill:none;stroke:#0b9e71;stroke-width:8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:70;stroke-dashoffset:70}
+.pj[data-s=ok] .pj-tick svg{animation:pj-pop .55s cubic-bezier(.2,1.3,.4,1) .12s both}
+.pj[data-s=ok] .pj-tick path{animation:pj-draw .32s ease-out .5s forwards}
 .pj[data-s=ok] .pj-tick:before{content:"";position:absolute;inset:-14px;border-radius:50%;background:rgba(255,255,255,.22);animation:pj-pulse 1.4s ease-out .7s 2 both}
 /* failed / held */
 .pj-bad,.pj-held{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:44px;font-weight:900;color:#fff}
@@ -79,37 +82,68 @@ html.pj-open{overflow:hidden}
 .pj[data-s=fail] .pj-bad{animation:pj-shake .5s ease-in-out .15s}
 .pj-held{background:#e08a00;box-shadow:0 14px 30px rgba(224,138,0,.3)}
 
+/* pj3: the green grows out of the tick (one 100 px disc scaled on the GPU; the card clips it) */
+.pj-wash{position:absolute;z-index:0;left:50%;top:40%;width:100px;height:100px;border-radius:50%;background:#0b9e71;transform:scale(0);pointer-events:none;will-change:transform;transition:transform .62s cubic-bezier(.3,.7,.2,1)}
+.pj-wash.go{transform:scale(var(--pj-s,34))}
+/* pj3: the thin line on top - fills while the bank page opens, drains while the ticket countdown runs */
+.pj-top{position:absolute;z-index:4;left:0;top:0;width:100%;height:3px;background:#f0b54a;transform:scaleX(0);transform-origin:0 50%;transition:transform 0ms linear;pointer-events:none}
+.pj-top.run,.pj-top.full{transform:scaleX(1)}
+.pj-top.drain{transform:scaleX(0)}
+.pj[data-s=ok] .pj-top{background:#fff}
+/* pj3: confirming - a progress arc turns round the coin */
+.pj-ring{width:128px;height:128px}
+.pj-ring circle{fill:none;stroke-width:4}
+.pj-ring .tr{stroke:#e3eaf5}
+.pj-ring .ar{stroke:var(--pj-c);stroke-linecap:round;stroke-dasharray:96 270;transform-origin:64px 64px;animation:pj-arc 1.05s linear infinite}
+.pj[data-s=confirm] .pj-ring,.pj[data-s=slow] .pj-ring{opacity:1;transform:none}
+.pj[data-s=slow] .pj-ring .ar{stroke:#e08a00;animation-duration:2.2s}
+.pj-art .pj-coin{width:84px;height:84px}
+.pj-art .pj-coin:after{display:none}
+/* pj3: success - eight sparks leave the tick once */
+.pj-sparks{width:0;height:0}
+.pj-sparks i{position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:#fff;opacity:0}
+.pj-sparks i:nth-child(odd){background:#ffe08a;width:6px;height:6px}
+.pj-sparks i:nth-child(1){--a:0deg}.pj-sparks i:nth-child(2){--a:45deg}.pj-sparks i:nth-child(3){--a:90deg}.pj-sparks i:nth-child(4){--a:135deg}
+.pj-sparks i:nth-child(5){--a:180deg}.pj-sparks i:nth-child(6){--a:225deg}.pj-sparks i:nth-child(7){--a:270deg}.pj-sparks i:nth-child(8){--a:315deg}
+.pj[data-s=ok] .pj-sparks{opacity:1;transform:none}
+.pj[data-s=ok] .pj-sparks i{animation:pj-spark .7s cubic-bezier(.2,.7,.3,1) .5s both}
+/* pj3: the amount, big, on the success screen */
+.pj-big{font-size:36px;font-weight:900;line-height:1.1;margin:2px 0 4px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.pj-big:empty{display:none}
+.pj[data-s=ok] .pj-big{animation:pj-up .4s ease-out .3s both}
+.pj[data-s=ok] .pj-art{height:124px}
 /* steps (open / bank / confirm) */
 .pj-steps{list-style:none;margin:14px auto 0;padding:0;display:grid;gap:8px;width:min(300px,100%);text-align:left}
 .pj-steps[hidden]{display:none}
-.pj-steps li{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;color:#8a97ad}
-.pj-steps li:before{content:"";flex:0 0 18px;height:18px;border-radius:50%;border:2px solid #d3dcea;background:#fff}
+.pj-steps li{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;color:#8A5A3C}
+.pj-steps li:before{content:"";flex:0 0 18px;height:18px;border-radius:50%;border:2px solid #F0CDB2;background:#fff}
 .pj-steps li.done{color:#0a7c4a}
 .pj-steps li.done:before{border-color:#0b9e71;background:#0b9e71 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
-.pj-steps li.now{color:#122445}
+.pj-steps li.now{color:#2A1709}
 .pj-steps li.now:before{border-color:var(--pj-c);border-top-color:transparent;animation:pj-rot .8s linear infinite}
 
 /* receipt */
-.pj-rc{display:none;width:min(320px,100%);margin:14px auto 0;padding:12px 14px;border-radius:14px;background:#fff;color:#122445;text-align:left;box-shadow:0 14px 34px rgba(0,60,30,.22)}
+.pj-rc{display:none;width:min(320px,100%);margin:14px auto 0;padding:12px 14px;border-radius:14px;background:#fff;color:#2A1709;text-align:left;box-shadow:0 14px 34px rgba(0,60,30,.22)}
 .pj[data-s=ok] .pj-rc{display:block;animation:pj-up .45s cubic-bezier(.2,.9,.22,1.1) .65s both}
-.pj-rc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px dashed #d8e1ee}
+.pj-rc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px dashed #F3D3BC}
 .pj-rc-h b{font-size:14.5px;font-weight:900;min-width:0;overflow-wrap:anywhere}
 .pj-rc-h strong{font-size:18px;font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
 .pj-rc dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px}
-.pj-rc dt{color:#6b7b96;font-weight:700}
+.pj-rc dt{color:#7A4E36;font-weight:700}
 .pj-rc dd{margin:0;font-weight:800;text-align:right;min-width:0;overflow-wrap:anywhere}
-.pj-cp{margin-left:6px;min-height:28px;padding:2px 8px;border-radius:8px;border:1px solid #cfd9e8;background:#f3f7fc;color:#0C306C;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
+.pj-cp{margin-left:6px;min-height:28px;padding:2px 8px;border-radius:8px;border:1px solid #F2C9A9;background:#FFF1E6;color:#9A3412;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
 .pj-rc-n{margin:8px 0 0;font-size:11.5px;color:#0a7c4a;font-weight:700}
 .pj-cd{margin:12px 0 0;font-size:13.5px;font-weight:800;min-height:1.4em}
 
 /* buttons */
 .pj-act{display:grid;gap:8px;width:min(320px,100%);margin:14px auto 0}
-.pj-act button,.pj-act a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 16px;border-radius:14px;border:1px solid #cfd9e8;background:#fff;color:#0C306C;font:inherit;font-size:15px;font-weight:900;text-decoration:none;cursor:pointer}
+.pj-act button:active,.pj-act a:active{transform:scale(.97)}
+.pj-act button,.pj-act a{transition:transform .12s ease;display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 16px;border-radius:14px;border:1px solid #F2C9A9;background:#fff;color:#9A3412;font:inherit;font-size:15px;font-weight:900;text-decoration:none;cursor:pointer}
 .pj-act .pri{background:linear-gradient(120deg,var(--pj-c),var(--pj-d));color:#fff;border:0}
 .pj-act [hidden]{display:none}
 
 /* state colours: success turns the whole card green, like a receipt */
-.pj[data-s=ok] .pj-main{background:#0b9e71;color:#fff}
+.pj[data-s=ok] .pj-main{background:transparent;color:#fff;transition:color .2s ease .12s}
 .pj[data-s=ok] .pj-stage p,.pj[data-s=ok] .pj-foot{color:rgba(255,255,255,.9)}
 .pj[data-s=ok] .pj-side{background:linear-gradient(135deg,#06603f,#0b8a62)}
 .pj[data-s=ok] .pj-act .pri{background:#fff;color:#06603f}
@@ -134,15 +168,17 @@ html.pj-open{overflow:hidden}
   .pj-meta span{display:block;padding:6px 0;border-top:1px solid rgba(255,255,255,.16)}
   .pj-lock{display:block;margin:auto 0 0;font-size:12.5px;font-weight:700;opacity:.85}
   .pj-art-side{display:block;position:absolute;right:-30px;bottom:-30px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.14),rgba(255,255,255,0) 70%);pointer-events:none}
-  .pj-x{top:10px;right:10px;background:#f3f7fc;color:#637491}
+  .pj-x{top:10px;right:10px;background:#FFF1E6;color:#9A3412}
   .pj[data-s=ok] .pj-x{background:rgba(255,255,255,.2);color:#fff}
   .pj-stage h2{font-size:24px}
   .pj-art{width:240px;height:160px}
+  .pj-act{grid-auto-flow:column;grid-auto-columns:1fr;width:min(360px,100%)}
+  .pj-rc{width:min(360px,100%)}
   .pj-main{padding:24px 34px}
 }
 /* phone: the close button sits on the summary strip */
 @media (max-width:859px){.pj-meta span{display:block}}
-@media (max-width:380px){.pj-amt{font-size:21px}.pj-stage h2{font-size:19px}.pj-art{height:130px}.pj-main{padding:14px 14px calc(14px + env(safe-area-inset-bottom))}}
+@media (max-width:380px){.pj-big{font-size:30px}.pj-amt{font-size:21px}.pj-stage h2{font-size:19px}.pj-art{height:130px}.pj-main{padding:14px 14px calc(14px + env(safe-area-inset-bottom))}}
 
 @keyframes pj-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes pj-ring{0%{transform:scale(.75);opacity:.9}100%{transform:scale(1.25);opacity:0}}
@@ -155,8 +191,13 @@ html.pj-open{overflow:hidden}
 @keyframes pj-shake{0%,100%{transform:none}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
 @keyframes pj-rot{to{transform:rotate(360deg)}}
 @keyframes pj-up{0%{opacity:0;transform:translateY(16px)}100%{opacity:1;transform:none}}
+@keyframes pj-pop{0%{transform:scale(.3);opacity:0}60%{transform:scale(1.1);opacity:1}100%{transform:none;opacity:1}}
+@keyframes pj-spark{0%{opacity:1;transform:rotate(var(--a)) translateY(-34px) scale(1)}100%{opacity:0;transform:rotate(var(--a)) translateY(-92px) scale(.2)}}
+@keyframes pj-arc{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){
-  .pj,.pj-card,.pj-art>*{transition:none}
+  .pj,.pj-card,.pj-art>*,.pj-wash,.pj-top,.pj[data-s=ok] .pj-main,.pj-act button,.pj-act a{transition:none!important}
+  .pj[data-s=ok] .pj-tick svg,.pj-ring .ar,.pj-sparks i,.pj[data-s=ok] .pj-big{animation:none!important}
+  .pj-sparks{display:none}
   .pj-shield svg,.pj-shield:after,.pj-coin b,.pj-coin:after,.pj-dots i,.pj-steps li.now:before,.pj[data-s=fail] .pj-bad,.pj[data-s=bank] .pj-bcard,.pj[data-s=ok] .pj-rc,.pj-chip,.pj[data-s=ok] .pj-tick:before{animation:none}
-  .pj[data-s=ok] .pj-tick circle,.pj[data-s=ok] .pj-tick path{animation:none;stroke-dashoffset:0}
+  .pj[data-s=ok] .pj-tick path{animation:none;stroke-dashoffset:0}
 }

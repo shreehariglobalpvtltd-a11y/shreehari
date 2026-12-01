@@ -111,6 +111,7 @@ One page for the WhatsApp AI agent. Numbers only — no customer's words or numb
   <div class="wa-card <?= ((int) $s['helpOpen']) > 0 ? 'warn' : 'good' ?>"><h4>🙋 Needs a person</h4><div class="big"><?= $num($s['helpOpen']) ?></div><p>open help tickets · cancel/refund requests <?= $num($s['cancelReq']) ?></p></div>
   <div class="wa-card <?= ((int) $s['kbDrafts']) > 0 ? 'warn' : 'good' ?>"><h4>📚 AI learned</h4><div class="big"><?= $num($s['kbLearned']) ?></div><p>published · <?= $num($s['kbDrafts']) ?> drafts wait for your ✅ · <?= $num($s['unanswered']) ?> open questions</p></div>
   <div class="wa-card"><h4>⭐ Trip reviews (30 d)</h4><div class="big"><?= is_array($s['review']) && $s['review']['rated'] > 0 ? $e($s['review']['avg']) . ' ⭐' : '—' ?></div><p><?= is_array($s['review']) ? $num($s['review']['rated']) . ' rated of ' . $num($s['review']['asked']) . ' asked · ' . $num($s['review']['low']) . ' bad → Help Desk' : '—' ?></p></div>
+  <div class="wa-card good"><h4>🆓 Free vs paid WhatsApp (30 d)</h4><div class="big"><?= $num($s['free30']) ?> <small style="font-size:13px">free</small></div><p>paid <?= $num($s['paid30']) ?> · 🇳🇵 Nepal paid <?= $num($s['npPaid30']) ?> · Nepal saver <b><?= WaAiDash::value('wa_np_saver_on') ? 'ON' : 'OFF' ?></b></p></div>
   <div class="wa-card"><h4>🧠 Memory · ⏳ Pay reminders</h4><div class="big"><?= $num($s['notesPeople']) ?></div><p>customers with saved notes · pay reminders 7 d: <?= $num($s['nudges7']) ?></p></div>
 </div>
 

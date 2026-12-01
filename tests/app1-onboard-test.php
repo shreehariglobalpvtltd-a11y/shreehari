@@ -173,7 +173,8 @@ $get = static function (string $url): array {
 setS('onboard_on', false); setS('lang_gu_pick_on', false);
 [$c0, $b0] = $get($BASE . '/');
 check('OFF: home renders 200', $c0 === 200, "HTTP $c0");
-check('OFF: script tag served', str_contains($b0, '/assets/js/25-onboard.js?v='));
+/* speed1 (1 Dec 2026): the page names a script by its content - /assets/m/<hash>-25-onboard.js (includes/assetpipe.php) */
+check('OFF: script tag served', preg_match('~(/assets/js/|/assets/m/[0-9a-f]{10}-)25-onboard\.js\?v=~', $b0) === 1);
 check('OFF: no onboard_on / lang_gu_pick_on in SHG_BOOT', !str_contains($b0, '"onboard_on"') && !str_contains($b0, '"lang_gu_pick_on"'));
 setS('onboard_on', true); setS('lang_gu_pick_on', true);
 [$c1, $b1] = $get($BASE . '/');

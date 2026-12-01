@@ -579,7 +579,8 @@ function shgLazyLoad() {
     var me = document.querySelector('script[src*="13-admin-routes.js"]');
     var ver = me ? ((me.getAttribute('src') || '').split('?v=')[1] || '') : '';
     var s = document.createElement('script');
-    s.src = '/assets/js/16-lazy.js' + (ver ? '?v=' + encodeURIComponent(ver) : '');
+    /* speed1 (1 Dec 2026): the page names the chunk by its own content (index.php, includes/assetpipe.php) */
+    s.src = (window.SHG_ASSET_URLS && window.SHG_ASSET_URLS['/assets/js/16-lazy.js']) || ('/assets/js/16-lazy.js' + (ver ? '?v=' + encodeURIComponent(ver) : ''));
     s.async = true;
     s.onload = function () { window._shgLazyDone = true; resolve(); };
     s.onerror = function () { s.remove(); window._shgLazyP = null; reject(new Error('16-lazy.js failed to load')); };

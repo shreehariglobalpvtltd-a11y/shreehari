@@ -443,6 +443,7 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
       <a class="ah-btn" href="/admin/agent-360.php?agent=<?= $viewId ?>">🗂️ Agent 360<small>limit · KYC · targets</small></a>
     <?php endif; ?>
     <a class="ah-btn" href="/admin/agent-sales.php<?= $q ?>">📊 बिक्री<small>Sales report</small></a>
+    <?php if ($isOwn): ?><a class="ah-btn" href="/admin/counter-form.php">🧾 दैनिक हिसाब फारम<small>Daily counter form · print</small></a><?php endif; ?>
     <a class="ah-btn" href="/admin/agent.php<?= $q ?>">💼 पूरा हिसाब<small>Full panel</small></a>
     <?php if ($req !== null): ?>
       <a class="ah-btn" id="ahPayout" href="/admin/agent.php<?= $q === '' ? '?tab=wallet' : $q . '&amp;tab=wallet' ?>#payoutRequest">⏳ भुक्तानी माग <?= $e(inr((float) $req['amount'])) ?><small>Payout requested — waiting</small></a>

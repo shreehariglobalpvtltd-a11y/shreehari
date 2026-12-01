@@ -34,6 +34,8 @@ if (($argv[1] ?? '') === '--run') {
     $root = dirname(__DIR__);
     require_once $root . '/includes/bootstrap.php';
     if (DB_NAME !== 'shari_test') { fwrite(STDERR, "refusing: not shari_test\n"); exit(2); }
+    /* acct1: the day-account WhatsApp hooks (includes/dayaccount.php) send nothing from a test page */
+    if (is_file(INCLUDE_PATH . '/dayaccount.php')) { require_once INCLUDE_PATH . '/dayaccount.php'; DayAccount::$transport = static fn(): bool => true; }
     $u = Database::fetch('SELECT username, full_name FROM admins WHERE id = :i', ['i' => $id]) ?? [];
     $_SESSION = [];
     $_SESSION[ADMIN_SESSION_KEY] = ['id' => $id, 'username' => (string) ($u['username'] ?? 'ops2'), 'full_name' => (string) ($u['full_name'] ?? 'Ops2'),
@@ -81,6 +83,8 @@ require_once INCLUDE_PATH . '/branchcash.php';
 require_once INCLUDE_PATH . '/alertbus.php';
 
 if (DB_NAME !== 'shari_test') { exit("Refusing to run: DB_NAME is not shari_test.\n"); }
+/* acct1: the day-account WhatsApp hooks (includes/dayaccount.php) send nothing from this test */
+if (is_file(INCLUDE_PATH . '/dayaccount.php')) { require_once INCLUDE_PATH . '/dayaccount.php'; DayAccount::$transport = static fn(): bool => true; }
 
 const BC_TAG   = 'SHG-OPS2-';
 const BC_ROUTE = 'OPS2-BC';

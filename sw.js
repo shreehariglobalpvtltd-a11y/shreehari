@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v334';   // 2026-12-01 otp5: WhatsApp login with tap buttons, WhatsApp opens in one tap (on otp4)
+var VERSION = 'shg-v344';   // 2026-12-01 pj4: S Hari orange pay journey
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -34,7 +34,23 @@ var SHELL_CACHE = CACHE_NS + 'shell-' + VERSION;
    visit (no shell yet) still waits for the network. */
 var SHELL_WAIT_MS = 1500;
 var TILE_CACHE = CACHE_NS + 'tiles-' + VERSION;
-var ASSET_CACHE = CACHE_NS + 'assets-' + VERSION;
+/* speed1 (owner 1 Dec 2026: "speed ni gardeu"): the CODE cache is no longer
+   dropped with every VERSION. It used to be 'assets-' + VERSION, so each
+   deploy (13 on 1 Dec alone) made every phone download the whole ~0.9 MB
+   bundle again although two or three files had changed. Now:
+     - the page names each script / stylesheet by its CONTENT
+       (/assets/m/<hash>-name.js, includes/assetpipe.php): an unchanged file
+       keeps its URL and is simply found here;
+     - a file still named by the build stamp (pictures, the font, the staff
+       desk script) is asked for with If-None-Match when an older stamp of
+       it is stored: "304 Not Modified" costs ~200 bytes instead of the file
+       (fetchAsset below);
+     - activate() removes only what was replaced (pruneAssets).
+   An older worker (or a rollback to one) still deletes this cache by its own
+   rule - it does not carry its VERSION - so it can never serve a stale app. */
+var ASSET_CACHE = CACHE_NS + 'assets-p1';
+var KEEP_KEY = '/__shg-precache-keep__';   // the URLs of the last install, kept inside ASSET_CACHE
+var MAX_ASSETS = 400;                      // beyond this the oldest entries that are not part of the app shell go
 var MAX_TILES = 1500; // cap on cached map assets (FIFO eviction)
 
 /* The passenger's own ticket, kept for the border.
@@ -69,7 +85,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261202c';
+var ASSET_VER = '20261202m';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -178,9 +194,21 @@ self.addEventListener('install', function (event) {
          and served immutable, so the HTTP cache the page just filled is the
          right source. It used to download the whole bundle a second time on
          every first visit. */
+      /* speed1 (1 Dec 2026): the list above is by build stamp; the page loads
+         content-named copies. The server says which (api/asset-map.php) - no
+         answer = the stamped list, as before. A URL already stored is not
+         asked for again. */
+      var map = await assetMap();
+      var keep = [];
       await Promise.all(PRECACHE.map(function (u) {
-        return cache.add(new Request(u)).catch(function () {});
+        var named = map[u.split('?')[0]];
+        var url = (typeof named === 'string' && named.indexOf('/assets/') === 0) ? named : u;
+        keep.push(url);
+        return warmAsset(cache, url).catch(function () {});
       }));
+      try {
+        await cache.put(KEEP_KEY, new Response(JSON.stringify(keep), { headers: { 'Content-Type': 'application/json' } }));
+      } catch (e) {}
     } catch (e) {}
     try { await self.skipWaiting(); } catch (e) {}
   })());
@@ -195,15 +223,196 @@ self.addEventListener('activate', function (event) {
         // TICKET_CACHE is spared on purpose — see its declaration above.
         if (k === TICKET_CACHE) return null;
         if (k === PLACES_CACHE) return null;   // our places' map pictures, same reason
+        if (k === ASSET_CACHE) return null;    // speed1: the code cache survives a deploy (pruned below)
         // staff door: the code caches it held under the customer names before 13 Nov 2026
         if (STAFF_DOOR && /^shg-(shell|tiles|assets)-/.test(k)) return caches.delete(k);
         if ((k.indexOf('shg-') === 0 || k.indexOf('shm-') === 0) && k.indexOf(VERSION) === -1) return caches.delete(k);
         return null;
       }));
     } catch (e) {}
+    try { await pruneAssets(); } catch (e) {}
     try { await self.clients.claim(); } catch (e) {}
   })());
 });
+
+/* ---- speed1 (1 Dec 2026): the code cache that survives a deploy ---- */
+
+/* path -> the URL the page loads for it. {} when the server cannot say. */
+async function assetMap() {
+  try {
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 8000);
+    /* speed2: with the cookies - shg_lang tells the server which language file this phone's page loads */
+    var res = await fetch('/api/asset-map.php', { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
+    clearTimeout(timer);
+    if (!res || !res.ok) return {};
+    var j = await res.json();
+    return (j && j.ok && j.map && typeof j.map === 'object') ? j.map : {};
+  } catch (e) { return {}; }
+}
+
+/* Store one asset unless it is already here. */
+async function warmAsset(cache, url) {
+  var req = new Request(url);
+  var hit = null;
+  try { hit = await cache.match(req); } catch (e) {}
+  if (hit) return;
+  await fetchAsset(cache, req);
+}
+
+/* The same file under another ?v= (an older build stamp), if we hold one. */
+async function siblingOf(cache, req) {
+  try {
+    var u = new URL(req.url);
+    if (!u.search) return null;
+    var old = await cache.match(req, { ignoreSearch: true });
+    if (!old || !old.url || old.url === req.url || old.status !== 200) return null;
+    if (new URL(old.url).pathname !== u.pathname) return null;
+    return old;
+  } catch (e) { return null; }
+}
+
+/* Fetch an asset into the cache. When an older stamp of the SAME path is
+   stored, ask with its ETag: an unchanged file answers 304 and the stored
+   bytes are kept under the new URL - nothing is downloaded. Rejects only
+   when the network does. */
+async function fetchAsset(cache, req) {
+  var old = await siblingOf(cache, req);
+  var etag = old ? old.headers.get('ETag') : null;
+  var res;
+  if (old && etag) {
+    try {
+      res = await fetch(req.url, { headers: { 'If-None-Match': etag }, credentials: 'same-origin' });
+    } catch (e) { res = null; }
+    if (res && res.status === 304) {
+      try {
+        var fresh = new Response(await old.clone().blob(), { status: 200, statusText: 'OK', headers: old.headers });
+        try { await cache.put(req, fresh.clone()); await cache.delete(old.url); } catch (e) {}
+        return fresh;
+      } catch (e) { res = null; }
+    }
+    if (res && res.ok) {
+      try { await cache.put(req, res.clone()); await cache.delete(old.url); } catch (e) {}
+      return res;
+    }
+    if (res && res.status !== 304) return res;   // 404 / 5xx: the caller sees it as it is
+  }
+  res = await fetch(req);
+  if (res && res.ok) {
+    try { await cache.put(req, res.clone()); } catch (e) {}
+    if (old) { try { await cache.delete(old.url); } catch (e) {} }
+  }
+  return res;
+}
+
+/* speed2 (1 Dec 2026): the offline shell and its code are kept as a pair.
+   The page names its scripts and stylesheets by content, and 04-i18n.js by
+   the phone's language - so a page fetched in the background (the 1.5 s race
+   lost, the old shell shown) can name a file no page has loaded yet: the
+   Hindi language file right after its user switched from Nepali, or any
+   changed script after a deploy. Stored as the shell without that file, the
+   next open with no signal would be a dead page. So: every script and
+   stylesheet the new page names is stored first (already here = nothing is
+   asked), and only then the page replaces the shell; if one cannot be had
+   now, the old shell - which still matches what is stored - stays. A page
+   that cannot be read at all is stored as before. */
+var SHELL_CODE_KEY = '/__shg-shell-code__';   // the list of files the stored shell names, kept beside it
+async function storeShell(shellCache, res) {
+  var keep = res.clone();
+  var urls = [];
+  try {
+    var html = await res.text();
+    var seen = {}, m, re = /(?:src|href)="(\/assets\/[A-Za-z0-9_.\/\-]+\.(?:js|css)\?v=[A-Za-z0-9]+)"/g;
+    while ((m = re.exec(html))) { if (!seen[m[1]]) { seen[m[1]] = 1; urls.push(m[1]); } }
+  } catch (e) { urls = null; }
+  var list = urls ? urls.join('\n') : '';
+  if (urls && urls.length) {
+    /* The usual open: the page names exactly the files the stored shell names - they were stored
+       with it, so nothing is looked up (review, 1 Dec: ~100 cache reads during first paint on every
+       open were too much for a slow phone). Only a page with another list is checked file by file. */
+    var same = false;
+    try { var was = await shellCache.match(SHELL_CODE_KEY); same = !!was && (await was.text()) === list; } catch (e) {}
+    if (!same) {
+      try {
+        var assets = await caches.open(ASSET_CACHE);
+        for (var i = 0; i < urls.length; i++) {
+          var req = new Request(urls[i]);
+          if (await assets.match(req)) continue;
+          var got = await fetchAsset(assets, req);        // rejects when there is no network
+          if (!got || got.status >= 500) return;          // not to be had now: the old shell stays
+          /* a 404 is the page's own fault and the same with a signal - it must not freeze the shell for ever */
+        }
+      } catch (e) { return; }
+    }
+  }
+  try {
+    await shellCache.put('/', keep);
+    if (urls && urls.length) await shellCache.put(SHELL_CODE_KEY, new Response(list));
+  } catch (e) {}
+}
+
+/* A stored file whose URL carries no ?v= (a picture named by hand, a vendor
+   file) may have been replaced on the server. Ask again - at most once in
+   ten minutes per URL, with the ETag, so "unchanged" is a 304 - and store
+   the new bytes for the next open. Never throws. */
+var UNSTAMPED_SEEN = {};
+async function refreshUnstamped(cache, req, hit) {
+  try {
+    var now = Date.now();
+    if (UNSTAMPED_SEEN[req.url] && now - UNSTAMPED_SEEN[req.url] < 600000) return;
+    UNSTAMPED_SEEN[req.url] = now;
+    var etag = hit && hit.headers ? hit.headers.get('ETag') : null;
+    var res = await fetch(req.url, etag ? { headers: { 'If-None-Match': etag }, credentials: 'same-origin' } : { cache: 'no-cache', credentials: 'same-origin' });
+    if (res && res.ok) { await cache.put(req, res.clone()); }
+  } catch (e) {}
+}
+
+/* After a new worker took over: drop the copies its install replaced (the
+   same script under an older content name or stamp), and keep the cache
+   bounded - never by removing a file of the current app shell. */
+async function pruneAssets() {
+  var cache = await caches.open(ASSET_CACHE);
+  var keepRes = await cache.match(KEEP_KEY);
+  if (!keepRes) return;
+  var keep = [];
+  try { keep = await keepRes.json(); } catch (e) { return; }
+  if (!Array.isArray(keep) || !keep.length) return;
+  /* speed2: 04-i18n.js is sent as one file per language (04-i18n.ne.js …) plus
+     packs fetched on demand (04-i18n.pack-hi.js): all of them are "04-i18n.js".
+     A member of the family with the CURRENT content name stays (a pack this
+     phone fetched); one with an older content name was replaced. */
+  var nameOf = function (pathname) {
+    var m = /^\/assets\/m\/[0-9a-f]{10}-(.+)$/.exec(pathname);
+    var n = m ? m[1] : pathname;                // the content name is not part of "which file is this"
+    return n.replace(/^\/assets\/(js|css)\//, '').replace(/^04-i18n\.(?:en|hi|ne|pack-hi|pack-ne)\.js$/, '04-i18n.js');
+  };
+  var hashOf = function (pathname) {
+    var m = /^\/assets\/m\/([0-9a-f]{10})-/.exec(pathname);
+    return m ? m[1] : '';
+  };
+  var keepUrl = {}, keepName = {}, keepHash = {};
+  keep.forEach(function (u) {
+    try { var a = new URL(u, self.location.origin); keepUrl[a.pathname + a.search] = 1; keepName[nameOf(a.pathname)] = 1; keepHash[nameOf(a.pathname)] = hashOf(a.pathname); } catch (e) {}
+  });
+  var keys = await cache.keys();
+  var rest = [];
+  for (var i = 0; i < keys.length; i++) {
+    var u = new URL(keys[i].url);
+    var id = u.pathname + u.search;
+    if (u.pathname === KEEP_KEY || keepUrl[id]) continue;
+    var isCode = /^\/assets\/(m|js|css)\//.test(u.pathname);
+    var name = nameOf(u.pathname);
+    if (isCode && keepName[name]) {
+      /* the same content under another name of its family (a language pack fetched on demand): it is current */
+      if (keepHash[name] && hashOf(u.pathname) === keepHash[name]) continue;
+      await cache.delete(keys[i]);              // replaced by the copy the new install stored
+      continue;
+    }
+    rest.push(keys[i]);
+  }
+  var over = (keys.length - MAX_ASSETS);
+  for (var k = 0; k < rest.length && over > 0; k++, over--) { await cache.delete(rest[k]); }
+}
 
 /* FIFO-trim a cache to a maximum number of entries (Cache API preserves
    insertion order, so the first keys are the oldest). */
@@ -350,13 +559,18 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache, hit;
       try { cache = await caches.open(ASSET_CACHE); hit = await cache.match(req); } catch (e) { return plainNetwork(req); }
-      if (hit) return hit;
+      if (hit) {
+        /* speed1: a URL with no ?v= can change under its name, and this cache
+           is no longer emptied by a deploy - look again, in the background */
+        if (!url.searchParams.has('v')) { try { event.waitUntil(refreshUnstamped(cache, req, hit)); } catch (e) {} }
+        return hit;
+      }
+      /* speed1 (1 Dec 2026): a new build stamp on an unchanged file costs a
+         304, not a download - fetchAsset above. */
       try {
-        var res = await fetch(req);
-        if (res && res.ok) { try { await cache.put(req, res.clone()); } catch (e) {} }
-        return res;
+        return await fetchAsset(cache, req);
       } catch (e) {
-        return hit || netError();
+        return netError();
       }
     })());
     return;
@@ -444,7 +658,8 @@ self.addEventListener('fetch', function (event) {
            staff — index.php marks it X-SHG-Personal) as the offline shell. */
         var personal = res && res.headers && res.headers.get('X-SHG-Personal') === '1';
         if (isShell && cache && res && res.ok && res.type !== 'opaqueredirect' && !personal) {
-          try { event.waitUntil(cache.put('/', res.clone())); } catch (e) {}
+          /* speed2: the shell is kept only together with the code it names - storeShell() below */
+          try { event.waitUntil(storeShell(cache, res.clone())); } catch (e) {}
         }
         return res;
       });

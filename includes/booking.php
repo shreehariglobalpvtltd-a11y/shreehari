@@ -2016,6 +2016,17 @@ final class BookingService
             if (class_exists('AgentDeposits') && AgentDeposits::depositWithUtr($utrIn) > 0) {
                 throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
             }
+            /* fp1 (1 Dec 2026, review): a reference a bank / Fonepay credit already PAID another ticket with. The
+               proof on that ticket reads GIME-<id>, so the pay page's own duplicate check no longer sees the id the
+               customer typed - one payment must never be claimed on a second booking (any spelling). */
+            if (!class_exists('PayCredits') && is_file(__DIR__ . '/paycredits.php')) {
+                require_once __DIR__ . '/paycredits.php';
+            }
+            if (class_exists('PayCredits') && ($paidPnr = PayCredits::creditPaidElsewhere($utrIn, (int) $booking['id'])) !== '') {
+                Logger::audit('payment.dup_utr_refused', 'booking', $pnr, null, ['utr_tail' => substr($utrIn, -4), 'also_on' => $paidPnr, 'via' => 'bank_credit'],
+                    'Reference already paid another ticket through a bank credit');
+                throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
+            }
         }
 
         /* A REJECTED booking may re-submit proof (§3) — but only if that
@@ -2105,6 +2116,23 @@ final class BookingService
         // and reassures the customer (deduped hourly per booking, so the
         // UTR + screenshot pair from one checkout pings once).
         EventBus::emit('booking.payment_uploaded', ['booking' => $booking, 'kind' => $utr !== '' ? 'UTR' : 'screenshot']);
+
+        /* fp1 (1 Dec 2026): a bank / Fonepay alert that already came with THIS transaction id (the RRN
+           the customer just typed or sent in a screenshot) and is still waiting for a person is looked
+           at again now that the customer named their booking - PayCredits::claimArrived (every money
+           rule still applies there; a proof the system writes itself, GIME-…, never triggers it). */
+        if ($utr !== '') {
+            try {
+                if (!class_exists('PayCredits') && is_file(__DIR__ . '/paycredits.php')) {
+                    require_once __DIR__ . '/paycredits.php';
+                }
+                if (class_exists('PayCredits')) {
+                    PayCredits::claimArrived((int) $booking['id'], $utr);
+                }
+            } catch (Throwable $e) {
+                Logger::warning('PayCredits: claim re-check failed', ['pnr' => $pnr, 'err' => $e->getMessage()], 'payment');
+            }
+        }
 
         return Database::fetch('SELECT * FROM payments WHERE id = :id', ['id' => $payment['id']]) ?? [];
     }

@@ -114,6 +114,7 @@ const CORE_SUITES = [
     'location-maps-test.php'       => 'satellite + road pictures of our places behind map_satellite_on (1 = pictures as before, 0 = Nepali road guide text only, no tile asked), road from our own engine',
     'map0-wave0-test.php'          => 'Map Wave 0: no third-party geo host, own Valhalla only, kill switches, retention, forward-key grace, duty window, no placeholder bus',
     'map1-wave1-test.php'          => 'Map Wave 1: an unopened GPS-silent bell rings the owner (30 min apart, 3 per silence, nightly cap, stops when read / Seen / GPS back), tracker health red-amber-green per bus',
+    'map2-wave2-test.php'          => 'Map Wave 2: track map halts + border on the road, my own stop, me -> pickup on our engine (walk / road / far / weak / down), push channel trk:<hash> with coach-only frames, satellite on its one allow-listed line',
     'wx1-c1-test.php'              => 'office cards: in-charge name/phone/photo, WhatsApp on every card, real map pin first; home pickup map links',
     'agent-isolation-test.php'     => 'an agent never reads another agent’s book',
     'agent-controls-test.php'      => 'agent limits hold under pressure',
@@ -229,8 +230,9 @@ const CORE_SUITES = [
     'pg2-pay-ux-test.php'             => 'ICICI money only from the bank own Status Check (a return / advice is a hint: re-split signatures, R1000 waits, settlement / refund advices, held = paid but not takeable, one alert), cron asks about unwatched attempts, an open attempt keeps the seat, paylive one bank question per poll, smartpay pg=ok only when the server knows, the pay sheet (zero-wait QR, last UPI app, did-not-open, offline chip, modal, रू), Nepal QR save / share, Pay Lab funnel (pg2, 30 Nov)',
     'pay1-one-page-test.php'          => 'ONE payment page behind pay_one_page_on (off = byte for byte today): every state x owner / public / unverified / staff x .in / .network, no key / card page / poll for the public or staff, Nepal first, the same pa / am / tn / tr as legacy pay.php, native POST + PRG to the own handlers of pay.php (422 screenshot hint, dup / agent-deposit UTR refused, claim on the cod_pending row only), keep-alive, smartpay -> pay.php 302, attempt card, rate limits (pay1, 30 Nov)',
     'pay1-links-test.php'             => 'every pay link builder off / on: shg_pay_url, My Tickets box, SmartBook payPage + payUrl (.in), booking-received WhatsApp keyed for its own number (a Nepal sale never the ₹ bank page), api/book.php payPage + own-seat clash 409 (pay1, 30 Nov)',
-    'pay1-bank-freeze-test.php'       => 'bank freeze: the payment folder, bankapi, paycredits, bankmail*, agentdeposits, payqr, payadapter, api/payment.php, api/paylive.php, admin/agent-deposits.php pinned to c3a3977c; paysheet.php = base + the optional appLink argument only; the QR adapter link unchanged (pay1, 30 Nov)',
+    'pay1-bank-freeze-test.php'       => 'bank freeze: the payment folder, bankapi, paycredits, bankmail*, agentdeposits, payqr, payadapter, api/payment.php, api/paylive.php, admin/agent-deposits.php pinned to c3a3977c - except paycredits / bankmail / bankmailaccounts, pinned to their fp1 bytes (the Fonepay Gmail auto-accept the owner asked for, 1 Dec); paysheet.php = base + the optional appLink argument only; the QR adapter link unchanged (pay1, 30 Nov)',
     'pay1-expire-points-test.php'     => 'an unpaid booking that expires gives its redeemed loyalty points back once (HoldRelease::expireStale -> BookingService::refundPointsOnExpire) (pay1, 30 Nov)',
+    'fp1-fonepay-crew-test.php'       => 'Fonepay Gmail alerts: To: this Gmail inside a DKIM signature covering To: (Nepal box, no account digits); the PNR in the remark or the customer RRN claim names the booking; PAID 10 min after the alert (cron releaseWaiting), never beside a counter QR sale of the same NPR, an RRN sent on another booking in any spelling, or an agent deposit; held / failed credits never re-open; amount-only never auto. Ground-staff chalani link ?c= (full phones, names, day total, cash / online / due, days -2..+3, own rate bucket) vs the masked ?k= copy; link keys off the Settings form; Fonepay quick-add never overwrites a box (fp1, 1 Dec)',
     'social-posts-test.php'           => 'Facebook post queue: drafts, approve, publish only approved + switch ON, permission error marks failed',
     'u8-W6-facebook-pages-test.php'   => 'FB posts page + nav entry, support inbox shows Facebook source',
     // 16 Nov 2026 (mv3, units X1..X5): the last owner-decision items, every one switched OFF / 0.
@@ -266,6 +268,7 @@ const CORE_SUITES = [
     'u5-ag-staff-headcount-test.php'  => 'staff / office logins earn a head count, not new commission; agents and counter unchanged',
     'u5-ag-payout-test.php'           => 'agent withdrawal request + manual office pay / decline, verify tick only when switched on',
     'u5-ag-fix-test.php'              => 'payout WhatsApp: template first, plain text only when the template did not go',
+    'aid1-card-studio-test.php'       => 'Card Studio: five template families x four sides, company + agent halves, Nepal number from Settings, photo fit, saved design',
     'u6-cards-test.php'               => 'ID / visiting cards: royal / modern / heritage, Nepal-first letterhead, bilingual labels, cache keys',
     'u7-remember-login-test.php'      => 'field roles stay signed in N days, office roles N hours, ended by sign-out or password change',
     'u7-customer-remember-test.php'   => 'passengers stay signed in after a proven door, only for customer_remember_days',
@@ -305,6 +308,7 @@ const CORE_SUITES = [
     // 25 Nov 2026 (mp3-bot): the chatbot answers what was asked
     'mp3-bot-test.php'                => 'bot answers what was asked: directory (every place + CEO line), auto-replies silent, gated PNR (last 4 digits) + name search, desk chalani / halkhabar / person, honest fallback, read-only AI tools',
     // 25 Nov 2026 (mp4): QR library, Google client JSON, WhatsApp ticket path after the Meta diagnosis
+    'wad1-wa-delivery-test.php'       => 'WhatsApp delivery at Meta (1 Dec 2026): no free message outside the 24 h window (131070), the number hold ends when the person writes, a refused template gets no doomed free copy, trip_events honest after an async failure, ONE reminder retry when it can arrive',
     'mp4-qr-meta-test.php'            => 'payment QR library (CRUD, default, desk override, old QR migrated), Google client_secret JSON, WhatsApp: free in window / template in its synced language / 132001 rescue / 131042 hold / 131070 number hold / parked tickets + one office alert, Meta health card',
     'wx6-test.php'                    => 'Nepal journey (office 4 pm, our auto, 6 pm bus, one service), 5 pm NPT warning, boot coach, ticket styles, nav glide',
     'easy-login-test.php'             => 'easy login: mode, code / mobile, FirstName@2026 until changed, office reset, never superadmin, drivers',

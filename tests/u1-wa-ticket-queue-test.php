@@ -172,7 +172,10 @@ $row = Database::fetch('SELECT * FROM wa_ticket_queue WHERE booking_id = :b AND 
 check('afterNotify says queued for the customer', $res['customer'] === 'queued', $res['customer']);
 check('customer row is pending on the 977 number', $row !== null && $row['status'] === 'pending' && $row['phone'] === $np, $row !== null ? $row['phone'] . ' ' . $row['status'] : 'no row');
 $altRow = Database::fetch('SELECT * FROM wa_ticket_queue WHERE booking_id = :b AND role = :r', ['b' => (int) $b['id'], 'r' => 'alt']);
-check('the second number was tried on its own country (91)', array_filter($calls, static fn($c) => $c['to'] === $alt) !== []);
+/* wad1 (1 Dec 2026): a free message to a closed window is no longer sent to Meta (131070 every time on
+   live) - the second number gets no doomed call; its row waits on the 91 number (next check). */
+check('the second number (window closed) got no free call that Meta would refuse; nothing went to a wrong country', array_filter($calls, static fn($c) => $c['to'] === $alt && !str_starts_with((string) $c['what'], 'template')) === []
+    && array_filter($calls, static fn($c) => $c['to'] === '977' . U1_ALT) === []);
 check('second-number row is pending on 91…', $altRow !== null && $altRow['status'] === 'pending' && $altRow['phone'] === $alt, $altRow !== null ? $altRow['phone'] . ' ' . $altRow['status'] : 'no row');
 
 // A re-fired approval does not make a second row or a second alt send.
@@ -227,7 +230,12 @@ $b3 = $mkBooking(U1_PNR_NP2, U1_NP2, '977', null, null);
 $np2 = '977' . U1_NP2;
 $calls = [];
 $from = count(Notify::whatsappJournal());
+/* wad1 (1 Dec 2026): on the present account Meta refuses that free picture at once (131070), so
+   WaHealth::freeHold() no longer sends it. This late-failure path is still reachable (guard off, or our
+   23.5 h window record a little ahead of Meta's), so it is tested with the guard off. */
+tset('wa_free_window_guard_on', false);
 Notify::bookingConfirmed($b3);
+tset('wa_free_window_guard_on', true);
 $res3 = WaQueue::afterNotify($b3, $from);
 $r3 = Database::fetch('SELECT * FROM wa_ticket_queue WHERE booking_id = :b AND role = :r', ['b' => (int) $b3['id'], 'r' => 'customer']);
 check('Meta accepted the free picture: afterNotify says sent', $res3['customer'] === 'sent', $res3['customer']);

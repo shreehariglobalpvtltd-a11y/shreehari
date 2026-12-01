@@ -311,6 +311,16 @@ final class WaVerify
         if ($bot !== null) {
             return $bot;
         }
+        // 1 Dec 2026 (cc1b): a counter's own number writes "हिसाब" -> its daily counter form link (free: they wrote first)
+        try {
+            require_once __DIR__ . '/counterform.php';
+            $cf = CounterForm::botLink($fromDigits, $text);
+            if ($cf !== null) {
+                return $cf;
+            }
+        } catch (Throwable $e) {
+            // the form is not set up here: the bot carries on
+        }
         if (!self::ready()) {
             return null;
         }
