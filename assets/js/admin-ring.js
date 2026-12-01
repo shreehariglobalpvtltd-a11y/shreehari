@@ -164,7 +164,7 @@
     var t = window.SHGRingTones;
     if (t) { t.load(ctx, cfg.tones); } else if (cfg.tones && !tAsk && document.head) {
       tAsk = 1;
-      var sc = document.createElement('script'); sc.src = '/assets/js/admin-ring-tones.js?v=20261202f'; sc.onload = T;
+      var sc = document.createElement('script'); sc.src = '/assets/js/admin-ring-tones.js?v=20261202g'; sc.onload = T;
       document.head.appendChild(sc);
     }
     return cfg.tones ? t : null;
