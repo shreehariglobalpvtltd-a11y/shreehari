@@ -8,12 +8,16 @@
  *  The live diagnosis (read-only, 25 Nov) found three Meta-side causes on
  *  +91 87358 81507 - none of them our language code:
  *
- *    131070 "Caller is not thread owner"  - another app (the old AiSensy
- *           set-up / Meta Business Agent) owns the chat threads. Code cannot
- *           take control (only the escalation partner may). A number that
- *           answered 131070 gets no FREE message from us for
- *           wa_thread_block_hours (default 12): the template / SMS / e-mail /
- *           wa.me link carry it instead of a refusal on every try.
+ *    131070 "Caller is not thread owner"  - first read as "another app (the old
+ *           AiSensy set-up / Meta Business Agent) owns the chat threads".
+ *           1 Dec 2026 (wad1), measured on live: it is Meta's answer to a FREE
+ *           message outside the 24 h window (138 of 138 such sends; 90 of 90
+ *           inside an open window were accepted; subscribed_apps = only ours).
+ *           freeHold() therefore sends no free message while the window is
+ *           closed, and a number that answered 131070 is held for
+ *           wa_thread_block_hours (default 12) OR until the person writes,
+ *           whichever comes first: the template / SMS / e-mail / wa.me link
+ *           carry it instead of a refusal on every try.
  *    131042 "payment method problem"      - no working payment method on the
  *           WABA. Every paid (template) message fails at delivery. While one
  *           came back in the last wa_billing_hold_hours (default 12) and Meta
@@ -33,7 +37,8 @@
  *  markFixed(): the holds and number blocks are cleared and the parked
  *  tickets get one more try on the next retry run.
  *
- *  Switches: wa_meta_health_on (1), wa_billing_hold_on (1), wa_thread_block_on (1).
+ *  Switches: wa_meta_health_on (1), wa_billing_hold_on (1), wa_thread_block_on (1),
+ *  wa_free_window_guard_on (1).
  *  Nothing here sends a message. Never throws to its callers.
  * =====================================================================
  */
@@ -218,7 +223,65 @@ final class WaHealth
             return false;
         }
         $at = self::kvGet('thread.' . $d);
-        return $at > 0 && $at >= self::now() - self::hours('wa_thread_block_hours', 12) * 3600 && $at >= self::fixedAt();
+        if ($at <= 0 || $at < self::now() - self::hours('wa_thread_block_hours', 12) * 3600 || $at < self::fixedAt()) {
+            return false;
+        }
+        /* 1 Dec 2026 (wad1): the person wrote AFTER that refusal - their 24 h window is open again
+           and Meta takes a free message (live, 19 Nov - 1 Dec: 90 of 90 free messages inside an open
+           window were accepted). The hold used to stay for its full 12 h: the office wrote at 23:59
+           and its 00:00 / 00:15 reports were still held. */
+        return self::lastInboundAt($d) <= $at;
+    }
+
+    /** When this number last wrote to the Meta number (the webhook's own record), 0 = never. */
+    public static function lastInboundAt(string $to): int
+    {
+        $d = preg_replace('/\D+/', '', $to) ?? '';
+        if ($d === '') {
+            return 0;
+        }
+        try {
+            return (int) Database::scalar("SELECT kvalue FROM kv_store WHERE kscope = 'wa_inbound' AND kkey = :k", ['k' => $d], 0);
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
+     * 1 Dec 2026 (wad1): '' = a FREE (non-template) message may go to this number on the Meta
+     * number now; else why it is held without calling Meta.
+     *
+     * What the live log showed (19 Nov - 1 Dec 2026, message_logs + wa_inbound): every free
+     * message to a number with an open 24 h window was accepted (90 of 90), and every free
+     * message to a number that had not written in 24 h was refused with 131070 "Caller is not
+     * thread owner" (138 of 138) - on this account 131070 is Meta's answer to a free message
+     * outside the window, where older set-ups got 131047 later by webhook. Such a send can only
+     * fail, and each refusal used to block the number for 12 h. So it is not sent: the reason is
+     * logged with the "(held 131070)" marker the retry cron already parks on, and the message
+     * needs an approved template or the person writing first.
+     *
+     * Switch wa_free_window_guard_on (default 1).
+     */
+    public static function freeHold(string $to): string
+    {
+        if (!self::on()) {
+            return '';
+        }
+        if (self::threadBlocked($to)) {
+            return 'this number answered 131070 - Meta refuses a free message until the person writes (held 131070); no free message for now';
+        }
+        if (!Settings::getBool('wa_free_window_guard_on', true)) {
+            return '';
+        }
+        try {
+            require_once __DIR__ . '/waroute.php';
+            if (WaRoute::metaWindowOpen($to)) {
+                return '';
+            }
+        } catch (Throwable $e) {
+            return '';     // cannot tell: try as before
+        }
+        return 'the 24 h window is closed - Meta refuses a free message (held 131070); it needs an approved template or the person writing first';
     }
 
     /** Numbers blocked by 131070 right now. */
@@ -279,7 +342,7 @@ final class WaHealth
             $link = Ticket::downloadUrl($pnr);
             $text = 'Your S Hari Global ticket ' . $pnr . ': ' . $link;   // plain words: the alert body holds 500 characters
             $why  = match ($code) {
-                self::THREAD  => 'अर्को app ले कुराकानी समातेको छ (131070)',
+                self::THREAD  => 'ग्राहकले २४ घण्टाभित्र लेखेको छैन — free सन्देश जाँदैन (131070)',
                 self::BILLING => 'Meta billing छैन (131042)',
                 self::TEMPLATE => 'Meta ले template refuse गर्‍यो (132001)',
                 default        => 'Meta refused (' . $code . ')',
@@ -341,7 +404,7 @@ final class WaHealth
     public static function hint(int $code): string
     {
         return match ($code) {
-            131070 => 'अर्को app (पुरानो AiSensy / Meta Business Agent) ले कुराकानी समातेको छ · another app owns the chat (thread control)',
+            131070 => 'ग्राहकले २४ घण्टाभित्र लेखेको छैन — Meta ले free सन्देश लिँदैन; template चाहिन्छ वा ग्राहकले पहिले "hi" लेख्नुपर्छ · free message outside the 24 h window (Meta: "not thread owner")',
             131042 => 'WABA मा payment method छैन — template पैसा लाग्ने सबै फेल · no payment method on the WABA',
             132001 => 'Meta ले यो template "छैन" भन्छ (approved भए पनि) · template refused by Meta',
             131026 => 'नम्बर WhatsApp मा छैन / पुरानो app · number not on WhatsApp',

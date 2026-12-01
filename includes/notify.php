@@ -1659,9 +1659,14 @@ final class Notify
                     }
                 }
             }
-            if (($template === '' || $templateVars === []) && WaHealth::threadBlocked($number)) {
-                self::$lastProviderError = 'this number answered 131070 - another app owns the chat (held 131070); no free message for now';
-                return false;
+            /* 1 Dec 2026 (wad1): a free message outside the 24 h window is refused by Meta every
+               time (131070) - it is not sent; the hold also ends the moment the person writes. */
+            if ($template === '' || $templateVars === []) {
+                $freeHold = WaHealth::freeHold($number);
+                if ($freeHold !== '') {
+                    self::$lastProviderError = $freeHold;
+                    return false;
+                }
             }
         } catch (Throwable $ignored) {
         }
@@ -1750,7 +1755,14 @@ final class Notify
             } catch (Throwable $ignored) {
             }
         }
-        if (!$r['success'] && $wasTemplate
+        /* 1 Dec 2026 (wad1): only while the 24 h window is open - outside it the free copy was a
+           second refusal (131070) that hid the template's own error and held the number for 12 h. */
+        $freeAfterTpl = true;
+        try {
+            $freeAfterTpl = WaHealth::freeHold($number) === '';
+        } catch (Throwable $ignored) {
+        }
+        if (!$r['success'] && $wasTemplate && $freeAfterTpl
             && in_array((int) ($r['code'] ?? 0), [132000, 132001, 132005, 132007, 132012, 132015, 132016, 132068, 132069], true)) {
             $alt = $image !== ''
                 ? ['type' => 'image', 'image' => ['link' => $image, 'caption' => mb_substr($message, 0, 1024)]]
