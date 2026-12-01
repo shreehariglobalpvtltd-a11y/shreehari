@@ -120,10 +120,17 @@ try {
     http('A', 'POST', $BASE . '/api/otp.php', ['action' => 'logout'], $cs);
     clearLimits();
     $cs = csrfOf('A', $BASE . '/');
+    [$c, , $jd] = http('B', 'POST', $BASE . '/api/otp.php', ['action' => 'device', 'phone' => TP, 'country' => 'NP'], csrfOf('B', $BASE . '/'));
+    check('"device" check on another phone: trusted false, no code issued', $c === 200 && ($jd['data']['trusted'] ?? null) === false && !isset($jd['data']['debugCode']), json_encode($jd));
+    [$c, , $jd] = http('A', 'POST', $BASE . '/api/otp.php', ['action' => 'device', 'phone' => TP, 'country' => 'NP'], $cs);
+    check('"device" check on the registered phone: signed in at once', ($jd['data']['trusted'] ?? false) === true && ($jd['data']['signedIn'] ?? false) === true, json_encode($jd));
+    http('A', 'POST', $BASE . '/api/otp.php', ['action' => 'logout'], $cs);
+    clearLimits();
+    $cs = csrfOf('A', $BASE . '/');
     [$c, , $j] = http('A', 'POST', $BASE . '/api/otp.php', ['action' => 'request', 'phone' => TP, 'country' => 'NP', 'purpose' => 'login'], $cs);
     check('registered phone: signed in, name known (no name step)', ($j['data']['trusted'] ?? false) === true && ($j['data']['needsName'] ?? null) === false, json_encode($j['data'] ?? $j));
     $uid = (int) Database::scalar('SELECT id FROM users WHERE phone = :p', ['p' => TP], 0);
-    check('history: otp then device', Database::fetchAll("SELECT how FROM login_events WHERE subject='customer' AND subject_id = :i ORDER BY id", ['i' => $uid]) === [['how' => 'otp'], ['how' => 'device']]);
+    check('history: otp then device', array_column(Database::fetchAll("SELECT how FROM login_events WHERE subject='customer' AND subject_id = :i ORDER BY id", ['i' => $uid]), 'how') === ['otp', 'device', 'device']);
 
     section('Facebook door (off)');
     [$c, $raw] = http('B', 'GET', $BASE . '/api/fb-login.php?start=1&back=' . rawurlencode('//evil.example/x'));

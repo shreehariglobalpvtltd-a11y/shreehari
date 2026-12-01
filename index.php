@@ -151,7 +151,8 @@ $boot['login'] = (static function (): array {
         require_once INCLUDE_PATH . '/otpservice.php';
         require_once INCLUDE_PATH . '/fblogin.php';
         return [
-            'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer'),
+            // otp4: the code leads only when a paid code can really arrive; else WhatsApp "hi" (free) leads
+            'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer') && OtpService::codeChannelReady(),
             'fbOn'   => FbLogin::on(),
             'skipOn' => Settings::getBool('customer_otp_skip', true),
             /* 1 Dec 2026 (otp3): "write code to our WhatsApp, the bot answers with the code" (free) */

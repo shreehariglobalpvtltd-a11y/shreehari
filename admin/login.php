@@ -170,7 +170,7 @@ $devPanel = static function (array $hold, string $btnCls, string $altCls): strin
    held device step keep every older door exactly as it was.
    ===================================================================== */
 require_once INCLUDE_PATH . '/easylogin.php';
-if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold()) {   // 30 Nov 2026 (otp1): a held code step shows first
+if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold() && !Auth::passwordFree()) {   // otp4: password-free opens the number door   // 30 Nov 2026 (otp1): a held code step shows first
     $easyPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['door'] ?? '') === 'easy';
     $easyGet  = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && array_intersect(array_keys($_GET), ['classic', 'step', 'other', 'code', 'forget', 'relock', 'portal_old']) === [];
     if ($easyPost || $easyGet) {
@@ -1318,6 +1318,8 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   </div>
   <div class="or">वा पासवर्ड · or password</div>
   <?php endif; ?>
+  <?php $pwTuck = Auth::passwordFree() && $step === 'mobile'; /* otp4: no-password office - the password is a fallback link */ ?>
+  <?php if ($pwTuck): ?><details class="pw-tuck"><summary class="note" style="cursor:pointer">🔑 पासवर्डले खोल्नुहोस् (पुरानो तरिका) · Use a password instead</summary><?php endif; ?>
   <form method="post" action="/admin/login.php" autocomplete="on">
     <?= $hid() ?><input type="hidden" name="mode" value="pw">
     <input type="text" name="username" value="<?= $h($kind === 'mobile' ? $st['phone'] : $st['id']) ?>" autocomplete="username" hidden aria-hidden="true" tabindex="-1">
@@ -1325,6 +1327,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
     <input id="pw" name="password" type="password" autocomplete="current-password" required<?= $step === 'id' && !QuickUnlock::on() ? ' autofocus' : '' ?>>
     <button class="btn" type="submit"><?= $step === 'mobile' ? 'पासवर्डले भित्र · Sign in with password' : 'भित्र जानुहोस् · Sign in' ?></button>
   </form>
+  <?php if ($pwTuck): ?></details><?php endif; ?>
   <?php if ($step === 'mobile'): ?><p class="note">एउटै मोबाइलमा २-३ ID भए, जुन ID को पासवर्ड हो त्यही खुल्छ · One mobile with 2-3 IDs? Each ID's own password opens that ID.</p><?php endif; ?>
   <div class="links"><a href="<?= $h($odUrl(['step' => 'forgot'])) ?>">🔑 पासवर्ड बिर्सनुभयो? · Forgot password?</a></div>
 

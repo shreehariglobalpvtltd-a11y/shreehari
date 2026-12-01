@@ -393,6 +393,20 @@ window.shgVerifyNudge = shgVerifyNudge;
   if (document.readyState === 'complete') on(); else window.addEventListener('load', on);
 })();
 
+/* otp4 (1 Dec 2026): a phone already registered for this number opens at once - asked before
+   every door, so nothing is sent and no WhatsApp has to be opened. true = signed in. */
+async function lgTrustedFirst(s) {
+  try {
+    const r = await shgApi.post('/otp.php', { action: 'device', phone: s.p, country: s.country });
+    if (r && r.trusted && r.signedIn && r.user) {
+      lgFinish(r, s);
+      setTimeout(() => { try { toast(t('devTrusted')); } catch (e) {} }, 300);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 /* Step 1 → ask the server to send the code on WhatsApp. */
 async function sendOtp() {
   const s = lgCollect(); if (!s) return;
@@ -467,7 +481,7 @@ function lgAppOrPk() {
 /* otp3: the free bot door - the traveller writes "code" to our WhatsApp, the bot answers with a
    login code in that chat; the code step takes it like any WhatsApp code. */
 function lgBotCode() {
-  const s = lgCollect(); if (!s) return;
+  const s = lgCollect(); if (!s) return;   // opens WhatsApp in this tap (a wait first would get it blocked)
   const L = lgBootLogin();
   const text = 'code';
   const url = 'https://wa.me/' + L.waTo + '?text=' + encodeURIComponent(text);
@@ -512,6 +526,7 @@ function lgNameStep(su, s) {
 async function lgDoor(kind, again) {
   const s = again || lgCollect(); if (!s) return;
   if (kind === 'wa-again') kind = 'wa';
+  if (!again && kind === 'wa' && await lgTrustedFirst(s)) return;   // otp4: registered phone
   const btn = again ? $('#lgWaAgain') : $(kind === 'wa' ? '#lgWaDoor' : '#lgEmDoor'); const label = btn ? btn.innerHTML : '';
   if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = '…'; }
   try {

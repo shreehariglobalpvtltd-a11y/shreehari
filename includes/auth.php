@@ -1488,7 +1488,7 @@ final class Auth
                         require_once __DIR__ . '/adminalerts.php';
                         AdminAlerts::push('otp_fail', 'लगइन कोड पठाउन सकिएन · Login code not delivered',
                             'A staff login code could not be sent on any channel (AiSensy / Meta / WhatsApp). The person signed in with password / PIN only. Check Settings -> OTP.',
-                            '/admin/otp.php', '⚠️', 'otp_fail:' . date('YmdH'));
+                            '/admin/otp.php', '⚠️', 'otp_fail:' . date('Ymd'));   // once a day
                     } catch (Throwable $e) {
                     }
                     return false;
@@ -2084,19 +2084,20 @@ final class Auth
     {
         $roles = self::OTP_DOOR_ROLES;
         try {
+            /* 1 Dec 2026 (otp3/otp4, owner: "password required system nai hatau - number + OTP matra"):
+               login_password_free_on (default OFF) opens EVERY role (not viewer) with mobile + WhatsApp
+               ("hi" or code). It does not wait for the OTP master switch: the "hi" door needs no paid
+               template, so it works the day it is switched on. */
+            if (self::passwordFree()) {
+                foreach (['superadmin', 'manager', 'accountant', 'operations', 'support', 'staff', 'official'] as $r) {
+                    if (!in_array($r, $roles, true)) {
+                        $roles[] = $r;
+                    }
+                }
+                return $roles;
+            }
             require_once __DIR__ . '/otpservice.php';
             if (OtpService::masterOn() && OtpService::audienceOn('staff')) {
-                /* 1 Dec 2026 (otp3, owner: "password required system nai hatau - number + OTP matra"):
-                   login_password_free_on (default OFF) opens EVERY role (not viewer) with mobile + code;
-                   the device is then registered, the next sign-in there needs only the number + code. */
-                if (Settings::getBool('login_password_free_on', false)) {
-                    foreach (['superadmin', 'manager', 'accountant', 'operations', 'support', 'staff', 'official'] as $r) {
-                        if (!in_array($r, $roles, true)) {
-                            $roles[] = $r;
-                        }
-                    }
-                    return $roles;
-                }
                 foreach (Settings::getArray('otp_door_roles', []) as $r) {
                     $r = preg_replace('/[^a-z_]/', '', strtolower((string) $r)) ?? '';
                     if ($r !== '' && !in_array($r, self::OTP_DOOR_NEVER, true) && !in_array($r, $roles, true)) {
@@ -2107,6 +2108,16 @@ final class Auth
         } catch (Throwable $e) {
         }
         return $roles;
+    }
+
+    /** 1 Dec 2026 (otp4): the owner's "no password" switch (Admin -> OTP & AiSensy). */
+    public static function passwordFree(): bool
+    {
+        try {
+            return Settings::getBool('login_password_free_on', false);
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
     /** May this account open with the number alone on THIS device (see agentLoginStart)? */
@@ -2154,8 +2165,8 @@ final class Auth
             if (!empty($a['locked_until']) && strtotime((string) $a['locked_until']) > time()) {
                 continue;
             }
-            if (self::admin2faEnabled((int) $a['id'])) {
-                continue;
+            if (self::admin2faEnabled((int) $a['id']) && !self::passwordFree()) {
+                continue;   // 1 Dec 2026 (otp4): password-free -> the WhatsApp proof is this account's code
             }
             $out[] = $a;
         }
