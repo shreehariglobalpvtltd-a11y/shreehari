@@ -36,4 +36,16 @@ try {
     exit(0);
 }
 
+/* 1 Dec 2026 (waai1): "how was your trip?" a few hours after the bus arrived (wa_review_on, default
+   off; free inside the 24 h window, else only the owner's approved aisensy_tpl_review template). */
+try {
+    require_once INCLUDE_PATH . '/wareview.php';
+    $rv = WaReview::tick();
+    if (array_sum($rv) > 0) {
+        $result['review'] = $rv;
+    }
+} catch (Throwable $e) {
+    Logger::exception($e, 'whatsapp');
+}
+
 cron_done($result);

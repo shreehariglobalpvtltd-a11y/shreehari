@@ -132,6 +132,7 @@ function admin_nav(): array
         ['href' => '/navigate.html',   'icon' => 'road',      'label' => '🚌 Passenger Live Radar Map','perm' => 'schedules.view', 'section' => $S2],
         ['href' => 'locations.php',    'icon' => 'globe',     'label' => '📍 Our Locations (map · photo · phone)', 'perm' => 'dashboard.view', 'section' => $S2],
         ['href' => 'places.php',       'icon' => 'globe',     'label' => 'Places to Visit',        'perm' => 'dashboard.view',   'section' => $S2],
+        ['href' => 'travel-places.php', 'icon' => 'globe',    'label' => '🧭 AI यात्रा सहायता · AI travel help', 'perm' => 'dashboard.view', 'section' => $S2],   // app1 B1 (1 Dec 2026): places the chat may name
         ['href' => 'nav-reports.php',  'icon' => 'shield',    'label' => 'Road Reports',           'perm' => 'dashboard.view',   'section' => $S2],
 
         // 3. Ticketing & Bus Management — sell, change date / name, cancel, the alternate-day routine
@@ -216,6 +217,7 @@ function admin_nav(): array
         ...(is_file(__DIR__ . '/messenger-inbox.php') ? [['href' => 'messenger-inbox.php', 'icon' => 'msg', 'label' => 'मेसेन्जर इनबक्स · Messenger Inbox', 'perm' => 'customers.view', 'section' => $S5]] : []),
         ['href' => 'wa-outbox.php',    'icon' => 'msg',       'label' => '📤 WhatsApp outbox',      'perm' => 'marketing.send',   'section' => $S5],   // 30 Oct 2026: official Cloud API sends, contacts, wa.me fallback
         ['href' => 'wa-templates.php', 'icon' => 'msg',       'label' => 'WhatsApp Templates',     'perm' => 'customers.view',   'section' => $S5],
+        ['href' => 'wa-ai-agent.php',  'icon' => 'star',      'label' => '🤖 WhatsApp AI एजेन्ट · WhatsApp AI Agent', 'perm' => 'dashboard.view', 'section' => $S5],   // 1 Dec 2026 (waai1): the owner's one page - chats, bookings, cost, learning, switches
         ['href' => 'ai-brain.php',     'icon' => 'star',      'label' => 'One AI (WhatsApp brain)', 'perm' => 'dashboard.view',  'section' => $S5],
         ['href' => 'ai-hub.php',       'icon' => 'star',      'label' => '🛰 एआई कमाण्ड सेन्टर · AI Command Center', 'perm' => 'dashboard.view', 'section' => $S5],   // 19 Nov 2026: one live picture - channels, S Hari AI, Claude / Gemini / Local AI, outcomes
         ['href' => 'ai-center.php',    'icon' => 'star',      'label' => 'AI Control Center',      'perm' => 'dashboard.view',   'section' => $S5],   // 13 Nov 2026: spend, speed, approvals, tool permissions

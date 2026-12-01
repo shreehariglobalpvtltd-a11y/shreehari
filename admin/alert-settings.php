@@ -17,6 +17,8 @@
  *     button per person (it rings that person only). The office only: the Settings permission or
  *     staff.manage (StaffPhoneSetup::mayManage, checked again by api/alert-push.php). Link to the
  *     one-time phone setup page (admin/phone-setup.php).
+ *   - app1 W3 (1 Dec 2026): the "Non-stop ring" card - alert_ring_nonstop_on, which kinds, give-up
+ *     minutes, the escalation ladder and the ring tone files (AlertBus::saveConfig, nonstop_card).
  *
  * Reading is dashboard.view; saving needs the Settings permission; the test
  * buttons are super-admin only (admin/notify-test.php, channel=alert).
@@ -82,6 +84,9 @@ $nums = [
 ];
 $matrix = AlertBus::matrix();
 $prefs  = AlertBus::rolePrefs();
+/* app1 W3: the non-stop ring card */
+$ns     = AlertBus::nonstopCfg();
+$nsTone = Settings::getBool('alert_ring_tone_files_on', false);
 /* The log follows the matrix: whoever may edit "who gets what" sees all of it; everyone else only
    the alerts their own role and desk are told about (an agent's credit line is not for support). */
 $log    = AlertBus::recent(30, $canEdit ? null : ['id' => (int) ($admin['id'] ?? 0), 'role' => (string) ($admin['role'] ?? '')]);
@@ -140,6 +145,11 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
   font-size:16px;background:var(--card);color:var(--ink)}
 .as-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px}
 .as-mx{border-collapse:collapse;min-width:680px;width:100%;font-size:14px}
+/* app1 W3: the non-stop card */
+.as-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 12px;margin:4px 0 6px}
+.as-kinds label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;cursor:pointer;overflow-wrap:anywhere}
+.as-kinds input{width:24px;height:24px;flex:0 0 auto;accent-color:#C62828}
+.as-ladder{margin:8px 0 0;padding:0 0 0 18px;font-size:13.5px;color:var(--mut);line-height:1.55}
 .as-mx th,.as-mx td{padding:0;border-bottom:1px solid var(--line);text-align:center}
 .as-mx thead th{font-size:12.5px;padding:8px 4px;background:var(--soft);position:sticky;top:0}
 .as-mx thead th small{display:block;font-weight:500;color:var(--mut)}
@@ -290,6 +300,44 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
   </div>
 </section>
 
+<section class="as-card" id="asNonstop">
+  <input type="hidden" name="c[nonstop_card]" value="1">
+  <h2>🚨 नरोकिने घण्टी <small>· Non-stop ring</small></h2>
+  <span class="as-sub">SOS जस्ता जरुरी सूचना कसैले "देखेँ" नथिचेसम्म हरेक <?= (int) $nums['alert_ring_repeat_min'] ?> मिनेटमा बजिरहन्छ (माथिको "कति पटक" सीमा लाग्दैन)। जसले पनि "देखेँ" थिचे सबैको बन्द हुन्छ। · Critical alerts ring again every <?= (int) $nums['alert_ring_repeat_min'] ?> min with no repeat limit until anyone tapping Seen stops it for all.</span>
+  <div class="as-row">
+    <input type="checkbox" id="c_alert_ring_nonstop_on" name="c[alert_ring_nonstop_on]" value="1"<?= $ns['on'] ? ' checked' : '' ?><?= $canEdit ? '' : ' disabled' ?>>
+    <label for="c_alert_ring_nonstop_on"><b>नरोकिने घण्टी चालु</b> <span class="muted">· Non-stop ring on</span><small>बन्द = पहिले जस्तै, "कति पटक फेरि बज्ने" पछि रोकिन्छ · Off = as before, it stops after "Ring again (times)".</small></label>
+  </div>
+  <p class="as-sub" style="margin:6px 0 0"><b>कुन सूचना · Which alerts</b> (नयाँ टिकट जस्ता सामान्य सूचना राख्न मिल्दैन · routine sales cannot be listed)</p>
+  <div class="as-kinds">
+    <?php foreach (AlertBus::nonstopChoices() as $ev): $def = AlertBus::EVENTS[$ev]; ?>
+    <label><input type="checkbox" name="c[alert_nonstop_kinds][<?= $e($ev) ?>]" value="1"<?= in_array($ev, $ns['kinds'], true) ? ' checked' : '' ?><?= $canEdit ? '' : ' disabled' ?>>
+      <span><?= $e($def[2] . ' ' . $def[0]) ?> <small class="muted">· <?= $e($def[1]) ?></small></span></label>
+    <?php endforeach; ?>
+  </div>
+  <div class="as-nums">
+    <label>बढीमा कति मिनेट बज्ने<small>Give up after (minutes, 10–240)</small>
+      <input type="number" inputmode="numeric" min="10" max="240" step="1" name="c[alert_nonstop_max_min]" value="<?= (int) ($ns['max'] / 60) ?>"<?= $canEdit ? '' : ' readonly' ?>></label>
+    <label>कति मिनेटमा माथि पठाउने<small>Escalate every (minutes, 0 = never)</small>
+      <input type="number" inputmode="numeric" min="0" max="60" step="1" name="c[alert_escalate_after_min]" value="<?= (int) ($ns['esc'] / 60) ?>"<?= $canEdit ? '' : ' readonly' ?>></label>
+  </div>
+  <ol class="as-ladder">
+    <li>सुरुमा: माथिको तालिकाका भूमिका · First: the roles ticked in the table below.</li>
+    <li>त्यति मिनेटपछि: म्यानेजर र अपरेसन (हेड अफिस) · Then: manager + operations (head office).</li>
+    <li>फेरि त्यति मिनेटपछि: मालिक, र "अफिस WhatsApp" चालु भए मालिक / CEO को नम्बरमा एक WhatsApp (SOS बाहेक मालिकको शान्त समयमा पर्खन्छ) · Then: the owner, plus one WhatsApp to the owner / CEO number when "Also WhatsApp the office" is on (waits out the owner's quiet hours, except an SOS).</li>
+  </ol>
+  <div class="as-row" style="margin-top:8px">
+    <input type="checkbox" id="c_alert_ring_tone_files_on" name="c[alert_ring_tone_files_on]" value="1"<?= $nsTone ? ' checked' : '' ?><?= $canEdit ? '' : ' disabled' ?>>
+    <label for="c_alert_ring_tone_files_on"><b>नयाँ रिङटोन</b> <span class="muted">· New ring tones</span><small>SOS साइरन, जरुरी अलार्म, टिकटको दुई-सुरे घण्टी। फाइल नखुले पुरानै आवाज · SOS siren, urgent alarm, a two-note chime for tickets; the old sounds if a file cannot load.</small></label>
+  </div>
+  <div class="as-btns">
+    <span class="muted" style="font-size:14px">सुन्नुहोस् · Hear:</span>
+    <button class="btn ghost sm" type="button" style="min-height:44px" data-as-tone="/assets/sounds/shg-sos.wav">🆘 SOS</button>
+    <button class="btn ghost sm" type="button" style="min-height:44px" data-as-tone="/assets/sounds/shg-alarm.wav">🚨 अलार्म · Alarm</button>
+    <button class="btn ghost sm" type="button" style="min-height:44px" data-as-tone="/assets/sounds/shg-booking.wav">🎫 टिकट · Ticket</button>
+  </div>
+</section>
+
 <section class="as-card">
   <h2>👥 कसले के पाउने <small>· Who gets what</small></h2>
   <span class="as-sub">🔔 = कल जस्तै बज्ने। एजेन्टले आफ्नै टिकटको मात्र पाउँछ। काउन्टरले आफ्नै डेस्कको टिकट, र टिक लगाए ग्राहकको अनलाइन टिकट पाउँछ। मालिकले सबै पाउँछ। · 🔔 = rings like a call. An agent only ever gets their own tickets. A counter gets its own desk's tickets and, where ticked, customers' online tickets. The owner gets everything.</span>
@@ -401,6 +449,13 @@ admin_page_head('नयाँ टिकट आउँदा अफिसको �
   var csrf = (document.querySelector('meta[name="shg-admin-csrf"]') || {}).content || '';
   var out = document.getElementById('asOut');
   function say(t) { if (out) { out.textContent = t; } }
+
+  /* app1 W3: hear a ring tone file (same-origin) */
+  Array.prototype.forEach.call(document.querySelectorAll('[data-as-tone]'), function (b) {
+    b.addEventListener('click', function () {
+      try { var a = new Audio(b.getAttribute('data-as-tone')); a.play().catch(function () {}); } catch (e) {}
+    });
+  });
 
   /* test buttons -> admin/notify-test.php (channel=alert) */
   Array.prototype.forEach.call(document.querySelectorAll('[data-as-test]'), function (b) {

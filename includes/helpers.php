@@ -989,7 +989,33 @@ function shg_customer_payload(array $detail): array
         'tripStatus'  => (string) ($firstLeg['schedule_status'] ?? ''),
         /* 30 Nov 2026 (bank1): what the customer still owes and where to pay it - see shg_customer_pay_state(). */
         'pay'         => shg_customer_pay_state($detail),
-    ];
+    ] + shg_customer_bus_line($detail, $firstLeg);
+}
+
+/**
+ * app1 (1 Dec 2026, A4): "तपाईंको बस · Your bus" for the app ticket - the outbound leg's coach
+ * when the office shows it on the website with a bus phone (SiteFacts::publicBusForSchedule).
+ * [] while switch ticket_bus_line_on is OFF (the payload stays exactly as before), else
+ * ['busLine' => {code,name,number,phone,tel,wa} | null] (null = no bus assigned / not public).
+ *
+ * @param array<string,mixed> $detail
+ * @param array<string,mixed> $firstLeg
+ * @return array<string,mixed>
+ */
+function shg_customer_bus_line(array $detail, array $firstLeg): array
+{
+    try {
+        if (!class_exists('SiteFacts')) {
+            require_once INCLUDE_PATH . '/sitefacts.php';
+        }
+        if (!SiteFacts::ticketBusLineOn()) {
+            return [];
+        }
+        $bus = SiteFacts::publicBusForSchedule((int) ($firstLeg['schedule_id'] ?? 0));
+        return ['busLine' => $bus !== null ? $bus + ['label' => SiteFacts::busLineLabel($bus)] : null];
+    } catch (Throwable $e) {
+        return [];
+    }
 }
 
 /**

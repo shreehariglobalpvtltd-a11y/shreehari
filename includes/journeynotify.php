@@ -104,7 +104,11 @@ final class JourneyNotify
     private const TTL = [
         'started' => 7200, 'late' => 3600, 'halt_next' => 900, 'halt_on' => 1800, 'halt_end' => 600,
         'border_near' => 1800, 'drop_near' => 900, 'reached' => 7200,
+        'board_1h' => 2400,   // ops3: the boarding reminder is useless after the pickup
     ];
+
+    /** ops3 (owner 1 Dec): the alarm buzz for "your bus comes in ~1 hour" - like a call, longer than a notice */
+    public const ALARM_VIBRATE = [800, 250, 800, 250, 800, 250, 1600];
 
     /* ---- test seams (null = the real thing) --------------------------- */
     /** @var (Closure(array,int):array)|null  fn(booking, now) -> WhereIs::status() shape */
@@ -136,6 +140,7 @@ final class JourneyNotify
             'halt_next', 'halt_on', 'halt_end' => Settings::getBool('journey_halt_on', true),
             'border_near'                      => Settings::getBool('journey_border_on', true),
             'drop_near', 'reached'             => Settings::getBool('journey_drop_on', true),
+            'board_1h'                         => Settings::getBool('board_1h_on', true),
             default                            => false,
         };
     }
@@ -592,6 +597,17 @@ final class JourneyNotify
         } elseif (in_array($ev['event'], ['halt_end', 'drop_near', 'border_near'], true)) {
             $p['requireInteraction'] = true;   // stays until tapped: the passenger must not miss it
         }
+        if (!$silent && $ev['event'] === 'board_1h') {
+            /* ops3: an alarm, not a notice - stays until opened, long call-like buzz; the open track page
+               rings it like a siren (data.alarm, sw.js + track-simple.js) */
+            $p['requireInteraction'] = true;
+            $p['vibrate'] = self::ALARM_VIBRATE;
+            $p['alarm'] = 1;
+            $m = (string) (($ev['vars'] ?? [])['map'] ?? '');
+            if ($m !== '') {
+                $p['mapUrl'] = $m;
+            }
+        }
         return $p;
     }
 
@@ -737,6 +753,22 @@ final class JourneyNotify
                     . ($hi ? 'सामान तैयार रखें · Keep your bags ready' : 'सामान तयार राख्नुहोस् · Keep your bags ready');
                 return [$title, $body];
 
+            case 'board_1h':
+                /* ops3 (owner 1 Dec): "chadne bela aaunu bhanda 1 ghanta agadi yaad dilaune" + the pickup place */
+                $m     = self::about((int) ($v['min'] ?? 60));
+                $stop  = trim((string) ($v['stop'] ?? ''));
+                $gps   = ($v['basis'] ?? '') === 'gps';
+                $how   = $gps ? 'GPS अनुमान' : ($hi ? 'समय सारिणी अनुसार' : 'तालिका अनुसार');
+                $howEn = $gps ? 'GPS estimate' : 'by timetable';
+                $title = $hi ? '⏰ आपकी बस करीब ' . $m . ' मिनट में · Your bus in ~' . $m . ' min'
+                             : '⏰ तपाईंको बस करिब ' . $m . ' मिनेटमा · Your bus in ~' . $m . ' min';
+                $map   = (string) ($v['map'] ?? '');
+                $body  = ($stop !== '' ? '🚏 ' . $stop . ' (' . $how . ' · ' . $howEn . ')' . "\n" : '')
+                    . ($map !== '' ? '📍 ' . $map . "\n" : '')
+                    . ($hi ? 'ID और सामान तैयार रखें, स्टॉप पर समय से पहुँचें · Keep ID and bags ready, reach the stop early'
+                           : 'ID र सामान तयार राख्नुहोस्, स्टपमा समयमै पुग्नुहोस् · Keep ID and bags ready, reach the stop early');
+                return [$title, $body];
+
             case 'reached':
                 $name = (string) ($v['name'] ?? '');
                 $title = $hi ? '🏁 बस पहुँच गई: ' . $name . ' · Bus reached' : '🏁 बस पुग्यो: ' . $name . ' · Bus reached';
@@ -745,6 +777,123 @@ final class JourneyNotify
                 return [$title, $body];
         }
         return [Settings::getString('company_name', APP_NAME), $route];
+    }
+
+    /* =================================================================
+     *  ops3 (owner 1 Dec): "board in about 1 hour" alarm for every waiting
+     *  passenger - timetable time (+ the trip's delay) by default, the GPS
+     *  ETA when the coach sends a fresh fix; always labelled which.
+     * ================================================================= */
+
+    /** Minutes before the pickup (board_1h_min, 30..120; default 60). */
+    public static function board1hMin(): int
+    {
+        return max(30, min(120, Settings::getInt('board_1h_min', 60)));
+    }
+
+    /** "[23.171,72.623]" at the end of a stop label -> a Google Maps link to the pickup, else ''. */
+    public static function stopMapUrl(string $label): string
+    {
+        if (preg_match('/\[\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*\]\s*$/u', trim($label), $m) !== 1) {
+            return '';
+        }
+        $lat = (float) $m[1];
+        $lng = (float) $m[2];
+        if ($lat < 6 || $lat > 37.5 || $lng < 68 || $lng > 98) {
+            return '';   // India + Nepal box only, never a wrong pin
+        }
+        return 'https://www.google.com/maps/search/?api=1&query=' . round($lat, 5) . ',' . round($lng, 5);
+    }
+
+    /**
+     * @param list<array<string,mixed>>|null $rows  test override: candidate rows (bookings.* + leg fields)
+     * @return array<string,mixed>
+     */
+    public static function boardingReminders(?int $now = null, ?array $rows = null): array
+    {
+        $now = $now ?? time();
+        if (!self::enabled() || !self::on('board_1h')) {
+            return ['skipped' => 'board_1h off'];
+        }
+        if (!self::available()) {
+            return ['skipped' => 'journey_notices missing'];
+        }
+        $target = self::board1hMin();
+        $lo = $target - 5;
+        $hi = $target + 5;
+        $res = ['checked' => 0, 'due' => 0, 'sent' => 0, 'push' => 0, 'wa' => 0, 'none' => 0, 'gps' => 0, 'timetable' => 0, 'events' => []];
+        $rows = $rows ?? self::boardCandidates($now);
+        foreach ($rows as $r) {
+            $res['checked']++;
+            $pick = Boarding::pickupTs((string) $r['leg_date'], (string) ($r['boarding_stop'] ?? ''),
+                $r['boarding_time'] !== null ? (string) $r['boarding_time'] : null, (string) ($r['eff_dep_time'] ?? $r['dep_time']),
+                (string) $r['dep_time'], (int) ($r['slot'] ?? 1), (int) $r['route_id']);
+            if ($pick <= 0) {
+                continue;
+            }
+            $pick += max(0, (int) ($r['delay_minutes'] ?? 0)) * 60;
+            $min = (int) floor(($pick - $now) / 60);
+            /* far from the window: no GPS lookup either. Up to 6 h AFTER the timetable time stays in:
+               a coach running late (no delay typed by the office) reaches "1 hour away" by GPS only then. */
+            if ($min < -360 || $min > $hi + 120) {
+                continue;
+            }
+            $basis = 'timetable';
+            $st = [];
+            try {
+                $st = self::status($r, $now);
+                if (!empty($st['onBoard'])) {
+                    continue;
+                }
+                if (!empty($st['live']) && ($st['etaMin'] ?? null) !== null) {
+                    $min = (int) $st['etaMin'];
+                    $basis = 'gps';
+                } elseif (!empty($st['live']) && !empty($st['pickupPassed'])) {
+                    continue;   // the coach is live and the pickup time is behind it: no "in 1 hour"
+                }
+            } catch (Throwable $e) {
+                $st = [];
+            }
+            if ($min < $lo || $min > $hi) {
+                continue;
+            }
+            $res['due']++;
+            $res[$basis === 'gps' ? 'gps' : 'timetable']++;
+            $stop = Boarding::stopDisplay((string) ($r['boarding_stop'] ?? ''));
+            $ev = ['event' => 'board_1h', 'ekey' => 'b1h', 'vars' => [
+                'min' => $min, 'basis' => $basis, 'stop' => (string) ($stop['name'] ?? ''),
+                'map' => self::stopMapUrl((string) ($r['boarding_stop'] ?? '')),
+            ]];
+            self::fire($r, $st, (int) $r['schedule_id'], $ev, $now, $res);
+        }
+        unset($res['said']);
+        return $res;
+    }
+
+    /**
+     * Confirmed bookings whose main leg travels yesterday..tomorrow on a departure that is not
+     * cancelled / arrived and of which nobody boarded yet: bookings.* + the leg fields pickupTs needs.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function boardCandidates(int $now): array
+    {
+        return Database::fetchAll(
+            "SELECT b.*, bl.schedule_id, bl.travel_date AS leg_date, bl.boarding_stop, bl.boarding_time,
+                    s.route_id, s.slot, s.delay_minutes, COALESCE(s.dep_time_override, r.dep_time) AS eff_dep_time, r.dep_time
+               FROM bookings b
+               JOIN booking_legs bl ON bl.booking_id = b.id
+                AND bl.id = (SELECT l2.id FROM booking_legs l2 WHERE l2.booking_id = b.id
+                              ORDER BY (l2.leg_type = 'outbound') DESC, l2.id ASC LIMIT 1)
+               JOIN schedules s ON s.id = bl.schedule_id
+               JOIN routes r ON r.id = s.route_id
+              WHERE b.status = 'confirmed'
+                AND bl.travel_date BETWEEN :d0 AND :d1
+                AND COALESCE(s.status, '') NOT IN ('cancelled', 'arrived', 'completed')
+                AND NOT EXISTS (SELECT 1 FROM booking_passengers bp WHERE bp.booking_id = b.id AND bp.boarded_at IS NOT NULL)
+              ORDER BY b.id LIMIT 3000",
+            ['d0' => date('Y-m-d', $now - 86400), 'd1' => date('Y-m-d', $now + 86400)]
+        );
     }
 
     /* =================================================================

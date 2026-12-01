@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v325';   // 2026-12-01 otp2: number-first login, WhatsApp-bot proof once, login history, Facebook name only (OTP ships OFF) on live ops2 v324
+var VERSION = 'shg-v331';   // 2026-12-01 waai1: WhatsApp AI agent - customer memory, trip review, pay reminder, owner page (switches off); stamp 20261201z (on app2 v329)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -69,7 +69,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261201t';
+var ASSET_VER = '20261201z';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -115,6 +115,9 @@ var PRECACHE = [
   '/assets/js/22-routeline.js?v=' + ASSET_VER,
   '/assets/js/23-flags.js?v=' + ASSET_VER,
   '/assets/js/24-homeinfo.js?v=' + ASSET_VER,
+  '/assets/js/24b-busline.js?v=' + ASSET_VER,
+  '/assets/js/25-onboard.js?v=' + ASSET_VER,
+  '/assets/js/26-codotp.js?v=' + ASSET_VER,
   '/assets/js/27-smartbook.js?v=' + ASSET_VER,
   '/assets/js/19-premium.js?v=' + ASSET_VER,
   '/assets/js/01-boot.js?v=' + ASSET_VER,
@@ -625,6 +628,13 @@ self.addEventListener('push', function (event) {
       if (im.indexOf(base + '/') === 0) { im = im.slice(base.length); }
       if (/^\/(uploads|assets)\/[A-Za-z0-9_\-\/.]+$/.test(im) && im.indexOf('..') === -1) { opts.image = im; }
     }
+    /* ops3 (owner 1 Dec): "your bus in ~1 hour" alarm - the pickup map rides as a second button
+       (Google Maps only, https), so an elderly passenger finds the stop in one tap */
+    if (data.alarm && typeof data.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(data.mapUrl)) {
+      opts.data.mapUrl = data.mapUrl;
+      opts.actions = (opts.actions || []).slice(0, 1).concat([{ action: 'map', title: '📍 नक्सा · Map' }]);
+      opts.requireInteraction = true;
+    }
   } catch (e) {}
   event.waitUntil(self.registration.showNotification(title, opts));
 });
@@ -652,6 +662,11 @@ self.addEventListener('notificationclick', function (event) {
   /* journey1 (owner 30 Nov): the big "हेर्नुहोस् · Open" button of a journey notice is a tap -
      it falls through to the same path below (focus the app on the track page, or open it). */
   if (event.action === 'open') { /* same as a plain tap */ }
+  /* ops3: the alarm's "📍 नक्सा · Map" button opens the pickup pin in Google Maps */
+  if (event.action === 'map' && typeof nd.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(nd.mapUrl)) {
+    event.waitUntil((async function () { try { if (self.clients.openWindow) { await self.clients.openWindow(nd.mapUrl); } } catch (e) {} })());
+    return;
+  }
   /* journey1: a track link on the OTHER public host (.in / .network) cannot be routed by this
      host's open window - open it directly. */
   if (!ack && typeof url === 'string' && /^https:\/\//.test(url) && url.indexOf(self.location.origin + '/') !== 0) {

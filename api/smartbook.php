@@ -307,6 +307,18 @@ try {
             }
         }
         $idem = Security::clean((string) ($in['idem'] ?? ''), 64);
+        /* app1 A3 (1 Dec 2026, cod_otp_on - default off): a customer's Cash (pay at boarding) proves
+           the mobile first (includes/codotp.php); never blocks when no code can be sent. A key that
+           already made its booking is a replay and is answered as before. */
+        $codGate = null;
+        if ($mode === 'customer' && $pay === 'cash'
+            && (int) Database::scalar('SELECT COALESCE(MAX(booking_id), 0) FROM smartbook_requests WHERE idem_key = :k', ['k' => $idem], 0) === 0) {
+            require_once INCLUDE_PATH . '/codotp.php';
+            $codGate = CodOtp::gate((string) ($in['phone'] ?? ''), (string) ($in['country'] ?? ''));
+            if ($codGate['state'] === 'need_otp') {
+                CodOtp::respondNeedOtp($codGate);
+            }
+        }
         try {
             $out = SmartBook::book($in, $pay, $mode, $seller, $idem);
         } catch (SmartBookChanged $e) {
@@ -315,6 +327,9 @@ try {
             Response::error($e->getMessage(), 422, ['code' => 'verify', 'field' => $e->field]);
         } catch (RuntimeException $e) {
             Response::error($e->getMessage(), 409);
+        }
+        if ($codGate !== null && empty($out['replayed'])) {
+            CodOtp::stamp((int) ($out['bookingId'] ?? 0), $codGate);   // app1 A3: "📞 call to confirm" when unproven
         }
         // mg20: the agent's own discount is taken from their commission (the part above any offer)
         if ($mode === 'agent' && !empty($seller['discountFromCommission']) && BookingService::deskCharge() > 0) {

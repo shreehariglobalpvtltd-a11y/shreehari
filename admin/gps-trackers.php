@@ -179,7 +179,7 @@ admin_header('GPS trackers (vehicle number)', 'gps-trackers');
 <?php admin_footer(); exit; endif; ?>
 
 <!-- GPSLIVE-20261025 -->
-<p><a class="btn" href="/admin/gps-center.php">🛰️ Easy bus GPS setup · Live & Simulation</a></p>
+<p><a class="btn" href="/admin/gps-center.php">🛰️ Easy bus GPS setup · Live & Simulation</a> <a class="btn ghost" href="/admin/gps-center.php#gcHealth">🩺 GPS स्वास्थ्य · Tracker health</a></p>
 <div class="panel">
   <h2>🛰️ Bus GPS connection</h2>
   <p>Configure each bus once below. A saved key alone does not connect a device: it must send reports to the server URL.</p>

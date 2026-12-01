@@ -78,7 +78,20 @@ final class AdminAlerts
            every minute. Switch alert_proof_waiting_on, number alert_proof_waiting_min. */
         'proof_waiting'  => ['Payment proof waiting (night cover) 💳', 'A customer sent a payment proof (UTR / screenshot) and nobody has approved or rejected it for this long: the owner\'s phone rings (Ring on this phone) with the PNR\'s last 4 characters and the amount. Again every 30 minutes, at most 3 times a night per proof. It never approves, rejects or cancels anything.', true,
                              ['min' => ['Waiting more than (minutes)', 10]]],
+        /* 1 Dec 2026 (map1 #47, no-GPS escalation). Not part of evaluate(): cron/alert-ring.php runs
+           gpsSilentWatch() every minute. Switch alert_gps_escalate_on, numbers alert_gps_escalate_min / _max. */
+        'gps_escalate'   => ['Bus GPS still silent — ring the owner 📡', 'A "Bus GPS silent" bell nobody has opened for this long, while that bus is still on a running trip and still sends no position: the owner\'s phone rings (Ring on this phone) with the bus and the route. Again every 30 minutes, at most 3 times per silence, and never more than the second number in one night for all buses together. Opening the bell, tapping Seen or the GPS coming back stops it. Quiet hours are kept. It never changes a trip.', true,
+                             ['min' => ['Bell unopened for more than (minutes)', 15], 'max' => ['At most rings a night, all buses', 6]]],
     ];
+
+    /** map1 #47: the gps_silent bell's link carries its trip (…?silent_trip=<live_trips.id>) so the escalation can find it. */
+    public const GPS_SILENT_LINK = '/admin/map.php?silent_trip=';
+
+    /** map1 #47: a silent bus rings the owner again after this long … */
+    public const GPS_REPEAT_SEC = 1800;
+
+    /** … and at most this many times per silence (one bell). */
+    public const GPS_MAX_RINGS = 3;
 
     /** pg3-21: a waiting proof rings again after this long … */
     public const PROOF_REPEAT_SEC = 1800;
@@ -634,7 +647,7 @@ final class AdminAlerts
                     'title' => 'GPS silent ' . $span($mins) . ' · ' . $name($t),
                     'body'  => ($last > 0 ? 'Last position ' . date('j M H:i', $last) . '. ' : 'No GPS position since the trip started (' . date('j M H:i', $ref) . '). ')
                              . $crew($t) . 'The phone may be off, out of signal or the app closed — call the driver.',
-                    'link' => $link, 'icon' => '📡', 'new' => false];
+                    'link' => self::GPS_SILENT_LINK . (int) $t['id'], 'icon' => '📡', 'new' => false];   // map1 #47: gpsSilentWatch() reads the trip back from it
             }
         }
 
@@ -934,6 +947,188 @@ final class AdminAlerts
         } catch (Throwable $e) {
             try {
                 Logger::warning('AdminAlerts::proofWatch failed', ['error' => $e->getMessage()]);
+            } catch (Throwable $ignored) {
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * map1 #47 (1 Dec 2026): no-GPS escalation. cron/alert-ring.php runs it every minute, after
+     * AlertBus::sweep and before deliver, so the ring leaves in the same run.
+     *
+     * A "Bus GPS silent" bell (fleetWatch; its link is GPS_SILENT_LINK<trip id>) that nobody has
+     * opened for alert_gps_escalate_min minutes rings the OWNER's phone (AlertBus event gps_silent,
+     * raised 'once': one push, no repeats of its own) - only while that trip is still running and
+     * due on the road AND still has nothing newer than the bell (driver phone, trip fixes, the
+     * bus's tracker). Again every GPS_REPEAT_SEC, at most GPS_MAX_RINGS per bell, and at most
+     * alert_gps_escalate_max a night (noon to noon) for all buses together. Quiet hours are kept:
+     * a ring nobody's phone could sound is neither raised nor counted (as proofWatch).
+     *
+     * It stops - and closes a ring still showing - as soon as the bell is read, someone taps Seen
+     * on one of its rings, the GPS comes back or the trip is over. Each ring is audited
+     * (map.gps_escalate); a night the cap held rings back is audited once. Reads and alerts only:
+     * never changes a trip. Never throws.
+     *
+     * @return array{bells: int, due: int, rang: int, closed: int, off?: bool, quiet?: bool, capped?: bool}
+     */
+    public static function gpsSilentWatch(?int $now = null): array
+    {
+        $now ??= time();
+        $out = ['bells' => 0, 'due' => 0, 'rang' => 0, 'closed' => 0];
+        try {
+            if (!Settings::getBool('alert_gps_escalate_on', true)) {
+                return $out + ['off' => true];
+            }
+            if (!class_exists('AlertBus') && is_file(INCLUDE_PATH . '/alertbus.php')) {
+                require_once INCLUDE_PATH . '/alertbus.php';
+            }
+            if (!class_exists('AlertBus') || !isset(AlertBus::EVENTS['gps_silent']) || !AlertBus::on()) {
+                return $out + ['off' => true];
+            }
+            if (!class_exists('LiveTrips')) {
+                require_once INCLUDE_PATH . '/livetrips.php';
+            }
+            if (!LiveTrips::available()) {
+                return $out;
+            }
+            $after = max(5, min(720, Settings::getInt('alert_gps_escalate_min', 15))) * 60;
+            $cap   = max(0, min(50, Settings::getInt('alert_gps_escalate_max', 6)));
+            $stamp = date('Y-m-d H:i:s', $now);
+            $ts    = static fn($v): int => $v === null || $v === '' ? 0 : (int) strtotime((string) $v);
+            $stale = $now - LiveTrips::STALE_TRIP_H * 3600;
+
+            $bells = Database::fetchAll(
+                "SELECT id, link, is_read, created_at FROM notifications
+                  WHERE audience = 'admin' AND link LIKE :l AND created_at >= :since
+                  ORDER BY id LIMIT 100",
+                ['l' => self::GPS_SILENT_LINK . '%', 'since' => date('Y-m-d H:i:s', $stale)]   // '_' matches itself too; the exact link is checked below
+            );
+            if ($bells === []) {
+                return $out;
+            }
+            $night   = date('Y-m-d', $now - 43200);   // noon to noon: one evening and its morning
+            $tonight = (int) Database::scalar(
+                "SELECT COUNT(*) FROM alert_events WHERE event = 'gps_silent' AND src_key LIKE 'gpsesc:%' AND created_at >= :n",
+                ['n' => $night . ' 12:00:00'],
+                0
+            );
+            $hear     = array_values(array_unique(array_merge(['superadmin'], AlertBus::matrix()['gps_silent']['roles'] ?? [])));
+            $prefs    = AlertBus::rolePrefs();
+            $allQuiet = true;
+            foreach ($hear as $role) {
+                if (!AlertBus::inQuiet((string) $role, $now, $prefs)) {
+                    $allQuiet = false;
+                    break;
+                }
+            }
+
+            foreach ($bells as $bell) {
+                $nid  = (int) $bell['id'];
+                $trip = (int) substr((string) $bell['link'], strlen(self::GPS_SILENT_LINK));
+                if ($trip <= 0 || (string) $bell['link'] !== self::GPS_SILENT_LINK . $trip) {
+                    continue;
+                }
+                $out['bells']++;
+                $key    = 'gpsesc:' . $nid . ':';
+                $bellAt = $ts($bell['created_at']);
+                $rings  = Database::fetchAll('SELECT id, created_at, ring_until, acked_at FROM alert_events WHERE src_key LIKE :k ORDER BY id', ['k' => $key . '%']);
+                $t = Database::fetch(
+                    "SELECT lt.id, lt.status, lt.departure_at, lt.started_at, lt.last_ping_at, COALESCE(lt.bus_id, s.bus_id) AS bus_ref,
+                            s.status AS sched_status, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep,
+                            b.bus_number, d.full_name AS driver_name,
+                            (SELECT MAX(tl.recorded_at) FROM trip_locations tl WHERE tl.trip_id = lt.id) AS last_fix
+                       FROM live_trips lt
+                       JOIN routes r ON r.id = lt.route_id
+                       LEFT JOIN schedules s ON s.id = lt.schedule_id
+                       LEFT JOIN buses b ON b.id = COALESCE(lt.bus_id, s.bus_id)
+                       LEFT JOIN drivers d ON d.id = lt.driver_id
+                      WHERE lt.id = :t",
+                    ['t' => $trip]
+                );
+                $last = 0;
+                if ($t !== null) {
+                    $last = max($ts($t['last_ping_at']), $ts($t['last_fix']));
+                    if ((int) ($t['bus_ref'] ?? 0) > 0) {
+                        try {
+                            $last = max($last, $ts(Database::scalar(
+                                'SELECT MAX(last_fix_at) FROM gps_trackers WHERE bus_id = :b AND is_active = 1',
+                                ['b' => (int) $t['bus_ref']],
+                                null
+                            )));
+                        } catch (Throwable $e) {
+                            // no tracker table on this server: the trip's own fixes decide
+                        }
+                    }
+                }
+                $dep    = $t !== null ? $ts($t['departure_at']) : 0;
+                $onRoad = $t !== null && (string) $t['status'] === 'running'
+                    && !in_array((string) ($t['sched_status'] ?? ''), ['arrived', 'cancelled'], true)
+                    && $dep > 0 && $dep <= $now
+                    && max($ts($t['last_ping_at']), $ts($t['started_at']), $dep) >= $stale;
+                $seen = false;
+                foreach ($rings as $r) {
+                    if ($r['acked_at'] !== null) {
+                        $seen = true;
+                        break;
+                    }
+                }
+                if ((int) $bell['is_read'] === 1 || $seen || !$onRoad || $last > $bellAt) {
+                    foreach ($rings as $r) {
+                        if ($r['acked_at'] === null && $ts($r['ring_until']) > $now) {
+                            $out['closed'] += Database::run('UPDATE alert_events SET ring_until = :n WHERE id = :i AND acked_at IS NULL', ['n' => $stamp, 'i' => (int) $r['id']]);
+                        }
+                    }
+                    continue;
+                }
+                if ($now - $bellAt < $after) {
+                    continue;
+                }
+                $out['due']++;
+                if ($allQuiet) {
+                    $out['quiet'] = true;
+                    continue;
+                }
+                $n        = count($rings);
+                $lastRing = $n > 0 ? $ts($rings[$n - 1]['created_at']) : 0;
+                if ($n >= self::GPS_MAX_RINGS || ($lastRing > 0 && $now - $lastRing < self::GPS_REPEAT_SEC)) {
+                    continue;
+                }
+                if ($tonight >= $cap) {
+                    $out['capped'] = true;
+                    if (class_exists('EventBus') && EventBus::claim('gpsesc-cap:' . $night, 'admin_alert')) {
+                        Logger::audit('map.gps_escalate_capped', 'alert', 'gps_silent', null, ['cap' => $cap, 'night' => $night],
+                            'GPS-silent rings held back: the nightly cap is reached');
+                    }
+                    continue;
+                }
+                $ref   = $last > 0 ? $last : max($ts($t['started_at']), $dep);
+                $mins  = max(0, intdiv($now - $ref, 60));
+                $span  = $mins < 120 ? $mins . ' min' : intdiv($mins, 60) . ' h ' . ($mins % 60) . ' min';
+                $bus   = (string) ($t['bus_number'] ?? '') !== '' ? 'Bus ' . $t['bus_number'] : 'Bus';
+                $route = trim($t['from_city'] . ' → ' . $t['to_city']) . ((string) ($t['dep'] ?? '') !== '' ? ' ' . substr((string) $t['dep'], 0, 5) : '');
+                $id = AlertBus::raise('gps_silent', [
+                    'title' => '📡 GPS बन्द ' . $span . ' · ' . $bus . ' · GPS silent',
+                    'body'  => $route . ' · '
+                             . ($last > 0 ? 'अन्तिम स्थान · last position ' . date('H:i', $last) : 'यात्रा सुरु भएदेखि स्थान छैन · no position since the start')
+                             . ((string) ($t['driver_name'] ?? '') !== '' ? ' · ' . $t['driver_name'] : '')
+                             . ' · ' . ($n + 1) . '/' . self::GPS_MAX_RINGS . ' — चालकलाई फोन गर्नुहोस् · call the driver',
+                    'link'  => (string) $bell['link'],
+                    'icon'  => '📡',
+                    'at'    => $now,
+                    'once'  => true,
+                ], $key . ($n + 1), $now);
+                if ($id > 0) {
+                    $out['rang']++;
+                    $tonight++;
+                    Logger::audit('map.gps_escalate', 'live_trip', (string) $trip, null,
+                        ['bell' => $nid, 'ring' => $n + 1, 'silent_min' => $mins, 'alert_id' => $id],
+                        'GPS-silent bell unopened - owner rung');
+                }
+            }
+        } catch (Throwable $e) {
+            try {
+                Logger::warning('AdminAlerts::gpsSilentWatch failed', ['error' => $e->getMessage()]);
             } catch (Throwable $ignored) {
             }
         }

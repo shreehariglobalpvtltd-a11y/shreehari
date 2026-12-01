@@ -13,6 +13,11 @@
  *     for alert_proof_waiting_min minutes rings the owner (AdminAlerts::proofWatch,
  *     before deliver so the ring leaves in the same run); again every 30 min, at
  *     most 3 a night per proof. It reads and alerts only - never cancels anything.
+ *   · map1 #47 no-GPS escalation (1 Dec 2026): a "Bus GPS silent" bell nobody opened
+ *     for alert_gps_escalate_min minutes, while that bus is still on a running trip and
+ *     still silent, rings the owner (AdminAlerts::gpsSilentWatch); again every 30 min,
+ *     at most 3 per silence and alert_gps_escalate_max a night. Stops when the bell is
+ *     read, Seen is tapped or the GPS is back. Never changes a trip.
  *   · drops this feature's own rows older than 30 days
  *
  * Switches are checked BEFORE any claim (alert_bus_on, alert_push_on,
@@ -41,8 +46,10 @@ $out = [];
 try {
     $out['sweep']   = AlertBus::sweep();
     $out['proof']   = AdminAlerts::proofWatch();
+    $out['gps']     = AdminAlerts::gpsSilentWatch();
     $out['deliver'] = AlertBus::deliver(40);
     $out['credit']  = AlertBus::creditWatch();
+    $out['nonstop_end'] = AlertBus::logNonstopEnds();   // app1 W3 (alert_ring_nonstop_on): logic in includes/alertbus.php
     /* housekeeping once an hour is plenty */
     if ((int) date('i') === 7) {
         $out['pruned'] = AlertBus::prune(30);
