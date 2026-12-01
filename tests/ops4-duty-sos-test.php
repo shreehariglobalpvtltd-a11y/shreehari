@@ -23,7 +23,11 @@ $route = Database::fetch("SELECT id, dep_time, arr_time, day_offset FROM routes 
 if ($route === null) { echo "  SKIP  no active route with an arrival time\n"; exit(0); }
 $PHONE = '919999000401';
 $BUSNO = 'OPS4-TEST-BUS';
-$cleanup = static function () use ($PHONE, $BUSNO): void {
+$cleanup = static function () use ($PHONE, $BUSNO, $route): void {
+    /* review (maps session, 1 Dec): delete the test departure by route + date + slot FIRST - once the
+       bus row is gone its bus_id is NULL and a "WHERE bus_id" delete leaves an orphan that breaks the
+       next run on uq_schedule_route_date_slot */
+    Database::run('DELETE FROM schedules WHERE route_id = :r AND travel_date = :d AND slot = 1', ['r' => (int) $route['id'], 'd' => '2099-03-10']);
     foreach (Database::fetchAll('SELECT id FROM drivers WHERE phone = :p', ['p' => $PHONE]) as $d) {
         Database::run('DELETE FROM driver_events WHERE driver_ref = :r', ['r' => 'D' . (int) $d['id']]);
         Database::run('DELETE FROM drivers WHERE id = :d', ['d' => (int) $d['id']]);
