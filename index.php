@@ -143,6 +143,22 @@ $boot = [
    offline pill's "N queued") - default OFF. Always in the feed, so the saved page a
    phone opens with no signal knows the answer even before the settings row exists. */
 $boot['settings']['offline_callback_on'] = Settings::getBool('offline_callback_on', false);
+/* 1 Dec 2026 (otp2): the sign-in sheet's doors. otpOn = the WhatsApp code system is on for every
+   customer (Admin -> OTP & AiSensy), so the code is the main button; fbOn = "Continue with
+   Facebook" is set up; skipOn = "continue without code" is allowed. No secret in here. */
+$boot['login'] = (static function (): array {
+    try {
+        require_once INCLUDE_PATH . '/otpservice.php';
+        require_once INCLUDE_PATH . '/fblogin.php';
+        return [
+            'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer'),
+            'fbOn'   => FbLogin::on(),
+            'skipOn' => Settings::getBool('customer_otp_skip', true),
+        ];
+    } catch (Throwable $e) {
+        return ['otpOn' => false, 'fbOn' => false, 'skipOn' => true];
+    }
+})();
 /* 19 Nov 2026 (TK-1 parity): the app ticket's pay QR follows Ticket::rawUpiQrOk() - a raw
    UPI code with the amount only while this is on (default on, like the server ticket). */
 $boot['settings']['ticket_pay_qr_upi'] = Settings::getBool('ticket_pay_qr_upi', true);

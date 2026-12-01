@@ -180,7 +180,8 @@ final class ApPasskey
         $m = new ReflectionMethod(Auth::class, 'finishAdminSession');
         $m->setAccessible(true);
         // 16 Nov 2026 (P1-5b): false = held at the device-limit step, no session opened
-        if ($m->invoke(null, $admin, Security::clientIp(), true) === false) {
+        // 1 Dec 2026 (otp2): via 'passkey' - never counted as a WhatsApp-proven sign-in (trusted_devices)
+        if ($m->invoke(null, $admin, Security::clientIp(), true, null, 'passkey') === false) {
             return false;
         }
         Logger::audit('agentpro.passkey_login', 'admin', (string) $admin['id'], null, null, 'Signed in with fingerprint / face');

@@ -205,7 +205,12 @@ final class OtpService
                 require_once __DIR__ . '/notify.php';
                 $p10  = substr($intl, -10);
                 $hint = str_starts_with($intl, '977') ? 'NP' : 'IN';
-                $ok   = Notify::sms($p10, self::text($code), $hint) === true;
+                // 1 Dec 2026 (otp2): the last line lets Android Chrome read the code by itself (WebOTP)
+                $host = (string) parse_url((string) (defined('APP_URL') ? APP_URL : ''), PHP_URL_HOST);
+                $sms  = self::text($code) . ($host !== '' ? "
+
+@" . $host . ' #' . $code : '');
+                $ok   = Notify::sms($p10, $sms, $hint) === true;
                 $tried[] = ['channel' => 'sms', 'ok' => $ok, 'error' => $ok ? '' : 'sms off / refused'];
                 if ($ok) {
                     self::log('sent', $audience, $intl, 'sms', '', $subject);
