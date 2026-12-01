@@ -72,7 +72,7 @@ final class RoleMenu
                 'paper'    => ['कागजी टिकट', 'Paper tickets', ['agent-offline.php']],
             ]],
             'buses' => ['icon' => 'bus', 'ne' => 'बस र चलानी', 'en' => 'Buses & Chalani', 'tabs' => [
-                'today'   => ['आज', 'Today', ['bus-control.php', 'trip-dashboard.php', 'trips.php']],
+                'today'   => ['आज', 'Today', ['bus-control.php', 'trip-dashboard.php', 'trips.php', 'pickup-calls.php']],
                 'chalani' => ['चलानी', 'Chalani', ['manifest.php', 'parcels.php']],   // parcels.php is in admin_nav() only while parcel_book_on = 1
                 'routine' => ['रुटिन', 'Routine', ['schedule.php', 'calendar.php', '/routine.php']],
                 'fleet'   => ['बस र सिट', 'Fleet & seats', ['buses.php', 'seatmap.php', 'extra-seats.php']],
@@ -131,7 +131,7 @@ final class RoleMenu
             'missed-bus.php' => ['बस छुटेको', 'Missed bus'], 'refunds.php' => ['रिफन्ड र रद्द', 'Refunds & cancellations'],
             'wa-queue.php' => ['WhatsApp टिकट', 'WhatsApp tickets'], 'scan.php' => ['QR स्क्यान', 'Scan boarding QR'],
             'agent-offline.php' => ['कागजी टिकट', 'Paper tickets'],
-            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'],
+            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'],
             'manifest.php' => ['चलानी', 'Chalani'], 'parcels.php' => ['पार्सल', 'Parcels'],
             'schedule.php' => ['बस रुटिन', 'Bus routine'], 'calendar.php' => ['बस क्यालेन्डर', 'Bus calendar'], '/routine.php' => ['रुटिन (लाइभ)', 'Routine (live)'],
             'buses.php' => ['बसहरू', 'Bus fleet'], 'seatmap.php' => ['सिट नक्सा', 'Seat map'], 'extra-seats.php' => ['थप सिट', 'Extra seats'],
@@ -185,7 +185,14 @@ final class RoleMenu
             return [count($p) > 1 ? (string) end($p) : '', $p[0]];
         }
         $map = self::pageLabels();
-        return $map[(string) ($item['href'] ?? '')] ?? ['', $raw];
+        $lbl = $map[(string) ($item['href'] ?? '')] ?? ['', $raw];
+        /* ops2 (1 Dec): a menu row with a count (pickup calls open) keeps it beside the short name */
+        $badge = (int) ($item['badge'] ?? 0);
+        if ($badge > 0 && isset($map[(string) ($item['href'] ?? '')])) {
+            $lbl[0] = $lbl[0] !== '' ? $lbl[0] . ' (' . $badge . ')' : '';
+            $lbl[1] .= ' (' . $badge . ')';
+        }
+        return $lbl;
     }
 
     /**

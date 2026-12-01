@@ -34,6 +34,133 @@ $base      = '';   // root-relative: the panel must stay on the request host (.i
 $today     = todayISO();
 
 // Quick Action POST Processing
+require_once INCLUDE_PATH . '/staffmsg.php';   // ops2: the agents' notice goes through the office chat
+
+/* ops2 (owner 30 Nov): "📍 बसको खबर · Bus update". The old form inserted into key_values - a table no
+   migration creates (a 500 right after the delay was saved) - dropped the note, told nobody and posted a
+   CSRF field with the wrong name. Each choice now goes the proper way:
+     ⏰ late / ✅ on time   -> the delay exactly as admin/trips.php set_delay: schedules.manage, delay_minutes +
+                              delay_note, audited (trip.set_delay), TripNotify::notifyDelay messages each
+                              passenger once per delay;
+     🍛 ☕ 🛂 🚌 📢          -> JourneyNotify::announce() (by: office, the signed-in person): push that rings,
+                              free WhatsApp in the 24 h window, the track page; audited there.
+   key => [icon, Nepali, English, takes minutes]. Nothing is said to have reached anyone unless it did. */
+$dashKinds = [
+    'late'       => ['⏰', 'बस ढिलो', 'Bus late', true],
+    'ontime'     => ['✅', 'समयमै (ढिलाइ हटाउने)', 'On time (clear the delay)', false],
+    'meal'       => ['🍛', 'खाना बिसौनी', 'Meal stop', true],
+    'tea'        => ['☕', 'चिया बिसौनी', 'Tea stop', true],
+    'border'     => ['🛂', 'बोर्डर आइपुग्यो', 'At the border', false],
+    'board_back' => ['🚌', 'बसमा फर्कनुहोस्', 'Back to the bus', true],
+    'custom'     => ['📢', 'अरू सूचना', 'Other notice', false],
+];
+$canBusUpdate = Auth::can('schedules.manage');
+$canNotice    = StaffMsg::available() && StaffMsg::canBroadcast();
+
+$busUpdate = static function (array $admin) use ($dashKinds): array {
+    if (!Auth::can('schedules.manage')) {
+        return ['bad', 'बसको खबर कार्यालयले (schedules.manage) मात्र दिन्छ — केही बदलिएन · Only the office (schedules.manage) may send a bus update. Nothing was changed.'];
+    }
+    $sid  = (int) ($_POST['schedule_id'] ?? 0);
+    $kind = is_string($_POST['kind'] ?? null) ? (string) $_POST['kind'] : '';
+    $mins = (int) (is_scalar($_POST['minutes'] ?? null) ? $_POST['minutes'] : 0);
+    $note = trim(Security::clean(is_scalar($_POST['note'] ?? null) ? (string) $_POST['note'] : '', 255));
+    if (!isset($dashKinds[$kind])) {
+        return ['bad', 'के भयो छान्नुहोस् · Pick what happened.'];
+    }
+    $trip = $sid > 0 ? Database::fetch('SELECT s.id, r.from_city, r.to_city FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :i', ['i' => $sid]) : null;
+    if ($trip === null) {
+        return ['bad', 'कुन बस? छान्नुहोस् · Pick the bus.'];
+    }
+    $label = $trip['from_city'] . ' → ' . $trip['to_city'];
+    $me    = (int) ($admin['id'] ?? 0);
+
+    if ($kind === 'late' || $kind === 'ontime') {
+        $mins = $kind === 'ontime' ? 0 : max(0, min(600, $mins));
+        if ($kind === 'late' && $mins <= 0) {
+            return ['bad', 'कति मिनेट ढिलो? लेख्नुहोस् · How many minutes late? Type the minutes.'];
+        }
+        // the same write, audit and passenger message as admin/trips.php set_delay
+        $before = Database::fetch('SELECT delay_minutes, delay_note FROM schedules WHERE id = :id', ['id' => $sid]);
+        Database::update('schedules', ['delay_minutes' => $mins, 'delay_note' => $note !== '' ? $note : null], 'id = :id', ['id' => $sid]);
+        Logger::audit('trip.set_delay', 'schedule', (string) $sid, $before, ['delay_minutes' => $mins, 'delay_note' => $note],
+            'by admin #' . $me . ' (dashboard bus update)');
+        if ($mins <= 0) {
+            return ['ok', '✅ ढिलाइ हटाइयो · Delay cleared — ' . $label . '.'];
+        }
+        try {
+            $res = TripNotify::notifyDelay($sid, $mins, $note, $me);
+        } catch (Throwable $e) {
+            Logger::error('trip.set_delay.notify', $e->getMessage());   // the delay is saved even if WhatsApp / SMS fails
+            $res = ['failed' => 1, 'message' => 'Passengers could not be messaged — see the error log.'];
+        }
+        return [((int) ($res['failed'] ?? 0)) > 0 ? 'bad' : 'ok',
+            '⏰ ' . $mins . ' मिनेट ढिलो राखियो · Delay set: ' . $mins . ' minutes — ' . $label . '. ' . (string) ($res['message'] ?? '')];
+    }
+
+    // a stop / the border / back to the bus / a notice -> this bus's passengers (JourneyNotify::announce, the ops1 contract)
+    if (is_file(INCLUDE_PATH . '/journeynotify.php')) {
+        require_once INCLUDE_PATH . '/journeynotify.php';
+    }
+    if (!class_exists('JourneyNotify') || !method_exists('JourneyNotify', 'announce')) {
+        return ['bad', 'यात्रुलाई सूचना पठाउने सुविधा यो सर्भरमा अझै छैन — केही पठाइएन। ढिलो भए "⏰ बस ढिलो" छान्नुहोस्। · '
+                     . 'Passenger announcements are not on this server yet — nothing was sent. For a delay choose "⏰ Bus late".'];
+    }
+    if ($kind === 'custom' && $note === '') {
+        return ['bad', 'सूचना लेख्नुहोस् · Type the notice.'];
+    }
+    $by = ['type' => 'office', 'id' => $me, 'name' => trim((string) ($admin['full_name'] ?? '')) ?: (string) ($admin['username'] ?? ('#' . $me))];
+    try {
+        $r = JourneyNotify::announce($sid, $kind, $dashKinds[$kind][3] && $mins > 0 ? $mins : null, $note, $by);
+    } catch (Throwable $e) {
+        if ($e instanceof AnnounceRefused) {
+            return ['bad', $e->getMessage()];   // switched off, too long, a number / link in it, the daily cap ... - meant for the person
+        }
+        Logger::error('dashboard.announce', $e->getMessage());
+        return ['bad', 'सूचना पठाउन सकिएन — फेरि प्रयास गर्नुहोस् · The announcement could not be sent. Please try again.'];
+    }
+    $what = $dashKinds[$kind][0] . ' ' . $dashKinds[$kind][1] . ' · ' . $dashKinds[$kind][2] . ' — ' . $label . ': ';
+    $sent = (int) ($r['sent'] ?? 0);
+    if (!empty($r['dup'])) {
+        return ['ok', $what . 'यही सूचना ५ मिनेटभित्र गइसकेको छ, फेरि पठाइएन · The same notice went out in the last 5 minutes, so it was not sent again (it reached ' . $sent . ').'];
+    }
+    $aud = (int) ($r['audience'] ?? 0);
+    if ($aud === 0) {
+        return ['ok', $what . 'सूचना राखियो (ट्र्याक पेजमा देखिन्छ), तर अहिले सुन्ने यात्रु छैनन् · Saved for the track page, but no passenger on this bus to tell right now.'];
+    }
+    return ['ok', $what . $aud . ' मध्ये ' . $sent . ' यात्रुलाई पुग्यो · Reached ' . $sent . ' of ' . $aud . ' passengers (push ' . (int) ($r['push'] ?? 0) . ', WhatsApp ' . (int) ($r['wa'] ?? 0) . ').'
+        . ($sent < $aud ? ' बाँकीको फोनमा सूचना खुला छैन — जरुरी भए फोन गर्नुहोस् · The others have no alert phone or open WhatsApp window — call them if it matters.' : '')];
+};
+
+/* ops2 (owner 30 Nov): "📢 Broadcast to agents" wrote a public setting (agent_broadcast_active) that nothing
+   reads - the notice reached nobody. Now it is StaffMsg::broadcast(): an announcement in every active agent's /
+   counter's office chat + a push to the phones that turned alerts on (office + staff.manage only, audited). */
+$noticeSend = static function (array $admin): array {
+    if (!StaffMsg::available()) {
+        return ['bad', 'अफिस च्याट यो सर्भरमा छैन — केही पठाइएन · Office chat is not set up on this server — nothing was sent.'];
+    }
+    if (!StaffMsg::canBroadcast()) {
+        return ['bad', 'सबैलाई सूचना staff.manage भएको कार्यालयले मात्र पठाउँछ · Only the office (staff.manage) may send a notice to everyone.'];
+    }
+    $msg  = trim(Security::clean(is_scalar($_POST['broadcast_message'] ?? null) ? (string) $_POST['broadcast_message'] : '', StaffMsg::MAX_BODY));
+    $aud  = is_string($_POST['audience'] ?? null) && in_array($_POST['audience'], ['agents', 'counters', 'all'], true) ? (string) $_POST['audience'] : 'all';
+    $uuid = is_string($_POST['client_uuid'] ?? null) && preg_match('/^[A-Za-z0-9-]{8,36}$/', (string) $_POST['client_uuid']) === 1 ? (string) $_POST['client_uuid'] : null;
+    if ($msg === '') {
+        return ['bad', 'सूचना लेख्नुहोस् · Type the notice first.'];
+    }
+    try {
+        $n = StaffMsg::broadcast($msg, $aud, (int) ($admin['id'] ?? 0), $uuid);   // a double tap (same client_uuid) posts once
+    } catch (Throwable $e) {
+        return ['bad', $e->getMessage()];
+    }
+    Logger::audit('staffmsg.broadcast_text', 'staff_thread', $aud, null, ['reached' => $n, 'text' => mb_substr($msg, 0, 300)],
+        'ops2: dashboard notice to ' . $aud);
+    $who = ['agents' => 'एजेन्ट · agents', 'counters' => 'काउन्टर · counters', 'all' => 'एजेन्ट र काउन्टर · agents and counters'][$aud];
+    return $n > 0
+        ? ['ok', '📢 ' . $n . ' जना (' . $who . ') लाई अफिस च्याटमा पठाइयो; सूचना खोलेका फोनमा सूचना आउँछ · Sent to ' . $n . ' in their office chat; phones with alerts on get a notification.']
+        : ['bad', 'सूचना पाउने सक्रिय ' . $who . ' कोही भेटिएन · No active ' . $who . ' to send it to.'];
+};
+
 $dashFlash = null;
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!Security::verifyCsrf()) {
@@ -41,41 +168,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } else {
         $act = (string) ($_POST['action'] ?? '');
         if ($act === 'quick_live_bus') {
-            $sid = (int) ($_POST['schedule_id'] ?? 0);
-            $loc = trim(Security::clean($_POST['location_name'] ?? '', 120));
-            $statusLabel = trim(Security::clean($_POST['status_label'] ?? 'On Route', 60));
-            $delay = max(0, (int) ($_POST['delay_minutes'] ?? 0));
-            if ($sid > 0) {
-                Database::run(
-                    "UPDATE schedules SET delay_minutes = :dm, delay_note = :dn WHERE id = :id",
-                    ['dm' => $delay, 'dn' => "[$statusLabel] $loc", 'id' => $sid]
-                );
-                // Also update livebus key
-                $lb = [
-                    'updated_at'   => date('c'),
-                    'location'     => $loc,
-                    'status_label' => $statusLabel,
-                    'delay'        => $delay,
-                    'schedule_id'  => $sid,
-                    'by'           => $admin['username'] ?? 'admin'
-                ];
-                Database::run(
-                    "INSERT INTO key_values (k, v) VALUES ('livebus', :v) ON DUPLICATE KEY UPDATE v = :v2",
-                    ['v' => json_encode($lb), 'v2' => json_encode($lb)]
-                );
-                $dashFlash = ['ok', 'Live bus tracking updated: ' . htmlspecialchars($statusLabel . ' - ' . $loc)];
-            }
+            $dashFlash = $busUpdate($admin);
         } elseif ($act === 'quick_broadcast') {
-            $msg = trim(Security::clean($_POST['broadcast_message'] ?? '', 500));
-            if ($msg !== '') {
-                Database::run(
-                    "INSERT INTO settings (skey, svalue, stype, sgroup, label, is_public)
-                     VALUES ('agent_broadcast_active', :msg, 'string', 'agent', 'Active Broadcast to Agents', 1)
-                     ON DUPLICATE KEY UPDATE svalue = :msg2",
-                    ['msg' => $msg, 'msg2' => $msg]
-                );
-                $dashFlash = ['ok', 'Broadcast notice dispatched to all agent counters!'];
-            }
+            $dashFlash = $noticeSend($admin);
         }
     }
 }
@@ -547,8 +642,9 @@ admin_header('Dashboard', 'index');
       <?php endif; ?>
     </a>
     <a class="exec-btn eb-teal" href="/admin/schedule.php">🚌 + Add Bus / Trip</a>
-    <button type="button" class="exec-btn eb-green" onclick="document.getElementById('modalLiveBus').classList.add('open')">📍 + Update Live Bus Location</button>
-    <button type="button" class="exec-btn eb-navy" onclick="document.getElementById('modalBroadcast').classList.add('open')">📢 + Broadcast Notice to Agents</button>
+    <?php /* ops2 (owner 30 Nov): only for those the handler lets through (schedules.manage / office + staff.manage) */ ?>
+    <?php if ($canBusUpdate): ?><button type="button" class="exec-btn eb-green" onclick="document.getElementById('modalLiveBus').classList.add('open')">📍 बसको खबर · Bus update</button><?php endif; ?>
+    <?php if ($canNotice): ?><button type="button" class="exec-btn eb-navy" onclick="document.getElementById('modalBroadcast').classList.add('open')">📢 एजेन्टलाई सूचना · Notice to agents</button><?php endif; ?>
     <button type="button" class="exec-btn eb-ghost" onclick="document.getElementById('modalPaxLookup').classList.add('open')">🔍 Passenger / PNR Lookup</button>
     <a class="exec-btn eb-ghost" href="/admin/manifest.php?export=csv&amp;date=<?= Security::e($today) ?>" target="_blank">📋 Export Today's Manifest</a>
   </div>
@@ -719,7 +815,7 @@ $ccDiff  = $ccRev['last_month_same'] > 0 ? (int) round(($ccRev['mtd'] - $ccRev['
     <a class="cc-tile t-appr" href="#ccApprovals">
       <div class="k">Waiting approvals · स्वीकृति</div>
       <div class="v" data-cc="apprN"><?= (int) $ccApprN ?></div>
-      <div class="s">payments, payouts, settlements, refunds, applications</div>
+      <div class="s">payments, payouts, settlements, refunds, applications, deposits, date/seat &amp; login requests, crew costs</div>
     </a>
     <a class="cc-tile t-alert" href="#ccAlerts">
       <div class="k">Alerts · चेतावनी</div>
@@ -841,80 +937,129 @@ $ccDiff  = $ccRev['last_month_same'] > 0 ? (int) round(($ccRev['mtd'] - $ccRev['
 </script>
 <?php endif; ?>
 
-<!-- Modal 1: Quick Update Live Bus Location -->
-<div class="shg-modal" id="modalLiveBus">
-  <div class="shg-modal-box">
-    <button type="button" class="shg-close" onclick="document.getElementById('modalLiveBus').classList.remove('open')">×</button>
-    <h3>📍 Update Live Bus Location &amp; Status</h3>
-    <form method="post" action="/admin/index.php">
-      <input type="hidden" name="csrf" value="<?= Security::csrfToken() ?>">
+<?php $dashAction = '/admin/index.php' . ($isTodayView ? '' : '?date=' . rawurlencode($today)); ?>
+<style>
+/* ops2 (owner 30 Nov): big, simple bus-update / notice sheets - 48 px+ targets, Nepali first, scroll inside on a 360 px phone */
+.bu-box{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;padding:18px 16px}
+.bu-box .shg-close{width:48px;height:48px;top:8px;right:8px}
+.bu-help{margin:0 0 12px;font-size:13.5px;line-height:1.45;color:var(--mut)}
+.bu-box .f-row label{font-size:15px}
+.bu-box .f-row input,.bu-box .f-row select,.bu-box .f-row textarea{min-height:48px;font-size:16px}
+.bu-kinds{border:0;padding:0;margin:0 0 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;min-width:0}
+.bu-kinds legend{font-size:15px;font-weight:800;margin:0 0 6px;padding:0}
+.bu-kind{position:relative;display:block;min-width:0}
+.bu-kind input{position:absolute;opacity:0;width:1px;height:1px}
+.bu-kind span{display:flex;flex-direction:column;gap:2px;min-height:64px;padding:8px 10px;border:2px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer;line-height:1.2}
+.bu-kind i{font-style:normal;font-size:24px;line-height:1}
+.bu-kind b{font-size:15px;overflow-wrap:anywhere}
+.bu-kind small{font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.bu-kind input:checked+span{border-color:#0a8b4b;background:rgba(10,139,75,.10);box-shadow:inset 0 0 0 1px #0a8b4b}
+.bu-kind input:focus-visible+span{outline:3px solid #F07C1F;outline-offset:2px}
+.bu-hint{display:block;margin-top:4px;font-size:12.5px;color:var(--mut)}
+.bu-aud{display:flex;flex-wrap:wrap;gap:8px}
+.bu-aud label{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:14px;font-size:15px;font-weight:700;cursor:pointer}
+.bu-aud input{width:20px;height:20px}
+.bu-act{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.bu-act .btn{min-height:52px;padding:0 20px;font-size:16px;font-weight:800;border-radius:14px}
+.bu-send{background:#0a8b4b;border-color:#0a8b4b;color:#fff}
+.bu-none{padding:12px;border-radius:12px;background:rgba(240,124,31,.12);font-weight:700}
+</style>
+
+<?php if ($canBusUpdate): ?>
+<!-- Modal 1: ops2 (owner 30 Nov) "📍 बसको खबर · Bus update" - a delay (as admin/trips.php) or a notice to this bus's passengers (JourneyNotify::announce) -->
+<div class="shg-modal" id="modalLiveBus" role="dialog" aria-modal="true" aria-labelledby="buTitle">
+  <div class="shg-modal-box bu-box">
+    <button type="button" class="shg-close" aria-label="बन्द · Close" onclick="document.getElementById('modalLiveBus').classList.remove('open')">×</button>
+    <h3 id="buTitle">📍 बसको खबर · Bus update</h3>
+    <p class="bu-help">बस छान्नुहोस्, के भयो छान्नुहोस्, पठाउनुहोस्। ढिलो भए यात्रुलाई WhatsApp / SMS जान्छ; बिसौनी र सूचना सूचना खोलेका यात्रुको फोनमा बज्छ र ट्र्याक पेजमा देखिन्छ। · Pick the bus and what happened, then send. A delay is messaged to the passengers; stops and notices ring on the phones that turned alerts on and show on the track page.</p>
+    <?php if ($trips === []): ?>
+      <p class="bu-none">यो दिन कुनै बस छैन · No bus on this day.</p>
+    <?php else: ?>
+    <form method="post" action="<?= Security::e($dashAction) ?>" id="buForm">
+      <?= Security::csrfField() ?>
       <input type="hidden" name="action" value="quick_live_bus">
-      
       <div class="f-row">
-        <label>Select Today's Active Trip *</label>
-        <select name="schedule_id" required>
+        <label for="buTrip">🚌 कुन बस? · Which bus? *</label>
+        <select name="schedule_id" id="buTrip" required>
           <?php foreach ($trips as $tr): ?>
-            <option value="<?= $tr['id'] ?>">
-              <?= Security::e($tr['departure_time']) ?> — <?= Security::e($tr['from_city']) ?> → <?= Security::e($tr['to_city']) ?> (<?= Security::e($tr['bus_number'] ?: 'Bus') ?>)
-            </option>
+            <option value="<?= (int) $tr['id'] ?>"><?= Security::e(substr((string) $tr['departure_time'], 0, 5)) ?> — <?= Security::e($tr['from_city']) ?> → <?= Security::e($tr['to_city']) ?> (<?= Security::e($tr['bus_number'] ?: 'Bus') ?>)</option>
           <?php endforeach; ?>
         </select>
       </div>
-
-      <div class="f-row">
-        <label>Current Status</label>
-        <select name="status_label">
-          <option value="On Time">🟢 On Time</option>
-          <option value="Delayed">🟡 Delayed</option>
-          <option value="Reached Boarding Point">🔵 Reached Boarding Point</option>
-          <option value="Crossed Border">🟠 Crossed Border (Rupaidiha / Nepalgunj)</option>
-        </select>
+      <fieldset class="bu-kinds">
+        <legend>के भयो? · What happened? *</legend>
+        <?php foreach ($dashKinds as $bk => [$bIcon, $bNe, $bEn, $bMin]): ?>
+          <label class="bu-kind"><input type="radio" name="kind" value="<?= Security::e($bk) ?>" data-min="<?= $bMin ? '1' : '0' ?>" required>
+            <span><i aria-hidden="true"><?= $bIcon ?></i><b><?= Security::e($bNe) ?></b><small><?= Security::e($bEn) ?></small></span></label>
+        <?php endforeach; ?>
+      </fieldset>
+      <div class="f-row" id="buMinRow">
+        <label for="buMin">⏱️ कति मिनेट? · How many minutes?</label>
+        <input type="number" name="minutes" id="buMin" min="1" max="600" inputmode="numeric" placeholder="30">
       </div>
-
       <div class="f-row">
-        <label>Current City / Waypoint / Landmark *</label>
-        <input type="text" name="location_name" placeholder="e.g. Surat, Kamrej, Vadodara, Godhra, Rupaidiha Checkpoint" required>
+        <label for="buNote">✍️ छोटो कुरा · Short note <span id="buNoteNeed">(ऐच्छिक · optional)</span></label>
+        <input type="text" name="note" id="buNote" maxlength="160" placeholder="जस्तै: कमरेजमा जाम · e.g. traffic jam at Kamrej">
+        <small class="bu-hint">फोन नम्बर वा लिङ्क नलेख्नुहोस् · No phone numbers or links.</small>
       </div>
-
-      <div class="f-row">
-        <label>Delay in Minutes (0 if On Time)</label>
-        <input type="number" name="delay_minutes" value="0" min="0" max="720">
-      </div>
-
-      <div class="f-row">
-        <label>Operational Note for Desk &amp; Passengers</label>
-        <input type="text" name="note" placeholder="e.g. Dinner stop at Godhra bypass hotel, resuming in 20m">
-      </div>
-
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
-        <button type="button" class="btn ghost" onclick="document.getElementById('modalLiveBus').classList.remove('open')">Cancel</button>
-        <button type="submit" class="btn" style="background:var(--blue)">Update Location Now</button>
+      <div class="bu-act">
+        <button type="button" class="btn ghost" onclick="document.getElementById('modalLiveBus').classList.remove('open')">रद्द · Cancel</button>
+        <button type="submit" class="btn bu-send">📣 पठाउनुहोस् · Send</button>
       </div>
     </form>
+    <script>
+    (function () {
+      var f = document.getElementById('buForm'); if (!f) return;
+      var row = document.getElementById('buMinRow'), min = document.getElementById('buMin'), note = document.getElementById('buNote'), need = document.getElementById('buNoteNeed');
+      function sync() {
+        var k = f.querySelector('input[name="kind"]:checked');
+        var wantsMin = !k || k.getAttribute('data-min') === '1';
+        row.hidden = !wantsMin;
+        min.required = !!k && k.value === 'late';
+        if (!wantsMin) { min.value = ''; }
+        note.required = !!k && k.value === 'custom';
+        need.textContent = note.required ? '* (चाहिन्छ · needed)' : '(ऐच्छिक · optional)';
+      }
+      f.addEventListener('change', sync);
+      sync();
+    })();
+    </script>
+    <?php endif; ?>
   </div>
 </div>
+<?php endif; ?>
 
-<!-- Modal 2: Quick Broadcast Notice to Agents -->
-<div class="shg-modal" id="modalBroadcast">
-  <div class="shg-modal-box">
-    <button type="button" class="shg-close" onclick="document.getElementById('modalBroadcast').classList.remove('open')">×</button>
-    <h3>📢 Broadcast Operational Notice to Agents</h3>
-    <form method="post" action="/admin/index.php">
-      <input type="hidden" name="csrf" value="<?= Security::csrfToken() ?>">
+<?php if ($canNotice): ?>
+<!-- Modal 2: ops2 (owner 30 Nov) notice to agents / counters - StaffMsg::broadcast (office chat + push), not a setting nobody read -->
+<div class="shg-modal" id="modalBroadcast" role="dialog" aria-modal="true" aria-labelledby="bcTitle">
+  <div class="shg-modal-box bu-box">
+    <button type="button" class="shg-close" aria-label="बन्द · Close" onclick="document.getElementById('modalBroadcast').classList.remove('open')">×</button>
+    <h3 id="bcTitle">📢 एजेन्टलाई सूचना · Notice to agents</h3>
+    <p class="bu-help">सबैको अफिस च्याटमा जान्छ; सूचना खोलेका फोनमा सूचना आउँछ। · It lands in each person's office chat; phones with alerts on get a notification.</p>
+    <form method="post" action="<?= Security::e($dashAction) ?>">
+      <?= Security::csrfField() ?>
       <input type="hidden" name="action" value="quick_broadcast">
-      
+      <input type="hidden" name="client_uuid" value="<?= Security::e(vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex(random_bytes(16)), 4))) ?>">
       <div class="f-row">
-        <label>Notice / Policy / Operational Message *</label>
-        <textarea name="broadcast_message" rows="4" placeholder="e.g. Attention all counters: festival rush bookings for Nepalgunj now open with direct private cabins. Ensure passengers have valid Aadhaar/Nagrikta ID." required></textarea>
+        <span style="display:block;font-size:15px;font-weight:800;margin-bottom:6px">कसलाई? · To whom?</span>
+        <div class="bu-aud">
+          <label><input type="radio" name="audience" value="all" checked> सबै · Everyone</label>
+          <label><input type="radio" name="audience" value="agents"> एजेन्ट · Agents</label>
+          <label><input type="radio" name="audience" value="counters"> काउन्टर · Counters</label>
+        </div>
       </div>
-
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
-        <button type="button" class="btn ghost" onclick="document.getElementById('modalBroadcast').classList.remove('open')">Cancel</button>
-        <button type="submit" class="btn" style="background:var(--orange)">Dispatch to All Counters</button>
+      <div class="f-row">
+        <label for="bcMsg">✍️ सूचना · Notice *</label>
+        <textarea name="broadcast_message" id="bcMsg" rows="4" maxlength="2000" placeholder="जस्तै: भोलि बिहान ८ बजे सबै काउन्टर खुल्ने · e.g. every counter opens at 8 am tomorrow" required></textarea>
+      </div>
+      <div class="bu-act">
+        <button type="button" class="btn ghost" onclick="document.getElementById('modalBroadcast').classList.remove('open')">रद्द · Cancel</button>
+        <button type="submit" class="btn bu-send">📢 पठाउनुहोस् · Send</button>
       </div>
     </form>
   </div>
 </div>
+<?php endif; ?>
 
 <!-- Modal 3: Quick Passenger & PNR Lookup -->
 <div class="shg-modal" id="modalPaxLookup">

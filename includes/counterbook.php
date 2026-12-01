@@ -20,6 +20,12 @@
  *   pending  - COD tickets still to collect (latest payment cod_pending)
  *   + pax        - passengers on the sold bookings
  *   + commission - agent_ledger commission + commission_void in the window
+ *   + discount   - ops2 (owner 30 Nov): every discount on the sold bookings, the
+ *                  Ticket::discountTotal() rule (coupon/desk + group + return +
+ *                  member tier, each never below 0). Shown for information only.
+ *   + cod        - ops2 (owner 30 Nov): the pay-at-boarding cash collected
+ *                  (verified method 'cod' in the window). Already INSIDE cash -
+ *                  never add it to cash a second time.
  *
  * KEY: the desk code; a sale with no desk but a seller is the SELLER's own
  * line 'AG:<admin id>' (an agent or a clerk with no desk is not "online");
@@ -59,6 +65,14 @@ final class CounterBook
         $hasStamp = CounterDesk::stampColumn();
         $hasFx    = CounterDesk::hasColumn('bookings', 'fx_total');
         $hasLocal = CounterDesk::hasColumn('payments', 'local_amount');
+        /* ops2 (owner 30 Nov): the discount on the sold bookings, from the columns this database has */
+        $discParts = [];
+        foreach (['coupon_discount', 'group_discount', 'return_discount', 'tier_discount'] as $dc) {
+            if (CounterDesk::hasColumn('bookings', $dc)) {
+                $discParts[] = 'GREATEST(COALESCE(b.' . $dc . ', 0), 0)';
+            }
+        }
+        $discExpr = $discParts !== [] ? 'COALESCE(SUM(' . implode(' + ', $discParts) . '), 0)' : '0';
 
         /* the same expressions as admin/counters.php:143-153 */
         $codeExpr  = $hasStamp ? "COALESCE(NULLIF(b.counter_code,''), ap.counter_code, '')" : "COALESCE(ap.counter_code, '')";
@@ -72,7 +86,8 @@ final class CounterBook
                 $rows[$key] = ['key' => $key, 'tickets' => 0, 'seats' => 0, 'pax' => 0, 'inr' => 0.0, 'npr' => 0.0,
                     'cash' => 0.0, 'online' => 0.0, 'takenNpr' => 0.0, 'pending' => 0.0, 'pendingN' => 0,
                     'refund' => 0.0, 'commission' => 0.0, 'stamped' => 0,
-                    'cashNprKnown' => 0.0, 'cashInrBare' => 0.0, 'cashLocal' => 0.0];
+                    'cashNprKnown' => 0.0, 'cashInrBare' => 0.0, 'cashLocal' => 0.0,
+                    'discount' => 0.0, 'cod' => 0.0];   // ops2 (owner 30 Nov)
             }
         };
 
@@ -81,7 +96,7 @@ final class CounterBook
                     COUNT(*) AS tickets,
                     COALESCE(SUM((SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.id)), 0) AS seats,
                     COALESCE(SUM((SELECT COUNT(*) FROM booking_passengers bp WHERE bp.booking_id = b.id)), 0) AS pax,
-                    COALESCE(SUM(b.total_amount), 0) AS inr" .
+                    COALESCE(SUM(b.total_amount), 0) AS inr, $discExpr AS discount" .
                     ($hasFx ? ", COALESCE(SUM(CASE WHEN b.fx_currency = 'NPR' THEN b.fx_total ELSE 0 END), 0) AS npr" : ', 0 AS npr') .
                     ($hasStamp ? ", SUM(CASE WHEN COALESCE(b.counter_code,'') <> '' THEN 1 ELSE 0 END) AS stamped" : ', 0 AS stamped') . "
                FROM bookings b
@@ -97,6 +112,7 @@ final class CounterBook
             $rows[$k]['inr']     += (float) $r['inr'];
             $rows[$k]['npr']     += (float) $r['npr'];
             $rows[$k]['stamped'] += (int) $r['stamped'];
+            $rows[$k]['discount'] += (float) $r['discount'];   // ops2 (owner 30 Nov)
         }
 
         /* The DRAWER in the desk's own money, cash / cod only and payment by
@@ -130,6 +146,9 @@ final class CounterBook
             $m = strtolower((string) $r['method']);
             if ($m === 'cash' || $m === 'cod') {
                 $rows[$k]['cash'] += (float) $r['inr'];
+                if ($m === 'cod') {
+                    $rows[$k]['cod'] += (float) $r['inr'];   // ops2 (owner 30 Nov): COD collected - a part of cash, not on top
+                }
                 $rows[$k]['cashNprKnown'] += (float) $r['cash_npr_known'] + (float) $r['cash_npr_fx'];
                 $rows[$k]['cashInrBare']  += (float) $r['cash_inr_bare'];
             } else {
@@ -224,6 +243,8 @@ final class CounterBook
                 : (float) round($r['cashNprKnown'] + $r['cashInrBare'] * (float) $r['rate'], 2);
             unset($r['cashNprKnown'], $r['cashInrBare']);
             $r['commission'] = round($r['commission'], 2);
+            $r['discount']   = round($r['discount'], 2);   // ops2 (owner 30 Nov)
+            $r['cod']        = round($r['cod'], 2);
             $r['net'] = round($r['cash'] + $r['online'] - $r['commission'] - $r['refund'], 2);
         }
         unset($r);
@@ -238,7 +259,8 @@ final class CounterBook
         });
 
         $tot = ['tickets' => 0, 'seats' => 0, 'pax' => 0, 'inr' => 0.0, 'cash' => 0.0, 'online' => 0.0,
-                'takenNpr' => 0.0, 'pending' => 0.0, 'pendingN' => 0, 'refund' => 0.0, 'commission' => 0.0, 'net' => 0.0];
+                'takenNpr' => 0.0, 'pending' => 0.0, 'pendingN' => 0, 'refund' => 0.0, 'commission' => 0.0, 'net' => 0.0,
+                'discount' => 0.0, 'cod' => 0.0];   // ops2 (owner 30 Nov)
         foreach ($rows as $r) {
             foreach ($tot as $f => $_) { $tot[$f] += $r[$f]; }
         }
@@ -256,7 +278,7 @@ final class CounterBook
         $b = self::day($day);
         return $b['rows'][$key] ?? ['key' => $key, 'tickets' => 0, 'seats' => 0, 'pax' => 0, 'inr' => 0.0, 'npr' => 0.0,
             'cash' => 0.0, 'online' => 0.0, 'takenNpr' => 0.0, 'cashLocal' => 0.0, 'pending' => 0.0, 'pendingN' => 0, 'refund' => 0.0,
-            'commission' => 0.0, 'net' => 0.0, 'currency' => str_starts_with($key, 'AG:') || $key === '' ? 'INR' : CounterDesk::currency($key),
+            'commission' => 0.0, 'net' => 0.0, 'discount' => 0.0, 'cod' => 0.0, 'currency' => str_starts_with($key, 'AG:') || $key === '' ? 'INR' : CounterDesk::currency($key),
             'rate' => $key !== '' && !str_starts_with($key, 'AG:') ? CounterDesk::rate($key) : 1.0, 'kind' => $key === '' ? 'online' : (str_starts_with($key, 'AG:') ? 'seller' : 'desk'),
             'label' => $key];
     }

@@ -300,6 +300,48 @@ final class CommandCenter
             $apps += $q($sql)[0];
         }
         $out[] = ['label' => 'Agent / staff applications', 'n' => $apps, 'amount' => 0.0, 'href' => '/admin/team.php?tab=approvals'];
+
+        /* ops2 (owner 30 Nov): the queues that were missing here (gap head-office row 7), each read the
+           way its own page reads it - counts + links only, still nothing approved from this list. A row
+           is listed to a signed-in person only when they may open its page (the page asks the same
+           permission); without a session (cron, CLI) every row is listed. */
+        $may = static function (string $perm): bool {
+            try {
+                return Auth::admin() === null || Auth::can($perm);
+            } catch (Throwable $e) {
+                return true;
+            }
+        };
+        if ($may('commissions.view')) {
+            // bank1: an agent / counter reported "I paid the company" (UTR); the office confirms it (admin/agent-deposits.php)
+            [$n, $a] = $q("SELECT COUNT(*) AS n, COALESCE(SUM(amount_inr), 0) AS amt FROM agent_deposits WHERE status = 'pending'");
+            $out[] = ['label' => '🏦 एजेन्टले तिरेको पैसा पुष्टि गर्न · Agent payments to the company', 'n' => $n, 'amount' => $a, 'href' => '/admin/agent-deposits.php'];
+        }
+        if ($may('refunds.view')) {
+            // the passenger's "change my date / seat, cancel a seat" requests - settled by hand (admin/ticket-requests.php)
+            [$n] = $q("SELECT COUNT(*) AS n, 0 AS amt FROM ticket_requests WHERE status = 'open'");
+            $out[] = ['label' => '📅 यात्रुको मिति / सिट अनुरोध · Date / seat requests', 'n' => $n, 'amount' => 0.0, 'href' => '/admin/ticket-requests.php'];
+        }
+        if ($may('staff.manage')) {
+            // code-first door: a person asked the office for a PIN activation code (admin/login-requests.php)
+            [$n] = $q("SELECT COUNT(*) AS n, 0 AS amt FROM login_recovery_requests WHERE status = 'open'");
+            $out[] = ['label' => '🆔 लगइन / PIN अनुरोध · Login & PIN requests', 'n' => $n, 'amount' => 0.0, 'href' => '/admin/login-requests.php'];
+        }
+        if ($may('bookings.view')) {
+            // the offline desk: no seat could be given, or the cash taken differs from the ticket (OfflineQueue::needingAttention)
+            [$n] = $q("SELECT COUNT(*) AS n, 0 AS amt FROM offline_requests
+                        WHERE resolved_at IS NULL
+                          AND (status = 'failed' OR (status = 'ticketed' AND cash_taken > 0 AND total_amount IS NOT NULL AND ABS(cash_taken - total_amount) > 1))");
+            $out[] = ['label' => '📴 अफलाइन टिकट मिलाउन · Offline desk requests to sort out', 'n' => $n, 'amount' => 0.0, 'href' => '/admin/offline-requests.php'];
+        }
+        if ($may('payments.view')) {   // admin/trip-expenses.php boots with payments.view
+            /* crew1: a cost the crew typed in the driver app (trip_expenses.driver_id). There is no "checked" flag:
+               a row the office has not opened and saved yet (updated_by empty) still waits; the last 7 days, so a
+               row looked at and left as it was does not wait for ever. amount = INR. */
+            [$n, $a] = $q("SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS amt FROM trip_expenses
+                            WHERE driver_id IS NOT NULL AND updated_by IS NULL AND created_at >= (NOW() - INTERVAL 7 DAY)");
+            $out[] = ['label' => '⛽ चालक टोलीको खर्च जाँच्न (७ दिन) · Crew trip costs to check (7 days)', 'n' => $n, 'amount' => $a, 'href' => '/admin/trip-expenses.php'];
+        }
         return $out;
     }
 
