@@ -132,6 +132,7 @@ function admin_nav(): array
         ['href' => '/navigate.html',   'icon' => 'road',      'label' => '🚌 Passenger Live Radar Map','perm' => 'schedules.view', 'section' => $S2],
         ['href' => 'locations.php',    'icon' => 'globe',     'label' => '📍 Our Locations (map · photo · phone)', 'perm' => 'dashboard.view', 'section' => $S2],
         ['href' => 'places.php',       'icon' => 'globe',     'label' => 'Places to Visit',        'perm' => 'dashboard.view',   'section' => $S2],
+        ['href' => 'travel-places.php', 'icon' => 'globe',    'label' => '🧭 AI यात्रा सहायता · AI travel help', 'perm' => 'dashboard.view', 'section' => $S2],   // app1 B1 (1 Dec 2026): places the chat may name
         ['href' => 'nav-reports.php',  'icon' => 'shield',    'label' => 'Road Reports',           'perm' => 'dashboard.view',   'section' => $S2],
 
         // 3. Ticketing & Bus Management — sell, change date / name, cancel, the alternate-day routine

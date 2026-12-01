@@ -407,6 +407,23 @@
       } catch (e) {}
     }
   };
+  /* app1 B3 (1 Dec 2026): the first-open onboarding (25-onboard.js) keeps name + mobile + country
+     in shg:pax (PaxMemory's record, 07-checkout.js). The customer card starts from it while its
+     own Mobile and Name are BOTH empty - never over typed / remembered boxes, never on a staff face. */
+  function paxSeed(o) {
+    if (STAFF || DESK || digits(o.phone) || String(o.name || '').trim()) return false;
+    var r = null; try { r = JSON.parse(localStorage.getItem('shg:pax') || 'null'); } catch (e) {}
+    var p0 = r && Array.isArray(r.people) && r.people[0];
+    if (!p0 || !digits(r.phone)) return false;
+    o.phone = digits(r.phone); o.name = String(p0.name || '');
+    if (r.country === 'NP' || r.country === 'IN') o.cc = r.country;
+    return true;
+  }
+  window.addEventListener('shg:onboarded', function () {   // the card was drawn before onboarding saved
+    if (!cbBooted) return;   // still booting: boot() reads shg:pax itself
+    var o = { phone: S.phone, name: S.name, cc: S.cc };
+    if (paxSeed(o)) { S.phone = o.phone; S.name = o.name; S.cc = o.cc; fill(); store.set(); }
+  });
 
   /* -------------------------------------------------------------- i18n */
   function applyWords() {
@@ -457,6 +474,7 @@
     /* fx1: a desk never restores a passenger from the shared browser store (sb:v1) - only the
        entry left unfinished in THIS tab (draft: nothing after a sale or once the tab is closed) */
     if (FAST) { var dr = draft.get(); saved.phone = String(dr.phone || ''); saved.name = String(dr.name || ''); saved.pax = Array.isArray(dr.pax) && dr.pax.length ? dr.pax : null; }
+    paxSeed(saved);   // app1 B3: the onboarding's name + mobile + country (customer card, empty boxes only)
     api({ action: 'boot', phone: saved.phone || '', direction: saved.dir || '', tz: TZ })
       .then(function (d) {
         S.dirs = d.directions || [];

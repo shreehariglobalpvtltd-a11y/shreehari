@@ -1622,6 +1622,17 @@ function initQuickTicket() {
     });
   }
   showIdentity();
+  /* app1 B3 (1 Dec 2026): no account here - start from the onboarding's shg:pax (name + mobile +
+     country, 25-onboard.js) while both boxes are empty. Staff never get here (returned above). */
+  if (!me) {
+    try {
+      var px = JSON.parse(localStorage.getItem('shg:pax') || 'null'), n0 = $id('qtName'), p0 = $id('qtPhone');
+      if (px && Array.isArray(px.people) && px.people[0] && n0 && p0 && !n0.value.trim() && !p0.value.trim() && digits(px.phone || '')) {
+        n0.value = String(px.people[0].name || ''); p0.value = digits(px.phone);
+        if (px.country === 'NP' || px.country === 'IN') qtPresetCountry(px.country);
+      }
+    } catch (ePx) {}
+  }
   /* 7 Oct 2026: signing in on the login sheet (08-signin.js) re-points this
      card at the new account at once - no reload. */
   window.shgQuickMe = function (u) {

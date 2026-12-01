@@ -620,6 +620,7 @@ const PaxMemory = {
       people: people.slice(0, this.MAX),
       phone: c.phone || '', email: c.email || '',
       idType: c.idType || '', idNum: c.idNum || '',
+      country: c.cc === '977' ? 'NP' : (c.cc === '91' ? 'IN' : ''),   // app1 B3: keep the number's country
       at: Date.now()
     });
   }
@@ -777,6 +778,14 @@ function applyPaxMemory() {
   setIfBlank('#idNum',  rec.idNum);
   const idT = $('#idType');
   if (idT && rec.idType && $$('option', idT).some(o => o.value === rec.idType)) idT.value = rec.idType;
+  /* app1 B3 (1 Dec 2026): the remembered number's own country (the onboarding's +91 / +977 pick)
+     - only over an untouched picker, and only while the box still holds THAT number. */
+  const ccSel = $('#cCountry');
+  if (ccSel && ccSel.dataset.trusted !== '1' && (rec.country === 'NP' || rec.country === 'IN')
+      && digits(($('#cPhone') || {}).value || '') === digits(rec.phone || '')) {
+    ccSel.value = rec.country === 'NP' ? '977' : '91';
+    ccSel.dispatchEvent(new Event('change', { bubbles: true }));   // marks it trusted (a real choice)
+  }
 
   /* The booker is almost always seat 1 — fill that row outright. */
   const first = $('.pxName', rows[0]);

@@ -52,6 +52,32 @@ try {
        the office address, so those go straight to the assistant. Its bus
        questions come without src and still get the local answers. */
     $localMsg = trim((string) Response::field('message', ''));
+    /* app1 B1 (1 Dec 2026): travel help for customers / guests - meal halts,
+       places to visit, directions, the bus phone, app install - from our own
+       tables, no AI call (includes/travelhelp.php). Switch ai_travel_guide_on,
+       default OFF = this block is skipped and the chat is exactly as before. */
+    if ($localMsg !== '' && !(bool) Response::field('reset', false) && (string) Response::field('src', '') !== 'nav'
+        && Settings::getBool('ai_travel_guide_on', false)) {
+        try {
+            require_once INCLUDE_PATH . '/travelhelp.php';
+            $ctxT  = AiTools::whoIsWeb();
+            $langT = (string) Response::field('lang', '');
+            $tg    = TravelHelp::answerWeb($ctxT, mb_substr($localMsg, 0, 1500), in_array($langT, ['ne', 'hi', 'en', 'gu'], true) ? $langT : '');
+            if ($tg !== null) {
+                Response::success([
+                    'text'    => $tg['text'],
+                    'media'   => null,
+                    'charts'  => [],
+                    'actions' => $tg['actions'],
+                    'role'    => $ctxT['role'],
+                    'name'    => (string) ($ctxT['name'] ?? ''),
+                    'local'   => $tg['intent'],
+                ]);
+            }
+        } catch (Throwable $e) {
+            Logger::exception($e, 'ai');
+        }
+    }
     if ($localMsg !== '' && !(bool) Response::field('reset', false) && (string) Response::field('src', '') !== 'nav') {
         try {
             require_once INCLUDE_PATH . '/walocal.php';

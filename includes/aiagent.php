@@ -2381,6 +2381,7 @@ final class AiAgent
             . "13. Still decline, politely in one line: medical, legal or financial advice beyond common sense (point "
             . "them to a professional), anything harmful, hateful or sexual, and political or religious arguments.\n"
             . self::companyBriefing()
+            . (Settings::getBool('ai_travel_guide_on', false) && (require_once INCLUDE_PATH . '/travelhelp.php') ? TravelHelp::aiBrief($ctx) : '')   // app1 B1: meal halts + travel rules ('' when OFF)
             . self::offersBrief();
 
         $sell = $web ? Settings::getBool('ai_web_sell', false) : Settings::getBool('wa_agent_sell', false);

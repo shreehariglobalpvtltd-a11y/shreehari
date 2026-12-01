@@ -43,6 +43,7 @@ try {
     $out['proof']   = AdminAlerts::proofWatch();
     $out['deliver'] = AlertBus::deliver(40);
     $out['credit']  = AlertBus::creditWatch();
+    $out['nonstop_end'] = AlertBus::logNonstopEnds();   // app1 W3 (alert_ring_nonstop_on): logic in includes/alertbus.php
     /* housekeeping once an hour is plenty */
     if ((int) date('i') === 7) {
         $out['pruned'] = AlertBus::prune(30);

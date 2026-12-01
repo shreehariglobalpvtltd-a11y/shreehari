@@ -144,6 +144,24 @@ check('reduced motion respected', str_contains($js, 'prefers-reduced-motion:redu
 check('check animation uses transform/opacity only', preg_match('/@keyframes ob\w+\{[^}]*(width|height|left|top|stroke)[^}]*\}/', $js) === 0);
 check('no edits needed in 07-checkout.js (reads shg:pax there)', str_contains((string) file_get_contents($ROOT . '/assets/js/07-checkout.js'), "KEY: 'shg:pax'"));
 
+section('B3: saved pax pre-fills checkout + home card');
+$co = (string) file_get_contents($ROOT . '/assets/js/07-checkout.js');
+$sb = (string) file_get_contents($ROOT . '/assets/js/27-smartbook.js');
+$rt = (string) file_get_contents($ROOT . '/assets/js/05-router.js');
+check('onboarding saves country NP / IN in the record', str_contains($js, "country: cc === '977' ? 'NP' : 'IN', src: 'onboard'"));
+check('checkout: country from rec.country, untouched picker + same number only',
+    str_contains($co, "ccSel.dataset.trusted !== '1' && (rec.country === 'NP' || rec.country === 'IN')")
+    && str_contains($co, "=== digits(rec.phone || '')) {") && str_contains($co, "ccSel.value = rec.country === 'NP' ? '977' : '91';"));
+check('checkout: applyPaxMemory still skips desk sales', str_contains($co, 'if (isCounterSale() || !rec || !host || !rows.length) return;'));
+check('PaxMemory.remember keeps the number\'s country', str_contains($co, "country: c.cc === '977' ? 'NP' : (c.cc === '91' ? 'IN' : ''),"));
+check('SmartBook: paxSeed never on staff faces / over typed boxes',
+    str_contains($sb, 'if (STAFF || DESK || digits(o.phone) || String(o.name || \'\').trim()) return false;')
+    && str_contains($sb, "localStorage.getItem('shg:pax')") && str_contains($sb, "if (r.country === 'NP' || r.country === 'IN') o.cc = r.country;"));
+check('SmartBook: boot seeds from shg:pax + listens for shg:onboarded',
+    str_contains($sb, 'paxSeed(saved);') && str_contains($sb, "window.addEventListener('shg:onboarded'"));
+check('Quick Ticket card: pre-fill only with no account + both boxes empty',
+    str_contains($rt, "if (!me) {") && str_contains($rt, "!n0.value.trim() && !p0.value.trim()") && str_contains($rt, 'qtPresetCountry(px.country)'));
+
 section('HTTP home page');
 $get = static function (string $url): array {
     $ctx = stream_context_create(['http' => ['timeout' => 20, 'ignore_errors' => true, 'header' => "User-Agent: app1-onboard-test\r\n"]]);
