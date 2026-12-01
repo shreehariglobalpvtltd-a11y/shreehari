@@ -372,7 +372,7 @@ try {
     $tjs = (string) @file_get_contents($ROOT . '/assets/js/admin-ring-tones.js');
     check('admin-ring.js: no cap for a nonstop ring, file tone else the voice, forced non-stop SOS, still under the fx1 40 KB budget',
         str_contains($js, 'k > cfg.max && !r.nonstop') && str_contains($js, 'if (!(on && t && t.play(tone, ctx, master))) { play(name, force); }')
-        && str_contains($js, "startLoop(sos ? 'siren' : 'ring', !!top.nonstop, sos && !!top.nonstop)") && str_contains($js, "'/assets/js/admin-ring-tones.js'")
+        && str_contains($js, "startLoop(sos ? 'siren' : 'ring', !!top.nonstop, sos && !!top.nonstop)") && str_contains($js, "'/assets/js/admin-ring-tones.js?v=")
         && str_contains($js, '(!soundOn() && !force)') && strlen($js) < 40000, (string) strlen($js));
     check('admin-ring-tones.js: same-origin sound files only, a failed file is never asked again', str_contains($tjs, 'var OK = /^\\/assets\\/sounds\\/')
         && str_contains($tjs, 'bad[k] = true') && str_contains($tjs, 'window.SHGRingTones'));
