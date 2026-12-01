@@ -193,6 +193,8 @@ function admin_nav(): array
         ['href' => 'cash-book.php',    'icon' => 'ledger',    'label' => 'Cash Book',              'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'day-close.php',    'icon' => 'ledger',    'label' => '🧾 आजको हिसाब · Today account', 'perm' => 'bookings.view', 'section' => $S4],   // ops2 (1 Dec): counter daily cash
         ['href' => 'branch-cash.php',  'icon' => 'ledger',    'label' => '🏦 शाखा हिसाब · Branch cash', 'perm' => 'reports.view', 'section' => $S4],   // ops2 (1 Dec): head-office board
+        ['href' => 'counter-form.php', 'icon' => 'doc',       'label' => '🧾 काउन्टर फारम · Counter form (A4)', 'perm' => 'bookings.view', 'section' => $S4],   // cc1 (1 Dec): the owner's paper form
+        ['href' => 'counter-ho-report.php', 'icon' => 'doc',  'label' => '🏢 HO संकलन विवरण · HO collection report', 'perm' => 'reports.view', 'section' => $S4],   // cc1 (1 Dec): HO daily collection report
         ['href' => 'shift.php',        'icon' => 'clock',     'label' => 'Shift & Cash Handover',  'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'reconcile.php',    'icon' => 'ledger',    'label' => 'Money Reconciliation',   'perm' => 'reports.view',     'section' => $S4],
         ['href' => 'pnl.php',          'icon' => 'chart-up',  'label' => 'Profit & Loss (route · agent)', 'perm' => 'reports.view', 'section' => $S4],   // 29 Oct 2026 (management upgrade 4.4)

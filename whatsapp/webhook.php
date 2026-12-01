@@ -418,7 +418,13 @@ function wh_process_inbound(array $msg): void
         require_once INCLUDE_PATH . '/waverify.php';
         $verifyReply = WaVerify::inbound($from, $text);
         if ($verifyReply !== null) {
-            $r = sendWhatsAppText($from, $verifyReply);
+            // 1 Dec 2026 (otp5): the "is it you?" question goes with tap buttons; plain text if that fails
+            $r = WaVerify::$replyButtons !== []
+                ? sendWhatsAppInteractive($from, mb_substr($verifyReply, 0, 1000), ['buttons' => WaVerify::$replyButtons])
+                : ['success' => false];
+            if (empty($r['success'])) {
+                $r = sendWhatsAppText($from, $verifyReply);
+            }
             Notify::logOutbound($from, $verifyReply, $r['success'] ? 'sent' : 'failed', [
                 'provider' => 'cloud_api', 'sid' => $r['message_id'] ?? '', 'purpose' => 'wa_verify', 'error' => $r['success'] ? null : ($r['error'] ?? ''),
             ]);

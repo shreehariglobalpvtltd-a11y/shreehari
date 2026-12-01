@@ -128,6 +128,35 @@ final class OtpService
         return $out !== [] ? $out : explode(',', self::DEFAULT_ORDER);
     }
 
+    /**
+     * 1 Dec 2026 (otp4): can a PAID login code reach a new number right now? AiSensy with an active plan
+     * and an approved authentication template, or our own Meta template while Meta is not refusing
+     * paid sends (131042 / 131070 in the last day). False = the website leads with the free WhatsApp
+     * "hi" / bot doors instead of a code that would not arrive.
+     */
+    public static function codeChannelReady(): bool
+    {
+        try {
+            $st = self::autoState();
+            if ($st['status'] === 'APPROVED' && Settings::getBool('otp_aisensy_on', true)) {
+                require_once __DIR__ . '/aisensyauto.php';
+                if (AiSensyAuto::state()['active']) {
+                    return true;
+                }
+            }
+            if (Settings::getBool('wa_auth_otp_on', true)) {
+                require_once __DIR__ . '/waauthotp.php';
+                if (WaAuthOtp::ready()) {
+                    $bad = (int) Database::scalar("SELECT COUNT(*) FROM msg_ledger WHERE provider = 'cloud_api' AND status = 'failed'
+                        AND created_at > NOW() - INTERVAL 1 DAY AND (error LIKE '%131042%' OR error LIKE '%131070%')", [], 0);
+                    return $bad === 0;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return false;
+    }
+
     public static function aisensyTemplate(): string
     {
         $t = trim(Settings::getString('aisensy_tpl_login_otp', ''));

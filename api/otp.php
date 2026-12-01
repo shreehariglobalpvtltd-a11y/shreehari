@@ -138,10 +138,22 @@ try {
         ], 'Signed in.');
     }
 
-    if ($action === 'request') {
-        // Per-IP cap on paid SMS/WhatsApp sends. The per-phone limits inside
-        // issueOtp() never stopped one IP rotating through many numbers.
-        Security::requireRateLimit('otp_request_ip', Security::clientIp(), 10, 300);
+    /* 1 Dec 2026 (otp4): "is this phone already registered for this number?" - asked before
+       ANY door (WhatsApp hi, the bot, the code) so a registered phone opens at once and nothing
+       is sent. Not registered -> {trusted:false}, nothing else (no code, no hint about the account). */
+    if ($action === 'device') {
+        Security::requireRateLimit('otp_device_ip', Security::clientIp(), 30, 300);
+        if (!$otpOn) {
+            Response::success(['trusted' => false]);
+        }
+    }
+
+    if ($action === 'request' || $action === 'device') {
+        if ($action === 'request') {
+            // Per-IP cap on paid SMS/WhatsApp sends. The per-phone limits inside
+            // issueOtp() never stopped one IP rotating through many numbers.
+            Security::requireRateLimit('otp_request_ip', Security::clientIp(), 10, 300);
+        }
 
         /* 30 Nov 2026 (otp1): a phone that already proved THIS number with a code
            (trusted_devices, otp_trust_days idle window) signs in without a new one. */
@@ -165,6 +177,9 @@ try {
                     'user'     => $signedInUser($user),
                 ], 'यो फोन दर्ता छ — कोड बिना खुल्यो · This phone is registered: signed in without a code.');
             }
+        }
+        if ($action === 'device') {
+            Response::success(['trusted' => false]);
         }
 
         /* 8 Oct 2026 (D8-M1): a GLOBAL ceiling on paid code sends. Every

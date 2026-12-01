@@ -421,7 +421,9 @@ $apps['h'] = ['📊', 'एजेन्ट ३६० · हिसाब', 'Agent 
     0];
 $apps['m'] = ['💵', 'पैसा', 'Money', '#166534',
     '',
-    $lnk('cash-book.php', '📒', 'क्यास बुक', 'Cash book', 0, true)
+    $lnk('counter-form.php', '🧾', 'दैनिक काउन्टर हिसाब', 'Daily counter form · A4 print', 0, true)   // cc1 (owner 1 Dec): the paper form
+    . $lnk('counter-ho-report.php', '🏢', 'HO संकलन विवरण', 'HO daily collection report')
+    . $lnk('cash-book.php', '📒', 'क्यास बुक', 'Cash book', 0, true)
     . $lnk('payments.php', '✅', 'भुक्तानी जाँच', 'Verify payments', $tkPend)
     . $lnk('shift.php', '🕒', 'सिफ्ट र नगद', 'Shift & cash handover')
     . $lnk('accounting.php', '📚', 'लेखा / ऋण', 'Accounting, loans & ledgers')

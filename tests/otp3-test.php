@@ -93,6 +93,27 @@ try {
     check('otp_bot_code_on off: null', WaVerify::botCode('9779812300031', 'code') === null);
     setS('otp_bot_code_on', true, 'bool');
 
+    section('staff "hi" login: YES is a tap button, होइन cancels');
+    $_SESSION = [];
+    $st = WaVerify::start('login', '9812300031', 'NP', '127.0.0.1');
+    $rep = WaVerify::inbound('9779812300031', $st['text']);
+    check('the hi is answered with the question + two tap buttons', $rep !== null && count(WaVerify::$replyButtons) === 2
+        && WaVerify::$replyButtons[0]['id'] === 'shg:ho' && WaVerify::$replyButtons[1]['id'] === 'shg:hoina');
+    check('  not proven yet (waiting for the tap)', WaVerify::check($st['token'])['status'] === 'confirm');
+    $rep = WaVerify::inbound('9779812300031', 'ho');   // what the webhook reads from the "shg:ho" button
+    check('tap "हो" -> approved, no buttons on that reply', $rep !== null && WaVerify::$replyButtons === [] && WaVerify::check($st['token'])['status'] === 'verified');
+    $_SESSION = [];
+    $st2 = WaVerify::start('login', '9812300031', 'NP', '127.0.0.1');
+    WaVerify::inbound('9779812300031', $st2['text']);
+    $rep = WaVerify::inbound('9779812300031', 'hoina');
+    check('tap "होइन" -> cancelled, nothing opens', $rep !== null && str_contains($rep, 'Cancelled') && WaVerify::check($st2['token'])['status'] === 'expired');
+    check('  "hoina" with nothing waiting goes to the normal bot (null)', WaVerify::inbound('9779812300031', 'hoina') === null);
+    $_SESSION = [];
+    $st3 = WaVerify::start('customer', '9812300031', 'NP', '127.0.0.1');
+    WaVerify::inbound('9779812300031', $st3['text']);
+    check('customer hi: one message, no buttons, proven at once', WaVerify::$replyButtons === [] && WaVerify::check($st3['token'])['status'] === 'verified');
+    Database::run("DELETE FROM wa_verify WHERE phone = '9812300031'");
+
     section('registered device: permanent (0) or N days');
     TrustedDevices::$deviceHashOverride = hash('sha256', DEV);
     setS('otp_trust_days', 0, 'int');
@@ -139,7 +160,18 @@ try {
     setS('login_password_free_on', true, 'bool');
     check('on: every office role opens with mobile + code', in_array('superadmin', Auth::otpDoorRoles(), true) && in_array('accountant', Auth::otpDoorRoles(), true) && !in_array('viewer', Auth::otpDoorRoles(), true));
     setS('otp_on', false, 'bool');
-    check('  but only while the OTP system is on', !in_array('superadmin', Auth::otpDoorRoles(), true));
+    check('  works without the OTP master switch (the WhatsApp "hi" door needs no paid code)', in_array('superadmin', Auth::otpDoorRoles(), true));
+    $tfa = (int) Database::insert('admins', ['username' => 'otp4_test_2fa', 'password_hash' => password_hash('Otp4-Test#2026', PASSWORD_DEFAULT),
+        'full_name' => 'OTP4 2FA', 'role' => 'manager', 'phone' => '+977 9812300039', 'is_active' => 1, 'must_change_pw' => 0]);
+    Auth::setAdmin2fa($tfa, true, 0); Settings::flush();
+    $ids = array_map(static fn(array $a): int => (int) $a['id'], Auth::otpDoorAccounts('9812300039'));
+    check('  a 2FA manager is on the WhatsApp door (the WhatsApp proof is the code)', in_array($tfa, $ids, true));
+    setS('login_password_free_on', false, 'bool');
+    $ids = array_map(static fn(array $a): int => (int) $a['id'], Auth::otpDoorAccounts('9812300039'));
+    check('  switch off: the 2FA manager is NOT on the door (as before)', !in_array($tfa, $ids, true));
+    Auth::setAdmin2fa($tfa, false, 0);
+    Database::delete('admins', 'id = :id', ['id' => $tfa]);
+    check('code channel: not "ready" locally (no AiSensy plan / Meta template)', OtpService::codeChannelReady() === false);
 } finally {
     $cleanup();
     foreach ($saved as $k => $row) {

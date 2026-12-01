@@ -151,7 +151,8 @@ $boot['login'] = (static function (): array {
         require_once INCLUDE_PATH . '/otpservice.php';
         require_once INCLUDE_PATH . '/fblogin.php';
         return [
-            'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer'),
+            // otp4: the code leads only when a paid code can really arrive; else WhatsApp "hi" (free) leads
+            'otpOn'  => OtpService::masterOn() && OtpService::audienceOn('customer') && OtpService::codeChannelReady(),
             'fbOn'   => FbLogin::on(),
             'skipOn' => Settings::getBool('customer_otp_skip', true),
             /* 1 Dec 2026 (otp3): "write code to our WhatsApp, the bot answers with the code" (free) */
@@ -1063,6 +1064,20 @@ if (is_array($shgOffer) && (float) ($shgOffer['value'] ?? 0) > 0) {
         . ',l=document.documentElement.lang,d=R[l]||R.en;if(l==="ne"||!d)return;'
         . 'document.getElementById("offerRibbonText").textContent=d.t;document.getElementById("offerRibbonCta").textContent=d.c;}catch(e){}})();</script>';
     $html = (string) preg_replace('~<a class="offer-ribbon hide" id="offerRibbon"[^>]*>.*?</a>~s', str_replace(['\\', '$'], ['\\\\', '\\$'], $ribHtml), $html, 1);
+}
+
+/* speed1 (owner 1 Dec 2026: "speed ni gardeu"): every stamped script / stylesheet URL becomes its
+   content-named, comment-free copy (assets/m/, made once per content) - includes/assetpipe.php.
+   A file that did not change keeps its URL across deploys, so a phone downloads only what
+   changed. Switches asset_pipe_on / asset_min_on; any failure sends the page exactly as it was. */
+try {
+    /* is_file first: while a deploy is copying files this page may be new and the class not there yet */
+    if (is_file(INCLUDE_PATH . '/assetpipe.php')) {
+        require_once INCLUDE_PATH . '/assetpipe.php';
+        $html = AssetPipe::rewriteHtml($html);
+    }
+} catch (Throwable $shgErr) {
+    Logger::error('AssetPipe failed: ' . $shgErr->getMessage());
 }
 
 header('Content-Type: text/html; charset=UTF-8');
