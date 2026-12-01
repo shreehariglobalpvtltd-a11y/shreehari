@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v323';   // 2026-12-01 ops1: crew/office/counter announcements to passengers (meal, tea, late, back to bus, border); asset stamp 20261201r (on pj1 v322)
+var VERSION = 'shg-v325';   // 2026-12-01 app1 W1: onboarding, boot v2, cash phone check, install guide v2, directions, your bus; stamp 20261201t (on ops2 v324)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -69,7 +69,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261201r';
+var ASSET_VER = '20261201t';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -115,6 +115,9 @@ var PRECACHE = [
   '/assets/js/22-routeline.js?v=' + ASSET_VER,
   '/assets/js/23-flags.js?v=' + ASSET_VER,
   '/assets/js/24-homeinfo.js?v=' + ASSET_VER,
+  '/assets/js/24b-busline.js?v=' + ASSET_VER,
+  '/assets/js/25-onboard.js?v=' + ASSET_VER,
+  '/assets/js/26-codotp.js?v=' + ASSET_VER,
   '/assets/js/27-smartbook.js?v=' + ASSET_VER,
   '/assets/js/19-premium.js?v=' + ASSET_VER,
   '/assets/js/01-boot.js?v=' + ASSET_VER,

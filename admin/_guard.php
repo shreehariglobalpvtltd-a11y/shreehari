@@ -142,6 +142,19 @@ function admin_nav(): array
         /* 6 Nov 2026 (owner: "bus fleet ma seat, chalani, bus management — sapai eutai setting vitra"):
            one page for the bus of a date — seats, chalani money, bus number, routes, extra seats, AI. */
         ['href' => 'bus-control.php',  'icon' => 'bus',       'label' => 'Bus Control · बस, सिट, चलानी', 'perm' => 'schedules.view', 'section' => $S3],
+        /* ops2 (owner 30 Nov): the 30-minute pickup call list (journey1) had no menu row - only its ring opened it.
+           Shown to pickups.call holders who have a list (agent: own sales, counter: own desk, office: all), with the
+           open-list count in the label (the hub menu has no badge slot yet; 'badge' carries the number for one). */
+        ...((static function () use ($S3): array {
+            if (!is_file(__DIR__ . '/pickup-calls.php') || !is_file(INCLUDE_PATH . '/pickupcalls.php') || !Auth::can('pickups.call')) {
+                return [];
+            }
+            require_once INCLUDE_PATH . '/pickupcalls.php';
+            $n = PickupCalls::navCount(Auth::admin() ?? []);
+            return $n === null ? [] : [['href' => 'pickup-calls.php', 'icon' => 'clock',
+                'label' => '📞 फोन गर्नुपर्ने यात्रु · Pickup calls' . ($n > 0 ? ' (' . $n . ')' : ''),
+                'perm' => 'pickups.call', 'section' => $S3, 'hot' => $n > 0, 'badge' => $n]];
+        })()),
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => '/index.php?counter=1#/', 'icon' => 'plus', 'label' => '+ Counter Booking', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'reschedule.php',   'icon' => 'calendar-plus',  'label' => 'Change Date / Reschedule', 'perm' => 'bookings.view',  'section' => $S3],
@@ -177,6 +190,8 @@ function admin_nav(): array
         ...(!$agentView && is_file(__DIR__ . '/agent-deposits.php') ? [['href' => 'agent-deposits.php', 'icon' => 'card', 'label' => '🏦 Agent bank deposits · एजेन्ट बैंक जम्मा', 'perm' => 'commissions.view', 'section' => $S4]] : []),   // 30 Nov 2026 (bank1): confirm / reject what agents paid by bank
         ['href' => 'agent-aging.php',  'icon' => 'clock',     'label' => 'Agent Cash Aging · नगद बाँकी दिन', 'perm' => 'reports.view', 'section' => $S4],   // 15 Nov 2026 (P4): 0-7 / 8-15 / 16-30 / 30+ days
         ['href' => 'cash-book.php',    'icon' => 'ledger',    'label' => 'Cash Book',              'perm' => 'bookings.view',    'section' => $S4],
+        ['href' => 'day-close.php',    'icon' => 'ledger',    'label' => '🧾 आजको हिसाब · Today account', 'perm' => 'bookings.view', 'section' => $S4],   // ops2 (1 Dec): counter daily cash
+        ['href' => 'branch-cash.php',  'icon' => 'ledger',    'label' => '🏦 शाखा हिसाब · Branch cash', 'perm' => 'reports.view', 'section' => $S4],   // ops2 (1 Dec): head-office board
         ['href' => 'shift.php',        'icon' => 'clock',     'label' => 'Shift & Cash Handover',  'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'reconcile.php',    'icon' => 'ledger',    'label' => 'Money Reconciliation',   'perm' => 'reports.view',     'section' => $S4],
         ['href' => 'pnl.php',          'icon' => 'chart-up',  'label' => 'Profit & Loss (route · agent)', 'perm' => 'reports.view', 'section' => $S4],   // 29 Oct 2026 (management upgrade 4.4)
