@@ -24,6 +24,7 @@ require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/whereis.php';
 require_once INCLUDE_PATH . '/themetokens.php';   // the app's weekly accent (16 Nov 2026, P5-4a)
+require_once INCLUDE_PATH . '/navlive.php';       // map2 (1 Dec 2026): this departure's push channel for the road map
 
 Security::requireRateLimit('track_page', Security::clientIp(), 60, 60);
 
@@ -81,6 +82,17 @@ $T = [
              'border' => 'India–Nepal border', 'across' => 'Nepalgunj is across the border, in Nepal', 'arrive' => 'Arrival time being confirmed',
              'leftSub' => 'The coach has started its run, but its live position is not being sent right now. The times below follow the timetable.',
              'ttTitle' => 'As per timetable the bus is on its way — not live on GPS right now', 'showMap' => 'Show the bus on the map', 'mapSub' => 'The real road route · opens only when you tap (uses some data)', 'mapLoading' => 'Opening the map…', 'mapFail' => 'The map could not open. The times above are still right.', 'mapNoPick' => 'Your pickup is not marked on the map yet.', 'mapLast' => 'Last seen %s', 'mapNotLive' => 'Bus not live', 'mapFit' => 'Bus + my stop',
+             /* Map Wave 2 (1 Dec 2026): map types, me -> my pickup, halts and border, follow, full screen (assets/js/track-map.js) */
+             'mBase' => 'Map', 'mSat' => 'Satellite', 'mHyb' => 'Hybrid', 'mType' => 'Map type', 'mMe' => 'Where am I?', 'mFollow' => 'Follow the bus', 'mFull' => 'Full screen', 'mClose' => 'Close',
+             'meAsk' => 'Finding where you are…', 'meDenied' => 'Location is blocked for this page — allow it in the phone settings, then tap again.', 'meFail' => 'Your position could not be found. Try again in the open.',
+             'meNoPick' => 'Your pickup is not on the map yet — call the office for the exact place.', 'mePriv' => 'Your position is used only to find the way to your pickup. It is not saved.',
+             'walkTo' => 'On foot to %3$s: %1$s km · about %2$s', 'driveTo' => 'By road to %3$s: %1$s km · about %2$s', 'farTo' => 'You are about %1$s km from your pickup (%2$s) — leave in good time.',
+             'atStop' => 'You are at your pickup (%s).', 'wayFail' => 'The way to your pickup could not be found right now.', 'meYou' => 'You',
+             'leaveBy' => 'Leave by %1$s — the bus is due in about %2$s (live GPS).', 'leaveTt' => 'Leave by %1$s — pickup at %2$s by the timetable (not live).', 'leaveNow' => 'Leave now — the bus is due in about %s.',
+             'offRoad' => '%s km off the usual road — the bus may be on a diversion. Times are approximate.', 'offRoad0' => 'Off the usual road — the bus may be on a diversion. Times are approximate.',
+             'weakGps' => 'Your phone’s GPS is weak right now (about %s m) — step into the open and tap again.', 'busy' => 'Too many people asking right now — try again in a minute.',
+             'walkFar' => 'On foot it is %s km the long way round, so by road:', 'apx' => '≈', 'haltMin' => '%d min stop', 'ttAt' => 'Timetable %s', 'dayPlus' => '(+%d day)',
+             'apxPlace' => 'Approximate place', 'borderId' => 'Keep your ID ready (citizenship / passport).', 'unplaced' => '%d halts are not on the map yet.', 'busIn' => 'Bus in ~%s', 'satMe' => 'Satellite stays off while your position is shown — your place is not sent to the picture provider.',
              'hk' => ['breakfast' => 'Breakfast', 'lunch' => 'Lunch', 'dinner' => 'Dinner', 'meal' => 'Meal', 'tea' => 'Tea break', 'fuel' => 'Fuel', 'rest' => 'Rest', 'border' => 'Border'],
              /* journey1 (owner 30 Nov): the "Simple journey" screen (assets/js/track-simple.js) - short words */
              'sx' => ['simple' => 'Simple', 'details' => 'Details', 'modeH' => 'Simple journey', 'now' => 'Now',
@@ -132,6 +144,16 @@ $T = [
              'border' => 'भारत–नेपाल सीमा', 'across' => 'सीमा पार Nepalgunj, नेपाल में', 'arrive' => 'पहुँचने का समय पक्का हो रहा है',
              'leftSub' => 'बस अपनी यात्रा पर निकल चुकी है, पर अभी उसकी लाइव जगह नहीं आ रही। नीचे के समय समय-सारणी के अनुसार हैं।',
              'ttTitle' => 'समय-सारणी के अनुसार बस रास्ते में है — अभी लाइव नहीं', 'showMap' => 'बस को नक्शे पर देखें', 'mapSub' => 'सड़क का असली रास्ता · टैप करने पर ही खुलता है (थोड़ा डेटा लगता है)', 'mapLoading' => 'नक्शा खुल रहा है…', 'mapFail' => 'नक्शा नहीं खुला। ऊपर के समय सही हैं।', 'mapNoPick' => 'आपका पिकअप अभी नक्शे पर अंकित नहीं है।', 'mapLast' => 'आखिरी बार %s बजे', 'mapNotLive' => 'बस लाइव नहीं', 'mapFit' => 'बस + मेरा स्टॉप',
+             'mBase' => 'नक्शा', 'mSat' => 'सैटेलाइट', 'mHyb' => 'हाइब्रिड', 'mType' => 'नक्शे का प्रकार', 'mMe' => 'मैं कहाँ हूँ?', 'mFollow' => 'बस के साथ चलें', 'mFull' => 'पूरी स्क्रीन', 'mClose' => 'बंद करें',
+             'meAsk' => 'आपकी जगह ढूँढ रहे हैं…', 'meDenied' => 'इस पेज के लिए लोकेशन बंद है — फ़ोन की सेटिंग में चालू करें, फिर दोबारा टैप करें।', 'meFail' => 'आपकी जगह नहीं मिली। खुली जगह पर फिर कोशिश करें।',
+             'meNoPick' => 'आपका पिकअप अभी नक्शे पर नहीं है — सही जगह के लिए ऑफ़िस को कॉल करें।', 'mePriv' => 'आपकी जगह सिर्फ़ पिकअप तक का रास्ता ढूँढने में लगती है। इसे सेव नहीं किया जाता।',
+             'walkTo' => '%3$s तक पैदल: %1$s किमी · लगभग %2$s', 'driveTo' => '%3$s तक सड़क से: %1$s किमी · लगभग %2$s', 'farTo' => 'आप अपने पिकअप (%2$s) से लगभग %1$s किमी दूर हैं — समय से निकलें।',
+             'atStop' => 'आप अपने पिकअप (%s) पर हैं।', 'wayFail' => 'अभी पिकअप तक का रास्ता नहीं मिला।', 'meYou' => 'आप',
+             'leaveBy' => '%1$s तक निकलें — बस लगभग %2$s में आएगी (लाइव GPS)।', 'leaveTt' => '%1$s तक निकलें — समय-सारणी के अनुसार पिकअप %2$s (लाइव नहीं)।', 'leaveNow' => 'अभी निकलें — बस लगभग %s में आएगी।',
+             'offRoad' => 'सामान्य रास्ते से %s किमी दूर — बस दूसरे रास्ते पर हो सकती है। समय अनुमानित हैं।', 'offRoad0' => 'बस सामान्य रास्ते से हटकर है — दूसरे रास्ते पर हो सकती है। समय अनुमानित हैं।',
+             'weakGps' => 'आपके फ़ोन का GPS अभी कमज़ोर है (लगभग %s मीटर) — खुली जगह पर जाकर फिर टैप करें।', 'busy' => 'अभी बहुत लोग पूछ रहे हैं — एक मिनट बाद फिर कोशिश करें।',
+             'walkFar' => 'पैदल घूमकर %s किमी पड़ता है, इसलिए सड़क से:', 'apx' => '≈', 'haltMin' => '%d मिनट रुकेगी', 'ttAt' => 'समय-सारणी %s', 'dayPlus' => '(+%d दिन)',
+             'apxPlace' => 'अनुमानित जगह', 'borderId' => 'पहचान पत्र (नागरिकता / पासपोर्ट) तैयार रखें।', 'unplaced' => '%d पड़ाव अभी नक्शे पर नहीं हैं।', 'busIn' => 'बस ~%s में', 'satMe' => 'आपकी जगह दिखाते समय सैटेलाइट बंद रहता है — आपकी जगह तस्वीर देने वाली कंपनी को नहीं भेजी जाती।',
              'hk' => ['breakfast' => 'नाश्ता', 'lunch' => 'दोपहर का खाना', 'dinner' => 'रात का खाना', 'meal' => 'खाना', 'tea' => 'चाय ब्रेक', 'fuel' => 'ईंधन', 'rest' => 'आराम', 'border' => 'सीमा'],
              'sx' => ['simple' => 'आसान', 'details' => 'पूरी जानकारी', 'modeH' => 'आसान यात्रा', 'now' => 'अभी',
                       'notLeft' => 'बस अभी निकली नहीं है', 'comesAt' => '%2$s पर बस %1$s बजे आएगी (समय-सारणी)',
@@ -181,6 +203,16 @@ $T = [
              'border' => 'भारत–नेपाल सीमा', 'across' => 'सीमापारि Nepalgunj, नेपालमा', 'arrive' => 'पुग्ने समय पक्का हुँदैछ',
              'leftSub' => 'बस यात्रामा निस्किसकेको छ, तर अहिले यसको लाइभ स्थिति आइरहेको छैन। तलका समय समय तालिका अनुसार हुन्।',
              'ttTitle' => 'समय तालिका अनुसार बस बाटोमा छ — अहिले लाइभ छैन', 'showMap' => 'बसलाई नक्सामा हेर्नुहोस्', 'mapSub' => 'सडकको वास्तविक बाटो · थिचेपछि मात्र खुल्छ (अलिकति डाटा लाग्छ)', 'mapLoading' => 'नक्सा खुल्दैछ…', 'mapFail' => 'नक्सा खुलेन। माथिका समय सही छन्।', 'mapNoPick' => 'तपाईंको पिकअप अझै नक्सामा चिन्ह लगाइएको छैन।', 'mapLast' => 'अन्तिम पटक %s बजे', 'mapNotLive' => 'बस लाइभ छैन', 'mapFit' => 'बस + मेरो स्टप',
+             'mBase' => 'नक्सा', 'mSat' => 'स्याटेलाइट', 'mHyb' => 'हाइब्रिड', 'mType' => 'नक्साको प्रकार', 'mMe' => 'म कहाँ छु?', 'mFollow' => 'बससँगै हेर्नुहोस्', 'mFull' => 'पूरा स्क्रिन', 'mClose' => 'बन्द गर्नुहोस्',
+             'meAsk' => 'तपाईं कहाँ हुनुहुन्छ खोज्दैछ…', 'meDenied' => 'यो पेजलाई लोकेसन बन्द छ — फोनको सेटिङमा खोलेर फेरि थिच्नुहोस्।', 'meFail' => 'तपाईंको स्थान भेटिएन। खुला ठाउँमा फेरि प्रयास गर्नुहोस्।',
+             'meNoPick' => 'तपाईंको पिकअप अझै नक्सामा छैन — ठ्याक्कै ठाउँका लागि कार्यालयमा फोन गर्नुहोस्।', 'mePriv' => 'तपाईंको स्थान पिकअपसम्मको बाटो खोज्न मात्र प्रयोग हुन्छ। यो सेभ गरिँदैन।',
+             'walkTo' => '%3$s सम्म हिँडेर: %1$s किमी · करिब %2$s', 'driveTo' => '%3$s सम्म सडकबाट: %1$s किमी · करिब %2$s', 'farTo' => 'तपाईं आफ्नो पिकअप (%2$s) बाट करिब %1$s किमी टाढा हुनुहुन्छ — समयमै निस्कनुहोस्।',
+             'atStop' => 'तपाईं आफ्नो पिकअप (%s) मा हुनुहुन्छ।', 'wayFail' => 'अहिले पिकअपसम्मको बाटो भेटिएन।', 'meYou' => 'तपाईं',
+             'leaveBy' => '%1$s भित्र निस्कनुहोस् — बस करिब %2$s मा आउँछ (लाइभ GPS)।', 'leaveTt' => '%1$s भित्र निस्कनुहोस् — समय तालिका अनुसार पिकअप %2$s (लाइभ होइन)।', 'leaveNow' => 'अहिले नै निस्कनुहोस् — बस करिब %s मा आउँछ।',
+             'offRoad' => 'सामान्य बाटोबाट %s किमी टाढा — बस अर्को बाटो हुँदै हुन सक्छ। समय अनुमानित हुन्।', 'offRoad0' => 'बस सामान्य बाटोभन्दा बाहिर छ — अर्को बाटो हुँदै हुन सक्छ। समय अनुमानित हुन्।',
+             'weakGps' => 'तपाईंको फोनको GPS अहिले कमजोर छ (करिब %s मिटर) — खुला ठाउँमा गएर फेरि थिच्नुहोस्।', 'busy' => 'अहिले धेरैले सोधिरहेका छन् — एक मिनेटपछि फेरि प्रयास गर्नुहोस्।',
+             'walkFar' => 'हिँडेर घुमेर %s किमी पर्छ, त्यसैले सडकबाट:', 'apx' => '≈', 'haltMin' => '%d मिनेट रोकिन्छ', 'ttAt' => 'समय तालिका %s', 'dayPlus' => '(+%d दिन)',
+             'apxPlace' => 'अनुमानित ठाउँ', 'borderId' => 'परिचयपत्र (नागरिकता / पासपोर्ट) तयार राख्नुहोस्।', 'unplaced' => '%d विश्राम अझै नक्सामा छैनन्।', 'busIn' => 'बस ~%s मा', 'satMe' => 'तपाईंको स्थान देखाउँदा स्याटेलाइट बन्द रहन्छ — तपाईंको ठाउँ तस्बिर दिने कम्पनीलाई पठाइँदैन।',
              'hk' => ['breakfast' => 'नास्ता', 'lunch' => 'दिउँसोको खाना', 'dinner' => 'बेलुकाको खाना', 'meal' => 'खाना', 'tea' => 'चिया ब्रेक', 'fuel' => 'इन्धन', 'rest' => 'आराम', 'border' => 'सीमा'],
              'sx' => ['simple' => 'सजिलो', 'details' => 'पूरा विवरण', 'modeH' => 'सजिलो यात्रा', 'now' => 'अहिले',
                       'notLeft' => 'बस अझै छुटेको छैन', 'comesAt' => '%2$s मा बस %1$s बजे आउँछ (समय तालिका)',
@@ -300,6 +332,10 @@ $routeEnds = explode(' → ', (string) ($status['route'] ?? ''));
    stored road line (includes/routegeo.php). It costs nothing until tapped. */
 $mapLeg = $authed ? WhereIs::leg($booking) : null;
 $mapV   = $mapLeg !== null ? (RouteGeo::info($mapLeg['route_id'])['version'] ?? null) : null;
+/* map2 (1 Dec 2026): the road map's push channel - ONE departure's coach position, named by a keyed hash
+   and given out only here, after the ticket's own door. '' = no hub key / track_push_on 0: the map rides on
+   the page's 15 s refresh as before. */
+$trkCh  = $mapLeg !== null && $mapV !== null && NavLive::trackPushOn() ? NavLive::trackChannel((int) $mapLeg['schedule_id']) : '';
 
 /* journey1 (owner 30 Nov): "सजिलो यात्रा · Simple journey" for elderly / barely-literate passengers
    (assets/js/track-simple.js). Built ONCE here on the first paint - pictures, border steps, share text,
@@ -688,6 +724,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
     if (real.live) {
       var at = okAt - (real.fixAge || 0) * 1000;   // when the coach was really there
       o.live = false; o.lastKnown = true; o.lastLat = real.lat; o.lastLng = real.lng; o.lastAt = hhmm(at);
+      o.aged = true;   // map2: the road map's push never turns this offline copy live again
       o.lastAgeMin = Math.max(1, Math.round((now - at) / 60000));
       o.lastStop = (real.pace && real.pace.liveName) || '';
       o.lat = o.lng = o.etaMin = o.dropEtaMin = o.kmh = o.fixAge = o.destEta = null;
@@ -741,7 +778,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
   if (mb) mb.onclick = function(){
     mb.disabled = true; mb.textContent = T.mapLoading;
     S.mapCfg = {url: '/api/track-map.php?pnr=<?= $e(rawurlencode($pnr)) ?>&k=<?= $e(rawurlencode($tok)) ?>', css: '/assets/css/track-map.css?v=<?= (int) @filemtime(__DIR__ . '/assets/css/track-map.css') ?>',
-      ownStyle: '/assets/nav/own-style.js?v=<?= (int) @filemtime(__DIR__ . '/assets/nav/own-style.js') ?>'};
+      ownStyle: '/assets/nav/own-style.js?v=<?= (int) @filemtime(__DIR__ . '/assets/nav/own-style.js') ?>',
+      /* Map Wave 2: "me -> my pickup" (POST, never in a URL) */
+      walk: '/api/track-walk.php', pnr: <?= json_encode($pnr, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, k: <?= json_encode($tok, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+      /* map2: the push channel (sent in a frame after the socket opens - never in the URL) */
+      trk: <?= json_encode($trkCh) ?>, stale: <?= (int) $staleSec ?>};
     var s = document.createElement('script'); s.src = '/assets/js/track-map.js?v=<?= (int) @filemtime(__DIR__ . '/assets/js/track-map.js') ?>';
     s.onerror = function(){ mb.disabled = false; mb.textContent = T.mapFail; };
     document.head.appendChild(s);

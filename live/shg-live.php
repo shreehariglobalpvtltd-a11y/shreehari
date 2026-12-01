@@ -73,7 +73,9 @@ if (function_exists('pcntl_async_signals')) {
 }
 
 function logl(string $s): void { fwrite(STDOUT, date('H:i:s') . ' ' . $s . "\n"); }
-function chOk(string $c): bool { return preg_match('/^(share:[a-f0-9]{32}|bus|rep)$/', $c) === 1; }
+/* map2 (1 Dec 2026): trk:<32 hex> = ONE departure's coach position for its passengers' track map; the name is a
+   keyed hash handed out only after the ticket's own door (WhereIs::authorised) - see NavLive::trackChannel() */
+function chOk(string $c): bool { return preg_match('/^(share:[a-f0-9]{32}|trk:[a-f0-9]{32}|bus|rep)$/', $c) === 1; }
 function frame(string $payload, int $op = 1): string
 {
     $n = strlen($payload);
@@ -360,13 +362,17 @@ while (!$stop) {
                     unset($LAST[$ch]);
                 }
             }
-            $subs = ['bus' => count($SUB['bus'] ?? []), 'rep' => count($SUB['rep'] ?? []), 'share' => 0];
+            $subs = ['bus' => count($SUB['bus'] ?? []), 'rep' => count($SUB['rep'] ?? []), 'share' => 0, 'trk' => 0];
+            $trk  = [];   // map2: the departures someone is watching (the publisher computes nothing for the rest)
             foreach ($SUB as $ch => $ids) {
                 if (strpos($ch, 'share:') === 0) {
                     $subs['share'] += count($ids);
+                } elseif (strpos($ch, 'trk:') === 0) {
+                    $subs['trk'] += count($ids);
+                    $trk[] = substr($ch, 4);
                 }
             }
-            @file_put_contents(STATS_FILE . '.tmp', json_encode(['t' => $now, 'clients' => count($C), 'subs' => $subs]));
+            @file_put_contents(STATS_FILE . '.tmp', json_encode(['t' => $now, 'clients' => count($C), 'subs' => $subs, 'trk' => array_slice($trk, 0, 500)]));
             @rename(STATS_FILE . '.tmp', STATS_FILE);
         }
     }

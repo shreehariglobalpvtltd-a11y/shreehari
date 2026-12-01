@@ -613,6 +613,9 @@ final class GpsTrackers
             if ($newest !== null) {
                 try { require_once __DIR__ . '/navlive.php'; NavLive::gpsChanged(); }
                 catch (Throwable $e) { Logger::warning('GPS map push unavailable', [], 'nav'); }
+                if ($tripId !== null && class_exists('NavLive', false)) {
+                    NavLive::publishTrip($tripId);   // map2: this departure's track map (never throws)
+                }
             }
             return $res(200, '', $tripId, $moved);
         };

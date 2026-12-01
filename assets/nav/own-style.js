@@ -25,6 +25,13 @@
  *        customAttribution so the credit is there on every map, also on the
  *        plain one (MapLibre folds it into the source's longer credit).
  *    SHGOwnStyle.downText    the Nepali + English line for "map did not open".
+ *    SHGOwnStyle.satSource() map2 (1 Dec 2026): the raster source for a
+ *        small map's Satellite / Hybrid choice (track.php's road map), asked
+ *        ONLY by a page whose server said map_satellite_on is 1 (owner: "Keep
+ *        satellite"). Esri World Imagery, its credit on the source.
+ *    SHGOwnStyle.hybKeep     the source-layers a Hybrid map keeps over the
+ *        picture (roads, their names, places, borders, water names) - the
+ *        navigator's own list.
  *
  *  The staff domain (*.network) may have no /navdata of its own on the
  *  server (review 30 Nov: there it answered the app's HTML): when the
@@ -42,6 +49,8 @@
   var CREDIT = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> '
     + '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
   var OFM = '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>';
+  /* owner decision pending - map_satellite_on: the small maps' imagery, asked only by a page whose server said the switch is 1 */
+  var SAT_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   var HERE = location.origin, B = '', meta = null, metaP = null, styleP = {}, proto = false;
 
   /* the /navdata origin in use: B = '' this site, PUB = the public site's copy */
@@ -129,9 +138,14 @@
     return { version: 8, name: 'shg-blank', glyphs: base() + '/navdata/fonts/{fontstack}/{range}.pbf', sources: {},
       layers: [{ id: 'background', type: 'background', paint: { 'background-color': dark ? '#0B1426' : '#EEF0F3' } }] };
   }
+  function satSource() {
+    return { type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 18, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' };
+  }
   W.SHGOwnStyle = {
     load: load,
     blank: blank,
+    satSource: satSource,
+    hybKeep: ['transportation', 'transportation_name', 'place', 'boundary', 'water_name'],
     credit: CREDIT,
     downText: 'नक्सा अहिले खुलेन (हाम्रो नक्सा सर्भर ढिलो छ) - बाटो र बस देखिन्छ · Map did not open (our map server is slow) - the route and bus still show'
   };
