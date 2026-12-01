@@ -102,6 +102,13 @@ var PRECACHE = [
   '/assets/js/31-liquid.js?v=' + ASSET_VER,
   '/assets/js/34-roles.js?v=' + ASSET_VER,
   '/assets/js/35-homehub.js?v=' + ASSET_VER,
+  /* 2 Dec 2026 wc1: net kit, motion, voice reminders, offers strip (each inert until its switch is on) */
+  '/assets/css/motion.css?v=' + ASSET_VER,
+  '/assets/js/36-netkit.js?v=' + ASSET_VER,
+  '/assets/js/37-motion.js?v=' + ASSET_VER,
+  '/assets/js/38-voice.js?v=' + ASSET_VER,
+  '/assets/js/39-voice-remind.js?v=' + ASSET_VER,
+  '/assets/js/40-promo.js?v=' + ASSET_VER,
   /* 10 Oct 2026: the HD visual pack styles (the artwork itself is NOT precached) */
   '/assets/css/hd.css?v=' + ASSET_VER,
   /* 10 Oct 2026: touch / compositor / TV / device-tier hygiene (right before depth.css) */
