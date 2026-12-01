@@ -60,7 +60,7 @@ try {
   out.pickNe = V.pick('ne') && V.pick('ne').name;
   out.pickHiOnly = scene({ boot: ON, voices: [{ name: 'Hindi', lang: 'hi-IN' }] }).win.SHGVoice.pick('ne').name;
   const nv = scene({ boot: ON, voices: [{ name: 'Eng', lang: 'en-US' }] });
-  out.noVoice = nv.win.SHGVoice.say('नमस्ते', { lang: 'ne' }); out.noVoiceSpoken = nv.spoken.length;
+  out.noVoice = nv.win.SHGVoice.say('नमस्ते', { lang: 'ne', urgent: true }); out.noVoiceSpoken = nv.spoken.length;
   const day = scene({ boot: Object.assign({}, ON, { voice_quiet_from: '00:00', voice_quiet_to: '23:59' }), voices: NEV });
   out.quietSay = day.win.SHGVoice.say('x', { lang: 'ne' }); out.quietUrgent = day.win.SHGVoice.say('y', { lang: 'ne', urgent: true });
   out.quietSpoken = day.spoken.map((u) => u.text);

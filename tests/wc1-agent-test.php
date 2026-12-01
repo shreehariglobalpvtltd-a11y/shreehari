@@ -260,7 +260,7 @@ try {
     $r = page('admin/agent-home.php', [], [], 'agent', $ag);
     check('agent home, on: the earnings card with the month figure', $r['http'] === 200 && str_contains($r['body'], 'id="ahEarn"')
         && str_contains($r['body'], Security::e(inr($sum['month']['commission']))), $r['err']);
-    check('  count-up: data-shm-count + 37-motion.js + the flag', str_contains($r['body'], 'data-shm-count="') && str_contains($r['body'], '/assets/js/37-motion.js?v=20261202a')
+    check('  count-up: data-shm-count + 37-motion.js + the flag', str_contains($r['body'], 'data-shm-count="') && preg_match('#/assets/js/37-motion\.js\?v=\d{8}[a-z]#', $r['body']) === 1
         && str_contains($r['body'], 'window.SHG_MOTION = 1'));
     $r = page('admin/agent-earnings.php', [], [], 'agent', $ag);
     check('earnings page: 200, Nepali first', $r['http'] === 200 && $r['err'] === '' && str_contains($r['body'], 'यो हप्ता · This week'), $r['err']);

@@ -1,9 +1,9 @@
 /* wc1 SHGMotion (MO-2..MO-11): one gate + one small API. Switches (public, default OFF):
    motion_v2_on (html.shm-on: press, seat pop, burst, stagger), motion_vt_on (+v2: view glide),
-   motion_lite_on (html.shm-lite on low tier / Save-Data; shm-still = lite or reduced, for 05/21/30/31),
+   motion_lite_on (html.shm-lite: low tier / Save-Data; shm-still = lite or reduced),
    motion_ticket_one_on (tkMagic alone), motion_haptic_one_on (one tap = one buzz),
    motion_countup_on ([data-shm-count]; admin pages: data-shm-on != "0" on html/body or SHG_MOTION).
-   All OFF = return at once. Reduced = final states. ES5 (old WebViews). */
+   All OFF = return at once. Reduced = final states. ES5. */
 (function () {
   'use strict';
   var W = window, D = document, de = D.documentElement;
@@ -41,7 +41,7 @@
 
   function haptic(kind) { try { if (W.SHGFeel && W.SHGFeel.buzz) W.SHGFeel.buzz(kind); } catch (e) {} }
 
-  /* MO-4: spring on 'scale' (WAAPI ignores redesign.css animation:none) */
+  /* MO-4: spring on 'scale' */
   function pop(el) {
     if (!el || !el.animate || still()) return;
     try { el.animate([{ scale: '1' }, { scale: '1.12' }, { scale: '1' }], { duration: 260, easing: 'ease-out' }); } catch (e) {}
@@ -109,7 +109,7 @@
   var RANK = { '': 0, results: 1, seats: 2, checkout: 3, ticket: 4, status: 4, trip: 4, my: 5 };
   function viewOf(h) { var m = /^#\/([a-z0-9-]*)/.exec(h || ''); var v = m ? m[1] : ''; return RANK.hasOwnProperty(v) ? v : 'x:' + v; }
   var curView = viewOf(location.hash), busy = false;
-  /* the glide is the entry: end the view own viewIn (hiding it would replay it) */
+  /* the glide is the entry: end the view's own viewIn */
   function settle() {
     var vs = D.querySelectorAll('.view.active'), i, j, an;
     for (i = 0; i < vs.length; i++) {
@@ -134,9 +134,7 @@
         settle();
       });
       vt.finished.then(done, done);
-      /* an aborted transition (resize, rotate) rejects .ready: swallow it, the route already ran */
-      if (vt.ready) vt.ready.then(null, function () {});
-      if (vt.updateCallbackDone) vt.updateCallbackDone.then(null, function () {});
+      if (vt.ready) vt.ready.then(null, done);   // aborted (resize): no unhandled rejection
     } catch (e) { done(); fn(); }
   }
 
@@ -169,14 +167,14 @@
   W.SHGMotion = API;
 
   if (V2) {
-    /* seat pick: after grid.onclick (06-results.js), which buzzed */
+    /* seat pick: after grid.onclick (06-results.js) */
     D.addEventListener('click', function (e) {
       var t = e.target, b = t && t.closest ? t.closest('.seat,.sx-seat') : null;
       if (!b || !b.classList.contains('sel')) return;
       var pair = b.closest('.berth-pair'), list = pair ? pair.querySelectorAll('.sel') : [b];
       for (var i = 0; i < list.length; i++) pop(list[i]);
     });
-    /* the check draws (07-checkout .confirm-anim): burst once per PNR */
+    /* 07-checkout .confirm-anim: burst once per PNR */
     var burstSeen = {};
     D.addEventListener('animationstart', function (e) {
       if (e.animationName !== 'ckCircle' || !e.target || !e.target.closest) return;
