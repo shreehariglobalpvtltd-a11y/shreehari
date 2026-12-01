@@ -364,18 +364,61 @@ setKeep('wa_np_saver_on', '1', 'bool');
 setKeep('wa_meta_templates_on', '1', 'bool');
 setKeep('wa_paid_daily_limit', '', 'string');
 $calls = [];
+$tplKey = date('Y-m-d') . ':meta_tpl';
+$tplBefore = Database::fetch("SELECT kvalue FROM kv_store WHERE kscope = 'wa_route' AND kkey = :k", ['k' => $tplKey]);
 WaRoute::$transport = static function (string $to, string $text, ?string $img) use (&$calls): array { $calls[] = $to; return ['success' => true, 'message_id' => 'wamid.T' . count($calls)]; };
 $r1 = WaRoute::metaTemplate($NP, 'shg_departure_reminder', 'en', ['A', 'B'], null, 'reminder_2h');
 check('F10 metaTemplate: Nepal reminder not sent (null, transport untouched)', $r1 === null && !in_array($NP, $calls, true));
 $r2 = WaRoute::metaTemplate($NP, 'shg_ticket_image', 'en', ['A', 'B'], null, 'ticket');
 check('F11 metaTemplate: the Nepal ticket is sent', in_array($NP, $calls, true), 'calls=' . implode(',', $calls) . ' r=' . json_encode($r2));
 WaRoute::$transport = null;
+// F11 sent one stub "paid" ticket: put today's paid counter and the log rows back as they were
+if ($tplBefore === null) { Database::run("DELETE FROM kv_store WHERE kscope = 'wa_route' AND kkey = :k", ['k' => $tplKey]); }
+else { Database::run("UPDATE kv_store SET kvalue = :v WHERE kscope = 'wa_route' AND kkey = :k", ['v' => $tplBefore['kvalue'], 'k' => $tplKey]); }
+Database::run("DELETE FROM message_logs WHERE to_number IN ('9779812345678', '+9779812345678')");
 check('F12 Notify Cloud path and AiSensy sendMessage both ask the Nepal saver',
     str_contains((string) file_get_contents(INCLUDE_PATH . '/notify.php'), 'WaRoute::nepalRefusal($number, $template)')
-    && str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/aisensy.php'), 'WaRoute::nepalRefusal($to, $templateName)'));
+    && str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/aisensy.php'), 'WaRoute::nepalRefusal($to, $templateName, $purpose)'));
 $sum = WaAiDash::summary();
 check('F13 dashboard shows free / paid / Nepal paid (30 d) and the switch', array_key_exists('free30', $sum) && array_key_exists('npPaid30', $sum)
     && isset(WaAiDash::SWITCHES['wa_np_saver_on']) && WaAiDash::value('wa_np_saver_on') === true);
+
+// review fixes (npsave1 review): essential first, bus_near, trip cancel on AiSensy, review + Notify behaviour
+check('F14 a ticket / payment purpose goes even when its template looks MARKETING', WaRoute::nepalRefusal($NP, 'shg_ticket_offer', 'ticket') === ''
+    && WaRoute::nepalRefusal($NP, 'shg_promo_receipt', 'payment_received') === '' && WaRoute::nepalRefusal($NP, 'shg_offer_x', 'offer') !== '');
+check('F15 "bus near" (shg_bus_live) is a trip update - free window only for Nepal', WaRoute::nepalRefusal($NP, 'shg_bus_live', 'bus_near') !== ''
+    && WaRoute::nepalRefusal($NP, 'shg_bus_live') !== '');
+check('F16 a bus CANCELLED trip update (AiSensy purpose trip_cancelled) always goes; trip_delayed waits', WaRoute::nepalRefusal($NP, 'shg_trip_update', 'trip_cancelled') === ''
+    && WaRoute::nepalRefusal($NP, 'shg_trip_update', 'trip_delayed') !== ''
+    && str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/aisensy.php'), "null, false, 'trip_' . \$event);"));
+// WaReview: a Nepal customer, window closed, template named -> skipped, no paid template
+$bNp = mkBooking(W1_PHONE3, ['contact_country_code' => '977']);
+$arr($bNp, '5 HOUR');
+$win = false; $sent = []; $tpl = []; $hourNow = 11;
+setKeep('aisensy_tpl_review', 'shg_trip_review', 'string');
+setKeep('wa_review_delay_h', '3', 'int');      // section D set it to 24
+$npTick = WaReview::tick(500);
+$npRow = Database::fetch('SELECT status, detail FROM wa_trip_reviews WHERE booking_id = :b', ['b' => $bNp]);
+check('F17 trip review: Nepal customer + closed window = skipped, no paid template', $npRow !== null && $npRow['status'] === 'skipped'
+    && str_contains((string) $npRow['detail'], 'Nepal') && array_filter($tpl, static fn($x) => str_starts_with((string) $x['intl'], '977')) === [], json_encode([$npRow, $tpl, $npTick]));
+// Notify: a Nepal reminder outside the window is HELD as 'skipped' - never 'failed', never sent
+$calls = [];
+WaRoute::$transport = static function (string $to, string $text, ?string $img) use (&$calls): array { $calls[] = [$to, $text]; return ['success' => true, 'message_id' => 'wamid.N' . count($calls)]; };
+$npTo = '977' . W1_PHONE3;
+Database::run('DELETE FROM message_logs WHERE to_number = :t', ['t' => $npTo]);
+$res = Notify::whatsapp(W1_PHONE3, 'तपाईंको बस २ घण्टामा छुट्छ', null, 'NP', [], $bNp,
+    ['purpose' => 'reminder_2h', 'meta_tpl' => ['name' => 'shg_departure_reminder', 'lang' => 'en', 'vars' => ['A', 'B']]]);
+$npLog = Database::fetchAll('SELECT status, error FROM message_logs WHERE to_number = :t', ['t' => $npTo]);
+check('F18 Notify: Nepal reminder outside the window = not sent, one SKIPPED row (no office "failed" alert)', $res === false && $calls === []
+    && count($npLog) === 1 && $npLog[0]['status'] === 'skipped' && str_starts_with((string) $npLog[0]['error'], 'Nepal saver'), json_encode([$res, $calls, $npLog]));
+$calls = [];
+Notify::whatsapp(W1_PHONE3, 'ticket', null, 'NP', [], $bNp,
+    ['purpose' => 'booking_cancelled', 'meta_tpl' => ['name' => 'shg_booking_cancelled', 'lang' => 'en', 'vars' => ['A', 'B']]]);
+check('F19 Notify: a Nepal CANCEL notice still goes on its template', count(array_filter($calls, static fn($c) => $c[0] === $npTo)) >= 1, json_encode($calls));
+WaRoute::$transport = null;
+Database::run('DELETE FROM message_logs WHERE to_number = :t', ['t' => $npTo]);
+if ($tplBefore === null) { Database::run("DELETE FROM kv_store WHERE kscope = 'wa_route' AND kkey = :k", ['k' => $tplKey]); }
+else { Database::run("UPDATE kv_store SET kvalue = :v WHERE kscope = 'wa_route' AND kkey = :k", ['v' => $tplBefore['kvalue'], 'k' => $tplKey]); }
 WaRoute::$npRoleOf = null;
 
 WaReview::$send = WaReview::$template = WaReview::$windowOpen = WaReview::$roleOf = WaReview::$hour = null;

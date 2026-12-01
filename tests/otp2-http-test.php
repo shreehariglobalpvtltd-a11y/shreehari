@@ -168,6 +168,13 @@ try {
     Database::run("DELETE FROM login_events WHERE subject = 'staff' AND subject_id = :i", ['i' => $suid]);
     Database::delete('admins', 'id = :id', ['id' => $suid]);
 
+    section('password-free: the staff page opens on the number box');
+    $pfBefore = Settings::getBool('login_password_free_on', false);
+    Settings::set('login_password_free_on', true, 'bool', 'security', false);
+    [$c, $body] = http('N', 'GET', $BASE . '/admin/login.php');
+    check('switch on: "mobile number or ID" box, not the code + PIN door', $c === 200 && str_contains($body, 'name="who"') && !str_contains($body, 'value="c_code"'), 'http ' . $c);
+    Settings::set('login_password_free_on', $pfBefore, 'bool', 'security', false);
+
     section('legal page follows the switch');
     [$c, $body] = http('B', 'GET', $BASE . '/data-deletion');
     check('data-deletion still says no Facebook login while off', $c === 200 && str_contains($body, 'We do not offer'), (string) $c);
