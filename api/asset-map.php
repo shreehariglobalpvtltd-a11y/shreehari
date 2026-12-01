@@ -11,7 +11,8 @@
  *  since the last deploy is already on the phone and is not downloaded again.
  *
  *  Public, read-only, no input, no session data: the map of the files
- *  sw.js itself lists. An empty map (the switch asset_pipe_on is 0, or
+ *  sw.js itself lists; 04-i18n.js is named for the phone's language
+ *  (cookie shg_lang, else Accept-Language - AssetPipe::pageLang). An empty map (the switch asset_pipe_on is 0, or
  *  anything failed) makes the worker fall back to its own stamped list.
  * =====================================================================
  */
@@ -19,6 +20,13 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_init.php';
+
+/* speed2: the worker asks WITH the cookies (shg_lang names the phone's language file). Nothing
+   here needs the session - let go of its lock at once, so an AI answer or a booking running in
+   the same session does not make the worker wait (and fall back to its stamped list). */
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {

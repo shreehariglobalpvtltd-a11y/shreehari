@@ -494,6 +494,9 @@
       clearTimeout(pending);
       pending = setTimeout(renderAll, 30);
     }).observe(ROOT, { attributes: true, attributeFilter: ['lang'] });
+    /* speed2 (1 Dec 2026): the phone's words can arrive AFTER the first draw (04-i18n.js fetches a
+       language it was not sent) - the code is the same then, so the observer above stays silent */
+    window.addEventListener('shg:lang-ready', function () { clearTimeout(pending); pending = setTimeout(renderAll, 30); });
   }
   function wireFeel() {
     D.addEventListener('click', function (e) {

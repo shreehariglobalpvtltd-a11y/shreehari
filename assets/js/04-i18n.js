@@ -1909,6 +1909,112 @@ try { if (localStorage.getItem('shg:lang') === 'gu') LANG = 'gu'; } catch (e) {}
     coOtpResend: 'કોડ ફરી મોકલો', coOtpResendIn: '{s} સેકન્ડ પછી ફરી મોકલો', coOtpCancel: 'રદ કરો', coOtpNeed: 'બધા 6 અંક લખો.', coOtpChecking: 'તપાસ થઈ રહી છે…',
     coOtpBad: 'કોડ સાચો નથી — WhatsApp જોઈને ફરી લખો.', coOtpOk: 'મોબાઇલ પાકો થયો', coOtpSentT: 'નવો કોડ WhatsApp પર મોકલ્યો', coOtpDigit: 'અંક {n}' });
 })();
+/* ---------------------------------------------------------------------
+   speed2 (owner 1 Dec 2026: "speed") - ONE language per phone.
+   The server (includes/assetpipe.php) sends this file with English and the
+   phone's own language only; the third big block arrives as "hi: {}" /
+   "ne: {}" and window.SHG_I18N_STUB names it ({hi:1}). Its words live in a
+   pack of their own (window.SHG_ASSET_URLS['/assets/js/04-i18n.pack-hi.js'])
+   and are fetched only when somebody needs them:
+     - setLang('hi') on a phone that was sent Nepali: the page keeps its
+       language until the words are here, then switches (no English flash);
+     - the phone's language is not the one the server guessed (a choice saved
+       before the cookie below existed, an account language): shgLangLate()
+       fetches the words and translates again - once; the cookie shg_lang
+       then tells the server, so the next open gets the right file;
+     - the welcome sheet (25-onboard.js) asks "which language?": it fetches
+       the missing words while the question is on the screen, so the tap
+       answers at once. No other phone downloads them unless its user asks.
+   With the whole file (no pipe, switch off, the cut failed) SHG_I18N_STUB is
+   not set and none of this does anything.
+   ------------------------------------------------------------------- */
+function shgLangStub(l) { try { return !!(window.SHG_I18N_STUB && window.SHG_I18N_STUB[l]); } catch (e) { return false; } }
+function shgLangLoad(l) {
+  if (!shgLangStub(l)) return Promise.resolve();
+  window._shgLangP = window._shgLangP || {};
+  if (window._shgLangP[l]) return window._shgLangP[l];
+  window._shgLangP[l] = new Promise(function (resolve, reject) {
+    var over = false, timer = 0;
+    var done = function (ok) {
+      if (over) return;
+      over = true; clearTimeout(timer);
+      window._shgLangP[l] = null;
+      if (ok) resolve(); else reject(new Error('language pack ' + l));
+    };
+    var url = (window.SHG_ASSET_URLS || {})['/assets/js/04-i18n.pack-' + l + '.js'];
+    if (!url) { done(false); return; }
+    var s = document.createElement('script');
+    s.src = url; s.async = true;
+    s.onload = function () { const ok = !shgLangStub(l); if (!ok) { try { s.remove(); } catch (e) {} } done(ok); };
+    s.onerror = function () { try { s.remove(); } catch (e) {} done(false); };
+    /* a request that neither loads nor fails (the signal dropped on the bus) is given up after 15 s,
+       so the next tap starts a fresh one; words that still arrive later are simply there */
+    timer = setTimeout(function () { try { s.remove(); } catch (e) {} done(false); }, 15000);
+    document.head.appendChild(s);
+  });
+  return window._shgLangP[l];
+}
+/* the phone's effective language, for the server's next page (AssetPipe::pageLang) */
+function shgLangCookie() {
+  try {
+    if (!/^(en|hi|ne|gu)$/.test(LANG)) return;
+    if (new RegExp('(?:^|; )shg_lang=' + LANG + '(?:;|$)').test(document.cookie)) return;
+    document.cookie = 'shg_lang=' + LANG + '; path=/; max-age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  } catch (e) {}
+}
+function shgLangEvent() {
+  try { window.dispatchEvent(new CustomEvent('shg:lang-ready', { detail: { lang: LANG } })); } catch (e) {}
+}
+/* Words that arrive seconds after the page opened must not pull it from under the passenger:
+   a redraw waits while somebody is typing (it would rebuild the box and close the keyboard),
+   and the page stays where it was scrolled (router() goes to the top). */
+function shgLangCalm(fn) {
+  let a = null;
+  try { a = document.activeElement; } catch (e) {}
+  const typing = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable === true);
+  if (!typing) { fn(); return; }
+  let ran = false;
+  const go = function () { if (ran) return; ran = true; try { document.removeEventListener('focusout', later, true); } catch (e) {} shgLangCalm(fn); };
+  const later = function () { setTimeout(go, 400); };
+  try { document.addEventListener('focusout', later, true); } catch (e) {}
+  setTimeout(go, 20000);                           // never held back for ever
+}
+function shgLangKeepPlace(fn) {
+  let y = 0;
+  try { y = window.pageYOffset || 0; } catch (e) {}
+  fn();
+  try { if (y > 0) window.scrollTo(0, y); } catch (e) {}
+}
+let _shgLangLateFor = '', _shgLangWant = '', _shgLangAgain = 0;
+function shgLangLate() {
+  const want = LANG;
+  if (_shgLangLateFor === want) return;            // already on its way
+  _shgLangLateFor = want;
+  shgLangLoad(want).then(function () {
+    _shgLangLateFor = '';
+    if (LANG !== want) return;                     // the language changed meanwhile
+    shgLangCalm(function () {
+      if (LANG !== want) return;
+      let started = false;
+      try { started = typeof Splash !== 'undefined' && !!Splash && Splash.dataReady === true; } catch (e) {}
+      if (started) {
+        /* init() is through: draw everything again, as setLang() does (never over a half-filled checkout) */
+        shgLangKeepPlace(function () {
+          applyLang();
+          try { if ((location.hash || '#/').indexOf('#/checkout') !== 0 && typeof router === 'function') router(); } catch (e) {}
+        });
+      } else {
+        applyStaticLang();                         // init() will do the rest with the words in place
+      }
+      shgLangEvent();
+    });
+  }, function () {
+    _shgLangLateFor = '';
+    /* flaky signal at the start: ask once more by itself (the 'online' event below also asks) */
+    if (_shgLangAgain < 1) { _shgLangAgain++; setTimeout(function () { try { if (shgLangStub(LANG)) shgLangLate(); } catch (e) {} }, 8000); }
+  });
+}
+try { window.addEventListener('online', function () { try { if (shgLangStub(LANG)) shgLangLate(); } catch (e) {} }); } catch (e) {}
 function t(k) { const d = I18N[LANG] || I18N.en; const s = (k in d) ? d[k] : I18N.en[k]; return s == null ? k : s; }
 function tf(k, vars) { let s = t(k); Object.keys(vars || {}).forEach(v => { s = s.split('{' + v + '}').join(vars[v]); }); return typeof fillFactVars === 'function' ? fillFactVars(s) : s; }
 /* 8 Oct 2026 (D2-05): the STATIC half of applyLang() - <html lang>, every
@@ -1918,6 +2024,12 @@ function tf(k, vars) { let s = t(k); Object.keys(vars || {}).forEach(v => { s = 
    no longer reads an English shell until init() has awaited the store. */
 function applyStaticLang() {
   document.documentElement.lang = LANG;
+  shgLangCookie();   // speed2: the server's next page comes in this language
+  /* speed2: this phone's words are still on their way (the server sent another
+     language's file). Nothing is translated yet - the first-paint text stays as
+     the page came - and shgLangLate() runs this again when they are here. */
+  const late = shgLangStub(LANG);
+  if (late) { try { shgLangLate(); } catch (e) {} }   // init() calls applyLang() outside any try: this must never throw
   /* 24 Sep 2026: t() returns the KEY when nothing is defined for it, so an
      element whose key was never added had its perfectly good English
      fallback markup overwritten with the developer's key name — eleven of
@@ -1925,16 +2037,16 @@ function applyStaticLang() {
      customers on the home page. The markup fallback is always better than a
      key, so an unknown key now leaves the element exactly as authored.
      tests/i18n-check.js still reports the gap, which is where it belongs. */
-  $$('[data-i18n]').forEach(el => {
+  if (!late) $$('[data-i18n]').forEach(el => {
     const k = el.getAttribute('data-i18n');
     const s = t(k);
     if (s !== k) el.innerHTML = s;
   });
-  $$('[data-i18n-ph]').forEach(el => { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
+  if (!late) $$('[data-i18n-ph]').forEach(el => { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
   /* 20 Sep 2026: an icon-only control (the office 📍, the mic, the sheet's
      close X) has no text to translate - its label is the title / aria-label.
      data-i18n-title was already in the markup but nothing ever read it. */
-  $$('[data-i18n-title]').forEach(el => { const s = t(el.getAttribute('data-i18n-title')); el.setAttribute('title', s); el.setAttribute('aria-label', s); });
+  if (!late) $$('[data-i18n-title]').forEach(el => { const s = t(el.getAttribute('data-i18n-title')); el.setAttribute('title', s); el.setAttribute('aria-label', s); });
   $$('.lang-btn').forEach(b => b.classList.toggle('on', b.getAttribute('data-lang') === LANG));
   /* the phone header's language pill (19-premium.js) follows at once (D2-06) */
   if (typeof window.shgLangMiniLabel === 'function') { try { window.shgLangMiniLabel(); } catch (e) {} }
@@ -1969,6 +2081,23 @@ function applyLang() {
 }
 function setLang(l) {
   if (!I18N[l]) l = 'en';
+  /* speed2: the words of this language are not on the phone yet - fetch them,
+     then switch. The page keeps its language meanwhile; the LAST language asked
+     for wins (a second tap while the first is loading). */
+  _shgLangWant = l;
+  if (shgLangStub(l)) {
+    /* a slow network: say that something is happening (never when the words came within 0.7 s) */
+    setTimeout(function () {
+      try { if (_shgLangWant === l && shgLangStub(l) && typeof toast === 'function') toast('⏳ भाषा ल्याउँदैछ… · Loading the language…'); } catch (e) {}
+    }, 700);
+    shgLangLoad(l).then(function () {
+      if (_shgLangWant !== l) return;
+      shgLangCalm(function () { if (_shgLangWant === l) shgLangKeepPlace(function () { setLang(l); }); });
+    }, function () {
+      if (_shgLangWant === l && typeof toast === 'function') toast('📶 भाषा बदल्न इन्टरनेट चाहिन्छ · Internet is needed to change the language');
+    });
+    return;
+  }
   LANG = l;
   try { localStorage.setItem('shg:lang', l); } catch (e) {}
   /* Remember it against the account too, so the choice follows the
@@ -1984,6 +2113,9 @@ function setLang(l) {
   /* Re-render the current dynamic view — except checkout, where a
      re-render would wipe half-typed passenger details. */
   if ((location.hash || '#/').indexOf('#/checkout') !== 0) router();
+  /* speed2: code that draws its own words (the customer home block, the home fares card, the
+     welcome sheet) follows every switch - also one that was not a tap on a language button */
+  shgLangEvent();
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('.lang-btn'); if (!b) return;

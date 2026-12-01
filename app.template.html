@@ -4956,7 +4956,11 @@ s.addEventListener('click',function(e){e.preventDefault();
   }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); else boot();
   /* the language buttons re-draw the words */
-  D.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lang-btn,[data-lang]')) setTimeout(function () { words(); if (CP) { var F = window.FACTS || (window.SHG_BOOT && SHG_BOOT.facts); buses(F); fares(F); offices(F); drawAgents(); drawStaff(); extras(); } }, 150); });
+  function redrawWords() { words(); if (CP) { var F = window.FACTS || (window.SHG_BOOT && SHG_BOOT.facts); buses(F); fares(F); offices(F); drawAgents(); drawStaff(); extras(); } }
+  D.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.lang-btn,[data-lang]')) setTimeout(redrawWords, 150); });
+  /* speed2 (1 Dec 2026): the words of a language the phone did not hold arrive AFTER the tap
+     (04-i18n.js setLang fetches them, then switches) - draw again when the switch has happened */
+  window.addEventListener('shg:lang-ready', function () { try { redrawWords(); } catch (e) {} });
 })();
 </script>
 <!-- 25 Nov 2026 (wx6, owner: "app khulnasaath full permission"): Android asks for each permission itself and

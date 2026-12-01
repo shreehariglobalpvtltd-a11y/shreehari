@@ -242,7 +242,8 @@ async function assetMap() {
   try {
     var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
     var timer = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) {} }, 8000);
-    var res = await fetch('/api/asset-map.php', { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined });
+    /* speed2: with the cookies - shg_lang tells the server which language file this phone's page loads */
+    var res = await fetch('/api/asset-map.php', { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
     clearTimeout(timer);
     if (!res || !res.ok) return {};
     var j = await res.json();
@@ -304,6 +305,37 @@ async function fetchAsset(cache, req) {
   return res;
 }
 
+/* speed2 (1 Dec 2026): the offline shell and its code are kept as a pair.
+   The page names its scripts and stylesheets by content, and 04-i18n.js by
+   the phone's language - so a page fetched in the background (the 1.5 s race
+   lost, the old shell shown) can name a file no page has loaded yet: the
+   Hindi language file right after its user switched from Nepali, or any
+   changed script after a deploy. Stored as the shell without that file, the
+   next open with no signal would be a dead page. So: every script and
+   stylesheet the new page names is stored first (already here = nothing is
+   asked), and only then the page replaces the shell; if one cannot be had
+   now, the old shell - which still matches what is stored - stays. A page
+   that cannot be read at all is stored as before. */
+async function storeShell(shellCache, res) {
+  var keep = res.clone();
+  var urls = [];
+  try {
+    var html = await res.text();
+    var seen = {}, m, re = /(?:src|href)="(\/assets\/[A-Za-z0-9_.\/\-]+\.(?:js|css)\?v=[A-Za-z0-9]+)"/g;
+    while ((m = re.exec(html))) { if (!seen[m[1]]) { seen[m[1]] = 1; urls.push(m[1]); } }
+  } catch (e) { urls = null; }
+  if (urls && urls.length) {
+    try {
+      var assets = await caches.open(ASSET_CACHE);
+      for (var i = 0; i < urls.length; i++) {
+        await warmAsset(assets, urls[i]);
+        if (!(await assets.match(new Request(urls[i])))) return;   // not to be had now (offline, 404): keep the old shell
+      }
+    } catch (e) { return; }
+  }
+  try { await shellCache.put('/', keep); } catch (e) {}
+}
+
 /* A stored file whose URL carries no ?v= (a picture named by hand, a vendor
    file) may have been replaced on the server. Ask again - at most once in
    ten minutes per URL, with the ETag, so "unchanged" is a 304 - and store
@@ -330,13 +362,22 @@ async function pruneAssets() {
   var keep = [];
   try { keep = await keepRes.json(); } catch (e) { return; }
   if (!Array.isArray(keep) || !keep.length) return;
+  /* speed2: 04-i18n.js is sent as one file per language (04-i18n.ne.js …) plus
+     packs fetched on demand (04-i18n.pack-hi.js): all of them are "04-i18n.js".
+     A member of the family with the CURRENT content name stays (a pack this
+     phone fetched); one with an older content name was replaced. */
   var nameOf = function (pathname) {
     var m = /^\/assets\/m\/[0-9a-f]{10}-(.+)$/.exec(pathname);
-    return m ? m[1] : pathname;                 // the content name is not part of "which file is this"
+    var n = m ? m[1] : pathname;                // the content name is not part of "which file is this"
+    return n.replace(/^\/assets\/(js|css)\//, '').replace(/^04-i18n\.(?:en|hi|ne|pack-hi|pack-ne)\.js$/, '04-i18n.js');
   };
-  var keepUrl = {}, keepName = {};
+  var hashOf = function (pathname) {
+    var m = /^\/assets\/m\/([0-9a-f]{10})-/.exec(pathname);
+    return m ? m[1] : '';
+  };
+  var keepUrl = {}, keepName = {}, keepHash = {};
   keep.forEach(function (u) {
-    try { var a = new URL(u, self.location.origin); keepUrl[a.pathname + a.search] = 1; keepName[nameOf(a.pathname).replace(/^\/assets\/(js|css)\//, '')] = 1; } catch (e) {}
+    try { var a = new URL(u, self.location.origin); keepUrl[a.pathname + a.search] = 1; keepName[nameOf(a.pathname)] = 1; keepHash[nameOf(a.pathname)] = hashOf(a.pathname); } catch (e) {}
   });
   var keys = await cache.keys();
   var rest = [];
@@ -345,7 +386,10 @@ async function pruneAssets() {
     var id = u.pathname + u.search;
     if (u.pathname === KEEP_KEY || keepUrl[id]) continue;
     var isCode = /^\/assets\/(m|js|css)\//.test(u.pathname);
-    if (isCode && keepName[nameOf(u.pathname).replace(/^\/assets\/(js|css)\//, '')]) {
+    var name = nameOf(u.pathname);
+    if (isCode && keepName[name]) {
+      /* the same content under another name of its family (a language pack fetched on demand): it is current */
+      if (keepHash[name] && hashOf(u.pathname) === keepHash[name]) continue;
       await cache.delete(keys[i]);              // replaced by the copy the new install stored
       continue;
     }
@@ -599,7 +643,8 @@ self.addEventListener('fetch', function (event) {
            staff — index.php marks it X-SHG-Personal) as the offline shell. */
         var personal = res && res.headers && res.headers.get('X-SHG-Personal') === '1';
         if (isShell && cache && res && res.ok && res.type !== 'opaqueredirect' && !personal) {
-          try { event.waitUntil(cache.put('/', res.clone())); } catch (e) {}
+          /* speed2: the shell is kept only together with the code it names - storeShell() below */
+          try { event.waitUntil(storeShell(cache, res.clone())); } catch (e) {}
         }
         return res;
       });
