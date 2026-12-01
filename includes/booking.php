@@ -2016,6 +2016,17 @@ final class BookingService
             if (class_exists('AgentDeposits') && AgentDeposits::depositWithUtr($utrIn) > 0) {
                 throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
             }
+            /* fp1 (1 Dec 2026, review): a reference a bank / Fonepay credit already PAID another ticket with. The
+               proof on that ticket reads GIME-<id>, so the pay page's own duplicate check no longer sees the id the
+               customer typed - one payment must never be claimed on a second booking (any spelling). */
+            if (!class_exists('PayCredits') && is_file(__DIR__ . '/paycredits.php')) {
+                require_once __DIR__ . '/paycredits.php';
+            }
+            if (class_exists('PayCredits') && ($paidPnr = PayCredits::creditPaidElsewhere($utrIn, (int) $booking['id'])) !== '') {
+                Logger::audit('payment.dup_utr_refused', 'booking', $pnr, null, ['utr_tail' => substr($utrIn, -4), 'also_on' => $paidPnr, 'via' => 'bank_credit'],
+                    'Reference already paid another ticket through a bank credit');
+                throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
+            }
         }
 
         /* A REJECTED booking may re-submit proof (§3) — but only if that

@@ -112,7 +112,7 @@ $bellFloor  = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM notificat
 $auditFloor = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM audit_logs', [], 0);
 function saveKeep(): void {
     global $keep, $rrns, $bellFloor, $auditFloor;
-    @file_put_contents(FP1_KEEP_FILE . '.tmp', (string) json_encode(['keep' => $keep, 'rrns' => $rrns, 'bell' => $bellFloor, 'audit' => $auditFloor]));
+    @file_put_contents(FP1_KEEP_FILE . '.tmp', (string) json_encode(['keep' => $keep, 'rrns' => $rrns, 'bell' => $bellFloor, 'audit' => $auditFloor, 'pid' => getmypid()]));
     @rename(FP1_KEEP_FILE . '.tmp', FP1_KEEP_FILE);
 }
 /** Remember a setting's row as it is NOW (once), before this suite touches it. */
@@ -144,7 +144,7 @@ function cleanup(): void {
         /* seats first, the app's own way: schedule counts and the shared-cabin gender locks go back */
         try { Database::transaction(static fn(): int => Seats::releaseBooking((int) $r['id'])); } catch (Throwable $e) {}
         try { $creditAudit(Database::fetchAll('SELECT id FROM bank_credits WHERE booking_id = :b', ['b' => (int) $r['id']])); } catch (Throwable $e) {}
-        foreach (['booking_collections', 'agent_ledger', 'pay_events', 'payment_reviews', 'notifications', 'payment_screenshots', 'payments'] as $t) {
+        foreach (['booking_collections', 'agent_ledger', 'pay_events', 'payment_reviews', 'notifications', 'payment_screenshots', 'payment_shares', 'payments'] as $t) {
             try { Database::run("DELETE FROM $t WHERE booking_id = :b", ['b' => (int) $r['id']]); } catch (Throwable $e) {}
         }
         try { Database::run('DELETE FROM bank_credits WHERE booking_id = :b', ['b' => (int) $r['id']]); } catch (Throwable $e) {}
@@ -184,6 +184,17 @@ function cleanup(): void {
 /* a killed earlier run (Ctrl+C / taskkill never reaches the shutdown function on Windows): undo it first */
 if (is_file(FP1_KEEP_FILE)) {
     $st = json_decode((string) file_get_contents(FP1_KEEP_FILE), true);
+    /* ...unless that run is still ALIVE (two fp1 runs at once would wipe each other's rows) */
+    $otherPid = is_array($st) ? (int) ($st['pid'] ?? 0) : 0;
+    if ($otherPid > 0 && $otherPid !== getmypid()) {
+        $alive = PHP_OS_FAMILY === 'Windows'
+            ? preg_match('/\b' . $otherPid . '\b/', (string) shell_exec('tasklist /FI "PID eq ' . $otherPid . '" /NH 2>NUL')) === 1
+            : is_dir('/proc/' . $otherPid);
+        if ($alive) {
+            echo "  SKIP  another fp1 run is in progress (pid $otherPid) - not starting a second one on the shared database\n";
+            exit(0);
+        }
+    }
     if (is_array($st)) {
         $keep = (array) ($st['keep'] ?? []);
         $rrns = array_values(array_map('strval', (array) ($st['rrns'] ?? [])));
@@ -431,8 +442,16 @@ check('E1 claim "RRN …" first, then a Fonepay alert 11 min old (switches ON) -
     && str_contains((string) $c1['note'], PayCredits::REF_NOTE), json_encode([$res1, $c1, $status($b1)], JSON_UNESCAPED_UNICODE));
 check('E1 the proof is GIME-<RRN>, verified, NPR on the payment; chalani tick "PAID - Nepali online (Gmail Auto)"',
     $pay1 !== null && (string) $pay1['utr_number'] === 'GIME-' . $r1 && (string) $pay1['status'] === 'verified'
+    && (string) ($pay1['local_currency'] ?? '') === 'NPR' && abs((float) ($pay1['local_amount'] ?? 0) - (float) $nprOf($b1)) < 0.005
     && (string) Database::scalar('SELECT mode FROM booking_collections WHERE booking_id = :b', ['b' => (int) $b1['id']], '') === 'PAID - Nepali online (Gmail Auto)',
     json_encode($pay1, JSON_UNESCAPED_UNICODE));
+/* the proof now reads GIME-<RRN>: the id the customer typed must still be refused on a SECOND booking */
+$b1x = $mk((float) $b1['total_amount']);
+$thr1 = '';
+try { $claim($b1x, 'RRN ' . $r1); } catch (Throwable $e) { $thr1 = $e->getMessage(); }
+check('E1 the same RRN typed on a second booking is refused at once: a bank credit already paid a ticket with it (any spelling)',
+    str_contains($thr1, 'already been used') && PayCredits::creditPaidElsewhere($r1, (int) $b1x['id']) === (string) $b1['pnr'] && PayCredits::creditPaidElsewhere($r1, (int) $b1['id']) === ''
+    && (string) Database::scalar('SELECT COALESCE(utr_number, \'\') FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $b1x['id']], 'x') === '' && $status($b1x) === 'pending', $thr1);
 $dup = $handle($fpMail(['amt' => $nprOf($b1), 'rrn' => $r1, 'mid' => (string) $c1['message_id'], 'date' => $ago(11)]));
 check('E1 the same alert again is a replay - nothing changes', $dup['duplicates'] === 1 && $dup['confirmed'] === 0);
 
@@ -455,13 +474,14 @@ $cw2 = PayCredits::get((int) $cw['id']);
 check('E1w ten minutes later the cron (releaseWaiting) pays it: confirmed, kind ref, acted', $relN >= 1 && $status($bw) === 'confirmed' && (string) $cw2['state'] === 'matched'
     && !empty($cw2['acted_at']) && (string) $cw2['match_kind'] === 'ref', json_encode([$relN, $cw2], JSON_UNESCAPED_UNICODE));
 
-/* E1c: a counter sold a ticket for the same NPR on a QR around this money -> never by itself */
+/* E1c: a person verified a payment of the same NPR on another booking around this money -> never by itself */
 $uc = $uniq();
 $bc = $mk($uc); $rc = $newRrn();
 $cs = $counterSale($uc, 5);
-check('E1c counterSaleNear: the counter QR sale of the same NPR 5 min ago is found; a cash sale / one 2 h before the money is not',
-    str_starts_with(PayCredits::counterSaleNear((float) $nprF($uc), time() - 11 * 60, (int) $bc['id']), (string) $cs['pnr'])
-    && PayCredits::counterSaleNear((float) $nprF($uc) + 7.0, time() - 11 * 60, (int) $bc['id']) === '', PayCredits::counterSaleNear((float) $nprF($uc), time() - 11 * 60, (int) $bc['id']));
+$near = static fn(float $add = 0.0): string => PayCredits::verifiedNear((float) $nprF($uc) + $add, 'NPR', time() - 11 * 60, (int) $bc['id']);
+check('E1c verifiedNear: the counter QR sale of the same NPR 5 min ago is found; another amount is not; the INR side compares INR',
+    str_starts_with($near(), (string) $cs['pnr']) && $near(7.0) === ''
+    && str_starts_with(PayCredits::verifiedNear($uc, 'INR', time() - 11 * 60, (int) $bc['id']), (string) $cs['pnr']) && PayCredits::verifiedNear($uc + 1.0, 'INR', time() - 11 * 60, (int) $bc['id']) === '', $near());
 $claim($bc, $rc);
 $resC = $handle($fpMail(['amt' => $nprOf($bc), 'rrn' => $rc, 'date' => $ago(11)]));
 $cc = $credit($rc);
@@ -472,9 +492,15 @@ PayCredits::releaseWaiting();
 $claim($bc, 'RRN ' . $rc);
 check('E1c neither the cron nor a second claim pays it', $status($bc) === 'pending' && PayCredits::isSuggestion(PayCredits::get((int) $cc['id'])));
 Database::update('payments', ['method' => 'cash'], 'booking_id = :b', ['b' => (int) $cs['id']]);
-check('E1c a CASH counter sale is not Fonepay money (not found)', PayCredits::counterSaleNear((float) $nprF($uc), time() - 11 * 60, (int) $bc['id']) === '');
-Database::update('payments', ['method' => 'esewa', 'verified_at' => date('Y-m-d H:i:s', time() - 180 * 60)], 'booking_id = :b', ['b' => (int) $cs['id']]);
-check('E1c a counter sale 3 h before the money is not it either', PayCredits::counterSaleNear((float) $nprF($uc), time() - 11 * 60, (int) $bc['id']) === '');
+check('E1c a counter sale ticked CASH counts too (a QR sale mis-ticked as cash)', str_starts_with($near(), (string) $cs['pnr']));
+Database::update('payments', ['method' => 'cod', 'mode' => 'offline'], 'booking_id = :b', ['b' => (int) $cs['id']]);
+check('E1c a pay-at-boarding fare settled by staff (method cod) counts', str_starts_with($near(), (string) $cs['pnr']));
+Database::update('payments', ['method' => 'upi', 'mode' => 'utr', 'utr_number' => '412345678901'], 'booking_id = :b', ['b' => (int) $cs['id']]);
+check('E1c a proof a person approved by hand (mode utr) counts', str_starts_with($near(), (string) $cs['pnr']));
+Database::update('payments', ['utr_number' => 'GIME-99990000'], 'booking_id = :b', ['b' => (int) $cs['id']]);
+check('E1c a payment carrying its own system proof (GIME-…) is tied to its own bank transaction: not counted', $near() === '');
+Database::update('payments', ['method' => 'esewa', 'mode' => 'offline', 'utr_number' => null, 'verified_at' => date('Y-m-d H:i:s', time() - 180 * 60)], 'booking_id = :b', ['b' => (int) $cs['id']]);
+check('E1c a sale 3 h before the money is not it', $near() === '');
 /* E1d: the clerk records the walk-in sale DURING the wait */
 $ud = $uniq();
 $bd = $mk($ud, 5); $rd = $newRrn();
@@ -557,8 +583,10 @@ $res4 = $handle($fpMail(['amt' => $nprOf($b4), 'rrn' => $r4, 'date' => $ago(120)
 $c4 = $credit($r4);
 check('E4 the alert is 2 h older than the booking (an old payment\'s RRN) -> a person, booking pending, not "open"', $res4['confirmed'] === 0 && $c4 !== null && (string) $c4['state'] === 'unmatched'
     && str_contains((string) $c4['note'], 'came before this booking') && $c4['match_kind'] === null && $status($b4) === 'pending', json_encode($c4, JSON_UNESCAPED_UNICODE));
+$n4 = $bells($b4, 'Bank credit needs a person%');
 $claim($b4, 'RRN ' . $r4);
-check('E4 the customer sends it again -> NOT looked at again (same note, still a person\'s)', (string) (PayCredits::get((int) $c4['id'])['note'] ?? '') === (string) $c4['note'] && $status($b4) === 'pending');
+check('E4 the customer sends it again -> NOT looked at again (same note, no second bell, still a person\'s)', (string) (PayCredits::get((int) $c4['id'])['note'] ?? '') === (string) $c4['note']
+    && $bells($b4, 'Bank credit needs a person%') === $n4 && $n4 === 1 && $status($b4) === 'pending');
 
 /* E5: addressed To: another Gmail (a forwarded alert) */
 $b5 = $mk(); $r5 = $newRrn();
@@ -604,6 +632,27 @@ $claim($b7b, $r7);
 $c7b = PayCredits::get((int) $c7['id']);
 check('E7 7b sends the RRN again -> NOT paid: the id was also sent on 7a (one payment never pays two tickets)', $status($b7b) === 'pending' && (string) $c7b['state'] === 'unmatched'
     && str_contains((string) $c7b['note'], 'was also sent on ' . $b7a['pnr']), json_encode($c7b, JSON_UNESCAPED_UNICODE));
+$thr7 = '';
+try { PayCredits::link((int) $c7['id'], (string) $b7b['pnr'], (int) $suAdmin['id'], true); } catch (Throwable $e) { $thr7 = $e->getMessage(); }
+check('E7 a person\'s "Link to PNR" onto 7b is refused as well: the RRN already paid 7a', str_contains($thr7, 'already paid ' . $b7a['pnr']) && $status($b7b) === 'pending', $thr7);
+/* E7b: the RRN was typed on X (since approved by hand); the alert's amount fits only Y -> never a guess for Y */
+$bX = $mk(); $bY = $mk(); $rXY = $newRrn();
+$claim($bX, 'RRN ' . $rXY);
+Database::update('payments', ['status' => 'verified', 'verified_at' => date('Y-m-d H:i:s', time() - 300 * 60)], 'booking_id = :b', ['b' => (int) $bX['id']]);
+Database::update('bookings', ['status' => 'confirmed'], 'id = :i', ['i' => (int) $bX['id']]);
+$resXY = $handle($fpMail(['amt' => $nprOf($bY), 'rrn' => $rXY, 'date' => $ago(11)]));
+$cXY = $credit($rXY);
+check('E7b an alert whose RRN was typed on another booking is never an amount-only guess for the one booking that owes the amount', $resXY['suggested'] === 0 && $cXY !== null
+    && (string) $cXY['state'] === 'unmatched' && str_contains((string) $cXY['note'], 'was sent on ' . $bX['pnr']) && $cXY['match_kind'] === null && $status($bY) === 'pending', json_encode([$resXY, $cXY], JSON_UNESCAPED_UNICODE));
+/* E7c: a friend's part-payment (payment_shares) carries the id */
+$bS = $mk(); $rS = $newRrn();
+try {
+    Database::insert('payment_shares', ['booking_id' => (int) $bS['id'], 'share_no' => 1, 'amount' => 100, 'utr' => 'RRN ' . $rS, 'status' => 'claimed', 'note' => FP1_NOTE]);
+    check('E7c txnClaimedElsewhere also reads part-payment shares ("RRN 1234…" on another booking\'s share)', PayCredits::txnClaimedElsewhere($rS, (int) $bY['id']) === (string) $bS['pnr']
+        && PayCredits::txnClaimedElsewhere($rS, (int) $bS['id']) === '');
+} catch (Throwable $e) {
+    skip('E7c part-payment shares', 'no payment_shares table here: ' . $e->getMessage());
+}
 
 /* E8: the right RRN, the wrong amount */
 $b8 = $mk(); $r8 = $newRrn();
@@ -646,8 +695,12 @@ $c11 = $credit($r11);
 check('E11 the PNR in the Fonepay remark, alert 11 min old -> PAID by the PNR rule (kind pnr), To: mark stored', $res11['confirmed'] === 1 && $status($b11) === 'confirmed'
     && $c11 !== null && (string) $c11['match_kind'] === 'pnr' && (string) $c11['credit_account'] === BankMailAccounts::TO_BOX_MARK, json_encode([$res11, $c11], JSON_UNESCAPED_UNICODE));
 $b11w = $mk(null, 5); $r11w = $newRrn();
+Database::update('bookings', ['expires_at' => date('Y-m-d H:i:s', time() + 120)], 'id = :i', ['i' => (int) $b11w['id']]);   // the hold would end in 2 minutes
 $res11w = $handle($fpMail(['amt' => $nprOf($b11w), 'rrn' => $r11w, 'rem' => (string) $b11w['pnr']]));
 $c11w = $credit($r11w);
+$exp11 = strtotime((string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $b11w['id']], ''));
+check('E11 while the money waits its 10 minutes the booking\'s hold is pushed past the wait (the customer sent no proof to stop the clock)', $exp11 !== false && $exp11 >= time() + 14 * 60 && $exp11 <= time() + 18 * 60,
+    (string) date('H:i:s', (int) $exp11));
 $wasWaiting = $c11w !== null && str_starts_with((string) $c11w['note'], PayCredits::WAIT_NOTE) && $status($b11w) === 'pending' && (string) $c11w['match_kind'] === 'pnr';
 $later($c11w, $b11w);
 PayCredits::releaseWaiting();
@@ -679,7 +732,78 @@ if ($agentRow === null || !class_exists('AgentDeposits') || !AgentDeposits::read
     $c14 = $credit($r14);
     check('E14 the RRN is an agent\'s CONFIRMED deposit (the customer typed "RRN 1234…") -> never a ticket: a person, with the agent-deposit note, booking pending', $res14['confirmed'] === 0 && $c14 !== null
         && (string) $c14['state'] === 'unmatched' && str_contains((string) $c14['note'], 'Agent deposit') && $status($b14) === 'pending', json_encode([$res14, $c14], JSON_UNESCAPED_UNICODE));
+    $thr14 = '';
+    try { PayCredits::link((int) $c14['id'], (string) $b14['pnr'], (int) $suAdmin['id'], true); } catch (Throwable $e) { $thr14 = $e->getMessage(); }
+    check('E14 a person cannot "Link to PNR" an agent\'s deposit onto a ticket either', str_contains($thr14, 'Agent deposit') && $status($b14) === 'pending', $thr14);
+    /* a WAITING deposit in another spelling, and the alert even names a PNR */
+    $b14b = $mk(); $r14b = $newRrn();
+    Database::insert('agent_deposits', ['agent_admin_id' => (int) $agentRow['id'], 'country' => 'NP', 'currency' => 'NPR', 'amount' => (float) $nprOf($b14b),
+        'amount_inr' => (float) $b14b['total_amount'], 'utr' => 'RRN' . $r14b, 'note' => FP1_NOTE, 'status' => 'pending', 'created_at' => date('Y-m-d H:i:s')]);
+    $res14b = $handle($fpMail(['amt' => $nprOf($b14b), 'rrn' => $r14b, 'rem' => (string) $b14b['pnr'], 'date' => $ago(11)]));
+    $c14b = $credit($r14b);
+    check('E14 a waiting agent deposit written "RRN1234…" + an alert that names a PNR -> still the agent\'s money, never the ticket\'s', $res14b['confirmed'] === 0 && $c14b !== null
+        && (string) $c14b['state'] === 'unmatched' && str_contains((string) $c14b['note'], 'Agent deposit') && $status($b14b) === 'pending', json_encode([$res14b, $c14b], JSON_UNESCAPED_UNICODE));
 }
+
+/* E15: what the cron (releaseWaiting) must and must not touch */
+$autoOn(false);
+$b15 = $mk(); $r15 = $newRrn();
+$claim($b15, $r15);
+$handle($fpMail(['amt' => $nprOf($b15), 'rrn' => $r15, 'date' => $ago(11)]));   // auto OFF: a plain suggestion for a person
+$autoOn(true);
+PayCredits::releaseWaiting();
+$c15 = $credit($r15);
+check('E15 a suggestion made while auto-PAID was off is a person\'s: the cron never pays it after auto is switched on', $c15 !== null && PayCredits::isSuggestion($c15)
+    && !str_starts_with((string) $c15['note'], PayCredits::WAIT_NOTE) && $status($b15) === 'pending', json_encode($c15, JSON_UNESCAPED_UNICODE));
+/* a person approves the booking by hand while its money waits -> the credit is that booking's, no false alarm */
+$b15b = $mk(null, 5); $r15b = $newRrn();
+$claim($b15b, $r15b);
+$handle($fpMail(['amt' => $nprOf($b15b), 'rrn' => $r15b]));
+$c15b = $credit($r15b);
+Database::update('payments', ['status' => 'verified', 'verified_at' => date('Y-m-d H:i:s')], 'booking_id = :b', ['b' => (int) $b15b['id']]);
+Database::update('bookings', ['status' => 'confirmed'], 'id = :i', ['i' => (int) $b15b['id']]);
+$n15 = $bells($b15b, 'Bank credit needs a person%');
+$later($c15b, $b15b);
+PayCredits::releaseWaiting();
+$c15c = PayCredits::get((int) $c15b['id']);
+check('E15 the booking was confirmed by hand during the wait -> the credit closes on it (linked, "Confirmed by hand while this waited"), no "needs a person" bell, the RRN is spent',
+    (string) $c15c['state'] === 'linked' && (int) $c15c['booking_id'] === (int) $b15b['id'] && !empty($c15c['acted_at']) && str_contains((string) $c15c['note'], 'Confirmed by hand while this waited')
+    && $bells($b15b, 'Bank credit needs a person%') === $n15 && PayCredits::creditPaidElsewhere($r15b, 0) === (string) $b15b['pnr'], json_encode($c15c, JSON_UNESCAPED_UNICODE));
+/* the booking named by a typed reference expired during the wait -> a person, with the reason - never a guess for somebody else */
+$u15 = $uniq();
+$b15d = $mk($u15, 5); $r15d = $newRrn();
+$other15 = $mk($u15);   // somebody else owes the same amount
+$claim($b15d, $r15d);
+$handle($fpMail(['amt' => $nprOf($b15d), 'rrn' => $r15d]));
+$c15d = $credit($r15d);
+Database::update('bookings', ['status' => 'expired'], 'id = :i', ['i' => (int) $b15d['id']]);
+$later($c15d, $b15d);
+PayCredits::releaseWaiting();
+$c15e = PayCredits::get((int) $c15d['id']);
+check('E15 the booking the customer named expired during the wait -> a person ("is expired now"), never an amount-only guess for the other booking owing the same',
+    (string) $c15e['state'] === 'unmatched' && $c15e['match_kind'] === null && str_contains((string) $c15e['note'], 'is expired now') && (int) $c15e['booking_id'] === (int) $b15d['id']
+    && $status($other15) === 'pending', json_encode($c15e, JSON_UNESCAPED_UNICODE));
+Database::update('bookings', ['status' => 'pending'], 'id = :i', ['i' => (int) $b15d['id']]);   // so the cleanup releases its seat the normal way
+
+/* E16: a typed reference on an ACCOUNT-DIGIT box (Global IME style) waits and is guarded too - only a PNR the bank's own remark carries pays at once there */
+$BOX2 = 'fp1gime' . $tag . '@' . FP1_DOM;
+$aid2 = BankMailAccounts::save(['country' => 'NP', 'email' => $BOX2, 'method' => 'app_password', 'senders' => '', 'dkim_domain' => 'fp1bank.test', 'account_hint' => '9012'], 0);
+$bankMail = static function (string $amt, string $txn, string $date) use ($BOX2): string {
+    return "Delivered-To: $BOX2\r\nAuthentication-Results: mx.google.com; dkim=pass header.i=@fp1bank.test header.s=s1 header.b=AbC; spf=pass smtp.mailfrom=alerts@fp1bank.test\r\n"
+        . "From: Bank Alerts <alerts@fp1bank.test>\r\nMessage-ID: <" . bin2hex(random_bytes(6)) . "@fp1bank.test>\r\nDate: $date\r\nSubject: Credit Alert\r\nMIME-Version: 1.0\r\n"
+        . "Content-Type: text/plain; charset=UTF-8\r\n\r\nDear Customer,\nYour A/C 0123456789012 has been credited by NPR $amt.\nTxn ID: $txn\nAvailable Balance: NPR 55,000.00\nThank you\r\n";
+};
+$b16 = $mk(null, 5); $r16 = $newRrn();
+$claim($b16, 'Txn ' . $r16);
+$res16 = ['seen' => 0, 'credits' => 0, 'new' => 0, 'duplicates' => 0, 'debits' => 0, 'other' => 0, 'confirmed' => 0, 'suggested' => 0, 'unmatched' => 0, 'failed' => 0];
+BankMail::handle($bankMail(number_format((float) $nprOf($b16), 2), $r16, date('D, d M Y H:i:s O')), $res16, BankMailAccounts::get($aid2), 'uid:' . random_int(1000, 999999));
+$c16 = $credit($r16);
+check('E16 account-digit box, no PNR, the customer typed the Txn id: named by the claim (kind ref) but NOT paid at once - it waits its 10 minutes like Fonepay',
+    $res16['confirmed'] === 0 && $c16 !== null && PayCredits::isSuggestion($c16) && (string) $c16['match_kind'] === 'ref' && str_starts_with((string) $c16['note'], PayCredits::WAIT_NOTE)
+    && $status($b16) === 'pending', json_encode([$res16, $c16], JSON_UNESCAPED_UNICODE));
+$later($c16, $b16);
+PayCredits::releaseWaiting();
+check('E16 …and is PAID by the cron after the wait', $status($b16) === 'confirmed' && (string) (PayCredits::get((int) $c16['id'])['match_kind'] ?? '') === 'ref');
 $autoOn(false);
 
 /* E10: claimFor never takes a system proof as a claim */
@@ -790,6 +914,7 @@ $keyNow = OpsHub::crewKey(false);
 check('A Settings: the link keys are not drawn (no input, the key itself nowhere on the page)', $stCode === 200 && !str_contains($stHtml, 's[chalani_crew_key]')
     && !str_contains($stHtml, 's[chalani_public_key]') && !str_contains($stHtml, $keyNow) && str_contains($stHtml, 'name="s['), 'HTTP ' . $stCode);
 child(['script' => '/admin/settings.php', 'admin' => (int) $boss['id'], 'post' => ['s' => ['chalani_crew_key' => $keyWas, 'chalani_public_key' => 'short']]]);
+child(['script' => '/admin/settings.php', 'admin' => (int) $boss['id'], 'post' => ['_boolkeys' => 'chalani_crew_key,chalani_public_key']]);   // the checkbox list is no way in either
 Settings::flush();
 check('A Settings: a stale Save posting an old crew key / a short public key changes neither', OpsHub::crewKey(false) === $keyNow && OpsHub::publicKey(false) !== 'short');
 
@@ -802,6 +927,11 @@ check('A Payment Management (Nepal tab): the Fonepay quick-add form posts acct_a
 check('A the suite\'s Fonepay box shows as Fonepay ("To: यही Gmail", no account digits asked)', str_contains($pcHtml, '<b>Fonepay</b>: To: यही Gmail'));
 [$pcIn] = child(['script' => '/admin/payment-center.php', 'admin' => (int) $boss['id'], 'get' => ['tab' => 'in']]);
 check('A the India tab has no Fonepay quick-add', !str_contains($pcIn, 'id="pc-fonepay"'));
+$inBox = BankMailAccounts::save(['country' => 'IN', 'email' => 'fp1inbox' . $tag . '@' . FP1_DOM, 'method' => 'app_password', 'senders' => '', 'dkim_domain' => 'fp1bank.test', 'account_hint' => '1234'], 0);
+[$edHtml] = child(['script' => '/admin/payment-center.php', 'admin' => (int) $boss['id'], 'get' => ['tab' => 'in'],
+    'post' => ['act' => 'acct_edit', 'tab' => 'in', 'id' => $inBox, 'label' => '', 'senders' => 'noreply@fonepay.com', 'dkim_domain' => 'fonepay.com', 'account_hint' => '']]);
+check('A Edit on an India box refuses DKIM fonepay.com too (the box keeps its rules)', str_contains($edHtml, 'add a Fonepay Gmail on the Nepal tab')
+    && (string) (BankMailAccounts::get($inBox)['dkim_domain'] ?? '') === 'fp1bank.test');
 if ($sodiumArgs === null) {
     skip('A quick-add POST', 'ext-sodium is not available: an app password cannot be sealed here');
 } else {
@@ -827,6 +957,12 @@ if ($sodiumArgs === null) {
     check('A a Fonepay Gmail on the India tab is refused (Fonepay money is NPR)', !Database::exists('SELECT 1 FROM bank_mail_accounts WHERE email = :e', ['e' => $inMail])
         && str_contains($inHtml, 'add a Fonepay Gmail on the Nepal tab'));
 }
+
+/* the cron: waiting Fonepay matches are released on every run - also while no box is active */
+$cronSrc = (string) file_get_contents($ROOT . '/cron/bank-mail.php');
+check('A cron/bank-mail.php releases waiting Fonepay matches (PayCredits::releaseWaiting) BEFORE the "no active box" exit, and reports it',
+    str_contains($cronSrc, 'PayCredits::releaseWaiting()') && strpos($cronSrc, 'PayCredits::releaseWaiting()') < strpos($cronSrc, 'BankMail::anythingToRun()')
+    && substr_count($cronSrc, "'released'") === 2);
 
 echo "\n  $pass passed, $fail failed\n";
 exit($fail > 0 ? 1 : 0);

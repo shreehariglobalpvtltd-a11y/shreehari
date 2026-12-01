@@ -295,9 +295,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $newSenders = implode(', ', array_filter(array_map(static fn(string $s): string => strtolower(trim($s)), explode(',', (string) ($_POST['senders'] ?? '')))));
             $oldBox = Database::fetch('SELECT * FROM bank_mail_accounts WHERE country = :c AND email = :e', ['c' => $country, 'e' => $email]);
             if ($oldBox !== null && ((string) $oldBox['method'] !== 'app_password' || BankMailAccounts::dkimDomain($oldBox) !== $dk
-                    || strtolower(trim((string) ($oldBox['senders'] ?? ''))) !== $newSenders || (string) ($oldBox['account_hint'] ?? '') !== (string) $hint)) {
+                    || implode(', ', BankMailAccounts::senders($oldBox)) !== $newSenders
+                    || (string) preg_replace('/\D/', '', (string) ($oldBox['account_hint'] ?? '')) !== (string) $hint)) {
                 $bad[] = $email . ': यो Gmail पहिले नै box #' . (int) $oldBox['id'] . ' हो (' . BankMailAccounts::methodLabel($oldBox) . ', DKIM '
-                    . (BankMailAccounts::dkimDomain($oldBox) ?: '—') . ') — नियम बदल्न त्यसैको ✏️ Edit, वा पहिले हटाउनुहोस् · this Gmail is already a box with other rules';
+                    . (BankMailAccounts::dkimDomain($oldBox) ?: '—') . ') — नियम बदल्न त्यसैको ✏️ Edit, वा पहिले हटाउनुहोस् (एउटा Gmail ले एउटै बैंकको नियम राख्छ: Fonepay र अर्को बैंक दुवै पढ्न दुई छुट्टै Gmail चाहिन्छ) · this Gmail is already a box with other rules';
             }
         }
         if ($bad === [] && !SecretBox::available()) {
@@ -875,7 +876,7 @@ $credits = static function (string $cur) use ($e, $stateTxt): void {
 /* ---------------- 📧 bank Gmail boxes (mp2) ---------------- */
 $outTxt = [
     'suggestion' => ['💡 सुझाव', 'info'], 'suggestion-amount' => ['💡 सुझाव (रकम मात्र)', 'info'], 'confirmed' => ['✔ PAID', 'ok'],
-    'waiting' => ['⏳ १० मिनेटमा PAID', 'info'],
+    'waiting' => ['⏳ १० मिनेट पर्खाइमा राखियो', 'info'],
     'unmatched' => ['⏳ व्यक्ति चाहिन्छ', 'warn'], 'duplicate' => ['दोहोरो · duplicate', 'mut'], 'debit-ignored' => ['डेबिट · ignored', 'mut'],
     'not-credit' => ['credit होइन', 'mut'], 'not-bank-sender' => ['बैंकको होइन · not bank sender', 'mut'],
     'setup-incomplete' => ['अधुरो · setup incomplete', 'warn'], 'unreadable' => ['✖ पढ्न सकिएन', 'no'], 'gone' => ['हटाइएको · gone', 'mut'],

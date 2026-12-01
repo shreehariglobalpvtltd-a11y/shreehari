@@ -84,11 +84,16 @@
  *    - with no claim, the amount-only SUGGESTION as before: never auto - the Nepal counters take
  *      money on the same Fonepay QR without writing its RRN, and every fare is the same रकम.
  *    Review guards (1 Dec 2026), because a typed RRN / a typed remark does not prove WHO paid:
- *    - a Fonepay match (by PNR or by RRN) is PAID only once the alert is FONEPAY_SETTLE_S (10 min)
- *      old - until then it waits as a suggestion (WAIT_NOTE, no bell) that cron/bank-mail.php
- *      looks at again (releaseWaiting) - and never while a counter / desk sale took the same NPR
- *      on a QR / wallet / bank from 30 min before the money until now (counterSaleNear): then a
- *      person confirms, with the counter sale named;
+ *    - a Fonepay match (by PNR or by RRN), and a match by a customer's typed reference on ANY
+ *      Gmail box, is PAID only once the alert is SETTLE_S (10 min) old - until then it waits as a
+ *      suggestion (WAIT_NOTE, no bell; the booking's hold is pushed past the wait) that
+ *      cron/bank-mail.php looks at again (releaseWaiting) - and never while a PERSON verified a
+ *      payment of the same amount on another booking from 30 min before the money until now
+ *      (verifiedNear: a desk sale by any method, a pay-at-boarding fare settled, a proof approved
+ *      by hand - staff take money on the same QR / account without writing its RRN): then a
+ *      person confirms, with that ticket named;
+ *    - a customer cannot send a reference that a bank credit already PAID another ticket with
+ *      (creditPaidElsewhere, refused in BookingService::submitPaymentProof);
  *    - the transaction id on ANOTHER booking's payment or part-payment in any spelling
  *      ("RRN12394165"), or on an agent's deposit that is waiting OR confirmed, keeps the credit for
  *      a person (txnClaimedElsewhere, agentDepositFor);
@@ -152,14 +157,14 @@ final class PayCredits
     /** The note of a credit while tryAutoConfirm / hold() work on it (the claim lock): nobody else resets it. */
     private const CHECKING = 'checking…';
     /**
-     * fp1 (review): a Fonepay match (no account named; the Nepal counters take money on the same QR without
-     * writing its RRN) is PAID only once the alert is this old - a walk-in counter sale of the same money the
-     * clerk records a few minutes later must be on record first. Until then it waits as a suggestion with
-     * WAIT_NOTE; cron/bank-mail.php -> releaseWaiting() looks at it again.
+     * fp1 (review): a Fonepay match, and any match made by a customer's typed reference, is PAID only once
+     * the alert is this old - staff take money on the same QR / account without writing its RRN, so a walk-in
+     * sale of the same money the clerk records a few minutes later must be on record first. Until then it
+     * waits as a suggestion with WAIT_NOTE; cron/bank-mail.php -> releaseWaiting() looks at it again.
      */
-    public const FONEPAY_SETTLE_S = 600;
-    /** fp1: how far before the alert a counter / desk sale of the same NPR still counts as maybe this money. */
-    public const FONEPAY_COUNTER_BEFORE_S = 1800;
+    public const SETTLE_S = 600;
+    /** fp1: how far before the alert a payment a person verified for the same amount still counts as maybe this money. */
+    public const SALE_BEFORE_S = 1800;
     public const WAIT_NOTE = '⏳ १० मिनेटमा आफैं PAID (counter मा उही रकम नभए) · auto in 10 min · ';
     /** fp1: bank_credits.match_kind of an unmatched credit that only waits for a booking to be named (a later claim may). */
     public const OPEN_KIND = 'open';
@@ -668,6 +673,15 @@ final class PayCredits
         self::$busy = true;
         try {
             return self::tryAutoConfirmNow($id);
+        } catch (Throwable $e) {
+            /* never leave the claim lock behind: a credit that could not be checked says so and waits for a person */
+            try {
+                Database::query("UPDATE bank_credits SET note = :n WHERE id = :i AND state = 'unmatched' AND note = :chk",
+                    ['n' => mb_substr('Could not be checked (' . $e->getMessage() . ') — link it by hand', 0, 255), 'i' => $id, 'chk' => self::CHECKING]);
+            } catch (Throwable $e2) {
+                // the caller logs the first error
+            }
+            throw $e;
         } finally {
             self::$busy = $was;
         }
@@ -852,18 +866,28 @@ final class PayCredits
         if ($source === 'gmail' && (!self::gmailAutoOn() || ($rules['acct'] !== null && !Settings::getBool('bankmail_on', false)))) {
             return self::suggest($id, $b, $amount, $cur, $expected, $kind);
         }
-        /* fp1 (review): a Fonepay match - the counters take money on the same QR without writing its RRN, so a
+        /* fp1 (review): a Fonepay match (the alert names no account) and, on ANY box, a booking named only by the
+           reference a customer typed: staff take money on the same QR / account without writing its RRN, so a
            walk-in's payment can carry an online booking's PNR (typed in the remark) or be claimed on it by its RRN.
-           A counter / desk sale of the same NPR around this money keeps it for a person; and it is PAID only once
-           the alert is FONEPAY_SETTLE_S old (a sale the clerk records a few minutes later is seen first) - until
-           then it waits as a suggestion that cron/bank-mail.php (releaseWaiting) looks at again. */
-        if ($source === 'gmail' && !empty($rules['toBox'])) {
-            $rtsF = strtotime((string) ($c['received_at'] ?? ''));
-            $rtsF = $rtsF === false ? time() : $rtsF;
-            if (($sale = self::counterSaleNear($amount, $rtsF, $bid)) !== '') {
+           A payment a PERSON verified for the same amount on another booking around this money keeps it for a
+           person; and it is PAID only once the alert is SETTLE_S old (a sale recorded a few minutes later is seen
+           first) - until then it waits as a suggestion that cron/bank-mail.php (releaseWaiting) looks at again.
+           A PNR the bank's own remark carries on an account-digit box stays as before (mp1 / mp2). */
+        if ($source === 'gmail' && ($kind === 'ref' || !empty($rules['toBox']))) {
+            $seen = self::seenTs($c);
+            if (($sale = self::verifiedNear($amount, $cur, $seen, $bid)) !== '') {
                 return self::suggest($id, $b, $amount, $cur, $expected, $kind, 'counter: ' . $sale);
             }
-            if (time() - $rtsF < self::FONEPAY_SETTLE_S) {
+            if (time() - $seen < self::SETTLE_S) {
+                /* the money is in hand: the booking's hold must outlive the wait (later only, bounded - the
+                   customer who wrote the PNR in the remark sent no proof that would stop the expiry clock) */
+                try {
+                    Database::query("UPDATE bookings SET expires_at = GREATEST(expires_at, :t)
+                                      WHERE id = :i AND status = 'pending' AND COALESCE(is_cod, 0) = 0 AND expires_at IS NOT NULL",
+                        ['t' => date('Y-m-d H:i:s', $seen + self::SETTLE_S + 420), 'i' => $bid]);
+                } catch (Throwable $e) {
+                    Logger::warning('PayCredits: hold not extended for the settle wait', ['booking' => $bid, 'err' => $e->getMessage()], 'payment');
+                }
                 return self::suggest($id, $b, $amount, $cur, $expected, $kind, 'wait');
             }
         }
@@ -1013,8 +1037,9 @@ final class PayCredits
             "SELECT id, txn_id FROM bank_credits
               WHERE source = 'gmail' AND txn_id IS NOT NULL AND txn_id <> '' AND dkim_ok = 1 AND $open
                 AND received_at >= :since
+                AND :k LIKE CONCAT('%', UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(txn_id, ' ', ''), '-', ''), '.', ''), '/', ''), ':', '')), '%')
               ORDER BY id DESC LIMIT 50",
-            ['open' => self::OPEN_KIND, 'chk' => self::CHECKING, 'wait' => self::WAIT_NOTE . '%',
+            ['open' => self::OPEN_KIND, 'chk' => self::CHECKING, 'wait' => self::WAIT_NOTE . '%', 'k' => $k,
              'since' => date('Y-m-d H:i:s', time() - self::CLAIM_WINDOW_D * 86400)]
         );
         $hits = array_values(array_filter($rows, static fn(array $r): bool => self::refSame($ref, (string) $r['txn_id'])));
@@ -1039,11 +1064,14 @@ final class PayCredits
     }
 
     /**
-     * fp1 (review): Fonepay matches kept waiting FONEPAY_SETTLE_S (WAIT_NOTE suggestions) are looked at again
-     * once the alert is that old: tryAutoConfirm pays them - or keeps them for a person when a counter / desk
-     * sale of the same NPR is now on record, or anything else changed. Called by cron/bank-mail.php.
+     * fp1 (review): matches kept waiting SETTLE_S (WAIT_NOTE suggestions) are looked at again once the alert
+     * is that old: tryAutoConfirm pays them - or keeps them for a person when a payment a person verified for
+     * the same amount is now on record, or anything else changed. A booking a person CONFIRMED by hand during
+     * the wait takes the credit as its own (linked, no bell: that is this money); a booking named by a typed
+     * reference that is gone (expired / cancelled / rejected) leaves the credit for a person with the reason -
+     * never an amount-only guess for somebody else. Called by cron/bank-mail.php.
      *
-     * @return int how many were looked at again
+     * @return int how many were looked at
      */
     public static function releaseWaiting(int $max = 20): int
     {
@@ -1053,12 +1081,36 @@ final class PayCredits
         $rows = Database::fetchAll(
             "SELECT id FROM bank_credits
               WHERE source = 'gmail' AND state = 'matched' AND acted_at IS NULL AND match_kind IN ('pnr', 'ref')
-                AND note LIKE :wait AND received_at <= :t
+                AND note LIKE :wait AND LEAST(received_at, created_at) <= :t
               ORDER BY id LIMIT " . max(1, min(200, $max)),
-            ['wait' => self::WAIT_NOTE . '%', 't' => date('Y-m-d H:i:s', time() - self::FONEPAY_SETTLE_S)]
+            ['wait' => self::WAIT_NOTE . '%', 't' => date('Y-m-d H:i:s', time() - self::SETTLE_S)]
         );
         $n = 0;
         foreach ($rows as $r) {
+            $w = Database::fetch(
+                'SELECT c.match_kind, c.currency, c.amount, b.id AS bid, b.pnr AS bpnr, b.status AS bstatus
+                   FROM bank_credits c LEFT JOIN bookings b ON b.id = c.booking_id WHERE c.id = :i', ['i' => (int) $r['id']]);
+            $bst = (string) ($w['bstatus'] ?? '');
+            if ($w !== null && $bst !== 'pending' && ($bst === 'confirmed' || (string) $w['match_kind'] === 'ref')) {
+                $still = "id = :i AND state = 'matched' AND acted_at IS NULL AND note LIKE :wait";
+                if ($bst === 'confirmed') {
+                    /* a person approved the booking while its money waited: the credit is that booking's */
+                    $done = Database::query("UPDATE bank_credits SET state = 'linked', acted_at = :now, note = :n WHERE $still",
+                        ['now' => date('Y-m-d H:i:s'), 'i' => (int) $r['id'], 'wait' => self::WAIT_NOTE . '%',
+                         'n' => mb_substr('Confirmed by hand while this waited: ' . $w['bpnr'] . ' (' . $w['currency'] . ' ' . number_format((float) $w['amount'], 2)
+                             . ') — if the customer paid twice, refund by hand', 0, 255)])->rowCount();
+                } else {
+                    $why = mb_substr(($w['bpnr'] ?? 'The booking') . ' is ' . ($bst !== '' ? $bst : 'gone') . ' now (its customer sent this RRN on it) — the money came; check, re-book or refund by hand', 0, 255);
+                    $done = Database::query("UPDATE bank_credits SET state = 'unmatched', match_kind = NULL, note = :n WHERE $still",
+                        ['i' => (int) $r['id'], 'wait' => self::WAIT_NOTE . '%', 'n' => $why])->rowCount();
+                    if ($done === 1) {
+                        self::alert('Bank credit needs a person · ' . $w['currency'] . ' ' . number_format((float) $w['amount'], 2), $why,
+                            $w['bid'] !== null ? (int) $w['bid'] : null, (string) $w['currency'] === 'INR' ? 'in' : 'np');
+                    }
+                }
+                $n += $done === 1 ? 1 : 0;
+                continue;
+            }
             $ok = Database::query(
                 "UPDATE bank_credits SET state = 'new', booking_id = NULL, note = NULL,
                         pnr = CASE WHEN match_kind IN ('amount', 'ref') THEN NULL ELSE pnr END, match_kind = NULL
@@ -1114,16 +1166,19 @@ final class PayCredits
      * part-payment share already carries this transaction id in any spelling the claim match accepts (refSame)
      * - else ''. A proof the system wrote (GIME-…) is never matched here: the exact check covers those.
      */
-    public static function txnClaimedElsewhere(string $txn, int $bookingId): string
+    public static function txnClaimedElsewhere(string $txn, int $bookingId, bool $verifiedOnly = false): string
     {
+        /* $verifiedOnly: only money already COUNTED on another booking (a person's "Link to PNR" may still choose
+           between several pending claimants; nothing automatic ever does) */
         $t = self::refKey($txn);
         if (strlen($t) < 6) {
             return '';
         }
+        $st = $verifiedOnly ? " AND p.status = 'verified'" : '';
         $norm = static fn(string $c): string => "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE($c, ''), ' ', ''), '-', ''), '.', ''), '/', ''), ':', ''))";
         foreach ([
             "SELECT p.utr_number AS u, b.pnr FROM payments p JOIN bookings b ON b.id = p.booking_id
-              WHERE p.booking_id <> :b AND " . $norm('p.utr_number') . ' LIKE :lk ORDER BY p.id DESC LIMIT 50',
+              WHERE p.booking_id <> :b$st AND " . $norm('p.utr_number') . ' LIKE :lk ORDER BY p.id DESC LIMIT 50',
             "SELECT s.utr AS u, b.pnr FROM payment_shares s JOIN bookings b ON b.id = s.booking_id
               WHERE s.booking_id <> :b AND " . $norm('s.utr') . ' LIKE :lk ORDER BY s.id DESC LIMIT 50',
         ] as $sql) {
@@ -1141,28 +1196,82 @@ final class PayCredits
     }
 
     /**
-     * fp1 (review): a counter / desk sale that took the SAME NPR on a QR / wallet / bank (payments verified,
-     * mode offline - the seller's own sale) from FONEPAY_COUNTER_BEFORE_S before this Fonepay money until now,
-     * on another booking: the counters take money on the same Fonepay QR without writing its RRN, so it may be
-     * that walk-in's payment. "PNR HH:MM" of the first one, '' = none.
+     * fp1 (review): a payment a PERSON verified for the SAME amount on another booking, from SALE_BEFORE_S
+     * before this money until now - a counter / desk sale by any method (a QR sale ticked "cash" too), a
+     * pay-at-boarding fare settled, a proof approved by hand. Staff take money on the same QR / bank account
+     * without writing its RRN, so this credit may be THAT ticket's money: a person decides. A payment that
+     * carries a system proof (GIME-… / INBANK-… / UPIAPI-… / ICICI-…) is tied to its own bank transaction and
+     * is not counted. NPR credit: the NPR taken (payments.local_amount) or the NPR of the INR recorded; INR
+     * credit: the INR recorded. "PNR HH:MM" of the first one, '' = none.
      */
-    public static function counterSaleNear(float $npr, int $receivedTs, int $exceptBookingId): string
+    public static function verifiedNear(float $amount, string $cur, int $seenTs, int $exceptBookingId): string
     {
+        self::boot();
         $rows = Database::fetchAll(
-            "SELECT p.amount AS pay_amount, p.local_currency AS pay_cur, p.local_amount AS pay_local, p.verified_at AS pay_at, b.*
+            "SELECT p.amount AS pay_amount, p.local_currency AS pay_cur, p.local_amount AS pay_local, p.verified_at AS pay_at, p.utr_number AS pay_utr, b.*
                FROM payments p
                JOIN bookings b ON b.id = p.booking_id
-              WHERE p.status = 'verified' AND p.mode = 'offline' AND p.method IN ('esewa', 'wallet', 'bank', 'upi')
-                AND p.booking_id <> :b AND p.verified_at >= :from
-              ORDER BY p.id DESC LIMIT 300",
-            ['b' => $exceptBookingId, 'from' => date('Y-m-d H:i:s', $receivedTs - self::FONEPAY_COUNTER_BEFORE_S)]
+              WHERE p.status = 'verified' AND p.booking_id <> :b AND p.verified_at >= :from
+              ORDER BY p.verified_at LIMIT 5000",
+            ['b' => $exceptBookingId, 'from' => date('Y-m-d H:i:s', $seenTs - self::SALE_BEFORE_S)]
         );
         foreach ($rows as $r) {
-            $paid = strtoupper((string) ($r['pay_cur'] ?? '')) === 'NPR' && (float) ($r['pay_local'] ?? 0) > 0
-                ? (float) $r['pay_local'] : self::expectedNpr($r, (float) $r['pay_amount']);
-            if ($paid > 0 && abs(round($paid, 2) - round($npr, 2)) <= 0.004) {
+            if (self::isSystemRef((string) ($r['pay_utr'] ?? ''))) {
+                continue;
+            }
+            if ($cur === 'NPR') {
+                $paid = strtoupper((string) ($r['pay_cur'] ?? '')) === 'NPR' && (float) ($r['pay_local'] ?? 0) > 0
+                    ? (float) $r['pay_local'] : self::expectedNpr($r, (float) $r['pay_amount']);
+            } else {
+                $paid = (float) $r['pay_amount'];
+            }
+            if ($paid > 0 && abs(round($paid, 2) - round($amount, 2)) <= 0.004) {
                 return trim((string) $r['pnr'] . ' ' . substr((string) $r['pay_at'], 11, 5));
             }
+        }
+        return '';
+    }
+
+    /** When we first knew of this money: the alert's own time, never later than the row was stored (a Date header from the future) or now. */
+    private static function seenTs(array $c): int
+    {
+        $r = strtotime((string) ($c['received_at'] ?? ''));
+        $s = strtotime((string) ($c['created_at'] ?? ''));
+        return min($r === false ? time() : $r, $s === false ? time() : $s, time());
+    }
+
+    /**
+     * fp1 (review): the PNR of ANOTHER booking a bank credit with this reference (any spelling refSame accepts)
+     * already PAID - auto-confirmed or confirmed / linked by a person - else ''. The proof on that booking reads
+     * GIME-<id>, so the pay page's own duplicate check no longer sees the id the customer typed: this is asked
+     * before a claim is stored (BookingService::submitPaymentProof).
+     */
+    public static function creditPaidElsewhere(string $ref, int $bookingId): string
+    {
+        if (self::isSystemRef($ref) || !self::ready()) {
+            return '';
+        }
+        $k = self::refKey($ref);
+        if (strlen($k) < 6) {
+            return '';
+        }
+        try {
+            $rows = Database::fetchAll(
+                "SELECT c.txn_id, COALESCE(b.pnr, c.pnr, '') AS paid_pnr
+                   FROM bank_credits c LEFT JOIN bookings b ON b.id = c.booking_id
+                  WHERE c.state IN ('matched', 'linked') AND c.acted_at IS NOT NULL AND c.booking_id IS NOT NULL AND c.booking_id <> :b
+                    AND c.txn_id IS NOT NULL AND c.txn_id <> ''
+                    AND :k LIKE CONCAT('%', UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(c.txn_id, ' ', ''), '-', ''), '.', ''), '/', ''), ':', '')), '%')
+                  ORDER BY c.id DESC LIMIT 20",
+                ['b' => $bookingId, 'k' => $k]
+            );
+            foreach ($rows as $r) {
+                if (self::refSame($ref, (string) $r['txn_id'])) {
+                    return (string) $r['paid_pnr'] !== '' ? (string) $r['paid_pnr'] : '?';
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('PayCredits: paid-elsewhere check failed', ['err' => $e->getMessage()], 'payment');
         }
         return '';
     }
@@ -1327,9 +1436,14 @@ final class PayCredits
             || (int) Database::scalar("SELECT COUNT(*) FROM bank_credits WHERE txn_id = :t AND id <> :i AND state IN ('matched','linked')", ['t' => $txn, 'i' => $id], 0) > 0) {
             throw new RuntimeException('This transaction id is already on another booking.');
         }
-        /* fp1 (review): the same id in another spelling ("RRN12394165") on another booking's payment */
-        if (($other = self::txnClaimedElsewhere($txn, $bid)) !== '') {
-            throw new RuntimeException('This transaction id (RRN) was also sent on ' . $other . ' — paid twice? Check the bank / Fonepay app first.');
+        /* fp1 (review): the same id in another spelling ("RRN12394165") already COUNTED on another booking; a
+           booking that only claimed it (pending) does not stop a person - several claimants are theirs to choose */
+        if (($other = self::txnClaimedElsewhere($txn, $bid, true)) !== '') {
+            throw new RuntimeException('This transaction id (RRN) already paid ' . $other . ' — paid twice? Check the bank / Fonepay app; refund by hand, never link.');
+        }
+        /* fp1 (review): money an agent reported as their deposit is confirmed on Agent deposits, never onto a ticket */
+        if (($dep = self::agentDepositFor($id, $txn)) !== null) {
+            throw new RuntimeException(AgentDeposits::creditNote($dep));
         }
         $due = self::dueInr($b);
         $expected = $cur === 'NPR' ? self::expectedNpr($b, $due) : $due;
@@ -1371,7 +1485,8 @@ final class PayCredits
         self::tick($bid, $label, $due, $txn, ['id' => (int) $admin['id'], 'role' => (string) $admin['role']], $suggested ? 'confirmed by ' . $who : '');
         Database::update('bank_credits', [
             'state' => 'linked', 'booking_id' => $bid, 'pnr' => (string) $b['pnr'], 'acted_by' => (int) $admin['id'], 'acted_at' => date('Y-m-d H:i:s'),
-            'note' => mb_substr(($suggested ? 'Confirmed ' . $b['pnr'] . ' (Gmail suggestion) by ' . $who : 'Linked to ' . $b['pnr'] . ' by #' . (int) $admin['id']) . ($note !== '' ? ' · ' . $note : ''), 0, 255),
+            'note' => mb_substr(($suggested ? 'Confirmed ' . $b['pnr'] . ' (Gmail suggestion) by ' . $who : 'Linked to ' . $b['pnr'] . ' by #' . (int) $admin['id']) . ($note !== '' ? ' · ' . $note : '')
+                . (($alsoOn = self::txnClaimedElsewhere($txn, $bid)) !== '' ? ' · ⚠ the same RRN was also sent on ' . $alsoOn . ' - do not approve that one' : ''), 0, 255),
         ], 'id = :i', ['i' => $id]);
         Logger::audit('bank_credit.link', 'bank_credit', (string) $id, ['state' => $suggested ? 'suggested' : (string) $c['state']],
             ['state' => 'linked', 'pnr' => (string) $b['pnr'], 'txn' => mb_substr($txn, -14), 'amount' => $amount, 'currency' => $cur],
@@ -1578,23 +1693,24 @@ final class PayCredits
         $byAmount = $kind === 'amount';
         $byRef = $kind === 'ref';   // fp1: the customer's own RRN claim named the booking
         $kind = $byAmount ? 'amount' : ($byRef ? 'ref' : 'pnr');
-        /* fp1 (review), a Fonepay match with the auto switches on: $hold 'wait' = PAID by itself once the alert is
-           FONEPAY_SETTLE_S old (releaseWaiting) - no bell, it is not a person's job yet; 'counter: <PNR HH:MM>' =
-           a counter sale took the same NPR around this money - a person checks before Confirm */
+        /* fp1 (review), a Fonepay / typed-reference match with the auto switches on: $hold 'wait' = PAID by itself
+           once the alert is SETTLE_S old (releaseWaiting) - no bell, it is not a person's job yet;
+           'counter: <PNR HH:MM>' = a person verified a payment of the same amount around this money (verifiedNear) -
+           a person checks before Confirm */
         $wait    = $hold === 'wait';
         $counter = str_starts_with($hold, 'counter: ') ? substr($hold, 9) : '';
         Database::update('bank_credits', [
             'state' => 'matched', 'booking_id' => $bid, 'pnr' => $pnr, 'acted_by' => null, 'acted_at' => null,
             'note' => mb_substr(($wait ? self::WAIT_NOTE : '') . self::SUGGEST_NOTE . $pnr . ' ' . $cur . ' ' . $amt
                 . ($byAmount ? ' · ' . self::AMOUNT_NOTE : ($byRef ? ' · ' . self::REF_NOTE : ''))
-                . ($counter !== '' ? ' · ⚠️ counter मा पनि उही रकम · a counter sale took the same amount: ' . $counter : ''), 0, 255),
+                . ($counter !== '' ? ' · ⚠️ counter मा पनि उही रकम · another ticket of the same amount was confirmed by a person: ' . $counter : ''), 0, 255),
         ] + (self::mailCols() ? ['match_kind' => $kind] : []), 'id = :i', ['i' => $id]);
         if (!$wait) {
             self::alert('बैंक इमेल: ' . ($cur === 'INR' ? '₹' : 'रू') . ' ' . $amt . ' आयो · PNR ' . $pnr . ($byAmount ? ' (रकम मात्र मिल्यो)' : ($byRef ? ' (ग्राहकको RRN मिल्यो)' : ''))
                 . ($counter !== '' ? ' — counter मा पनि उही रकम (' . $counter . '), जाँचेर' : ' —') . ' Payment Management मा Confirm थिच्नुहोस्',
                 'Gmail credit #' . $id . ': ' . $cur . ' ' . $amt . ' for ' . $pnr . ' (due ' . $cur . ' ' . number_format($expected, 2) . '). '
                 . ($counter !== ''
-                    ? 'A counter / desk sale took the same amount on a QR around this money (' . $counter . ') and the counters do not write the RRN: this may be that walk-in payment — Fonepay app मा हेरेर मात्र Confirm थिच्नुहोस्।'
+                    ? 'Another ticket of the same amount was confirmed by a person around this money (' . $counter . ') and staff do not write the RRN: this may be that payment — Fonepay / बैंक app मा हेरेर मात्र Confirm थिच्नुहोस्।'
                     : ($byAmount
                         ? 'The alert has NO PNR: only the amount matches this one booking (last ' . self::AMOUNT_WINDOW_H . ' h) — नाम / फोन र बैंक app हेरेर मात्र Confirm थिच्नुहोस्।'
                         : ($byRef

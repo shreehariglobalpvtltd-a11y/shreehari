@@ -106,7 +106,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
         // bool key explicitly from whether its box came through.
         foreach (explode(',', (string) ($_POST['_boolkeys'] ?? '')) as $bk) {
             $bk = trim($bk);
-            if ($bk !== '') { $pairs[$bk] = isset($_POST['s'][$bk]) ? '1' : '0'; }
+            if ($bk !== '' && !(str_ends_with($bk, '_key') && !Settings::isSecretKey($bk))) { $pairs[$bk] = isset($_POST['s'][$bk]) ? '1' : '0'; }   // fp1: never a link key
         }
         $suSkipped = [];   // 25 Nov 2026 (mp1-lg review): a lock switch / security row posted by a non-super-admin
         $suJson = static fn(string $v) => trim($v) === '' ? null : (json_decode($v, true) ?? ['#raw' => trim($v)]);
@@ -700,7 +700,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['import_act
                     // the page below shows the new values
                     $rows = Database::fetchAll('SELECT skey, svalue, stype, sgroup, label, is_public FROM settings ORDER BY sgroup, skey');
                     $groups = [];
-                    foreach ($rows as $r) { $groups[$r['sgroup'] ?: 'general'][] = $r; }
+                    foreach ($rows as $r) {
+                        if (str_ends_with((string) $r['skey'], '_key') && !Settings::isSecretKey((string) $r['skey'])) { continue; }   // fp1: link keys are never drawn
+                        $groups[$r['sgroup'] ?: 'general'][] = $r;
+                    }
                     ksort($groups);
                     $boolKeys = array_values(array_map(static fn($r) => $r['skey'], array_filter($rows, static fn($r) => $r['stype'] === 'bool' && !$superOnly((string) $r['skey']))));
                 } catch (Throwable $e) {
