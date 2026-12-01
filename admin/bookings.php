@@ -315,6 +315,7 @@ $offset = ($page - 1) * $PER_PAGE;
 $sql = "SELECT b.id, b.pnr, b.status, b.total_amount, b.contact_phone, b.created_at, b.booking_mode,
                b.source, b.sold_by_admin_id, b.is_cod, b.parcel_tag, b.border_id_verified, b.sub_agent_admin_id, b.parent_agent_id,
                b.expires_at, TIMESTAMPDIFF(SECOND, NOW(), b.expires_at) AS hold_secs,
+               " . (static function (): string { require_once INCLUDE_PATH . '/codotp.php'; return CodOtp::selectSql('b'); })() . ",
                " . $fxSel . ",
                r.from_city, r.to_city, r.route_code, bl.travel_date, bl.boarding_stop, bl.drop_stop,
                s.id AS schedule_id, COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
@@ -818,6 +819,11 @@ $canEdit   = Auth::can('bookings.edit');
           <?php if (!empty($b['bus_number'])): ?><div class="muted mono" style="font-size:11px">🚌 <?= Security::e((string) $b['bus_number']) ?></div><?php endif; ?></td>
         <td data-label="Passenger"><?= Security::e((string) ($b['passenger'] ?: '—')) ?><?= (int) $b['pax_count'] > 1 ? ' <span class="muted">+' . ((int) $b['pax_count'] - 1) . '</span>' : '' ?>
           <div class="muted mono" style="font-size:11px"><?= Security::e((string) $b['contact_phone']) ?></div>
+          <?php /* app1 A3 (1 Dec 2026): a customer's cash booking whose mobile could not be proven (no code could be sent) */
+          if (($b['phone_check'] ?? null) === 'unverified' && in_array((string) $b['status'], ['pending', 'confirmed'], true)): ?>
+            <a class="pill" style="background:#fde8e8;color:#9b1c1c;font-size:10.5px;text-decoration:none" title="Cash booking - the mobile was not proven with a code. Call to confirm before departure."
+               href="tel:<?= Security::e((string) $b['contact_phone']) ?>">📞 call to confirm</a>
+          <?php endif; ?>
           <?php if (($dupBy[(int) $b['id']] ?? 0) > 0): ?>
             <a class="pill" style="background:#fff1de;color:#8a4b00;font-size:10.5px;text-decoration:none" title="Another open ticket: same mobile, same travel date, same passenger name"
                href="<?= $base ?>/admin/bookings.php?<?= Security::e(http_build_query(['q' => (string) $b['contact_phone'], 'travel_from' => (string) $b['travel_date'], 'travel_to' => (string) $b['travel_date']])) ?>">⚠ possible duplicate ×<?= (int) $dupBy[(int) $b['id']] ?></a>

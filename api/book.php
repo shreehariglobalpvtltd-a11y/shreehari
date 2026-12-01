@@ -212,6 +212,17 @@ try {
         $request['referralCode'] = AgentWallet::agentCodeLabel((int) ($staff['id'] ?? 0));
     }
 
+    /* app1 A3 (1 Dec 2026, cod_otp_on - default off): a customer's own CASH booking proves the
+       mobile first (includes/codotp.php); never blocks when no code can be sent. */
+    $codGate = null;
+    if ($seller === null && $staff === null && !empty($request['isCod'])) {
+        require_once INCLUDE_PATH . '/codotp.php';
+        $codGate = CodOtp::gate((string) $request['contact']['phone'], (string) $request['contact']['country']);
+        if ($codGate['state'] === 'need_otp') {
+            CodOtp::respondNeedOtp($codGate);
+        }
+    }
+
     /* pay1 (30 Nov 2026, E1-b): with the app checkout booking first (pay_checkout_book_first_on under
        pay_one_page_on), a customer whose seats clash with THIS browser's own unpaid booking (a double
        tap, a reload after the booking was made) is sent to that booking's pay page, not "seat gone". */
@@ -249,6 +260,9 @@ try {
        the number. Counter sales are the desk's, never the passenger's session. */
     if ($seller === null) {
         Auth::rememberOwnPnr((string) ($booking['pnr'] ?? ''));
+    }
+    if ($codGate !== null) {
+        CodOtp::stamp((int) ($booking['id'] ?? 0), $codGate);   // app1 A3: "📞 call to confirm" when unproven
     }
 
     // 5 Oct 2026: the desk ticked "WhatsApp request" - this sale began as a

@@ -626,6 +626,13 @@ en: {
   tBlockedNum: 'This number is blocked from booking — call the office {p}',
   errCancelFail: 'Could not cancel this booking. Please try again or contact support.', errRateFail: 'Could not send the rating.',
   coWhoFilled: '{n} · trips: {c} — auto-filled',
+  /* 1 Dec 2026 (app1 A1): first-open welcome sheet, 25-onboard.js (switch onboard_on) */
+  obAria: 'Welcome setup', obWelcome: 'Welcome to S Hari Global', obStep: 'Step {n} of 3', obSkip: 'Skip', obNext: 'Next', obBack: 'Back', obClose: 'Close',
+  obTitle1: 'Choose your language', obSub1: 'You can change it any time from the top bar.',
+  obTitle2: 'Your name and mobile', obSub2: 'We fill these in for your first ticket. Saved only on this phone.',
+  obName: 'Full name', obMobile: 'Mobile number', obCountry: 'Country of your mobile',
+  obErrName: 'Please type your name (letters only).', obErrIn: 'Indian mobile: 10 digits starting 6, 7, 8 or 9.', obErrNp: 'Nepal mobile: 10 digits starting 97 or 98.',
+  obDoneT: 'Ready!', obDoneS: 'Your first booking will be quicker now. Have a safe journey!', obDoneSkip: 'All set. Have a safe journey!',
 },
 hi: {
   premiumFront: "आगे · यात्रा की दिशा", premiumRear: "पीछे", premiumBeyond: "सरहदों के पार सफ़र", premiumDirector: "अध्यक्ष / निदेशक", premiumPromise: "आपकी यात्रा, हमारी ज़िम्मेदारी।", premiumSafe: "सुरक्षित यात्रा", premiumEasy: "आसान बुकिंग", premiumLoading: "आपकी यात्रा तैयार हो रही है…", premiumRetry: "कनेक्शन में समय लग रहा है। पुनः लोड करें", premiumSlow: "कनेक्ट हो रहा है। पुनः प्रयास करें या आगे बढ़ें।", premiumTrust: "भरोसे के साथ यात्रा।", premiumPay: "स्कैन करके भुगतान करें", premiumPaid: "भुगतान सत्यापित", premiumPending: "भुगतान सत्यापन लंबित", premiumVerify: "टिकट सत्यापन", premiumDue: "बकाया राशि",
@@ -1231,6 +1238,13 @@ hi: {
   tBlockedNum: 'इस नंबर से बुकिंग रोकी गई है — ऑफ़िस को फ़ोन करें {p}',
   errCancelFail: 'यह बुकिंग रद्द नहीं हो सकी। फिर कोशिश करें या ऑफ़िस से संपर्क करें।', errRateFail: 'रेटिंग नहीं भेजी जा सकी।',
   coWhoFilled: '{n} · यात्राएँ: {c} — अपने-आप भरा गया',
+  /* 1 Dec 2026 (app1 A1): first-open welcome sheet, 25-onboard.js (switch onboard_on) */
+  obAria: 'स्वागत सेटअप', obWelcome: 'S Hari Global में आपका स्वागत है', obStep: 'चरण {n} / 3', obSkip: 'छोड़ें', obNext: 'आगे', obBack: 'पीछे', obClose: 'बंद करें',
+  obTitle1: 'अपनी भाषा चुनें', obSub1: 'ऊपर की पट्टी से कभी भी बदल सकते हैं।',
+  obTitle2: 'आपका नाम और मोबाइल', obSub2: 'पहली टिकट में यह अपने-आप भर जाएगा। सिर्फ़ इसी फ़ोन में रहता है।',
+  obName: 'पूरा नाम', obMobile: 'मोबाइल नंबर', obCountry: 'मोबाइल का देश',
+  obErrName: 'कृपया अपना नाम लिखें (सिर्फ़ अक्षर)।', obErrIn: 'भारतीय मोबाइल: 6, 7, 8 या 9 से शुरू होने वाले 10 अंक।', obErrNp: 'नेपाल मोबाइल: 97 या 98 से शुरू होने वाले 10 अंक।',
+  obDoneT: 'तैयार!', obDoneS: 'अब आपकी पहली बुकिंग जल्दी होगी। शुभ यात्रा!', obDoneSkip: 'सब तैयार। शुभ यात्रा!',
 },
 ne: {
   premiumFront: "अगाडि · यात्राको दिशा", premiumRear: "पछाडि", premiumBeyond: "सीमापारको यात्रा", premiumDirector: "अध्यक्ष / निर्देशक", premiumPromise: "तपाईंको यात्रा, हाम्रो जिम्मेवारी।", premiumSafe: "सुरक्षित यात्रा", premiumEasy: "सजिलो बुकिङ", premiumLoading: "तपाईंको यात्रा तयार हुँदैछ…", premiumRetry: "जडानमा समय लाग्यो। फेरि लोड गर्नुहोस्", premiumSlow: "जडान हुँदैछ। फेरि प्रयास गर्नुहोस् वा अगाडि बढ्नुहोस्।", premiumTrust: "विश्वासका साथ यात्रा।", premiumPay: "स्क्यान गरेर तिर्नुहोस्", premiumPaid: "भुक्तानी प्रमाणित", premiumPending: "भुक्तानी प्रमाणीकरण बाँकी", premiumVerify: "टिकट प्रमाणीकरण", premiumDue: "बाँकी रकम",
@@ -1836,6 +1850,13 @@ ne: {
   tBlockedNum: 'यो नम्बरबाट बुकिङ रोकिएको छ — कार्यालयमा फोन गर्नुहोस् {p}',
   errCancelFail: 'यो बुकिङ रद्द गर्न सकिएन। फेरि प्रयास गर्नुहोस् वा कार्यालयमा सम्पर्क गर्नुहोस्।', errRateFail: 'रेटिङ पठाउन सकिएन।',
   coWhoFilled: '{n} · यात्रा: {c} — आफैँ भरियो',
+  /* 1 Dec 2026 (app1 A1): first-open welcome sheet, 25-onboard.js (switch onboard_on) */
+  obAria: 'स्वागत सेटअप', obWelcome: 'S Hari Global मा स्वागत छ', obStep: 'चरण {n} / 3', obSkip: 'छोड्नुहोस्', obNext: 'अर्को', obBack: 'पछाडि', obClose: 'बन्द गर्नुहोस्',
+  obTitle1: 'आफ्नो भाषा छान्नुहोस्', obSub1: 'माथिको पट्टीबाट जुनसुकै बेला बदल्न सकिन्छ।',
+  obTitle2: 'तपाईंको नाम र मोबाइल', obSub2: 'पहिलो टिकटमा यो आफैँ भरिन्छ। यो फोनमा मात्र राखिन्छ।',
+  obName: 'पूरा नाम', obMobile: 'मोबाइल नम्बर', obCountry: 'मोबाइलको देश',
+  obErrName: 'कृपया आफ्नो नाम लेख्नुहोस् (अक्षर मात्र)।', obErrIn: 'भारतीय मोबाइल: 6, 7, 8 वा 9 बाट सुरु हुने 10 अङ्क।', obErrNp: 'नेपाली मोबाइल: 97 वा 98 बाट सुरु हुने 10 अङ्क।',
+  obDoneT: 'तयार!', obDoneS: 'अब तपाईंको पहिलो बुकिङ छिटो हुन्छ। शुभ यात्रा!', obDoneSkip: 'सबै तयार। शुभ यात्रा!',
 }
 };
 
@@ -1858,6 +1879,36 @@ let LANG = (function () {
   return 'ne';
 })();
 I18N.gu = Object.assign({}, I18N.en, {"animBDemoPill":"નમૂનો","animJEyebrow":"સફર","animJTitle":"ગુજરાત ⇄ રૂપૈડીહા","animJSub":"ભારત–નેપાળ સરહદ તરફ અમારી એસી સ્લીપર બસ","animJAria":"એનિમેશન: હાઇવે પર ચાલતી એસ હરિ ગ્લોબલની એસી સ્લીપર બસ","animAmAc":"એસી","animAmCharge":"મોબાઇલ ચાર્જિંગ","animAmAid":"ફર્સ્ટ-એઇડ / દવા","animMEyebrow":"રૂટ","animMTitle":"સરહદ સુધી, ઘરની વધુ નજીક","animMSub":"સુરત, વડોદરા અને અમદાવાદથી રૂપૈડીહા સુધી — નેપાળગંજ માટે ભારત બાજુનું સરહદ સ્ટોપ.","animMChipT":"ભારત ⇄ નેપાળ","animMChipS":"રૂપૈડીહા ભારતમાં, સરહદ પર છે. નેપાળગંજ સામે પાર, નેપાળમાં છે.","animMNote":"આ સાંકેતિક રૂટ છે — રસ્તાનો નકશો, અંતર કે લાઇવ GPS નથી.","animMAria":"સાંકેતિક નકશો: ગુજરાતથી ભારત–નેપાળ સરહદ પરના રૂપૈડીહા સુધીની રૂટ રેખા","animMIndia":"ભારત","animMNepal":"નેપાળ","animMSurat":"સુરત","animMAhd":"અમદાવાદ","animMRup":"રૂપૈડીહા","animBEyebrow":"બુકિંગ","animBTitle":"ચાર પગલાંમાં તમારી ટિકિટ","animBSub":"રૂટ → સ્લીપર બર્થ → વિગતો અને ચુકવણી → ટિકિટ.","animBD1":"દિશા, ચઢવાનું શહેર અને તારીખ પસંદ કરો.","animBD2":"સીટ મેપ પર તમારી સ્લીપર બર્થ પસંદ કરો.","animBD3":"મુસાફરનું નામ અને મોબાઇલ, પછી ચુકવણી.","animBD4":"કન્ફર્મ થતાં જ ટિકિટ દેખાય છે — ચઢતી વખતે બતાવો.","animBDemo":"આ ફક્ત નમૂના એનિમેશન છે — તેનાથી સીટ બુક, ચુકવણી કે મેસેજ થતો નથી.","animBAria":"ફોન પર નમૂના બુકિંગ: રૂટ, સ્લીપર બર્થ, વિગતો, ડેમો ટિકિટ","animBS1":"રૂટ","animBS2":"બર્થ","animBS3":"વિગતો","animBS4":"ટિકિટ","animB1T":"તમારી મુસાફરી બુક કરો","animB1S":"ભારત ⇄ નેપાળ · એસી સ્લીપર","animBFrom":"ક્યાંથી","animBTo":"ક્યાં સુધી","animBDate":"મુસાફરી તારીખ","animBGuj":"ગુજરાત","animBPick":"તારીખ પસંદ કરો","animBFind":"બસ શોધો →","animB1F":"એસી · ચાર્જિંગ · ફર્સ્ટ-એઇડ","animB2T":"તમારી બર્થ પસંદ કરો","animB2S":"સ્લીપર બર્થ · નમૂનો","animB2Deck":"નીચેનો માળ (1F)","animB2Sel":"પસંદ કરેલ: B6 · સ્લીપર","animB2Btn":"આગળ વધો →","animB3T":"મુસાફર વિગતો","animB3S":"નમૂના વિગતો","animB3Name":"મુસાફરનું નામ","animB3NameV":"તમારું નામ","animB3Mob":"મોબાઇલ નંબર","animB3MobV":"તમારો મોબાઇલ નંબર","animB3Pay":"ચુકવણી","animB3Wait":"ચકાસણી બાકી","animB3Ok":"✓ ચકાસાયેલ","animB3Btn":"વિગતો પુષ્ટિ કરો →","animB3F":"ચકાસણી પછી જ ટિકિટ જારી થાય છે","animB4Badge":"ડેમો ટિકિટ","animB4Route":"ગુજરાત → રૂપૈડીહા","animB4Berth":"બર્થ","animB4Coach":"કોચ","animB4CoachV":"એસી સ્લીપર","animB4Ok":"ટિકિટ કન્ફર્મ","animB4F":"ફક્ત ઝલક · કોઈ બુકિંગ બન્યું નથી","animBWaT":"નમૂના WhatsApp સંદેશ","animBWaS":"ટિકિટ સંદેશ આવો દેખાય છે.","animBWaF":"નમૂના ઝલક · મોકલાયો નથી","animPause":"એનિમેશન રોકો","animPlay":"એનિમેશન ચલાવો","bbRoute": "ભારત ⇄ નેપાળ યાત્રા સેવા", "bbTag": "તમારો ભરોસાપાત્ર યાત્રા સાથી", "bbF1": "AC સ્લીપર", "bbF2": "લાઇવ GPS", "bbF3": "USB ચાર્જિંગ", "bbF4": "સુરક્ષિત યાત્રા", "ecTitle": "તમારી ટિકિટ બુક કરો", "ecNormal": "સામાન્ય બુકિંગ", "ecNormalSub": "તારીખ અને સીટ પસંદ કરો", "ecQuick": "ક્વિક ટિકિટ", "ecQuickSub": "નામ + મોબાઇલ → 10 સેકન્ડ", "ecWa": "WhatsApp બુકિંગ", "ecTitleAlt":"બુકિંગની બીજી રીતો","spTitle":"તમારી યાત્રા બુક કરો","spSub":"ગુજરાત ⇄ રૂપૈડીહા · સીધી એસી સ્લીપર બસ","sPax":"મુસાફરો","sSearch":"બસ અને સીટ જુઓ","bnTickets":"મારી ટિકિટ","ecWaSub": "વિનંતી · ઓફિસ પુષ્ટિ કરશે", "premiumFront": "આગળ · મુસાફરીની દિશા", "premiumRear": "પાછળ", "premiumBeyond": "સરહદોની પાર મુસાફરી", "premiumDirector": "અધ્યક્ષ / નિયામક", "premiumPromise": "તમારી મુસાફરી, અમારી જવાબદારી.", "premiumSafe": "સુરક્ષિત મુસાફરી", "premiumEasy": "સરળ બુકિંગ", "premiumLoading": "તમારી મુસાફરી તૈયાર થઈ રહી છે…", "premiumRetry": "જોડાણમાં સમય લાગે છે. ફરી લોડ કરો", "premiumSlow": "જોડાઈ રહ્યું છે. ફરી પ્રયાસ કરો અથવા આગળ વધો.", "premiumTrust": "વિશ્વાસ સાથે મુસાફરી.", "premiumPay": "સ્કેન કરીને ચૂકવો", "premiumPaid": "ચુકવણી ચકાસાયેલ", "premiumPending": "ચુકવણી ચકાસણી બાકી", "premiumVerify": "ટિકિટ ચકાસણી", "premiumDue": "બાકી રકમ"});
+/* 1 Dec 2026 (app1 A1): the welcome sheet's words in Gujarati (25-onboard.js). */
+Object.assign(I18N.gu, {
+  obAria: 'સ્વાગત સેટઅપ', obWelcome: 'S Hari Global માં આપનું સ્વાગત છે', obStep: 'પગલું {n} / 3', obSkip: 'છોડો', obNext: 'આગળ', obBack: 'પાછળ', obClose: 'બંધ કરો',
+  obTitle1: 'તમારી ભાષા પસંદ કરો', obSub1: 'ઉપરના બારમાંથી ગમે ત્યારે બદલી શકો છો.',
+  obTitle2: 'તમારું નામ અને મોબાઇલ', obSub2: 'પહેલી ટિકિટમાં આ આપમેળે ભરાશે. ફક્ત આ ફોનમાં જ સચવાય છે.',
+  obName: 'પૂરું નામ', obMobile: 'મોબાઇલ નંબર', obCountry: 'મોબાઇલનો દેશ',
+  obErrName: 'કૃપા કરી તમારું નામ લખો (ફક્ત અક્ષરો).', obErrIn: 'ભારતીય મોબાઇલ: 6, 7, 8 કે 9 થી શરૂ થતા 10 અંક.', obErrNp: 'નેપાળ મોબાઇલ: 97 કે 98 થી શરૂ થતા 10 અંક.',
+  obDoneT: 'તૈયાર!', obDoneS: 'હવે તમારું પહેલું બુકિંગ ઝડપી થશે. શુભ યાત્રા!', obDoneSkip: 'બધું તૈયાર. શુભ યાત્રા!'
+});
+/* 1 Dec 2026 (app1 A1): the LANG pick above runs before I18N.gu exists, so a saved
+   Gujarati choice fell back to Nepali on the next open. Only a device that saved 'gu'
+   (the welcome sheet or the lang_gu_pick_on picker) is affected. Words gu does not
+   have come from English: I18N.gu starts as a copy of en, and t() falls back to en. */
+try { if (localStorage.getItem('shg:lang') === 'gu') LANG = 'gu'; } catch (e) {}
+/* 1 Dec 2026 (app1 A3): the WhatsApp code sheet of a customer's cash booking, 26-codotp.js (switch cod_otp_on). */
+(function () {
+  const add = (l, o) => { if (I18N[l]) Object.assign(I18N[l], o); };
+  add('en', { coOtpT: 'Confirm your mobile', coOtpS: 'Cash booking: we sent a 6-digit code to WhatsApp {p}. Type it to confirm your seat.',
+    coOtpResend: 'Resend code', coOtpResendIn: 'Resend in {s} s', coOtpCancel: 'Cancel', coOtpNeed: 'Type all 6 digits.', coOtpChecking: 'Checking…',
+    coOtpBad: 'That code is not right — check WhatsApp and try again.', coOtpOk: 'Mobile confirmed', coOtpSentT: 'A new code is on WhatsApp', coOtpDigit: 'Digit {n}' });
+  add('hi', { coOtpT: 'अपना मोबाइल पक्का करें', coOtpS: 'नकद बुकिंग: WhatsApp {p} पर 6 अंकों का कोड भेजा है। सीट पक्की करने के लिए कोड लिखें।',
+    coOtpResend: 'कोड फिर भेजें', coOtpResendIn: '{s} सेकंड बाद फिर भेजें', coOtpCancel: 'रद्द करें', coOtpNeed: 'सभी 6 अंक लिखें।', coOtpChecking: 'जाँच हो रही है…',
+    coOtpBad: 'कोड सही नहीं है — WhatsApp देखकर फिर लिखें।', coOtpOk: 'मोबाइल पक्का हुआ', coOtpSentT: 'नया कोड WhatsApp पर भेजा गया', coOtpDigit: 'अंक {n}' });
+  add('ne', { coOtpT: 'आफ्नो मोबाइल पक्का गर्नुहोस्', coOtpS: 'नगद बुकिङ: WhatsApp {p} मा ६ अङ्कको कोड पठाइएको छ। सिट पक्का गर्न कोड लेख्नुहोस्।',
+    coOtpResend: 'कोड फेरि पठाउनुहोस्', coOtpResendIn: '{s} सेकेन्डपछि फेरि पठाउनुहोस्', coOtpCancel: 'रद्द गर्नुहोस्', coOtpNeed: 'सबै ६ अङ्क लेख्नुहोस्।', coOtpChecking: 'जाँच हुँदैछ…',
+    coOtpBad: 'कोड मिलेन — WhatsApp हेरेर फेरि लेख्नुहोस्।', coOtpOk: 'मोबाइल पक्का भयो', coOtpSentT: 'नयाँ कोड WhatsApp मा पठाइयो', coOtpDigit: 'अङ्क {n}' });
+  add('gu', { coOtpT: 'તમારો મોબાઇલ પાકો કરો', coOtpS: 'રોકડ બુકિંગ: WhatsApp {p} પર 6 અંકનો કોડ મોકલ્યો છે. સીટ પાકી કરવા કોડ લખો.',
+    coOtpResend: 'કોડ ફરી મોકલો', coOtpResendIn: '{s} સેકન્ડ પછી ફરી મોકલો', coOtpCancel: 'રદ કરો', coOtpNeed: 'બધા 6 અંક લખો.', coOtpChecking: 'તપાસ થઈ રહી છે…',
+    coOtpBad: 'કોડ સાચો નથી — WhatsApp જોઈને ફરી લખો.', coOtpOk: 'મોબાઇલ પાકો થયો', coOtpSentT: 'નવો કોડ WhatsApp પર મોકલ્યો', coOtpDigit: 'અંક {n}' });
+})();
 function t(k) { const d = I18N[LANG] || I18N.en; const s = (k in d) ? d[k] : I18N.en[k]; return s == null ? k : s; }
 function tf(k, vars) { let s = t(k); Object.keys(vars || {}).forEach(v => { s = s.split('{' + v + '}').join(vars[v]); }); return typeof fillFactVars === 'function' ? fillFactVars(s) : s; }
 /* 8 Oct 2026 (D2-05): the STATIC half of applyLang() - <html lang>, every
@@ -1924,7 +1975,8 @@ function setLang(l) {
      traveller to another device. Fire-and-forget: the language has already
      changed locally and a failed write must never block that. */
   try {
-    if (typeof shgApi !== 'undefined' && shgApi && typeof shgApi.post === 'function') {
+    /* gu stays on this device only: api/lang.php + users.preferred_lang know en / hi / ne (a 422 otherwise) */
+    if (l !== 'gu' && typeof shgApi !== 'undefined' && shgApi && typeof shgApi.post === 'function') {
       shgApi.post('/lang.php', { lang: l }).catch(function () {});
     }
   } catch (e) {}

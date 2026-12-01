@@ -1826,6 +1826,7 @@ async function submitBooking() {
     });
   } catch (e) {
     if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = submitBtnLabel; submitBtn.classList.remove('loading'); }
+    if (window.ShgCodOtp && ShgCodOtp.handle(e, submitBooking)) return;   // app1 A3: cash booking - WhatsApp code first (26-codotp.js)
     /* pay1 E1-b: these seats are on THIS browser's own unpaid booking (a double tap, a reload) - its pay page, not "seat gone" */
     if (bookFirst && e && e.fields && e.fields.existingPnr && /^\/(?!\/)/.test(String(e.fields.payPage || ''))) {
       toast(String(e.fields.existingPnr) + ' — तिर्ने पेज खुल्दैछ · भुगतान पेज खुल रहा है · Opening its pay page');
@@ -2057,7 +2058,9 @@ function coServerExtras(d, out) {
        PayQr::resolve - the issuing desk's QR, else the NP default). undefined = older server. */
     npPay: (d.npPay && d.npPay.url) ? { url: String(d.npPay.url), payee: String(d.npPay.payee || ''), kind: String(d.npPay.kind || 'eSewa') } : undefined,
     /* pay1: the server's pay box (shg_customer_pay_state: its keyed /pay.php link) - the ticket's tap link; one page only */
-    pay: (coOnePay() && d.pay && d.pay.url) ? d.pay : undefined
+    pay: (coOnePay() && d.pay && d.pay.url) ? d.pay : undefined,
+    /* app1 (A4): "Your bus" (shg_customer_bus_line) - only when the server sends it (ticket_bus_line_on) */
+    busLine: d.busLine === undefined ? undefined : (d.busLine || null)
   };
 }
 /* Turn a track.php payload into the shape the app renders. Used both to
@@ -2104,7 +2107,7 @@ function bookingFromServer(d, phone) {
   if (d.payment && typeof d.payment.proof === 'boolean') b.payment.proof = d.payment.proof;
   Object.assign(b, coServerExtras(d, out));
   if (b.pickupMap === undefined) delete b.pickupMap;
-  ['fxCurrency', 'fxTotal', 'fxRate', 'npPay', 'pay'].forEach(k => { if (b[k] === undefined) delete b[k]; });
+  ['fxCurrency', 'fxTotal', 'fxRate', 'npPay', 'pay', 'busLine'].forEach(k => { if (b[k] === undefined) delete b[k]; });
   if (ret) {
     b.ret = {
       routeId: ret.routeCode || '', date: ret.date || '',
@@ -3304,6 +3307,7 @@ function renderStatus(id) {
       <div class="tk2-date"><span>📅 ${nepaliDateFull(b.date)}</span><span>${esc(fmtDate(b.date))}${bsHero ? ' · ' + esc(bsHero) : ''}</span></div>
     </div>
     ${note2}
+    ${window.SHGBusLine ? SHGBusLine.html(b) : ''}
     <div class="tk2-ess">
       <div class="tk2-tiles">
         <div class="tk2-tile wide"><small>📍 ${esc(t('tkBoard'))}</small><b>${esc(bp2.name || bpShort(b.boarding))}</b>${bp2.time ? '<em><span class="np">' + esc(bpNp2) + '</span> · ' + esc(bp2.time) + ' IST</em>' : ''}</div>

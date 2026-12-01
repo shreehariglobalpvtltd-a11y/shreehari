@@ -512,6 +512,9 @@ html,body{margin:0;background:#F4F6FB}
 <script defer src="/assets/js/22-routeline.js?v=20261201r"></script>
 <script defer src="/assets/js/23-flags.js?v=20261201r"></script>
 <script defer src="/assets/js/24-homeinfo.js?v=20261201r"></script>
+<script defer src="/assets/js/24b-busline.js?v=20261201r"></script>
+<script defer src="/assets/js/25-onboard.js?v=20261201r"></script>
+<script defer src="/assets/js/26-codotp.js?v=20261201r"></script>
 <script defer src="/assets/js/27-smartbook.js?v=20261201r"></script>
 <script defer src="/assets/js/28-hero3d.js?v=20261201r"></script>
 <script defer src="/assets/js/29-scrollfx.js?v=20261201r"></script>
@@ -645,22 +648,121 @@ html,body{margin:0;background:#F4F6FB}
 @keyframes asShade{0%{opacity:0;transform:scaleX(.4)}48%{opacity:1;transform:scaleX(1)}100%{opacity:1;transform:scaleX(1)}}
 @keyframes asBeam{0%{opacity:0}40%{opacity:1}100%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){#appSplash *,#appSplash .as-logo::after{animation:none!important}#appSplash.as3 .as-logo img{clip-path:none;filter:none}#appSplash.as3 .as-st{stroke-dashoffset:0;fill-opacity:1}#appSplash.as3 .as-fl{opacity:1}#appSplash .as-pen{display:none!important}}
+/* 1 Dec 2026 (app1 A2, switch app_boot_v2_on, default OFF = the scene above): BOOT V2. Animates transform and
+   opacity ONLY (compositor thread, the phone's own 60/90/120/165 Hz), no clip-path/filter/stroke/size/position.
+   av2-f first open 1.2 s: brand wash + logo 0.86->1 + name + short bus glide + soft fade of the whole layer;
+   av2-q repeat open / installed app / Save-Data / <=2 GB: 0.4 s quick logo fade; av2-r reduced motion: no
+   motion, 150 ms fade. will-change lives only on .av2 rules and leaves with the node. Tap skips (av2-skip). */
+#appSplash.av2{will-change:opacity;animation:av2Out .28s .92s cubic-bezier(.4,0,1,1) both}
+#appSplash.av2 .as-in{position:relative;z-index:1;will-change:transform;animation:av2Lift .28s .92s cubic-bezier(.4,0,1,1) both}
+#appSplash.av2 .as-logo{overflow:visible;will-change:transform,opacity;animation:av2Logo .56s .04s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2 .as-logo::after{display:none}
+#appSplash.av2 b{will-change:transform,opacity;animation:av2Up .42s .16s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2 small{will-change:transform,opacity;animation:av2Up .4s .32s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2-f::before{content:"";position:absolute;left:-25%;top:-25%;width:150%;height:150%;pointer-events:none;background:radial-gradient(closest-side,rgba(26,58,106,.2),rgba(240,122,46,.12) 52%,rgba(255,255,255,0) 78%);will-change:transform,opacity;animation:av2Wash .72s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2-f .as-bus{display:block;position:relative;width:min(62vw,236px);height:calc(min(62vw,236px) * .5 + 6px);margin:8px auto 0}
+#appSplash.av2-f .as-car{position:absolute;left:0;right:0;bottom:6px;will-change:transform,opacity;animation:av2Bus .6s .26s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2-f .as-car img{display:block;width:100%;height:auto}
+#appSplash.av2-f .as-shade{position:absolute;left:16%;right:16%;bottom:0;height:10px;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.26),rgba(0,0,0,0));will-change:transform,opacity;animation:av2Shade .6s .26s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2-f.av2-nob .as-bus{display:none}
+#appSplash.av2-f.av2-nobus .as-bus{visibility:hidden}
+#appSplash.av2-q{animation:av2Out .22s .18s cubic-bezier(.4,0,1,1) both}
+#appSplash.av2-q .as-in,#appSplash.av2-q b,#appSplash.av2-q small{animation:none}
+#appSplash.av2-q .as-logo{animation:av2LogoQ .18s cubic-bezier(.2,.9,.25,1.05) both}
+#appSplash.av2-r{animation:av2Out .15s .2s linear both}
+#appSplash.av2-r *{animation:none!important}
+#appSplash.av2-x{pointer-events:none}
+#appSplash.av2.av2-skip{pointer-events:none;animation:av2Skip .12s ease-in both}
+@keyframes av2Out{from{opacity:1}to{opacity:0}}
+@keyframes av2Skip{to{opacity:0}}
+@keyframes av2Lift{from{transform:scale(1)}to{transform:scale(1.035)}}
+@keyframes av2Logo{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:scale(1)}}
+@keyframes av2LogoQ{from{opacity:.5;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+@keyframes av2Up{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes av2Wash{0%{opacity:0;transform:scale(.55)}55%{opacity:1}100%{opacity:.8;transform:scale(1.1)}}
+@keyframes av2Bus{from{opacity:0;transform:translate3d(-42%,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes av2Shade{from{opacity:0;transform:scaleX(.45)}to{opacity:1;transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){#appSplash.av2 *,#appSplash.av2::before{animation:none!important}#appSplash.av2{animation:av2Out .15s .2s linear both!important}#appSplash.av2 .as-bus{display:none!important}}
 </style>
 <script>
 (function () {
-  var s = document.getElementById('appSplash'); if (!s) return;
+  /* 1 Dec 2026 (app1 A2): every way out of the boot (old scene, v2, or no splash at all) ends here ONCE:
+     html[data-booted="1"] + window event 'shg:boot-done' (the onboarding waits for it). Both are set
+     together, never before DOMContentLoaded, so a listener added by a later body script is not missed. */
+  var D = document.documentElement, fired = false;
+  function bootDone() {
+    if (fired) return; fired = true;
+    var fire = function () {
+      try { D.setAttribute('data-booted', '1'); } catch (e) {}
+      try { window.dispatchEvent(new Event('shg:boot-done')); }
+      catch (e) { try { var ev = document.createEvent('Event'); ev.initEvent('shg:boot-done', false, false); window.dispatchEvent(ev); } catch (e2) {} }
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fire); else fire();
+  }
+  var s = document.getElementById('appSplash'); if (!s) { bootDone(); return; }
   var app = false, seen = false, first = false, st = {};
   try { st = (window.SHG_BOOT && window.SHG_BOOT.settings) || {}; } catch (e) {}
   var off = function (k) { return st[k] === false || st[k] === 0 || st[k] === '0'; };
   var scene = !off('app_boot_scene_on');
   try { app = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true || /[?&]twa=1/.test(location.search) || document.referrer.indexOf('android-app://') === 0; } catch (e) {}
   try { seen = sessionStorage.getItem('shg:splash') === '1'; sessionStorage.setItem('shg:splash', '1'); } catch (e) {}
+  /* BOOT V2 (switch app_boot_v2_on, default OFF). Who: the website on a phone's first visit only (same rules
+     as the old scene); the installed app / TWA once per session - full 1.2 s the first time on the device,
+     then the 0.4 s quick fade. Never waits for 'load'; rAF only starts the clock (no per-frame writes, no
+     layout reads); classes only (pointer-events / visibility), so nothing re-lays out mid-scene. */
+  var v2 = st.app_boot_v2_on; v2 = v2 === true || v2 === 1 || v2 === '1';
+  if (v2) {
+    var m = '';
+    if (app) {
+      if (!seen) { try { m = localStorage.getItem('shg:boot2') ? 'q' : 'f'; } catch (e) { m = 'q'; } }
+    } else if (scene) {
+      var bot2 = /bot|crawl|spider|slurp|lighthouse|headless|pagespeed/i.test(navigator.userAgent || '') || navigator.webdriver;
+      var skip2 = bot2 || /[?&](counter=1|gclid|gbraid|wbraid|gad_source|fbclid)/.test(location.search) || (location.hash && location.hash.length > 2);
+      try { if (!skip2 && !localStorage.getItem('shg:boot1')) m = 'f'; localStorage.setItem('shg:boot1', '1'); } catch (e) { m = ''; }
+    }
+    if (!m) { s.parentNode.removeChild(s); bootDone(); return; }
+    try { localStorage.setItem('shg:boot2', '1'); } catch (e) {}
+    var rm = false, lo = false;
+    try { rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    try { lo = (navigator.connection && navigator.connection.saveData) || (navigator.deviceMemory && navigator.deviceMemory <= 2)
+      || /low/.test(sessionStorage.getItem('shg:tier') || '') || D.getAttribute('data-motion') === 'reduced'; } catch (e) {}
+    if (!scene || lo) m = 'q';
+    if (rm) m = 'r';
+    var bi2 = s.querySelector('.as-bus img'), bus2 = m === 'f' && !off('app_boot_bus_on') && !!bi2;
+    var T = m === 'f' ? [920, 1200] : m === 'q' ? [180, 400] : [200, 350];   /* [fade starts, scene ends] ms */
+    s.className = 'av2 av2-' + m + (m === 'f' && !bus2 ? ' av2-nob' : '');
+    s.hidden = false;
+    var t1 = 0, gone = false, skipped = false;
+    var end2 = function () {
+      if (gone) return; gone = true;
+      try { performance.mark('shg-boot-v2-end'); } catch (e) {}
+      if (s.parentNode) s.parentNode.removeChild(s);
+      bootDone();
+    };
+    var tap = function () {
+      if (gone || skipped) return; skipped = true;
+      s.classList.add('av2-x');
+      if (t1 && Date.now() - t1 >= T[0]) return;   /* already fading out */
+      s.classList.add('av2-skip'); setTimeout(end2, 130);
+    };
+    s.addEventListener('pointerdown', tap); s.addEventListener('click', tap);
+    var go = function () {
+      if (t1) return; t1 = Date.now();
+      try { performance.mark('shg-boot-v2-start'); } catch (e) {}
+      setTimeout(function () { s.classList.add('av2-x'); }, T[0]);   /* input reaches the app as the fade starts */
+      setTimeout(end2, T[1] + 20);
+      if (bus2) setTimeout(function () { if (!(bi2.complete && bi2.naturalWidth)) s.classList.add('av2-nobus'); }, 200);
+    };
+    try { requestAnimationFrame(go); } catch (e) { go(); }
+    setTimeout(go, 600);   /* no frame yet (hidden tab): start the clock anyway */
+    return;
+  }
   if (scene && !app) {
     var bot = /bot|crawl|spider|slurp|lighthouse|headless|pagespeed/i.test(navigator.userAgent || '') || navigator.webdriver;
     var skip = bot || /[?&](counter=1|gclid|gbraid|wbraid|gad_source|fbclid)/.test(location.search) || (location.hash && location.hash.length > 2);
     try { first = !skip && !localStorage.getItem('shg:boot1'); localStorage.setItem('shg:boot1', '1'); } catch (e) { first = false; }
   }
-  if ((!app || seen) && !first) { s.parentNode.removeChild(s); return; }
+  if ((!app || seen) && !first) { s.parentNode.removeChild(s); bootDone(); return; }
   var reduce = false; try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
   var full = scene && !reduce;
   if (full) s.className = 'as3';
@@ -680,7 +782,7 @@ html,body{margin:0;background:#F4F6FB}
   var t0 = Date.now(), done = false, minMs = full ? 2600 : 650, maxMs = full ? 3000 : 1200, loaded = false;
   function out(now) {
     if (done) return; done = true;
-    setTimeout(function () { s.className += ' as-out'; setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 420); }, now ? 0 : Math.max(0, minMs - (Date.now() - t0)));
+    setTimeout(function () { s.className += ' as-out'; setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); bootDone(); }, 420); }, now ? 0 : Math.max(0, minMs - (Date.now() - t0)));
   }
   s.addEventListener('click', function () { out(true); });
   window.addEventListener('load', function () { loaded = true; out(); });
@@ -4021,6 +4123,10 @@ s.addEventListener('click',function(e){e.preventDefault();
           <a class="apk-dl" href="/downloads/S-Hari-Travel.apk" download="S-Hari-Travel.apk" type="application/vnd.android.package-archive"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span>Android app · एप डाउनलोड</span></a>
         </nav>
         <script>(function(){try{var inApp=String(document.referrer||'').indexOf('android-app://')===0||/[?&]utm_source=android_app(&|$)/.test(location.search)||sessionStorage.getItem('shg:twa')==='1'||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches);if(inApp){document.querySelectorAll('.apk-dl').forEach(function(a){a.remove();});}}catch(e){}})();</script>
+        <!-- app1 (1 Dec 2026, A4): "फोनमा खोल्नुहोस् · Open on your phone" - a QR of this site, filled by
+             17-pwa.js on a computer only (switch install_guide_v2_on, default OFF = stays hidden). -->
+        <div id="pwaPhoneQr" class="pwa-phoneqr" hidden></div>
+        <style>.pwa-phoneqr{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:10px 12px;max-width:340px;border-radius:14px;background:#fff;color:#16233C;box-shadow:0 4px 18px rgba(0,0,0,.25)}.pwa-phoneqr[hidden]{display:none}.pwa-phoneqr img{flex:none;width:104px;height:104px;image-rendering:pixelated}footer .pwa-phoneqr b{display:block;font-size:15px;line-height:1.3;color:#16233C!important}footer .pwa-phoneqr small{display:block;font-size:12.5px;color:#4A5568!important;margin:3px 0}footer .pwa-phoneqr code{font-size:12px;color:#0054A8!important;background:none!important;word-break:break-all}</style>
       </div>
       <div>
         <h4 data-i18n="fCompany">Company</h4>
@@ -4374,6 +4480,24 @@ s.addEventListener('click',function(e){e.preventDefault();
     en: { inc: 'Office in-charge', pickH: 'Main pickup points', mapB: 'Map', noNum: '☎️ Number coming soon - ask the head office.' }
   };
   function ow(k) { var x = OW[lang()] || OW.ne; return x[k] || OW.ne[k] || ''; }
+  /* app1 (1 Dec 2026, A4): "बाटो देखाउ · Directions" beside the map pin - Google Maps driving directions
+     to the SAVED pin (lat / lng, else the pin inside the map link); Google takes the origin from the
+     phone. Only a real pin, never a text search. Switch place_directions_on (default OFF). */
+  var DIRW = { ne: 'बाटो देखाउ · Directions', hi: 'रास्ता दिखाएँ · Directions', en: 'Directions' };
+  function dirUrl(lat, lng, mapUrl) {
+    var v = ((window.SHG_BOOT && SHG_BOOT.settings) || {}).place_directions_on;
+    if (!(v === true || v === 1 || v === '1')) return '';
+    var a = parseFloat(lat), b = parseFloat(lng);
+    if (!(isFinite(a) && isFinite(b)) || (lat == null || lng == null)) {
+      var u = ''; try { u = decodeURIComponent(String(mapUrl || '')); } catch (e) { u = String(mapUrl || ''); }
+      var m = /(?:[?&](?:q|query|ll|destination|daddr)=|@)(-?\d{1,3}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)(?![\d.])/.exec(u) || /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/.exec(u);
+      if (!m || !/^https:\/\//i.test(u)) return '';
+      a = parseFloat(m[1]); b = parseFloat(m[2]);
+    }
+    if (!isFinite(a) || !isFinite(b) || !a || !b || Math.abs(a) > 90 || Math.abs(b) > 180) return '';
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + a.toFixed(6) + ',' + b.toFixed(6) + '&travelmode=driving';
+  }
+  function dirBtn(url, nm) { return url ? '<a class="cp-btn l cp-dir" href="' + esc(url) + '" target="_blank" rel="noopener" aria-label="' + esc((DIRW[lang()] || DIRW.ne) + ' - ' + nm) + '">🧭 ' + esc(DIRW[lang()] || DIRW.ne) + '</a>' : ''; }
   /* ---- crew1 (owner 30 Nov 2026): "Our buses" - bus staff phones, the first block of the home ---- */
   var BW = {
     ne: { h: 'हाम्रा बसहरू · Our buses - call the bus staff', call: 'कल', next: 'कार्यालय नम्बर तल · Office numbers below ↓', sat: '🛰️ स्याटेलाइट तस्बिर · Satellite view', greet: 'नमस्ते {B} बस स्टाफ, बस यात्राबारे सोध्न चाहन्छु।' },
@@ -4448,6 +4572,7 @@ s.addEventListener('click',function(e){e.preventDefault();
         + (tel ? '<a class="cp-btn" href="tel:+' + esc(tel) + '">📞 ' + esc(t('call') + hqTag) + '</a>' : '')
         + (wa ? '<a class="cp-btn g" href="https://wa.me/' + esc(wa) + '?text=' + esc(encodeURIComponent(greet)) + '" target="_blank" rel="noopener">💬 ' + esc(t('wa') + hqTag) + '</a>' : '')
         + (o.mapUrl ? '<a class="cp-btn l" href="' + esc(o.mapUrl) + '" target="_blank" rel="noopener">📍 ' + esc(t('map')) + '</a>' : '')
+        + dirBtn(dirUrl(o.lat, o.lng, o.mapUrl), nm)
         + '</div></li>';
     }).join('');
     pickups(F);
@@ -4467,7 +4592,8 @@ s.addEventListener('click',function(e){e.preventDefault();
         + (psat ? '<i title="' + esc(bw('sat')) + '" aria-hidden="true">🛰️</i>' : '') + '</span>' : '';
       return '<li>' + thumb + '<span class="tx"><b>' + esc(nm) + '</b>' + (town ? '<small>' + esc(town) + '</small>' : '') + '</span>'
         + (tel ? '<a class="cp-btn" href="tel:+' + esc(tel) + '" aria-label="' + esc(t('call') + ' ' + nm) + '">📞</a>' : '')
-        + '<a class="cp-btn l" href="' + esc(p.map) + '" target="_blank" rel="noopener">📍 ' + esc(ow('mapB')) + '</a></li>';
+        + '<a class="cp-btn l" href="' + esc(p.map) + '" target="_blank" rel="noopener">📍 ' + esc(ow('mapB')) + '</a>'
+        + (function (u) { return u ? '<a class="cp-btn l cp-dir" href="' + esc(u) + '" target="_blank" rel="noopener" aria-label="' + esc((DIRW[lang()] || DIRW.ne) + ' - ' + nm) + '">🧭</a>' : ''; })(dirUrl(p.lat, p.lng, p.map)) + '</li>';
     }).join('');
     box.hidden = !list.length;
     /* wx1: first 6 places, the rest behind one tap so the home stays short */

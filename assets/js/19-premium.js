@@ -535,7 +535,20 @@
      no new language code at all.
      ----------------------------------------------------------------- */
   var LANG_LABEL = { en: 'EN', hi: 'हिं', ne: 'ने', gu: 'GU' };
-  var LANG_NAME = { en: 'English', hi: 'हिन्दी', ne: 'नेपाली' };
+  var LANG_NAME = { en: 'English', hi: 'हिन्दी', ne: 'नेपाली', gu: 'ગુજરાતી' };
+  /* 1 Dec 2026 (app1 A1): Gujarati in the picker only behind lang_gu_pick_on (default off) -
+     gu has ~100 own words, every other word shows in English (04-i18n.js t()). */
+  var GU_PICK = (function (s) { var v = s.lang_gu_pick_on; return v === true || v === 1 || v === '1'; })((window.SHG_BOOT && window.SHG_BOOT.settings) || {});
+  var PICK = GU_PICK ? ['en', 'hi', 'ne', 'gu'] : ['en', 'hi', 'ne'];
+  function addGuDesktop() {
+    var grp = document.querySelector('.topbar .lang-switch');
+    if (!GU_PICK || !grp || grp.querySelector('[data-lang="gu"]')) return;
+    var g = document.createElement('button');
+    g.type = 'button'; g.className = 'lang-btn'; g.setAttribute('data-lang', 'gu'); g.setAttribute('aria-label', 'ગુજરાતી (Gujarati)');
+    g.textContent = 'ગુ';
+    try { if (typeof LANG === 'string' && LANG === 'gu') g.classList.add('on'); } catch (e) {}
+    grp.appendChild(g);
+  }
 
   function currentLang() {
     /* 8 Oct 2026 (D2-06 / D3-20): the language the page IS in (04-i18n.js's
@@ -546,6 +559,7 @@
   }
 
   function buildLangMini() {
+    try { addGuDesktop(); } catch (e) {}
     var nav = document.querySelector('.nav-inner');
     var burger = document.getElementById('hamburger');
     if (!nav || !burger || document.querySelector('.lang-mini')) return;
@@ -564,7 +578,7 @@
     pop.className = 'lang-mini-pop';
     pop.setAttribute('role', 'menu');
 
-    ['en', 'hi', 'ne'].forEach(function (code) {
+    PICK.forEach(function (code) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'lang-btn';               /* 04-i18n.js listens for exactly this */

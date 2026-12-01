@@ -451,6 +451,8 @@ final class SiteFacts
             $placeWords = [];
             // crew1 (30 Nov): a small picture per pickup row - same switches as the office photos
             $photos = Settings::getBool('home_office_photo_on', true) && Settings::getBool('home_office_photo_fallback_on', true);
+            // app1 (1 Dec, A4): the saved pin of each row (lat / lng) for the "Directions" button - switch place_directions_on
+            $pins = Settings::getBool('place_directions_on', false);
             $dup  = static function (string $label, string $town) use (&$seen, $key): bool {
                 $t = $key($town);
                 $l = $key($label);
@@ -480,6 +482,9 @@ final class SiteFacts
                     $out[] = ['name' => (string) $p['name'], 'nameNe' => (string) $p['nameNe'], 'kind' => (string) $p['kind'],
                               'town' => $town, 'map' => $map, 'phone' => (string) $p['phone'], 'tel' => $tel, 'wa' => $wa,
                               'photo' => $pic !== '' ? '/' . $pic : '', 'photoKind' => $pic !== '' ? $picKind : ''];
+                    if ($pins && ($pin = self::pinFromUrl($map)) !== null) {
+                        $out[count($out) - 1] += $pin;
+                    }
                     $seen[] = $key($first($town !== '' ? $town : (string) $p['name']));
                     /* only the spot words - after the first dash, before any comma: "Surat — Kamrej Char Rasta"
                        covers a "Kamrej" stop, but the city of "S Hari Parking — Nana Chiloda, Ahmedabad" (or
@@ -537,6 +542,9 @@ final class SiteFacts
                     $out[] = ['name' => $name, 'nameNe' => '', 'kind' => 'pickup', 'town' => $town,
                               'map' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode(sprintf('%.6f,%.6f', $lat, $lng)),
                               'phone' => '', 'tel' => '', 'wa' => '', 'photo' => $pic, 'photoKind' => $pic !== '' ? $picKind : ''];
+                    if ($pins) {
+                        $out[count($out) - 1] += ['lat' => round($lat, 6), 'lng' => round($lng, 6)];
+                    }
                     $seen[] = $key($town);
                 }
             }
@@ -610,6 +618,130 @@ final class SiteFacts
         $letters = (int) preg_match_all('/\p{L}/u', $n);
         $digits  = (int) preg_match_all('/\p{Nd}/u', $n);
         return $letters >= 2 && $digits >= 4 ? $n : '';
+    }
+
+    /* ------------------------------------------------------------------
+     * app1 (1 Dec 2026, A4): "बाटो देखाउ · Directions" on the home office /
+     * pickup cards (switch place_directions_on) and "तपाईंको बस · Your bus"
+     * on the customer's ticket (switch ticket_bus_line_on). Both default
+     * OFF = every screen exactly as before.
+     * ------------------------------------------------------------------ */
+
+    /**
+     * A saved map pin out of a Google Maps link: ?q= / ?query= / ?ll= /
+     * ?destination= "lat,lng", "@lat,lng" or "!3dlat!4dlng". null when the
+     * link only names a place (a text search is not a pin).
+     *
+     * @return array{lat:float,lng:float}|null
+     */
+    public static function pinFromUrl(string $url): ?array
+    {
+        $u = rawurldecode(trim($url));
+        if ($u === '' || !str_starts_with(strtolower($u), 'https://')) {
+            return null;
+        }
+        $num = '(-?\d{1,3}(?:\.\d+)?)';
+        if (preg_match('/(?:[?&](?:q|query|ll|destination|daddr)=|@)' . $num . ',\s*' . $num . '(?![\d.])/', $u, $m) !== 1
+            && preg_match('/!3d' . $num . '!4d' . $num . '/', $u, $m) !== 1) {
+            return null;
+        }
+        $lat = (float) $m[1];
+        $lng = (float) $m[2];
+        if ($lat === 0.0 || $lng === 0.0 || abs($lat) > 90 || abs($lng) > 180) {
+            return null;
+        }
+        return ['lat' => round($lat, 6), 'lng' => round($lng, 6)];
+    }
+
+    /** Google Maps driving directions to a pin; Google takes the origin from the phone's own location. */
+    public static function directionsUrl(float $lat, float $lng): string
+    {
+        return 'https://www.google.com/maps/dir/?api=1&destination=' . sprintf('%.6f,%.6f', $lat, $lng) . '&travelmode=driving';
+    }
+
+    /** The "Your bus" ticket line is on (ticket_bus_line_on, default OFF). */
+    public static function ticketBusLineOn(): bool
+    {
+        try {
+            return Settings::getBool('ticket_bus_line_on', false);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * The coach a departure runs with - the bus the trip names, else the
+     * route's own (the same COALESCE the ticket's coach name uses) - when the
+     * office ticked it "Show on website" with a valid bus phone (Admin ->
+     * Buses). null when the switch is OFF, no bus, a hidden / inactive bus,
+     * no or a broken phone, before the crew1 migration, or on any error.
+     *
+     * @return array{code:string,name:string,number:string,phone:string,tel:string,wa:string}|null
+     */
+    public static function publicBusForSchedule(int $scheduleId): ?array
+    {
+        if ($scheduleId <= 0 || !self::ticketBusLineOn()) {
+            return null;
+        }
+        try {
+            if (!CounterDesk::hasColumn('buses', 'show_public') || !CounterDesk::hasColumn('buses', 'public_phone')) {
+                return null;
+            }
+            $waCol   = CounterDesk::hasColumn('buses', 'public_wa') ? 'bu.public_wa' : "''";
+            $codeCol = CounterDesk::hasColumn('buses', 'public_code') ? 'bu.public_code' : "''";
+            $r = Database::fetch(
+                "SELECT bu.bus_name, bu.bus_number, bu.public_phone, {$waCol} AS public_wa, {$codeCol} AS public_code
+                   FROM schedules s
+                   JOIN routes r ON r.id = s.route_id
+                   JOIN buses bu ON bu.id = COALESCE(s.bus_id, r.bus_id)
+                  WHERE s.id = :s AND bu.is_active = 1 AND bu.show_public = 1
+                    AND bu.public_phone IS NOT NULL AND bu.public_phone <> ''",
+                ['s' => $scheduleId]
+            );
+            if ($r === null) {
+                return null;
+            }
+            $phone = trim((string) $r['public_phone']);
+            $tel   = CounterDesk::firstDial($phone, 'IN');
+            if ($tel === '' || preg_match('/^[1-9]\d{9,14}$/', $tel) !== 1) {
+                return null;   // a typo never shows as a dead Call button
+            }
+            $wa = CounterDesk::firstDial(trim((string) ($r['public_wa'] ?? '')), 'IN');
+            return [
+                'code'   => substr((string) preg_replace('/[^A-Z0-9-]/', '', strtoupper((string) ($r['public_code'] ?? ''))), 0, 12),
+                'name'   => trim((string) $r['bus_name']),
+                'number' => self::realBusNumber((string) $r['bus_number']),
+                'phone'  => $phone,
+                'tel'    => $tel,
+                'wa'     => preg_match('/^[1-9]\d{9,14}$/', $wa) === 1 ? $wa : $tel,
+            ];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** The bus line of a booking's OUTBOUND leg (publicBusForSchedule), null when none. */
+    public static function publicBusForBooking(int $bookingId): ?array
+    {
+        if ($bookingId <= 0 || !self::ticketBusLineOn()) {
+            return null;
+        }
+        try {
+            $sid = (int) Database::scalar(
+                "SELECT schedule_id FROM booking_legs WHERE booking_id = :b ORDER BY (leg_type = 'outbound') DESC, id ASC LIMIT 1",
+                ['b' => $bookingId],
+                0
+            );
+            return self::publicBusForSchedule($sid);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** "JAE-01 Jayambe Express" - the code (when set) then the bus name. */
+    public static function busLineLabel(array $bus): string
+    {
+        return trim(trim((string) ($bus['code'] ?? '')) . ' ' . trim((string) ($bus['name'] ?? '')));
     }
 
     /** "₹2,200" — money as the site prints it. */

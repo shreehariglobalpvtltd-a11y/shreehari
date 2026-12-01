@@ -1934,6 +1934,8 @@ function initQuickTicket() {
       })
       .catch(function (e) {
         var f = e && e.fields;
+        // app1 A3: pay-at-boarding one-tap ticket - the WhatsApp code first (26-codotp.js), then the same tap
+        if (window.ShgCodOtp && ShgCodOtp.handle(e, function () { qt.busy = false; confirmSale(); })) { qt.busy = false; renderPlan(); return; }
         if (f && f.code === 'plan_changed' && f.plan) {
           qt.plan = f.plan; qt.personal = f.plan.personal || qt.personal;
           renderPlan(t('qtChanged'));
