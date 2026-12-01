@@ -164,7 +164,7 @@ register_shutdown_function(static function () use ($cleanup, $restore): void {  
     }
 });
 try {
-    foreach (['counter_form_on', 'counter_form_link_on', 'counter_form_link_autofill_on', 'counter_form_link_ver', 'branch_cash_check_roles'] as $k) {
+    foreach (['counter_form_on', 'counter_form_link_on', 'counter_form_link_autofill_on', 'counter_form_link_ver', 'counter_form_pickup_only', 'branch_cash_check_roles'] as $k) {
         Database::run('DELETE FROM settings WHERE skey = :k', ['k' => $k]);   // the code defaults
     }
     Settings::set('counter_form_ho_desks', 'CCT1,CCT2', 'string', 'counter');
@@ -265,6 +265,13 @@ try {
     Database::run('UPDATE counter_locations SET is_active = 0 WHERE code = :c', ['c' => 'CCT2']); CounterDesk::flush();
     check('a closed counter\'s link stops', CounterForm::parseLink(CounterForm::linkToken('CCT2')) === null);
     Database::run('UPDATE counter_locations SET is_active = 1 WHERE code = :c', ['c' => 'CCT2']); CounterDesk::flush();
+    check('cc1c: GDH / HMT / NPJD are pickup points only by default', CounterForm::pickupOnly() === ['GDH', 'HMT', 'NPJD']);
+    Settings::set('counter_form_pickup_only', 'CCT2', 'string', 'counter'); Settings::flush();
+    $keys = array_column(CounterForm::linkDesks(), 'key');
+    check('cc1c: a pickup-only place has no morning link and is not in the office list', CounterForm::parseLink(CounterForm::linkToken('CCT2')) === null
+        && !in_array('CCT2', $keys, true) && in_array('CCT1', $keys, true) && CounterForm::parseLink(CounterForm::linkToken('CCT1')) !== null, implode(',', $keys));
+    Database::run("DELETE FROM settings WHERE skey = 'counter_form_pickup_only'"); Settings::flush();
+    check('cc1c: back to a counter, its link opens again', CounterForm::parseLink(CounterForm::linkToken('CCT2')) === 'CCT2');
     $L1 = CounterForm::actorLink('CCT1');
 
     /* ================================================================= */
@@ -458,6 +465,9 @@ try {
     check('a staff member phone gets the link of the counter in its profile', $rb !== null && str_contains($rb, rawurlencode(CounterForm::linkToken('CCT2'))) && !str_contains($rb, 'CCT1'), (string) $rb);
     check('a stranger "हिसाब" / other words from a counter: not ours (the bot carries on)', CounterForm::botLink('919000031399', 'हिसाब') === null
         && CounterForm::botLink('919157001507', 'hisab kati bhayo') === null && CounterForm::botLink('919157001507', 'hello') === null);
+    Settings::set('counter_form_pickup_only', 'CCT2', 'string', 'counter'); Settings::flush();
+    check('cc1c: a pickup-only place’s staff gets no "हिसाब" answer', CounterForm::botLink('919876031313', 'hisab') === null);
+    Database::run("DELETE FROM settings WHERE skey = 'counter_form_pickup_only'"); Settings::flush();
     check('through WaVerify::inbound (the webhook path)', str_contains((string) WaVerify::inbound('919157001507', 'हिसाब'), 'counter-form.php?k='));
     for ($i = 0; $i < 4; $i++) { CounterForm::botLink('919157001507', 'hisab'); }
     check('rate limit: 5 in 10 minutes, then a wait note', str_contains((string) CounterForm::botLink('919157001507', 'hisab'), '१० मिनेट'));

@@ -218,12 +218,43 @@ final class CounterForm
         return ['key' => $key, 'no' => $key, 'name' => $name, 'mobile' => $ph, 'currency' => (string) ($d['currency'] ?? 'INR')];
     }
 
-    /** The counters that may get a morning link: the active desks. @return list<array<string,string>> */
+    /**
+     * cc1c (owner 1 Dec 2026: "pickup thau matra rakhdinus"): places that are only bus pickup points,
+     * not counters that keep a day account. They stay as pickups everywhere else; the counter form
+     * gives them no morning link, no "हिसाब" answer and no row in the office link list.
+     * Setting counter_form_pickup_only (comma list); default Godhra, Himatnagar, Nepalgunj Dhamboji.
+     *
+     * @return list<string>
+     */
+    public static function pickupOnly(): array
+    {
+        $out = [];
+        foreach (explode(',', Settings::getString('counter_form_pickup_only', 'GDH,HMT,NPJD')) as $k) {
+            $k = self::cleanKey($k);
+            if ($k !== '' && !in_array($k, $out, true)) {
+                $out[] = $k;
+            }
+        }
+        return $out;
+    }
+
+    /** A counter that fills the form: an active desk that is not a pickup point only. */
+    public static function formDesk(string $code): bool
+    {
+        $code = self::cleanKey($code);
+        if ($code === '' || in_array($code, self::pickupOnly(), true)) {
+            return false;
+        }
+        $d = CounterDesk::get($code);
+        return $d !== null && (int) ($d['is_active'] ?? 1) === 1;
+    }
+
+    /** The counters that may get a morning link: active desks, pickup points left out. @return list<array<string,string>> */
     public static function linkDesks(): array
     {
         $out = [];
         foreach (CounterDesk::all() as $code => $d) {
-            if ((int) ($d['is_active'] ?? 1) === 1) {
+            if (self::formDesk((string) $code)) {
                 $out[] = self::desk((string) $code);
             }
         }
@@ -332,8 +363,7 @@ final class CounterForm
         if ($ver !== self::linkVersion($desk) || !hash_equals(self::sig($desk, $ver), $m[3])) {
             return null;
         }
-        $d = CounterDesk::get($desk);
-        return $d !== null && (int) ($d['is_active'] ?? 1) === 1 ? $desk : null;
+        return self::formDesk($desk) ? $desk : null;
     }
 
     /** The office makes a counter's old link stop; answers the new URL. */
@@ -390,8 +420,7 @@ final class CounterForm
         }
         $ok = [];
         foreach (array_unique($out) as $k) {
-            $dk = CounterDesk::get($k);
-            if ($dk !== null && (int) ($dk['is_active'] ?? 1) === 1) {
+            if (self::formDesk($k)) {
                 $ok[] = $k;
             }
         }
