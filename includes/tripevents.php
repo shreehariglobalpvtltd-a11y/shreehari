@@ -704,6 +704,13 @@ final class TripEvents
         );
         if ($n > 0) {
             Logger::audit('trip.driver_alert_resolved', 'driver_event', (string) $eventId, null, ['by' => $adminId], 'office');
+            /* ops3 (owner 1 Dec): the crew hears it on the phone - "✅ अफिसले देख्यो, सहयोग आउँदैछ" (urgent) */
+            try {
+                require_once __DIR__ . '/crewinbox.php';
+                CrewInbox::sosAck($eventId, $adminId);
+            } catch (Throwable $e) {
+                Logger::warning('crew sos ack failed', ['e' => $e->getMessage()]);
+            }
         }
         return $n > 0;
     }

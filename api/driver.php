@@ -68,6 +68,7 @@ require_once INCLUDE_PATH . '/driverauth.php';
 require_once INCLUDE_PATH . '/tripevents.php';
 require_once INCLUDE_PATH . '/tripexpense.php';
 require_once INCLUDE_PATH . '/journeynotify.php';
+require_once INCLUDE_PATH . '/crewinbox.php';   // ops3: office -> crew messages (alerts[])
 
 header('X-Content-Type-Options: nosniff');
 
@@ -173,6 +174,15 @@ try {
     $clockFix   = Settings::getBool('driver_clock_fix_on', true);
     $appNet     = static fn(): array => ['netTimeoutSec' => $netTimeout, 'clockFix' => $clockFix]
         + ($clockFix ? ['nowMs' => (int) round(microtime(true) * 1000)] : []);
+    /* ops3 (owner 1 Dec): the office's messages + the SOS "office has seen it" reply ride in every
+       me / ping / busping answer; the app (1.2.0+) rings each id once on its alert channel */
+    $crewAlerts = static function () use ($driver): array {
+        try {
+            return CrewInbox::forDriver((int) $driver['driverId']);
+        } catch (Throwable $e) {
+            return [];
+        }
+    };
 
     /* The trip this phone runs now; crew1: none -> the crew's own bus's departure starts by itself.
        30 Nov 2026 (Map Wave 0, #99): a running trip past its duty window (driver_duty_max_h) ends
@@ -227,6 +237,7 @@ try {
             'trips'   => $trips,
             'pingSec' => LiveTrips::pingSeconds(),
             'crew'    => $crew,
+            'alerts'  => $crewAlerts(),
         ] + $appNet());
     }
 
@@ -286,7 +297,7 @@ try {
         if ($busId !== null && $trip === null) {
             $res = LiveTrips::storeCrewFix($busId, $driver['driverId'], array_values($points), Response::field('battery', null));
         }
-        Response::success($res + ['busId' => $busId, 'parkSec' => 60, 'trip' => $trip, 'pingSec' => LiveTrips::pingSeconds()]);
+        Response::success($res + ['busId' => $busId, 'parkSec' => 60, 'trip' => $trip, 'pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts()]);
     }
 
     /* ---------------- GPS points / End Trip / buttons: only on this phone's trip ---------------- */
@@ -386,7 +397,14 @@ try {
         }
         $res = LiveTrips::ingest($trip, array_values($points));
         TripEvents::noteBattery($tripId, Response::field('battery', null));   // optional, never throws
-        Response::success($res + ['pingSec' => LiveTrips::pingSeconds()] + $appNet());
+        Response::success($res + ['pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts()] + $appNet());
+    }
+
+    /* ---------------- ops3: the crew read the office's messages ---------------- */
+    if ($action === 'ack') {
+        Security::requireRateLimit('driver_ack', 'dev' . $driver['deviceId'], 60, 600);
+        $ids = Response::field('ids', []);
+        Response::success(['read' => is_array($ids) ? CrewInbox::ack((int) $driver['driverId'], $ids) : 0]);
     }
 
     if ($action === 'end') {
