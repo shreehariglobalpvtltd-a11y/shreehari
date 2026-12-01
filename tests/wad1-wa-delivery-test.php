@@ -29,6 +29,9 @@
  *      a reminder that reached nobody gets ONE retry when the passenger has
  *      written since or the office pressed "Meta fixed" - never otherwise,
  *      never twice, never after the pickup, never for a row that was sent
+ *   B  (wad1b) the three BODY-only template copies: valid, a BODY and nothing
+ *      else (no footer / button / header), used for their purpose only once
+ *      Meta has APPROVED them, the pay link is the last variable
  *
  *    php -c .claude/php-dev.ini tests/wad1-wa-delivery-test.php
  *  Uses numbers 9190004471xx, PNR SHG-TEST-WAD1; removes its bookings,
@@ -71,10 +74,25 @@ foreach (Database::fetchAll("SELECT kscope, kkey, kvalue FROM kv_store WHERE ksc
     $kvKeep[(string) $r['kkey']] = (string) $r['kvalue'];
 }
 $routeKeep = null;
+$TPLS = ['shg_trip_reminder', 'shg_daily_collection', 'shg_pay_request', 'shg_trip_reminder_v2', 'shg_daily_collection_v2', 'shg_pay_request_v2'];
+$tplKeep = [];
+foreach ($TPLS as $tn) {
+    foreach (['status.' . $tn, 'refused.' . $tn] as $k) {
+        $tplKeep[$k] = Database::fetch("SELECT kvalue FROM kv_store WHERE kscope = 'wa_tpl_meta' AND kkey = :k", ['k' => $k]);
+    }
+}
 $logFloor = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM message_logs', [], 0);
 
-$cleanup = static function () use ($PNR, &$kvKeep, &$routeKeep, $logFloor): void {
+$cleanup = static function () use ($PNR, &$kvKeep, &$routeKeep, $logFloor, $tplKeep): void {
     try {
+        foreach ($tplKeep as $k => $row) {
+            if ($row === null) {
+                Database::run("DELETE FROM kv_store WHERE kscope = 'wa_tpl_meta' AND kkey = :k", ['k' => $k]);
+            } else {
+                Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('wa_tpl_meta', :k, :v, 'wad1test')
+                               ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue)", ['k' => $k, 'v' => (string) $row['kvalue']]);
+            }
+        }
         Database::run("DELETE FROM kv_store WHERE kscope IN ('wa_inbound', 'wa_health') AND (kkey LIKE '9190004471%' OR kkey LIKE 'thread.9190004471%')");
         Database::run("DELETE FROM kv_store WHERE kscope = 'wa_tpl_meta' AND kkey LIKE '%wad1_test_tpl'");
         foreach (['fixed_at', 'billing_hold_at', 'released_at'] as $k) {
@@ -338,6 +356,60 @@ if ($route === null) {
         $rt['tried'] === 1 && str_starts_with((string) ($ev($b5)['detail'] ?? ''), TripNotify::RETRY_MARK), json_encode($rt));
     check('T ... with the window still closed and no template that retry made no free call to Meta', array_filter($CALLS, static fn(array $c): bool => $c['type'] !== 'template') === [], json_encode(array_column($CALLS, 'type')));
 }
+
+/* ---------------- B ---------------- */
+echo "\n-- B. BODY-only template copies (wad1b) --\n";
+$tplState = static function (string $name, ?string $status): void {
+    Database::run("DELETE FROM kv_store WHERE kscope = 'wa_tpl_meta' AND kkey IN (:a, :b)", ['a' => 'status.' . $name, 'b' => 'refused.' . $name]);
+    if ($status !== null) {
+        Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('wa_tpl_meta', :k, :v, 'wad1test')",
+            ['k' => 'status.' . $name, 'v' => json_encode(['status' => $status, 'category' => 'UTILITY', 'language' => 'en', 'id' => '1', 'at' => time()])]);
+    }
+};
+tset('wa_tpl_meta_on', true);
+$defs = WaTplMeta::defs();
+$okShape = true; $why = '';
+foreach (WaTplMeta::BODY_ONLY as $orig => $copy) {
+    $d = $defs[$copy] ?? null;
+    if ($d === null || WaTplMeta::validate($copy, $d) !== []) { $okShape = false; $why .= $copy . ': ' . json_encode($d === null ? 'missing' : WaTplMeta::validate($copy, $d)) . ' '; continue; }
+    $pl = WaTplMeta::payload($copy, $d);
+    if (array_column($pl['components'], 'type') !== ['BODY'] || $pl['category'] !== 'UTILITY' || $pl['language'] !== 'en' || $pl['name'] !== $copy) { $okShape = false; $why .= $copy . ' payload ' . json_encode(array_column($pl['components'], 'type')) . ' '; }
+    if (count($pl['components'][0]['example']['body_text'][0] ?? []) !== count($d['vars'])) { $okShape = false; $why .= $copy . ' examples '; }
+    if (!str_contains((string) $d['body'], 'S Hari Global')) { $okShape = false; $why .= $copy . ' no company name '; }
+}
+check('B the three copies are valid and their Meta payload is a BODY and nothing else (no footer, button or header), UTILITY en, the company named in the text', $okShape, $why);
+$payEx = (string) (($defs['shg_pay_request_v2']['examples'] ?? [])[3] ?? '');
+check('B the pay link example is a real https link to pay.php (no {BASE} left)', preg_match('#^https?://[^\s{}]+/pay\.php\?pnr=SHG-2026-00584$#', $payEx) === 1, $payEx);
+check('B the copies keep the variables of their originals (the pay link replaces the button)',
+    WaTplMeta::DEFS['shg_trip_reminder_v2']['vars'] === WaTplMeta::DEFS['shg_trip_reminder']['vars']
+    && WaTplMeta::DEFS['shg_daily_collection_v2']['vars'] === WaTplMeta::DEFS['shg_daily_collection']['vars']
+    && WaTplMeta::DEFS['shg_pay_request_v2']['vars'] === ['amount', 'seat', 'date', 'pay_link']);
+
+foreach ($TPLS as $tn) { $tplState($tn, null); }
+foreach (['shg_trip_reminder', 'shg_daily_collection', 'shg_pay_request'] as $tn) { $tplState($tn, 'APPROVED'); }
+check('B while the copies are not approved nothing changes: each purpose keeps its original template',
+    WaTplMeta::nameFor('reminder_2h') === 'shg_trip_reminder' && WaTplMeta::nameFor('counter_day') === 'shg_daily_collection' && WaTplMeta::nameFor('pay') === 'shg_pay_request');
+$tplState('shg_trip_reminder_v2', 'PENDING');
+check('B a copy that is still PENDING is not used', WaTplMeta::nameFor('reminder_12h') === 'shg_trip_reminder');
+foreach (WaTplMeta::BODY_ONLY as $copy) { $tplState($copy, 'APPROVED'); }
+check('B once Meta approves them the purposes use the BODY-only copies',
+    WaTplMeta::nameFor('reminder_24h') === 'shg_trip_reminder_v2' && WaTplMeta::nameFor('reminder_2h') === 'shg_trip_reminder_v2'
+    && WaTplMeta::nameFor('counter_day') === 'shg_daily_collection_v2' && WaTplMeta::nameFor('counter_report') === 'shg_daily_collection_v2'
+    && WaTplMeta::nameFor('pay') === 'shg_pay_request_v2' && WaTplMeta::nameFor('booking_received') === 'shg_pay_request_v2');
+check('B other purposes are untouched (bus_live, ticket)', WaTplMeta::nameFor('departed') === 'shg_bus_live');
+$rt = WaTplMeta::forPurpose('reminder_2h', ['name' => 'Ram', 'route' => 'Surat to Rupaidiha', 'date' => '2 Dec 2026', 'time' => '1:00 PM', 'boarding' => 'Kamrej']);
+check('B reminder -> shg_trip_reminder_v2 with its 5 values, no header, no button',
+    ($rt['name'] ?? '') === 'shg_trip_reminder_v2' && ($rt['vars'] ?? []) === ['Ram', 'Surat to Rupaidiha', '2 Dec 2026', '1:00 PM', 'Kamrej'] && $rt['header'] === [] && $rt['buttons'] === [], json_encode($rt));
+$pt = WaTplMeta::forPurpose('pay', ['amount' => '₹2,200', 'seat' => 'L3', 'date' => '2 Dec 2026', 'pnr' => 'SHG-2026-00975']);
+check('B pay request -> shg_pay_request_v2: the pay link for that PNR is the 4th value, no button',
+    ($pt['name'] ?? '') === 'shg_pay_request_v2' && count($pt['vars'] ?? []) === 4 && str_ends_with((string) $pt['vars'][3], '/pay.php?pnr=SHG-2026-00975')
+    && str_starts_with((string) $pt['vars'][3], 'http') && $pt['buttons'] === [], json_encode($pt));
+check('B a pay request with no PNR cannot go on that template (no invented link)', WaTplMeta::forPurpose('pay', ['amount' => '₹2,200', 'seat' => 'L3', 'date' => '2 Dec 2026']) === null);
+$ct = WaTplMeta::forPurpose('counter_day', ['date' => '1 Dec 2026', 'counter' => 'All counters', 'tickets' => '6', 'passengers' => '7', 'cash' => '₹0', 'online' => '₹13,200', 'total' => '₹13,200']);
+check('B day report -> shg_daily_collection_v2 with its 7 values', ($ct['name'] ?? '') === 'shg_daily_collection_v2' && count($ct['vars'] ?? []) === 7, json_encode($ct));
+WaTplMeta::noteRefused('shg_trip_reminder_v2', 132001);
+check('B a copy Meta has just refused steps back to the original for a few hours', WaTplMeta::nameFor('reminder_2h') === 'shg_trip_reminder');
+foreach ($TPLS as $tn) { $tplState($tn, null); }
 
 /* ---------------- S ---------------- */
 echo "\n-- S. source wiring --\n";

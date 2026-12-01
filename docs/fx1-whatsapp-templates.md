@@ -52,6 +52,9 @@ link the office forwards by hand. Nothing in this slice changes template sending
 | `shg_daily_collection` | 7 vars (date, counter, tickets, passengers, cash, online, total) | `OfficeReport` counter day (`forPurpose('counter_day')`) | `daily_collection`, `counter_day`, `counter_report` | free text to office numbers in the window |
 | `shg_driver_manifest` | DOCUMENT header (chalani) + 3 vars (bus, date, passengers) | `DriverList::deliver` (`forPurpose('driver_list')`) | `driver_list`, `driver_manifest` | free text; only goes with the chalani attached |
 | `shg_booking_form` | no vars + FLOW button "Book ticket" | `WaFlow::TEMPLATE` (`WaFlow::templateReady`), `admin/owner-setup.php` | `booking_form` | needs the Flow published; else the wa.php form link |
+| `shg_trip_reminder_v2` | BODY only, 5 vars (name, route, date, time, boarding) - no footer | `WaTplMeta::bodyOnly` swaps it in for `shg_trip_reminder` once Meta has APPROVED it (1 Dec 2026, wad1b) | the reminder purposes | `shg_trip_reminder` |
+| `shg_daily_collection_v2` | BODY only, 7 vars - no footer | `WaTplMeta::bodyOnly`, for `shg_daily_collection` once APPROVED | the counter-day purposes | `shg_daily_collection` |
+| `shg_pay_request_v2` | BODY only, 4 vars (amount, seat, date, pay link) - no footer, no button | `WaTplMeta::bodyOnly`, for `shg_pay_request` once APPROVED; the link is built from the PNR | the pay purposes | `shg_pay_request` |
 
 ### 2c. Authentication template (its own class)
 
