@@ -27,6 +27,53 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
 
+/* ---- runner: one page in its own process (as tests/crew1-agent-location-test.php) ---- */
+if (($argv[1] ?? '') === '--run') {
+    // php this.php --run <page> <get as base64 JSON> <role> <id>
+    $page = (string) $argv[2];
+    $get  = json_decode((string) base64_decode((string) ($argv[3] ?? ''), true), true) ?: [];
+    $role = (string) ($argv[4] ?? 'superadmin');
+    $id   = (int) ($argv[5] ?? 1);
+    $root = dirname(__DIR__);
+    require_once $root . '/includes/bootstrap.php';
+    if (DB_NAME !== 'shari_test') { fwrite(STDERR, "refusing: not shari_test\n"); exit(2); }
+    $_SESSION = [];
+    $_SESSION[ADMIN_SESSION_KEY] = ['id' => $id, 'username' => 'm1t_' . $role, 'full_name' => 'M1T ' . $role, 'role' => $role,
+        'permissions' => [], 'last_seen' => time(), 'qk_ok' => true];
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['SCRIPT_NAME']    = '/' . $page;
+    $_SERVER['REQUEST_URI']    = '/' . $page . ($get !== [] ? '?' . http_build_query($get) : '');
+    $_SERVER['HTTP_HOST']      = 'localhost';
+    $_GET = $get;
+    register_shutdown_function(static function (): void {
+        $err = error_get_last();
+        echo "\n@@META@@" . json_encode(['http' => http_response_code() ?: 200,
+            'err' => $err !== null && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true) ? $err['message'] : null]);
+    });
+    try {
+        require $root . '/' . $page;
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo "\nUNCAUGHT " . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+    }
+    exit(0);
+}
+/** @return array{http:int, body:string, err:string} */
+function page(string $page, array $get = [], string $role = 'superadmin', int $id = 1): array {
+    $ini = php_ini_loaded_file() ?: '';
+    $cmd = escapeshellarg(PHP_BINARY) . ($ini !== '' ? ' -c ' . escapeshellarg($ini) : '') . ' -d extension=sodium ' . escapeshellarg(__FILE__)
+         . ' --run ' . escapeshellarg($page) . ' ' . base64_encode((string) json_encode($get)) . ' ' . escapeshellarg($role) . ' ' . $id;
+    $out  = (string) shell_exec($cmd . ' 2>&1');
+    $meta = ['http' => 0, 'err' => null];
+    $p = strrpos($out, '@@META@@');
+    if ($p !== false) {
+        $meta = json_decode(substr($out, $p + 8), true) ?: $meta;
+        $out  = substr($out, 0, $p);
+    }
+    $unc = preg_match('/UNCAUGHT [^\n]+/', $out, $u) ? $u[0] : '';
+    return ['http' => (int) ($meta['http'] ?? 0), 'body' => $out, 'err' => $unc . (string) ($meta['err'] ?? '')];
+}
+
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 if (DB_NAME !== 'shari_test') { exit("refuse: DB_NAME is not shari_test\n"); }
 require_once INCLUDE_PATH . '/adminalerts.php';
@@ -288,6 +335,41 @@ try {
     check('the page refreshes the list every 30 s, keeping open rows open',
         str_contains($js, "/admin/api/gps-fleet.php?health=1") && str_contains($js, 'setTimeout(healthPoll,30000)') && str_contains($js, 'd.open=true'));
     check('the advanced trackers page links to it', str_contains($src('admin/gps-trackers.php'), '/admin/gps-center.php#gcHealth'));
+
+    echo "-- #49 the real pages, per role --\n";
+    $mkAdmin = static function (string $u, string $role): int {
+        Database::run('DELETE FROM admins WHERE username = :u', ['u' => $u]);
+        return Database::insert('admins', ['username' => $u, 'password_hash' => password_hash('x-' . bin2hex(random_bytes(6)), PASSWORD_DEFAULT),
+            'full_name' => 'M1T ' . $role, 'phone' => '9800004701', 'role' => $role, 'is_active' => 1, 'must_change_pw' => 0]);
+    };
+    $owner = (int) (Database::scalar("SELECT id FROM admins WHERE role = 'superadmin' AND is_active = 1 ORDER BY id LIMIT 1", [], 0) ?: $mkAdmin('m1t_owner', 'superadmin'));
+    $opsId = $mkAdmin('m1t_ops', 'operations');
+    $agId  = $mkAdmin('m1t_agent', 'agent');
+    try {
+        $r = page('admin/gps-center.php', [], 'superadmin', $owner);
+        check('owner: the GPS centre opens with the health panel and the fixture bus row',
+            $r['http'] === 200 && $r['err'] === '' && str_contains($r['body'], 'id="gcHealth"') && str_contains($r['body'], 'data-bus="' . $bus . '"')
+            && !str_contains($r['body'], M1_UID . '"') , 'http ' . $r['http'] . ' ' . $r['err']);
+        $r = page('admin/api/gps-fleet.php', ['health' => '1'], 'superadmin', $owner);
+        $j = json_decode(trim($r['body']), true);
+        check('owner: ?health=1 answers counts + html', $r['http'] === 200 && ($j['ok'] ?? false) === true && isset($j['data']['counts']['red'])
+            && str_contains((string) ($j['data']['html'] ?? ''), 'gh-list'), 'http ' . $r['http'] . ' ' . substr(trim($r['body']), 0, 120));
+        $r = page('admin/api/gps-fleet.php', [], 'superadmin', $owner);
+        $j = json_decode(trim($r['body']), true);
+        check('owner: without ?health the fleet snapshot is unchanged', ($j['ok'] ?? false) === true && isset($j['data']['devices']));
+        $canOps = ($rp = static fn(string $r, string $p): bool => in_array($p, Auth::rolePermissions($r), true))('operations', 'buses.view') || $rp('operations', 'schedules.view');
+        $r = page('admin/api/gps-fleet.php', ['health' => '1'], 'operations', $opsId);
+        check('operations: the same door as before (' . ($canOps ? 'allowed' : 'refused') . ')',
+            $canOps ? $r['http'] === 200 : $r['http'] !== 200, 'http ' . $r['http']);
+        $canAg = $rp('agent', 'buses.view') || $rp('agent', 'schedules.view');
+        $r = page('admin/api/gps-fleet.php', ['health' => '1'], 'agent', $agId);
+        check('agent: the same door as before (' . ($canAg ? 'allowed' : 'refused') . ')', $canAg ? $r['http'] === 200 : $r['http'] !== 200, 'http ' . $r['http']);
+        $r = page('admin/gps-center.php', [], 'agent', $agId);
+        check('agent: the GPS centre page stays closed unless the role holds buses.view',
+            $rp('agent', 'buses.view') ? $r['http'] === 200 : !str_contains($r['body'], 'id="gcHealth"'), 'http ' . $r['http']);
+    } finally {
+        Database::run("DELETE FROM admins WHERE username IN ('m1t_owner', 'm1t_ops', 'm1t_agent')");
+    }
 } catch (Throwable $e) {
     check('no exception', false, get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {
