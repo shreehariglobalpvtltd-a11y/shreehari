@@ -155,60 +155,60 @@ function swWith(version, stamp) {
 
   /* ---- deploy 1 (first install) ---- */
   let srv = makeServer(files, map1);
-  let w = loadWorker(srv.fetchImpl, caches, swWith('shg-v500', '20261202b'));
+  let w = loadWorker(srv.fetchImpl, caches, swWith('shg-v500', '29990101a'));
   await lifecycle(w, 'install');
   await lifecycle(w, 'activate');
   const store = await caches.open('shg-assets-p1');
   const has = (u) => store.map.has(abs(u));
   check('install stores the content-named copies the server names', has('/assets/m/aaaaaaaaaa-app.css?v=aaaaaaaaaa') && has('/assets/m/bbbbbbbbbb-05-router.js?v=bbbbbbbbbb'));
-  check('no second copy under the build stamp', !has('/assets/css/app.css?v=20261202b') && !has('/assets/js/05-router.js?v=20261202b'));
-  check('files the server does not name keep their stamp (desk script, picture)', has('/assets/js/14-counter.js?v=20261202b') && has('/assets/img/logo.png?v=20261202b') && has('/offline.html'));
+  check('no second copy under the build stamp', !has('/assets/css/app.css?v=29990101a') && !has('/assets/js/05-router.js?v=29990101a'));
+  check('files the server does not name keep their stamp (desk script, picture)', has('/assets/js/14-counter.js?v=29990101a') && has('/assets/img/logo.png?v=29990101a') && has('/offline.html'));
   /* the page loads one more picture through the worker */
-  await doFetch(w, '/assets/img/extra.png?v=20261202b');
-  check('a picture the page asks for is stored', has('/assets/img/extra.png?v=20261202b'));
+  await doFetch(w, '/assets/img/extra.png?v=29990101a');
+  check('a picture the page asks for is stored', has('/assets/img/extra.png?v=29990101a'));
   await store.put('/assets/m/9999999999-05-router.js?v=9999999999', new Response_('ROUTER-OLD', { headers: { ETag: 'W/"r-old"' } }));
 
   /* ---- deploy 2: only 05-router.js changed; every stamp moved ---- */
   files['/assets/m/cccccccccc-05-router.js'] = { body: 'ROUTER-C', etag: 'W/"r-c"' };
   const map2 = { '/assets/css/app.css': map1['/assets/css/app.css'], '/assets/js/05-router.js': '/assets/m/cccccccccc-05-router.js?v=cccccccccc' };
   srv = makeServer(files, map2);
-  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v501', '20261202c'));
+  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v501', '29990101b'));
   await (await caches.open('shg-shell-shg-v500')).put('/', new Response_('old shell'));
   await (await caches.open('shg-tickets-v1')).put('/t', new Response_('ticket'));
   /* the page reloads first (old worker gone in this harness: the new one answers) */
   const r1 = await doFetch(w, '/assets/m/aaaaaaaaaa-app.css?v=aaaaaaaaaa');
   check('an unchanged content-named file is served from the phone, no request', r1 && r1._body === 'CSS-A' && !srv.log.some(l => l.indexOf('app.css') >= 0), srv.log.join(' | '));
-  const r2 = await doFetch(w, '/assets/img/extra.png?v=20261202c');
-  check('a picture under the new stamp: asked with its ETag, answered 304, stored bytes reused', r2 && r2._body === 'EXTRA' && r2.status === 200 && srv.log.includes('304 /assets/img/extra.png?v=20261202c') && !srv.log.some(l => l.indexOf('200 /assets/img/extra.png') === 0), srv.log.join(' | '));
-  check('the picture moved to its new URL, the old entry is gone', has('/assets/img/extra.png?v=20261202c') && !has('/assets/img/extra.png?v=20261202b'));
+  const r2 = await doFetch(w, '/assets/img/extra.png?v=29990101b');
+  check('a picture under the new stamp: asked with its ETag, answered 304, stored bytes reused', r2 && r2._body === 'EXTRA' && r2.status === 200 && srv.log.includes('304 /assets/img/extra.png?v=29990101b') && !srv.log.some(l => l.indexOf('200 /assets/img/extra.png') === 0), srv.log.join(' | '));
+  check('the picture moved to its new URL, the old entry is gone', has('/assets/img/extra.png?v=29990101b') && !has('/assets/img/extra.png?v=29990101a'));
   await lifecycle(w, 'install');
   const dl = srv.log.filter(l => l.indexOf('200 /assets/') === 0 || l.indexOf('200 /offline') === 0);
   check('the new install downloads ONLY the changed script', dl.length === 1 && dl[0] === '200 /assets/m/cccccccccc-05-router.js?v=cccccccccc', dl.join(' | '));
-  check('the desk script and the logo cost a 304 each', srv.log.includes('304 /assets/js/14-counter.js?v=20261202c') && srv.log.includes('304 /assets/img/logo.png?v=20261202c'), srv.log.join(' | '));
+  check('the desk script and the logo cost a 304 each', srv.log.includes('304 /assets/js/14-counter.js?v=29990101b') && srv.log.includes('304 /assets/img/logo.png?v=29990101b'), srv.log.join(' | '));
   await lifecycle(w, 'activate');
   const names = await caches.keys();
   check('activate keeps the code cache and the tickets, drops the old shell', names.includes('shg-assets-p1') && names.includes('shg-tickets-v1') && !names.includes('shg-shell-shg-v500'), names.join(','));
   check('the replaced script copies are removed', !has('/assets/m/bbbbbbbbbb-05-router.js?v=bbbbbbbbbb') && !has('/assets/m/9999999999-05-router.js?v=9999999999') && has('/assets/m/cccccccccc-05-router.js?v=cccccccccc'));
-  check('everything of the current app is still there', has('/assets/m/aaaaaaaaaa-app.css?v=aaaaaaaaaa') && has('/assets/js/14-counter.js?v=20261202c') && has('/assets/img/logo.png?v=20261202c') && has('/offline.html') && has('/assets/img/extra.png?v=20261202c'));
+  check('everything of the current app is still there', has('/assets/m/aaaaaaaaaa-app.css?v=aaaaaaaaaa') && has('/assets/js/14-counter.js?v=29990101b') && has('/assets/img/logo.png?v=29990101b') && has('/offline.html') && has('/assets/img/extra.png?v=29990101b'));
 
   /* ---- deploy 3: the picture changed; the server cannot answer the map ---- */
   files['/assets/img/extra.png'] = { body: 'EXTRA-2', etag: '"x-2"' };
   files['/assets/css/app.css'] = { body: 'CSS-A-full', etag: 'W/"css-a"' };
   files['/assets/js/05-router.js'] = { body: 'ROUTER-C-full', etag: 'W/"r-c"' };
   srv = makeServer(files, null);
-  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v502', '20261202d'));
-  const r3 = await doFetch(w, '/assets/img/extra.png?v=20261202d');
-  check('a changed picture is downloaded and replaces the old one', r3 && r3._body === 'EXTRA-2' && has('/assets/img/extra.png?v=20261202d') && !has('/assets/img/extra.png?v=20261202c'));
+  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v502', '29990101c'));
+  const r3 = await doFetch(w, '/assets/img/extra.png?v=29990101c');
+  check('a changed picture is downloaded and replaces the old one', r3 && r3._body === 'EXTRA-2' && has('/assets/img/extra.png?v=29990101c') && !has('/assets/img/extra.png?v=29990101b'));
   await lifecycle(w, 'install');
-  check('no map from the server: the stamped list is stored, as before', has('/assets/css/app.css?v=20261202d') && has('/assets/js/05-router.js?v=20261202d'), srv.log.join(' | '));
+  check('no map from the server: the stamped list is stored, as before', has('/assets/css/app.css?v=29990101c') && has('/assets/js/05-router.js?v=29990101c'), srv.log.join(' | '));
   await lifecycle(w, 'activate');
   check('…and the content-named copies it replaced are removed', !has('/assets/m/aaaaaaaaaa-app.css?v=aaaaaaaaaa') && !has('/assets/m/cccccccccc-05-router.js?v=cccccccccc'));
 
   /* ---- offline ---- */
-  w = loadWorker(async () => { throw new Error('offline'); }, caches, swWith('shg-v502', '20261202d'));
-  const r4 = await doFetch(w, '/assets/js/05-router.js?v=20261202d');
+  w = loadWorker(async () => { throw new Error('offline'); }, caches, swWith('shg-v502', '29990101c'));
+  const r4 = await doFetch(w, '/assets/js/05-router.js?v=29990101c');
   check('offline: a stored file still answers', r4 && r4._body === 'ROUTER-C-full');
-  const r5 = await doFetch(w, '/assets/js/never-seen.js?v=20261202d');
+  const r5 = await doFetch(w, '/assets/js/never-seen.js?v=29990101c');
   check('offline: a file never stored is a network error, not a crash', r5 && (r5.status === 504 || r5.type === 'error' || r5.ok === false));
 
   console.log('\n  ' + PASS + ' passed, ' + FAIL + ' failed\n');

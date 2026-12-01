@@ -1071,8 +1071,11 @@ if (is_array($shgOffer) && (float) ($shgOffer['value'] ?? 0) > 0) {
    A file that did not change keeps its URL across deploys, so a phone downloads only what
    changed. Switches asset_pipe_on / asset_min_on; any failure sends the page exactly as it was. */
 try {
-    require_once INCLUDE_PATH . '/assetpipe.php';
-    $html = AssetPipe::rewriteHtml($html);
+    /* is_file first: while a deploy is copying files this page may be new and the class not there yet */
+    if (is_file(INCLUDE_PATH . '/assetpipe.php')) {
+        require_once INCLUDE_PATH . '/assetpipe.php';
+        $html = AssetPipe::rewriteHtml($html);
+    }
 } catch (Throwable $shgErr) {
     Logger::error('AssetPipe failed: ' . $shgErr->getMessage());
 }

@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v335';   // cc1: owner's paper forms - daily counter account + HO collection report, blank print, morning link (on otp5)
+var VERSION = 'shg-v336';   // 2026-12-01 speed1: scripts / stylesheets named by content and sent comment-free (includes/assetpipe.php), the code cache survives a deploy, 304 for unchanged stamped files; stamp 20261202e (on cc1 v335)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
