@@ -15,6 +15,7 @@
  *   D dashboard: summary keys; save allows only its switches, clamps,
  *     refuses a bad link
  *   E WaBot routes "yaad rakha: ..." to memory (router 'memory')
+ *   F Nepal saver: a Nepal customer gets a paid template only for ticket / cancel / login
  *
  *  Every WhatsApp send is a stub (closures) - nothing leaves this machine.
  *
@@ -335,6 +336,47 @@ if ($adm !== null) {
 check('E8 the Meta webhook lets a review tap through the ticket-queue flush; AiSensy keeps kind button',
     str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/webhook.php'), 'a review tap still reaches WaReview')
     && str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/aisensy-webhook.php'), "\$kind = 'button';"));
+
+/* ---------------- F Nepal saver (1 Dec 2026) ---------------- */
+require_once INCLUDE_PATH . '/waroute.php';
+setKeep('wa_np_saver_on', null);
+WaRoute::$npRoleOf = static fn (string $i): string => 'customer';
+$NP = '9779812345678';
+$IN = '919000017811';
+check('F1 an India number is never held back (reminder)', WaRoute::nepalRefusal($IN, 'shg_departure_reminder', 'reminder_12h') === '');
+check('F2 a Nepal customer gets no PAID reminder (default ON)', str_starts_with(WaRoute::nepalRefusal($NP, 'shg_departure_reminder', 'reminder_12h'), 'Nepal saver'));
+check('F3 the Nepal ticket always goes', WaRoute::nepalRefusal($NP, 'shg_ticket_image', 'ticket') === ''
+    && WaRoute::nepalRefusal($NP, 'shg_ticket_confirmed') === '' && WaRoute::nepalRefusal($NP, 'shg_booking_received', 'ticket_rescue') === '');
+check('F4 trip update by template name alone is held for Nepal', WaRoute::nepalRefusal($NP, 'shg_trip_update') !== ''
+    && WaRoute::nepalRefusal($NP, 'shg_trip_review', 'review') !== '');
+check('F5 a marketing template never goes paid to Nepal', WaRoute::nepalRefusal($NP, 'shg_offer_dashain') !== '');
+check('F6 cancel / refund / payment / login code to Nepal still go', WaRoute::nepalRefusal($NP, 'shg_booking_cancelled', 'booking_cancelled') === ''
+    && WaRoute::nepalRefusal($NP, 'shg_message', 'refund') === '' && WaRoute::nepalRefusal($NP, 'shg_login_otp', 'otp') === '');
+WaRoute::$npRoleOf = static fn (string $i): string => 'staff';
+check('F7 a Nepal STAFF / agent number is never held back', WaRoute::nepalRefusal($NP, 'shg_trip_update', 'departed') === '');
+WaRoute::$npRoleOf = static fn (string $i): string => 'customer';
+check('F8 a bare 10-digit 98… number with the India default is treated as India (no wrong hold)', WaRoute::nepalRefusal('9812345678', 'shg_trip_update') === ''
+    || Settings::getString('whatsapp_default_country', '91') === '977');
+setKeep('wa_np_saver_on', '0', 'bool');
+check('F9 switch OFF = everything as before', WaRoute::nepalRefusal($NP, 'shg_departure_reminder', 'reminder_12h') === '');
+setKeep('wa_np_saver_on', '1', 'bool');
+// metaTemplate: the Nepal reminder never reaches the transport
+setKeep('wa_meta_templates_on', '1', 'bool');
+setKeep('wa_paid_daily_limit', '', 'string');
+$calls = [];
+WaRoute::$transport = static function (string $to, string $text, ?string $img) use (&$calls): array { $calls[] = $to; return ['success' => true, 'message_id' => 'wamid.T' . count($calls)]; };
+$r1 = WaRoute::metaTemplate($NP, 'shg_departure_reminder', 'en', ['A', 'B'], null, 'reminder_2h');
+check('F10 metaTemplate: Nepal reminder not sent (null, transport untouched)', $r1 === null && !in_array($NP, $calls, true));
+$r2 = WaRoute::metaTemplate($NP, 'shg_ticket_image', 'en', ['A', 'B'], null, 'ticket');
+check('F11 metaTemplate: the Nepal ticket is sent', in_array($NP, $calls, true), 'calls=' . implode(',', $calls) . ' r=' . json_encode($r2));
+WaRoute::$transport = null;
+check('F12 Notify Cloud path and AiSensy sendMessage both ask the Nepal saver',
+    str_contains((string) file_get_contents(INCLUDE_PATH . '/notify.php'), 'WaRoute::nepalRefusal($number, $template)')
+    && str_contains((string) file_get_contents(ROOT_PATH . '/whatsapp/aisensy.php'), 'WaRoute::nepalRefusal($to, $templateName)'));
+$sum = WaAiDash::summary();
+check('F13 dashboard shows free / paid / Nepal paid (30 d) and the switch', array_key_exists('free30', $sum) && array_key_exists('npPaid30', $sum)
+    && isset(WaAiDash::SWITCHES['wa_np_saver_on']) && WaAiDash::value('wa_np_saver_on') === true);
+WaRoute::$npRoleOf = null;
 
 WaReview::$send = WaReview::$template = WaReview::$windowOpen = WaReview::$roleOf = WaReview::$hour = null;
 WaPayNudge::$send = WaPayNudge::$windowOpen = null;

@@ -460,6 +460,10 @@ try {
         }
         $res = LiveTrips::ingest($trip, array_values($points));
         TripEvents::noteBattery($tripId, Response::field('battery', null));   // optional, never throws
+        /* map2 (1 Dec 2026): a stored fix goes to this departure's track map at once (only when someone watches) */
+        if ((int) ($res['stored'] ?? 0) > 0) {
+            try { require_once INCLUDE_PATH . '/navlive.php'; NavLive::publishTrip((int) $trip['schedule_id']); } catch (Throwable $e) {}
+        }
         Response::success($res + ['pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts(), 'net' => $netCfg()] + $appNet());
     }
 

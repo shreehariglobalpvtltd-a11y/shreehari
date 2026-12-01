@@ -779,6 +779,13 @@ final class CounterForm
      *
      * @return array{pax:int,online:int,offline:int,rate:?float,gross:?float,discount:?float,cash:float,online_money:float}
      */
+    /** acct1: the money of one desk's tickets on one run (busSales), for DayAccount's system check. @return array{cash:float,online:float} */
+    public static function busMoney(int $sid, string $key): array
+    {
+        $b = self::busSales($sid, $key);
+        return ['cash' => (float) $b['cash'], 'online' => (float) $b['online_money']];
+    }
+
     private static function busSales(int $sid, string $key): array
     {
         $hasStamp = CounterDesk::stampColumn();
@@ -998,7 +1005,9 @@ final class CounterForm
             }
             Logger::audit('counterform.update', 'counter_forms', (string) $id, null, ['desk' => $key, 'day' => $day, 'via' => $actor['kind']],
                 'Counter form updated' . ($by ? ' by admin #' . $by : ' via morning link'));
-            return ['form' => self::view(self::get($id)), 'duplicate' => false, 'edit' => self::editKey($id, $key)];
+            $view = self::view(self::get($id));
+            self::waHook('form', $view, $actor, $row);   // acct1 (owner 1 Dec): the office hears a money change on WhatsApp
+            return ['form' => $view, 'duplicate' => false, 'edit' => self::editKey($id, $key)];
         }
 
         $key = self::deskFor($actor, (string) ($in['desk'] ?? ''));
@@ -1021,7 +1030,9 @@ final class CounterForm
         $newId = (int) Database::pdo()->lastInsertId();
         Logger::audit('counterform.save', 'counter_forms', (string) $newId, null, ['desk' => $key, 'day' => $day, 'bus' => $data['bus'], 'via' => $actor['kind']],
             'Counter form saved' . ($by ? ' by admin #' . $by : ' via morning link'));
-        return ['form' => self::view(self::get($newId)), 'duplicate' => false, 'edit' => self::editKey($newId, $key)];
+        $view = self::view(self::get($newId));
+        self::waHook('form', $view, $actor, null);   // acct1 (owner 1 Dec): office WhatsApp + the filler's receipt
+        return ['form' => $view, 'duplicate' => false, 'edit' => self::editKey($newId, $key)];
     }
 
     /** @return array<string,mixed> the money columns */
@@ -1327,6 +1338,29 @@ final class CounterForm
             'UPDATE counter_forms SET status = \'' . $formSt . '\', ' . ($formSt === 'checked' ? 'checked_by = :m, checked_at = NOW()' : 'approved_by = :m, approved_at = NOW()')
             . ', version = version + 1 WHERE form_date = :d AND deleted_at IS NULL AND status <> \'approved\'' . $busSql, $p);
         Logger::audit('counterform.ho_' . $action, 'counter_ho_reports', $row['report_date'] . '|' . $row['bus_code'], null, [], 'HO collection report ' . $action . ' by admin #' . $me);
-        return self::hoState((string) $row['report_date'], (string) $row['bus_code']);
+        $st = self::hoState((string) $row['report_date'], (string) $row['bus_code']);
+        self::waHook($action, $st, ['kind' => 'admin', 'id' => $me, 'admin' => $admin], ['status' => (string) $row['status']]);   // acct1 (owner 1 Dec): preparer / counters / office on WhatsApp
+        return $st;
+    }
+
+    /**
+     * acct1 (owner 1 Dec 2026: "auto WhatsApp send"): the messages of a save / check / approve
+     * (includes/dayaccount.php). Called after the write; never throws and never changes the form.
+     */
+    private static function waHook(string $what, array $view, array $actor, ?array $before): void
+    {
+        try {
+            if ($view === [] || !is_file(INCLUDE_PATH . '/dayaccount.php')) {
+                return;
+            }
+            require_once INCLUDE_PATH . '/dayaccount.php';
+            if ($what === 'form') {
+                DayAccount::onFormSaved($view, $actor, $before);
+            } else {
+                DayAccount::onHoMarked($view, $what, (array) ($actor['admin'] ?? []), (string) ($before['status'] ?? 'prepared'));
+            }
+        } catch (Throwable $e) {
+            Logger::warning('counter form WhatsApp hook: ' . $e->getMessage());
+        }
     }
 }

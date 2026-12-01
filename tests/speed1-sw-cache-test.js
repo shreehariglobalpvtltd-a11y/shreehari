@@ -90,6 +90,8 @@ function makeServer(files, map) {
     }
     const f = files[u.pathname];
     if (!f) { log.push('404 ' + u.pathname); return new Response_('', { status: 404, _url: url }); }
+    if (f.fail) { log.push('ERR ' + u.pathname); throw new Error('no network'); }
+    if (f.status) { log.push(f.status + ' ' + u.pathname); return new Response_('', { status: f.status, _url: url }); }
     if (inm && inm === f.etag) { log.push('304 ' + u.pathname + u.search); return new Response_('', { status: 304, _url: url }); }
     log.push('200 ' + u.pathname + u.search);
     return new Response_(f.body, { status: 200, headers: { 'ETag': f.etag, 'Content-Type': 'text/javascript' }, _url: url });
@@ -131,11 +133,129 @@ async function doFetch(w, url) {
 
 /* sw.js with a small PRECACHE, so the test names every file it expects */
 const real = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-function swWith(version, stamp) {
+function swWith(version, stamp, list) {
   let s = real.replace(/var VERSION = 'shg-v\d+';/, "var VERSION = '" + version + "';").replace(/var ASSET_VER = '[^']+';/, "var ASSET_VER = '" + stamp + "';");
   const a = s.indexOf('var PRECACHE = ['), b = s.indexOf('];', a);
   if (a < 0 || b < 0) throw new Error('PRECACHE not found in sw.js');
-  return s.slice(0, a) + "var PRECACHE = [\n  '/assets/css/app.css?v=' + ASSET_VER,\n  '/assets/js/05-router.js?v=' + ASSET_VER,\n  '/assets/js/14-counter.js?v=' + ASSET_VER,\n  '/assets/img/logo.png?v=' + ASSET_VER,\n  '/offline.html'\n" + s.slice(b);
+  const body = list
+    ? list.map(p => "  '" + p + "?v=' + ASSET_VER").join(',\n') + '\n'
+    : "  '/assets/css/app.css?v=' + ASSET_VER,\n  '/assets/js/05-router.js?v=' + ASSET_VER,\n  '/assets/js/14-counter.js?v=' + ASSET_VER,\n  '/assets/img/logo.png?v=' + ASSET_VER,\n  '/offline.html'\n";
+  return s.slice(0, a) + 'var PRECACHE = [\n' + body + s.slice(b);
+}
+
+/* speed2 (1 Dec 2026): 04-i18n.js is one file per page language plus packs fetched on demand -
+   all of them one family for the worker's clean-up. Its own cache store, its own three deploys. */
+async function languageFamily() {
+  console.log('\n=== speed2: the language files are one family ===\n');
+  const caches = new FakeCaches();
+  const LIST = ['/assets/js/04-i18n.js', '/assets/js/05-router.js'];
+  const f = h => ({
+    ['/assets/m/' + h + '-04-i18n.ne.js']: { body: 'NE-PAGE-' + h, etag: 'W/"ne-' + h + '"' },
+    ['/assets/m/' + h + '-04-i18n.hi.js']: { body: 'HI-PAGE-' + h, etag: 'W/"hi-' + h + '"' },
+    ['/assets/m/' + h + '-04-i18n.pack-hi.js']: { body: 'HI-PACK-' + h, etag: 'W/"ph-' + h + '"' },
+    ['/assets/m/' + h + '-04-i18n.pack-ne.js']: { body: 'NE-PACK-' + h, etag: 'W/"pn-' + h + '"' },
+  });
+  const files = Object.assign({ '/assets/m/rrrrrrrrrr-05-router.js': { body: 'ROUTER', etag: 'W/"r"' } }, f('1111111111'), f('2222222222'));
+  delete files['/assets/m/rrrrrrrrrr-05-router.js'];
+  files['/assets/m/aaaaaaaaaa-05-router.js'] = { body: 'ROUTER', etag: 'W/"r"' };
+  const mapFor = (h, lang) => ({ '/assets/js/04-i18n.js': '/assets/m/' + h + '-04-i18n.' + lang + '.js?v=' + h, '/assets/js/05-router.js': '/assets/m/aaaaaaaaaa-05-router.js?v=aaaaaaaaaa' });
+  const store = await caches.open('shg-assets-p1');
+  const has = u => store.map.has(abs(u));
+
+  /* deploy 1: a Nepali phone */
+  let credentials = null;
+  let srv = makeServer(files, mapFor('1111111111', 'ne'));
+  const spy = async (req, init) => { const u = typeof req === 'string' ? req : req.url; if (String(u).indexOf('asset-map.php') >= 0) credentials = init && init.credentials; return srv.fetchImpl(req, init); };
+  let w = loadWorker(spy, caches, swWith('shg-v600', '29990102a', LIST));
+  await lifecycle(w, 'install'); await lifecycle(w, 'activate');
+  check('the map is asked for with the cookies (shg_lang tells the server the language)', credentials === 'same-origin', String(credentials));
+  check('install stores the page file of THIS phone only', has('/assets/m/1111111111-04-i18n.ne.js?v=1111111111') && !has('/assets/m/1111111111-04-i18n.hi.js?v=1111111111') && !has('/assets/m/1111111111-04-i18n.pack-hi.js?v=1111111111'));
+  /* its user taps Hindi: the page fetches the pack through the worker */
+  const pk = await doFetch(w, '/assets/m/1111111111-04-i18n.pack-hi.js?v=1111111111');
+  check('a pack fetched on demand is stored', pk && pk._body === 'HI-PACK-1111111111' && has('/assets/m/1111111111-04-i18n.pack-hi.js?v=1111111111'));
+
+  /* deploy 2: other files changed, 04-i18n.js did not; the phone is a Hindi phone now (cookie) */
+  srv = makeServer(files, mapFor('1111111111', 'hi'));
+  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v601', '29990102b', LIST));
+  await lifecycle(w, 'install'); await lifecycle(w, 'activate');
+  check('same content, new worker: the pack it fetched is still there (offline language switch keeps working)', has('/assets/m/1111111111-04-i18n.pack-hi.js?v=1111111111'));
+  check('…and both page files of the current content (Nepali from before, Hindi now)', has('/assets/m/1111111111-04-i18n.ne.js?v=1111111111') && has('/assets/m/1111111111-04-i18n.hi.js?v=1111111111'));
+
+  /* a phone that came from speed1 still holds the whole, unsplit file of an older content */
+  await store.put('/assets/m/0000000000-04-i18n.js?v=0000000000', new Response_('WHOLE-OLD', { headers: { ETag: 'W/"w0"' } }));
+
+  /* deploy 3: 04-i18n.js changed */
+  srv = makeServer(files, mapFor('2222222222', 'hi'));
+  w = loadWorker(srv.fetchImpl, caches, swWith('shg-v602', '29990102c', LIST));
+  await doFetch(w, '/assets/m/2222222222-04-i18n.pack-ne.js?v=2222222222');   // the new page already asked for a pack
+  await lifecycle(w, 'install'); await lifecycle(w, 'activate');
+  check('changed content: every file of the old content is removed (page files and pack)',
+    !has('/assets/m/1111111111-04-i18n.ne.js?v=1111111111') && !has('/assets/m/1111111111-04-i18n.hi.js?v=1111111111') && !has('/assets/m/1111111111-04-i18n.pack-hi.js?v=1111111111'));
+  check('…the new page file and the pack of the new content stay', has('/assets/m/2222222222-04-i18n.hi.js?v=2222222222') && has('/assets/m/2222222222-04-i18n.pack-ne.js?v=2222222222'));
+  check('…and the unsplit file of an older content is removed as well (360 KB on every phone that had speed1)', !has('/assets/m/0000000000-04-i18n.js?v=0000000000'));
+  check('…and the other script was never touched', has('/assets/m/aaaaaaaaaa-05-router.js?v=aaaaaaaaaa'));
+}
+
+/* speed2: the offline shell is stored only together with every script / stylesheet it names. */
+async function shellAndItsCode() {
+  console.log('\n=== speed2: the offline shell and its code are a pair ===\n');
+  const caches = new FakeCaches();
+  const pageFor = lang => '<html><head><link rel="stylesheet" href="/assets/m/cccccccccc-app.css?v=cccccccccc">'
+    + '<script defer src="/assets/m/1111111111-04-i18n.' + lang + '.js?v=1111111111"></script>'
+    + '<script defer src="/assets/js/18-journey.js?v=29990103a"></script></head><body>' + lang + '</body></html>';
+  const files = {
+    '/': { body: pageFor('ne'), etag: '"p1"' },
+    '/assets/m/cccccccccc-app.css': { body: 'CSS', etag: 'W/"c"' },
+    '/assets/m/1111111111-04-i18n.ne.js': { body: 'NE', etag: 'W/"n"' },
+    '/assets/js/18-journey.js': { body: 'JOURNEY', etag: '"j"' },
+  };
+  const srv = makeServer(files, {});
+  const w = loadWorker(srv.fetchImpl, caches, swWith('shg-v700', '29990103a', ['/assets/js/05-router.js']));
+  const nav = async () => {
+    let responded = null; const waits = [];
+    w.listeners.fetch({ request: { url: abs('/'), method: 'GET', mode: 'navigate', destination: 'document' }, respondWith: p => { responded = p; }, waitUntil: p => waits.push(p) });
+    const res = await responded; await Promise.all(waits.map(p => Promise.resolve(p).catch(() => {})));
+    return res;
+  };
+  const shell = async () => { const c = await caches.open('shg-shell-shg-v700'); const r = c.map.get(abs('/')); return r ? r._body : null; };
+  const assets = await caches.open('shg-assets-p1');
+  const has = u => assets.map.has(abs(u));
+
+  let r = await nav();
+  check('the page is answered from the network', r && r._body === pageFor('ne'));
+  check('it becomes the shell, and every script / stylesheet it names is stored with it (content-named and stamped)',
+    (await shell()) === pageFor('ne') && has('/assets/m/1111111111-04-i18n.ne.js?v=1111111111') && has('/assets/m/cccccccccc-app.css?v=cccccccccc') && has('/assets/js/18-journey.js?v=29990103a'));
+
+  /* the usual open: the same page again - nothing is asked, nothing is looked up file by file */
+  let before = srv.log.length;
+  assets.match = (orig => async function (req, opt) { assets.lookups = (assets.lookups || 0) + 1; return orig.call(assets, req, opt); })(assets.match);
+  r = await nav();
+  check('the same page again: no request for any file and no file-by-file look-up (cheap on every open)',
+    srv.log.slice(before).filter(l => l.indexOf('/assets/') >= 0).length === 0 && (assets.lookups || 0) === 0 && (await shell()) === pageFor('ne'), 'lookups ' + assets.lookups);
+
+  /* its user switched to Hindi: the next page names the Hindi file - and the signal is gone for it */
+  files['/'] = { body: pageFor('hi'), etag: '"p2"' };
+  files['/assets/m/1111111111-04-i18n.hi.js'] = { fail: true };
+  r = await nav();
+  check('a page naming a file that cannot be fetched now is shown, but does NOT replace the shell', r && r._body === pageFor('hi') && (await shell()) === pageFor('ne'), String(await shell()).slice(-30));
+  check('…so an open with no signal still has a complete app (the old shell + its files)', has('/assets/m/1111111111-04-i18n.ne.js?v=1111111111'));
+  files['/assets/m/1111111111-04-i18n.hi.js'] = { status: 503 };
+  r = await nav();
+  check('…the same while the server answers 503 for it', (await shell()) === pageFor('ne'));
+
+  /* now the Hindi file can be fetched */
+  files['/assets/m/1111111111-04-i18n.hi.js'] = { body: 'HI', etag: 'W/"h"' };
+  before = srv.log.length;
+  r = await nav();
+  check('when it can be stored the page becomes the shell, together with that file', (await shell()) === pageFor('hi') && has('/assets/m/1111111111-04-i18n.hi.js?v=1111111111'));
+  const asked = srv.log.slice(before).filter(l => l.indexOf('/assets/') >= 0);
+  check('…and only the missing file was asked for', asked.length === 1 && asked[0].indexOf('04-i18n.hi.js') >= 0, asked.join(' | '));
+
+  /* a page that names a file which does not exist (a typo in the template) must not freeze the shell for ever */
+  const typo = pageFor('hi').replace('</head>', '<script defer src="/assets/js/no-such-file.js?v=29990103a"></script></head>');
+  files['/'] = { body: typo, etag: '"p3"' };
+  r = await nav();
+  check('a 404 for one named file does not stop the page from becoming the shell', (await shell()) === typo);
 }
 
 (async () => {
@@ -227,6 +347,9 @@ function swWith(version, stamp) {
   check('offline: a stored file still answers', r4 && r4._body === 'ROUTER-C-full');
   const r5 = await doFetch(w, '/assets/js/never-seen.js?v=29990101c');
   check('offline: a file never stored is a network error, not a crash', r5 && (r5.status === 504 || r5.type === 'error' || r5.ok === false));
+
+  await languageFamily();
+  await shellAndItsCode();
 
   console.log('\n  ' + PASS + ' passed, ' + FAIL + ' failed\n');
   process.exit(FAIL ? 1 : 0);

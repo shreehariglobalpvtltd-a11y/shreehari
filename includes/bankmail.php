@@ -73,6 +73,15 @@
  *  migration ran they become account #1 (BankMailAccounts::migrateLegacy) and are read
  *  only through it; poll() with an injected IMAP client (tests) or before the migration
  *  still reads them directly (pollLegacy).
+ *
+ *  FONEPAY (1 Dec 2026, fp1): a box whose DKIM domain is fonepay.com reads the Fonepay
+ *  merchant alert ("Received Rs.6000.0 from N/A for RRN 12394165" - amount, credit word and
+ *  the RRN as the one txn id are read by the rules above). It names no account, so parse()
+ *  also returns the To: addresses (one To: header only), the From: / To: header counts and
+ *  dkim_to - the signer's PASSING DKIM signature (tied to Authentication-Results by domain,
+ *  selector and b= prefix) lists "to" in h= and has no l= - and handle() stores
+ *  BankMailAccounts::TO_BOX_MARK as the credited account only when the alert was addressed
+ *  To: that very Gmail (toBoxWhy); anything else is kept for a person with the reason.
  * =====================================================================
  */
 declare(strict_types=1);
@@ -331,7 +340,9 @@ final class BankMail
      *                                        currency (NPR default; INR for an India box) (null = from Settings)
      * @return array<string,mixed> from, message_id, date, subject, dkim_ok, dkim_domains, dkim_why, text,
      *         is_credit, is_debit, mixed, amount, amounts, currency, txn_id, txns, remarks, pnrs, pnr,
-     *         account, hold ('' or why a person must check it), why
+     *         account, hold ('' or why a person must check it), why,
+     *         fp1: to (the addresses of the ONE To: header, [] when 0 or 2+), to_n / from_n (how many
+     *         To: / From: headers), dkim_to (the passing signature of dkim_domain covers To:)
      */
     public static function parse(string $raw, ?array $opts = null): array
     {
@@ -374,6 +385,12 @@ final class BankMail
         $authRes = self::authResults($h1('authentication-results'), (string) ($opts['authserv'] ?? ''));
         $dkimDomains = $authRes['dkim'];
         $dkimOk = $want !== '' && self::dkimAligned($authRes, $from, $want);
+        /* fp1: who the alert was addressed to (To: read only when there is exactly one To: header),
+           and whether the signer's passing DKIM signature covers To: - a Fonepay box's proof (toBoxWhy) */
+        $toHdrs = array_values(array_filter($headers, static fn(array $h): bool => $h[0] === 'to'));
+        $fromN  = count(array_filter($headers, static fn(array $h): bool => $h[0] === 'from'));
+        $toList = count($toHdrs) === 1 ? self::addressList((string) $toHdrs[0][1]) : [];
+        $dkimTo = $dkimOk && self::dkimCoversTo($authRes, self::dkimSigs($headers), $want);
 
         $text = self::bodyText($headers, $body);
         $all  = self::normDigits(trim(self::normSpaces($subject . "\n" . $text)));
@@ -457,6 +474,10 @@ final class BankMail
             'account'      => $account,
             'hold'         => $hold,
             'why'          => $why,
+            'to'           => $toList,
+            'to_n'         => count($toHdrs),
+            'from_n'       => $fromN,
+            'dkim_to'      => $dkimTo,
         ];
     }
 
@@ -518,13 +539,15 @@ final class BankMail
      * inside a quoted local part, an unclosed '(' hiding dmarc=fail) can ever be parsed
      * into a pass. Gmail writes none of these in its own header.
      *
-     * @return array{serv_ok:bool, dkim:list<string>, dmarc:list<array{result:string, from:string}>, note:string}
+     * @return array{serv_ok:bool, dkim:list<string>, dmarc:list<array{result:string, from:string}>, note:string,
+     *               dkim_units:list<array{d:string, s:string, b:string}>}
      *         dkim = the signing domain of every dkim=pass unit; dmarc = every dmarc unit, whatever it says;
-     *         note = why the header was not read ('' = it was)
+     *         note = why the header was not read ('' = it was); dkim_units (fp1) = each dkim=pass unit's
+     *         domain with its header.s (selector, lower-case) and header.b (the first characters of b=), '' when absent
      */
     public static function authResults(string $value, string $authserv = ''): array
     {
-        $out = ['serv_ok' => false, 'dkim' => [], 'dmarc' => [], 'note' => ''];
+        $out = ['serv_ok' => false, 'dkim' => [], 'dmarc' => [], 'note' => '', 'dkim_units' => []];
         if (trim($value) === '') {
             return $out;
         }
@@ -577,10 +600,147 @@ final class BankMail
             $dom = $d !== '' ? $d : $i;
             if ($dom !== '') {
                 $out['dkim'][] = $dom;
+                $out['dkim_units'][] = ['d' => $dom, 's' => strtolower((string) ($props['header.s'] ?? '')), 'b' => (string) ($props['header.b'] ?? '')];
             }
         }
         $out['dkim'] = array_values(array_unique($out['dkim']));
         return $out;
+    }
+
+    /**
+     * fp1 (1 Dec 2026): every DKIM-Signature header, its tags read (whitespace dropped - folding):
+     * d (plain domain, '' if not one), s (lower-case), b, h (lower-case header names), l (a body
+     * length limit is set). A signature with a tag written twice is 'bad' (never trusted).
+     *
+     * @param list<array{0:string,1:string}> $headers splitMessage()'s headers
+     * @return list<array{d:string, s:string, b:string, h:list<string>, l:bool, bad:bool}>
+     */
+    public static function dkimSigs(array $headers): array
+    {
+        $out = [];
+        foreach ($headers as [$n, $v]) {
+            if ($n !== 'dkim-signature') {
+                continue;
+            }
+            $tags = [];
+            $bad = false;
+            foreach (explode(';', $v) as $t) {
+                $eq = strpos($t, '=');
+                if ($eq === false) {
+                    continue;
+                }
+                $k = strtolower(trim(substr($t, 0, $eq)));
+                if ($k === '') {
+                    continue;
+                }
+                if (array_key_exists($k, $tags)) {
+                    $bad = true;
+                }
+                $tags[$k] = (string) preg_replace('/\s+/', '', substr($t, $eq + 1));
+            }
+            $out[] = [
+                'd'   => self::cleanDomain($tags['d'] ?? ''),
+                's'   => strtolower($tags['s'] ?? ''),
+                'b'   => $tags['b'] ?? '',
+                'h'   => array_values(array_filter(array_map(static fn(string $x): string => strtolower(trim($x)), explode(':', $tags['h'] ?? '')))),
+                'l'   => array_key_exists('l', $tags),
+                'bad' => $bad,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * fp1: did the signer's PASSING DKIM signature cover the To: header? Each dkim=pass unit of
+     * Authentication-Results (written by the receiving server, authResults) whose domain is $want
+     * or below it is tied to the DKIM-Signature headers it can be: d = the unit's domain or a
+     * parent of it, the same selector (header.s) and b= starting with header.b when Gmail wrote
+     * them. Every signature so tied must list "to" in h= and carry no l= (a body length limit
+     * lets unsigned text be added under the signed part). No passing unit, a unit no signature
+     * can be tied to, or any 'bad' signature in the message = false.
+     *
+     * @param array<string,mixed> $auth authResults()
+     * @param list<array<string,mixed>> $sigs dkimSigs()
+     */
+    public static function dkimCoversTo(array $auth, array $sigs, string $want): bool
+    {
+        $want = strtolower(trim($want));
+        if ($want === '' || empty($auth['serv_ok'])) {
+            return false;
+        }
+        foreach ($sigs as $s) {
+            if (!empty($s['bad'])) {
+                return false;
+            }
+        }
+        $units = array_values(array_filter((array) ($auth['dkim_units'] ?? []), static fn(array $u): bool => self::under((string) $u['d'], $want)));
+        if ($units === []) {
+            return false;
+        }
+        foreach ($units as $u) {
+            $tied = array_values(array_filter($sigs, static fn(array $s): bool =>
+                $s['d'] !== '' && self::under($s['d'], $want) && self::under((string) $u['d'], $s['d'])
+                && ($u['s'] === '' || $s['s'] === $u['s'])
+                && ($u['b'] === '' || str_starts_with($s['b'], $u['b']))));
+            if ($tied === []) {
+                return false;
+            }
+            foreach ($tied as $s) {
+                if ($s['l'] || !in_array('to', $s['h'], true)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * fp1: the addresses of one address-list header value (To:): "Name <a@b>, c@d" -> [a@b, c@d],
+     * lower-case, once each. Quoted display names and (comments) are dropped first, so a comma
+     * inside them never splits; a group with no address ("undisclosed-recipients:;") gives none.
+     *
+     * @return list<string>
+     */
+    public static function addressList(string $v): array
+    {
+        $v = self::decodeHeader($v);
+        $v = (string) preg_replace('/"(?:[^"\\\\]|\\\\.)*"/', ' ', $v);
+        $v = (string) preg_replace('/\([^()]*\)/', ' ', $v);
+        $out = [];
+        foreach (explode(',', $v) as $part) {
+            $a = self::address($part);
+            if ($a !== '') {
+                $out[] = $a;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    /**
+     * fp1: why a "to the box" alert (a Fonepay box, BankMailAccounts::isToBox) is NOT proved to be
+     * ours - '' = it is: DKIM passed for the signer, exactly one From: and one To: header (a second
+     * To: added above the signed one would leave DKIM passing), this box's own Gmail among at most
+     * five addresses of that To:, and the passing signature covers To: (dkimCoversTo).
+     *
+     * @param array<string,mixed> $p parse()
+     */
+    public static function toBoxWhy(array $p, string $boxEmail): string
+    {
+        if (empty($p['dkim_ok'])) {
+            return 'No DKIM pass from the signer — could be a forged e-mail';
+        }
+        if ((int) ($p['from_n'] ?? 0) !== 1 || (int) ($p['to_n'] ?? 0) !== 1) {
+            return 'Fonepay alert with ' . (int) ($p['from_n'] ?? 0) . ' From: / ' . (int) ($p['to_n'] ?? 0) . ' To: headers (one each expected) — could be a forged e-mail; check the Fonepay app';
+        }
+        $box = BankMailAccounts::mailbox($boxEmail);
+        $tos = array_map(static fn(string $a): string => BankMailAccounts::mailbox($a), (array) ($p['to'] ?? []));
+        if ($box === '' || count($tos) > 5 || !in_array($box, $tos, true)) {
+            return 'Fonepay alert is not addressed to this Gmail (To: ' . mb_substr(implode(', ', (array) ($p['to'] ?? [])), 0, 80) . ') — forwarded from elsewhere? Check the Fonepay app';
+        }
+        if (empty($p['dkim_to'])) {
+            return 'Fonepay alert: the DKIM signature does not cover To: — cannot tell it was sent to us; check the Fonepay app';
+        }
+        return '';
     }
 
     /**
@@ -1462,6 +1622,17 @@ final class BankMail
             }
             return;
         }
+        /* fp1 (1 Dec 2026): a Fonepay box - its alerts name no account. "Our money" = the alert is
+           addressed To: this very Gmail inside the signer's DKIM signature covering To: (toBoxWhy);
+           then the credited account is TO_BOX_MARK, which PayCredits wants in place of account digits.
+           Signed but not proved ours = kept for a person with the reason (never near auto-confirm). */
+        if ($acct !== null && BankMailAccounts::isToBox($acct)) {
+            $toWhy = self::toBoxWhy($p, (string) $acct['email']);
+            $p['account'] = $toWhy === '' ? BankMailAccounts::TO_BOX_MARK : '';
+            if ($toWhy !== '' && $p['hold'] === '' && !empty($p['dkim_ok'])) {
+                $p['hold'] = $toWhy;
+            }
+        }
         $res['credits']++;
         $id = PayCredits::record([
             'source' => 'gmail', 'currency' => $acct !== null ? (string) $acct['currency'] : 'NPR', 'amount' => $p['amount'], 'txn_id' => $p['txn_id'],
@@ -1502,6 +1673,9 @@ final class BankMail
         } elseif ($r['why'] === 'suggested') {
             $res['suggested']++;   // every check passed, Gmail auto-PAID is off: a person presses Confirm
             $log(($r['kind'] ?? 'pnr') === 'amount' ? 'suggestion-amount' : 'suggestion', $id);
+        } elseif ($r['why'] === 'waiting') {
+            $res['suggested']++;   // fp1: a Fonepay match - PAID by itself once the alert is 10 min old (PayCredits::releaseWaiting)
+            $log('waiting', $id);
         } elseif ($r['state'] === 'unmatched') {
             $res['unmatched']++;
             $log('unmatched', $id);

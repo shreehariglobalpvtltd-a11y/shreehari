@@ -38,6 +38,16 @@ header('Cache-Control: no-cache');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header('Permissions-Policy: geolocation=(self)');
+/* acct1 (owner 1 Dec 2026): बस कर्मचारीका मुख्य नियम on the crew's own phone. This page stays database-free
+   (offline via the service worker): CompanyRules without Settings / Database gives the poster's own words. */
+$crewRules = '';
+try {
+    if (!defined('SHG_APP')) { define('SHG_APP', true); }
+    require_once dirname(__DIR__) . '/includes/companyrules.php';
+    $crewRules = CompanyRules::card('crew', false, 'dark');
+} catch (Throwable $e) {
+    $crewRules = '';
+}
 ?><!doctype html>
 <html lang="hi">
 <head>
@@ -167,6 +177,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   <div id="tripList"></div>
   <button class="btn go" type="button" id="bStart" disabled>START TRIP<small>यात्रा शुरू करें</small></button>
   <div class="err" id="ePick" role="alert"></div>
+  <?= $crewRules ?>
 </section>
 
 <!-- 3. Trip running -->
@@ -199,6 +210,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     <summary><span>यात्रु सूची · Passengers</span><span class="mut" id="mfTot"></span></summary>
     <div id="mfList"></div>
   </details>
+  <?= $crewRules ?>
   <div class="note" id="rNote">Keep this screen open and the phone on the charger. · यह स्क्रीन खुली रखें और फोन चार्जर पर लगाएं।</div>
   <div class="err" id="eRun" role="alert"></div>
   <button class="btn end" type="button" id="bEnd"><i id="endFill"></i><span>Hold to END TRIP · दबाकर रखें: यात्रा समाप्त</span></button>

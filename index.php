@@ -1075,6 +1075,9 @@ try {
     if (is_file(INCLUDE_PATH . '/assetpipe.php')) {
         require_once INCLUDE_PATH . '/assetpipe.php';
         $html = AssetPipe::rewriteHtml($html);
+        /* speed2: 04-i18n.js went out with English + the phone's language (cookie shg_lang, written
+           by the page); keep that cookie for a year (Safari cuts a script-written one to 7 days) */
+        AssetPipe::refreshLangCookie();
     }
 } catch (Throwable $shgErr) {
     Logger::error('AssetPipe failed: ' . $shgErr->getMessage());
@@ -1088,5 +1091,9 @@ header('Content-Type: text/html; charset=UTF-8');
 if (!empty($boot['user']) || !empty($boot['staff'])) {
     header('X-SHG-Personal: 1');
     header('Cache-Control: private, no-store');
+} else {
+    /* speed2: the anonymous page names a language file by cookie / Accept-Language - it says itself
+       that no cache may keep it (until now only PHP's session default said so) */
+    header('Cache-Control: no-store, no-cache, must-revalidate');
 }
 echo $html;

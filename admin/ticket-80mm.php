@@ -138,6 +138,19 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 <div class="box"><?= $paid ? 'PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
 <?php endif; ?>
 <?php if ($st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== ''): ?><div class="sm">टिकट काट्ने · Booked by: <b><?= $e($st80['bookedBy']) ?></b></div><?php endif; ?>
+<?php if ($st80 !== null && is_array($st80['payTo'] ?? null)): /* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay */ ?><div class="sm"><?= $e($st80['payTo']['label']) ?> <b><?= $e($st80['payTo']['value']) ?></b></div><?php endif; ?>
+<?php
+/* acct1 (owner 1 Dec 2026: "passenger lai ticket ma niyam"): the first 4 passenger rules (admin/company-rules.php) */
+$rules80 = [];
+try {
+    if (Settings::getBool('ticket_rules_on', true)) {
+        require_once INCLUDE_PATH . '/companyrules.php';
+        $rules80 = array_slice(CompanyRules::get('passenger'), 0, 4);
+    }
+} catch (Throwable $e80) {
+    $rules80 = [];
+}
+if ($rules80 !== []): ?><div class="sm"><b>नियम · Rules</b><?php foreach ($rules80 as $ri => $r80): ?><br><?= $e(CompanyRules::digits((string) ($ri + 1)) . '. ' . $r80) ?><?php endforeach; ?></div><?php endif; ?>
 <div class="sm"><?= $e(Fare::refundPolicyLine('en')) ?></div>
 <hr>
 <div class="c sm">Carry a photo ID · Rupaidiha ⇄ Jamunaha border<br>Printed <?= $e(date('j M Y H:i')) ?> · <?= $e((string) ($admin['username'] ?? '')) ?></div>

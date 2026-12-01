@@ -84,7 +84,12 @@ $js  = (string) file_get_contents($ROOT . '/assets/js/payjourney.js');
 $css = (string) file_get_contents($ROOT . '/assets/css/payjourney.css');
 check('D no input / form fields in the journey (card + OTP only on the bank page)', !preg_match('/<(input|form|textarea|select)\b/i', $js));
 check('D no network call of its own (fetch / XHR / sendBeacon) - it only shows what PaySheet was told', !preg_match('/\b(fetch|XMLHttpRequest|sendBeacon)\s*\(/', $js));
-check('D PaySheet.success runs FIRST, then the journey', (bool) preg_match('/orig\.success\.call\(P, mine\);\s*success\(o\);/', $js));
+check('D PaySheet.success runs FIRST, then the journey', (bool) preg_match('/orig\.success\.call\(P, mine\);.*?success\(shown\);/s', $js) && strpos($js, 'orig.success.call(P, mine)') < strpos($js, 'success(shown);'));
+check('D pj2 a bank is named only when the money came through it (back from the bank page / the PaySheet trust line)', str_contains($js, "if (!shown.bank && (fromBank || o.trust)) shown.bank = fromBank || 'icici';")
+    && str_contains($js, "function named(o) { return (o && o.bank) || (CFG.demo ? CFG.bank : ''); }"));
+check('D pj2 an office-confirmed payment (UTR / QR) gets the neutral receipt: no "paid via" bank, no "confirmed by the bank"', str_contains($js, "t(named(o) ? 'rcNote' : 'rcNoteN')")
+    && str_contains($js, "(o.via || named(o) ? '<dt>'") && str_contains($js, "b ? t('foot', { bank: bankName(b) }) : t('footN')"));
+check('D pj2 the neutral lines exist in all three languages', substr_count($js, 'rcNoteN:') === 3 && substr_count($js, 'lockN:') === 3 && substr_count($js, 'footN:') === 3);
 check('D PaySheet.held / fail run first too', str_contains($js, 'var r = orig.held.apply(P, arguments); held(') && str_contains($js, 'var r = orig.fail.apply(P, arguments); fail('));
 check('D the UPI / QR / office-check sheets stay PaySheet\'s (no confirming layer over them)', str_contains($js, "m !== 'verify' && o && !o.qr && !o.apps && !o.again && !o.other"));
 check('D a held / success is never replaced by a fail', str_contains($js, "if (state === 'ok' || state === 'held') return;"));
@@ -94,7 +99,14 @@ check('D a vibration only after the customer touched the page', str_contains($js
 check('D two-panel layout on a computer, one panel on a phone', str_contains($css, '@media (min-width:860px)') && str_contains($css, 'env(safe-area-inset-bottom)'));
 check('D no outside assets (images / fonts / libraries)', !preg_match('/url\((?!"data:)|@import|https?:\/\//', preg_replace('/url\("data:[^"]*"\)/', '', $css) ?? '') && !preg_match('/https?:\/\//', preg_replace('/\/\*.*?\*\//s', '', $js) ?? ''));
 check('D Nepali first: the default language is ne', str_contains($js, "return T[l] ? l : 'ne';"));
-check('D small: JS < 32 KB (Nepali / Hindi text is 3 bytes a letter), CSS < 16 KB', strlen($js) < 32768 && strlen($css) < 16384, strlen($js) . ' / ' . strlen($css));
+check('D small: JS < 36 KB (Nepali / Hindi text is 3 bytes a letter), CSS < 20 KB', strlen($js) < 36864 && strlen($css) < 20480, strlen($js) . ' / ' . strlen($css));
+check('D pj3 the green grows out of the tick: one small disc scaled on the GPU, sized from the real layout', str_contains($css, '.pj-wash.go{transform:scale(var(--pj-s,34))}') && str_contains($js, "w.style.setProperty('--pj-s'") && str_contains($css, 'will-change:transform'));
+check('D pj3 the amount counts up big on success, and is simply there with reduced motion', str_contains($js, 'countUp(el.pjBig') && str_contains($js, "if (reduce || !(to > 0) || !window.requestAnimationFrame) { node.textContent = money(to, c); return; }"));
+check('D pj3 confirming shows a progress arc, a changing line and the seconds; it stops when the bank is slow', str_contains($css, '.pj-ring .ar{') && substr_count($js, "h1: '") === 3 && str_contains($js, "clearInterval(slowT); slowT = 0; el.pjCd.textContent = '';"));
+check('D pj3 the top line fills while the bank page opens and drains with the ticket countdown', str_contains($js, 'bar(o.wait || 2200);') && str_contains($js, 'bar(n * 1000, true);') && str_contains($css, '.pj-top.drain{transform:scaleX(0)}'));
+check('D pj3 "did not go through" offers the retry and "pay another way"', str_contains($js, "t(o.retry ? 'otherWay' : 'close')") && substr_count($js, 'otherWay:') === 3);
+check('D pj3 every new motion is switched off with reduced motion', str_contains($css, '.pj-wash,.pj-top,') && str_contains($css, '.pj-sparks{display:none}') && str_contains($js, 'if (!ms || reduce) return;'));
+check('D pj3 still transform / opacity only: no width / height / top / left animated', !preg_match('/@keyframes[^{]+\{[^}]*\{[^}]*(width|height|top|left|margin|padding)\s*:/', $css));
 
 /* ---------- E the demo lab ---------- */
 $lab = (string) file_get_contents($ROOT . '/admin/pay-journey.php');

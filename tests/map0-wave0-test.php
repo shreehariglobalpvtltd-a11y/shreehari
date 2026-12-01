@@ -32,8 +32,9 @@
  *
  *  Section 1 covers html + js as well: after part 2 the only third-party geo
  *  hosts left in deployable code are navigate.html's opt-in terrain source
- *  and the Esri imagery host on the three allow-listed lines behind
- *  map_satellite_on (owner decision pending).
+ *  and the Esri imagery host on the four allow-listed lines behind
+ *  map_satellite_on (owner decision pending; the fourth, own-style.js, is
+ *  map2's Satellite / Hybrid on the passengers' track map, 1 Dec 2026).
  *
  *  Every setting and row it touches is put back (shari_test is shared).
  *
@@ -146,6 +147,9 @@ const PENDING_PART2 = [
      includes/locationmaps.php  the tile URL, asked by canvas() only (refuses at 0)
      navigate.html              the Satellite / Hybrid map types (styleFor, SAT.on)
      sw.js                      the tile host kept offline (asked only by the above)
+     assets/nav/own-style.js    map2 (1 Dec 2026, owner "Yes, start it" for Map Wave 2):
+                                track.php's road map Map / Satellite / Hybrid, asked only
+                                when api/track-map.php says sat = true (the same switch)
    Any other line or file with the host fails at once; an entry whose line is gone
    fails too, so the list cannot rot. */
 const ESRI_HOST = 'Esri (arcgisonline.com / *.arcgis.com)';
@@ -153,8 +157,11 @@ const SATELLITE_ALLOW = [
     'includes/locationmaps.php' => "public const TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d';",
     'navigate.html'             => "tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] } },",
     'sw.js'                     => "'server.arcgisonline.com',          // owner decision pending - map_satellite_on:",
+    'assets/nav/own-style.js'   => "var SAT_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';",
 ];
-$skipDirs = ['tests', 'docs', '.github', '_archive', '.claude', 'node_modules', '.git', 'deploy/navdata', 'assets/vendor', 'uploads', 'logs'];
+/* assets/m (speed1): git-ignored, comment-free copies the asset pipe makes of files this scan already reads
+   (own-style.js's one imagery line comes back there as the same line) - map2, 1 Dec 2026 */
+$skipDirs = ['tests', 'docs', '.github', '_archive', '.claude', 'node_modules', '.git', 'deploy/navdata', 'assets/vendor', 'uploads', 'logs', 'assets/m'];
 $exts = ['php', 'phtml', 'js', 'mjs', 'html', 'htm', 'json', 'css', 'webmanifest', 'xml', 'txt'];
 $hits = [];      // rel => [host => [line, ...]]
 $hitText = [];   // rel => [host => [the line's text, ...]]

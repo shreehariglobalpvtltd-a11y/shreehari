@@ -17,6 +17,18 @@
  * Nothing here is a guess: no road line = no line; a stop without
  * coordinates is not drawn (mineMissing tells the page to say so); the bus
  * is drawn only where WhereIs::status() says it is.
+ *
+ * Map Wave 2 (1 Dec 2026, owner: "Google Maps jasto, tyo bhanda ramro"):
+ *   places    the route's halts and the border ON the road line
+ *             (TrackMap::places - tied to the road by the stops that have
+ *             both an office km and a pin; a halt that cannot be tied is
+ *             counted in 'unplaced', never drawn at a guessed spot)
+ *   sat       the imagery for Map / Satellite / Hybrid while
+ *             map_satellite_on is 1 (null = the plain map only)
+ *   walk      where the page asks "me -> my pickup" (api/track-walk.php)
+ *   stops[].border  the India-Nepal border stop
+ *   the passenger's own stop: the one whose shown name is the ticket's,
+ *   else the first of that town (TrackMap::mineIndex) - one pin, not two.
  */
 
 declare(strict_types=1);
@@ -26,6 +38,7 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/whereis.php';
+require_once INCLUDE_PATH . '/trackmap.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Robots-Tag: noindex');
@@ -65,28 +78,41 @@ try {
 
     header('Cache-Control: no-store');
     $geo     = EtaAlerts::routeLine($routeId);
-    $board   = Boarding::townKey($leg['boarding_stop']);
-    $drop    = $leg['drop_stop'] !== '' ? Boarding::townKey($leg['drop_stop']) : '';
-    $stops   = [];
-    $mineHas = false;
-    foreach ($geo['line'] as $s) {
-        $k    = Boarding::townKey($s['name']);
-        $mine = $s['type'] === 'boarding' && $board !== '' && $k === $board ? 'board'
-              : ($s['type'] === 'drop' && $drop !== '' && $k === $drop ? 'drop' : '');
-        if ($mine === 'board') {
-            $mineHas = true;
+    $iBoard  = TrackMap::mineIndex($geo['line'], (string) $leg['boarding_stop'], 'boarding');
+    $iDrop   = $leg['drop_stop'] !== '' ? TrackMap::mineIndex($geo['line'], (string) $leg['drop_stop'], 'drop') : null;
+    /* the route's stop rows (office km, border flag) - for the border pin and for tying halts to the road */
+    $rows = Database::fetchAll(
+        'SELECT stop_name, stop_type, latitude, longitude, is_border, ' . Boarding::kmSql() . '
+           FROM route_stops WHERE route_id = :r' . Boarding::activeSql() . "
+          ORDER BY FIELD(stop_type, 'boarding', 'drop'), sort_order, id",
+        ['r' => $routeId]
+    );
+    $st     = WhereIs::status($booking);
+    $placed = TrackMap::places($road, (array) ($st['timeline'] ?? []), $rows);
+    $isBorder = static function (array $s) use ($placed): bool {
+        foreach ($placed['borderStops'] as $b) {
+            if (abs($b['lat'] - (float) $s['lat']) < 0.000002 && abs($b['lng'] - (float) $s['lng']) < 0.000002) {
+                return true;
+            }
         }
+        return false;
+    };
+    $stops   = [];
+    foreach ($geo['line'] as $i => $s) {
+        $mine = $i === $iBoard ? 'board' : ($i === $iDrop ? 'drop' : '');
         $stops[] = ['name' => (string) Boarding::stopDisplay($s['name'])['name'], 'type' => $s['type'],
-                    'lat' => round($s['lat'], 6), 'lng' => round($s['lng'], 6), 'km' => round((float) $s['km'], 1), 'mine' => $mine];
+                    'lat' => round($s['lat'], 6), 'lng' => round($s['lng'], 6), 'km' => round((float) $s['km'], 1), 'mine' => $mine,
+                    'border' => $isBorder($s), 'start' => $i === 0];
     }
+    $mineHas = $iBoard !== null;
     // No drop on the ticket = the end of the line. A drop that has no coordinates is simply not drawn.
-    if ($drop === '' && $stops !== [] && $stops[count($stops) - 1]['type'] === 'drop') {
+    if ($leg['drop_stop'] === '' && $stops !== [] && $stops[count($stops) - 1]['type'] === 'drop') {
         $stops[count($stops) - 1]['mine'] = 'drop';
     }
 
-    $st  = WhereIs::status($booking);
-    $pos = array_intersect_key($st, array_flip(['live', 'state', 'lat', 'lng', 'kmh', 'fixAge', 'road', 'passed',
-        'onBoard', 'drop', 'dropEtaMin', 'dropKm', 'lastKnown', 'lastAt', 'lastLat', 'lastLng', 'lastStop', 'etaMin', 'km', 'stop', 'progress', 'updatedAt']));
+    $pos = array_intersect_key($st, array_flip(['live', 'state', 'lat', 'lng', 'kmh', 'bearing', 'fixAge', 'road', 'passed',
+        'onBoard', 'drop', 'dropEtaMin', 'dropKm', 'lastKnown', 'lastAt', 'lastLat', 'lastLng', 'lastStop', 'etaMin', 'km', 'stop', 'progress',
+        'pickupTs', 'pickupPassed', 'delayMin', 'updatedAt']));
 
     echo json_encode(['ok' => true, 'data' => [
         'v'           => $road !== null ? $road['version'] : null,
@@ -94,6 +120,10 @@ try {
         'onRoad'      => isset($geo['road']),          // false: a stop moved since the line was built
         'stops'       => $stops,
         'mineMissing' => !$mineHas,
+        'places'      => $placed['places'],
+        'unplaced'    => $placed['unplaced'],
+        'sat'         => TrackMap::satelliteOn(),      // Map / Satellite / Hybrid (own-style.js names the imagery)
+        'walk'        => TrackMap::walkOn(),
         'pos'         => $pos,
     ]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {

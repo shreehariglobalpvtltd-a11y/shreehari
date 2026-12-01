@@ -161,6 +161,12 @@ final class WaReview
                 $out['skipped']++;
                 continue;
             }
+            require_once INCLUDE_PATH . '/waroute.php';
+            if (WaRoute::nepalRefusal($intl, $tpl, 'review') !== '') {
+                self::setStatus((int) $b['id'], 'skipped', 'Nepal number: free window only');
+                $out['skipped']++;
+                continue;
+            }
             $name = self::firstName((int) $b['id']);
             $ok = self::sendTemplate($intl, $tpl, [$name !== '' ? $name : 'यात्री', $pnr]);
             self::setStatus((int) $b['id'], $ok ? 'asked' : 'skipped', $ok ? 'template' : 'template failed');

@@ -681,7 +681,10 @@ try {
     check('the agent scope still guards the chalani branch (agent copy, no share, chalani.export)', str_contains($mf, "if ((!\$agentCopy && !ChalaniStrip::mayExport()) || (\$agentCopy && \$format === 'chalanishare'))"));
     check('download-chalan still refuses a scoped agent without a key', str_contains($dlS, 'Auth::bookingScopeAdminId() === null'));
     check('public link: the key is checked before the budget is chosen; a wrong key gets 60 an hour', str_contains($lv, "\$keyOk ? 'chalani_live' : 'chalani_live_bad'") && str_contains($lv, '$keyOk ? 6000 : 60'));
-    check('public link: phones stay masked, no strip', str_contains($lv, 'OpsHub::maskPhone(') && !str_contains($lv, 'ChalaniStrip::'));
+    /* fp1 (1 Dec 2026): the money strip and the full phone numbers belong to the ground-staff copy (?c=, $crew) only -
+       tests/fp1-fonepay-crew-test.php renders both copies; here: the agents' copy still masks, the strip sits behind $crew */
+    check('public link: phones stay masked, the strip only on the crew copy', str_contains($lv, 'OpsHub::maskPhone(') && str_contains($lv, 'if ($crew) {')
+        && str_contains($lv, '$crew = $ckey !== \'\' && OpsHub::checkCrewKey($ckey);'));
     check('LAYOUT_VERSION bumped once (20)', ChalaniPng::LAYOUT_VERSION === 20);
 } catch (Throwable $e) {
     $FAIL++;

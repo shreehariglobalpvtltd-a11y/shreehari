@@ -56,6 +56,16 @@ final class AssetPipe
     /** @var array<string,string> */
     private static array $memo = [];
 
+    private static function complain(string $what): void
+    {
+        try {
+            if (class_exists('Logger')) {
+                Logger::error('AssetPipe: ' . $what);
+            }
+        } catch (Throwable $e) {
+        }
+    }
+
     public static function root(): string
     {
         return self::$root ??= dirname(__DIR__);
@@ -70,8 +80,14 @@ final class AssetPipe
         self::$memo  = [];
     }
 
+    /** @var array<string,bool> a test switches a flag here instead of writing the settings table */
+    public static array $flagForTests = [];
+
     private static function flag(string $key): bool
     {
+        if (array_key_exists($key, self::$flagForTests)) {
+            return self::$flagForTests[$key];
+        }
         try {
             return class_exists('Settings') ? Settings::getBool($key, true) : true;
         } catch (Throwable $e) {
@@ -155,6 +171,33 @@ final class AssetPipe
     }
 
     /**
+     * The state row of one file: its mtime / size (the row is thrown away when they move)
+     * and the content hash that names its copies. null = the file is not there.
+     *
+     * @return array<string,mixed>|null
+     */
+    private static function entry(string $path): ?array
+    {
+        $abs = self::root() . $path;
+        $st  = @stat($abs);
+        if ($st === false || !is_file($abs)) {
+            return null;
+        }
+        self::load();
+        $e = self::$state[$path] ?? null;
+        if (!is_array($e) || (int) ($e['m'] ?? 0) !== (int) $st['mtime'] || (int) ($e['s'] ?? -1) !== (int) $st['size'] || !is_string($e['h'] ?? null)) {
+            $md5 = @md5_file($abs);
+            if (!is_string($md5)) {
+                return null;
+            }
+            $e = ['m' => (int) $st['mtime'], 's' => (int) $st['size'], 'h' => substr(md5(self::PIPE_VER . $md5), 0, 10), 'min' => null];
+            self::$state[$path] = $e;
+            self::$dirty = true;
+        }
+        return $e;
+    }
+
+    /**
      * The URL to send for one asset path ('/assets/js/x.js'). '' = the file is not there
      * (the caller keeps what it had).
      */
@@ -166,22 +209,11 @@ final class AssetPipe
         if (!self::validPath($path) || in_array($path, self::LEAVE, true)) {
             return '';                             // LEAVE: the stamped URL stays (the file reads its own ?v=)
         }
-        $abs = self::root() . $path;
-        $st  = @stat($abs);
-        if ($st === false || !is_file($abs)) {
+        $e = self::entry($path);
+        if ($e === null) {
             return '';
         }
-        self::load();
-        $e = self::$state[$path] ?? null;
-        if (!is_array($e) || (int) ($e['m'] ?? 0) !== (int) $st['mtime'] || (int) ($e['s'] ?? -1) !== (int) $st['size'] || !is_string($e['h'] ?? null)) {
-            $md5 = @md5_file($abs);
-            if (!is_string($md5)) {
-                return '';
-            }
-            $e = ['m' => (int) $st['mtime'], 's' => (int) $st['size'], 'h' => substr(md5(self::PIPE_VER . $md5), 0, 10), 'min' => null];
-            self::$state[$path] = $e;
-            self::$dirty = true;
-        }
+        $abs = self::root() . $path;
         $h   = (string) $e['h'];
         $ext = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
         $plain = $path . '?v=' . $h;
@@ -239,9 +271,14 @@ final class AssetPipe
         $done = true;
         $dir = self::root() . '/' . self::OUT_DIR;
         $keep = [];
-        foreach ((array) self::$state as $e) {
+        foreach ((array) self::$state as $path => $e) {
             if (is_array($e) && is_string($e['min'] ?? null) && $e['min'] !== '') {
                 $keep[basename($e['min'])] = true;
+            }
+            if ($path === self::I18N_PATH && is_array($e) && is_string($e['h'] ?? null)) {   // speed2: the language files of the current content
+                foreach (['en', 'hi', 'ne', 'pack-hi', 'pack-ne'] as $kind) {
+                    $keep[basename(self::i18nRel(self::i18nName((string) $e['h']), $kind))] = true;
+                }
             }
         }
         $old = time() - 14 * 86400;
@@ -287,7 +324,7 @@ final class AssetPipe
      *
      * @return array<string,string>
      */
-    public static function precacheMap(): array
+    public static function precacheMap(?string $lang = null): array
     {
         if (!self::on()) {
             return [];
@@ -296,24 +333,347 @@ final class AssetPipe
         if (!is_string($sw) || preg_match_all("~'(/assets/(?:js|css)/[A-Za-z0-9_\-.]+\.(?:js|css))\?v=' \+ ASSET_VER~", $sw, $m) < 1) {
             return [];
         }
-        $map = self::map(array_values(array_unique($m[1])));
+        $paths = array_values(array_unique($m[1]));
+        /* speed2: the worker stores the language file THIS phone's page loads (the same rule as rewriteHtml) */
+        $i18n = '';
+        if (in_array(self::I18N_PATH, $paths, true)) {
+            try {
+                $i18n = self::i18nUrl($lang ?? self::pageLang());
+                if ($i18n !== '' && self::i18nPackUrls() === []) {
+                    $i18n = '';
+                }
+            } catch (Throwable $e) {
+                self::complain('language split (worker map): ' . $e->getMessage());
+                $i18n = '';
+            }
+        }
+        $map = [];
+        foreach ($paths as $p) {
+            $u = ($i18n !== '' && $p === self::I18N_PATH) ? $i18n : self::url($p);
+            if ($u !== '') {
+                $map[$p] = $u;
+            }
+        }
         self::flush();
         return $map;
     }
 
+    /* ------------------------------------------- speed2: one language per phone */
+
+    public const I18N_PATH = '/assets/js/04-i18n.js';
+    /** Page language => the big blocks of 04-i18n.js that are left empty in its file. English is always there (the fallback, and the base of Gujarati). */
+    public const I18N_STUBS = ['ne' => ['hi'], 'hi' => ['ne'], 'en' => ['hi', 'ne']];
+    /**
+     * Bump whenever i18nCut / i18nVariant / i18nPack change what they write: it is part of the
+     * name of the five files, so a corrected generator reaches the server's disk AND the phones
+     * (the old files are cached for a year under their old names). tests/speed2-lang-split-test.php
+     * pins the generated text, so a change without a bump fails there.
+     */
+    public const I18N_VER = 's1';
+
+    /** The content name of the five language files: the source's content name + the generator's version. */
+    private static function i18nName(string $h): string
+    {
+        return substr(md5($h . '|' . self::I18N_VER), 0, 10);
+    }
+
+    /** What the state remembers about cutting this content with THIS generator: 1 = files made, 0 = cannot be cut, null = not tried. */
+    private static function i18nKnown(array $e): ?int
+    {
+        $v = $e['sp'] ?? null;
+        if ($v === self::I18N_VER . ':1') {
+            return 1;
+        }
+        return $v === self::I18N_VER . ':0' ? 0 : null;
+    }
+
+    /**
+     * The language of this request's page - the pick 04-i18n.js makes on the phone:
+     * its last effective language (the cookie shg_lang, written by applyStaticLang()),
+     * else the first Accept-Language entry that is Nepali or Hindi, else Nepali.
+     * Gujarati is English plus a few words, so it gets the English file. A wrong guess
+     * costs the phone one late request (04-i18n.js shgLangLoad), never a wrong word.
+     */
+    public static function pageLang(): string
+    {
+        $c = $_COOKIE['shg_lang'] ?? '';
+        $c = is_string($c) ? strtolower(trim($c)) : '';
+        if ($c === 'gu') {
+            return 'en';
+        }
+        if (isset(self::I18N_STUBS[$c])) {
+            return $c;
+        }
+        $hdr = substr((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''), 0, 400);
+        $list = [];
+        foreach (explode(',', $hdr) as $i => $part) {
+            $bits = explode(';', trim($part));
+            $tag  = strtolower(substr(trim($bits[0]), 0, 2));
+            $q    = 1.0;
+            foreach (array_slice($bits, 1) as $b) {
+                if (preg_match('/^\s*q\s*=\s*([0-9.]+)\s*$/i', $b, $mm) === 1) {
+                    $q = (float) $mm[1];
+                }
+            }
+            if ($tag !== '' && $q > 0) {
+                $list[] = [$tag, $q, $i];
+            }
+        }
+        usort($list, static fn(array $a, array $b): int => ($b[1] <=> $a[1]) ?: ($a[2] <=> $b[2]));
+        foreach ($list as $row) {
+            if ($row[0] === 'ne' || $row[0] === 'hi') {
+                return $row[0];
+            }
+        }
+        return 'ne';
+    }
+
+    /**
+     * The phone writes shg_lang by script, and Safari forgets a script-written cookie after
+     * seven days. The same value sent back by the server lasts the year. Call before any output.
+     */
+    public static function refreshLangCookie(): void
+    {
+        $c = $_COOKIE['shg_lang'] ?? null;
+        if (!is_string($c) || !in_array($c, ['en', 'hi', 'ne', 'gu'], true) || headers_sent() || !self::on() || !self::flag('asset_lang_split_on')) {
+            return;
+        }
+        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+        @setcookie('shg_lang', $c, ['expires' => time() + 31536000, 'path' => '/', 'secure' => $https, 'httponly' => false, 'samesite' => 'Lax']);
+    }
+
+    /**
+     * 04-i18n.js cut into its parts, by the lines that open and close the three big
+     * blocks. Deliberately strict: the labels at column 0, each exactly once and in this
+     * order, a block ending at the first line that starts with "}", and that line
+     * followed at once by the next label (or by "};" after the last). Anything else -
+     * a fourth block, a comment between two blocks, a renamed constant - returns null and
+     * the whole file is served as it is.
+     *
+     * @return array{head:list<string>,en:list<string>,hi:list<string>,ne:list<string>,tail:list<string>}|null
+     */
+    public static function i18nCut(string $src): ?array
+    {
+        if (str_starts_with($src, "\xEF\xBB\xBF")) {
+            $src = substr($src, 3);
+        }
+        $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $src));
+        $n = count($lines);
+        $at = [];
+        foreach (['en', 'hi', 'ne'] as $l) {
+            $hits = array_keys($lines, $l . ': {', true);
+            if (count($hits) !== 1) {
+                return null;
+            }
+            $at[$l] = (int) $hits[0];
+        }
+        if (!($at['en'] < $at['hi'] && $at['hi'] < $at['ne']) || $at['en'] < 1 || $lines[$at['en'] - 1] !== 'const I18N = {') {
+            return null;
+        }
+        $end = [];
+        foreach (['en', 'hi', 'ne'] as $l) {
+            $j = $at[$l] + 1;
+            while ($j < $n && !str_starts_with($lines[$j], '}')) {
+                $j++;
+            }
+            if ($j >= $n) {
+                return null;
+            }
+            $end[$l] = $j;
+        }
+        if ($lines[$end['en']] !== '},' || $end['en'] + 1 !== $at['hi']
+            || $lines[$end['hi']] !== '},' || $end['hi'] + 1 !== $at['ne']
+            || $lines[$end['ne']] !== '}' || ($lines[$end['ne'] + 1] ?? '') !== '};') {
+            return null;
+        }
+        /* the file must carry the code that can fetch what is left out (assets/js/04-i18n.js shgLangLoad):
+           a rollback or a merge that drops it gets the whole file, never an empty block nobody fills */
+        $after = implode("\n", array_slice($lines, $end['ne'] + 1));
+        if (!str_contains($after, 'function shgLangLoad(') || !str_contains($after, 'SHG_I18N_STUB')) {
+            return null;
+        }
+        return [
+            'head' => array_slice($lines, 0, $at['en']),
+            'en'   => array_slice($lines, $at['en'] + 1, $end['en'] - $at['en'] - 1),
+            'hi'   => array_slice($lines, $at['hi'] + 1, $end['hi'] - $at['hi'] - 1),
+            'ne'   => array_slice($lines, $at['ne'] + 1, $end['ne'] - $at['ne'] - 1),
+            'tail' => array_slice($lines, $end['ne'] + 1),
+        ];
+    }
+
+    /**
+     * The file for a page in language $lang: 04-i18n.js with the other big block(s) left
+     * empty, and one line that names them (window.SHG_I18N_STUB) so the phone knows which
+     * words it does not hold yet.
+     *
+     * @param array{head:list<string>,en:list<string>,hi:list<string>,ne:list<string>,tail:list<string>} $cut
+     */
+    public static function i18nVariant(array $cut, string $lang): string
+    {
+        $stubs = self::I18N_STUBS[$lang] ?? [];
+        $mark  = 'window.SHG_I18N_STUB={' . implode(',', array_map(static fn(string $l): string => $l . ':1', $stubs)) . '};';
+        $tail  = $cut['tail'];                       // starts with the "};" that closes I18N
+        $first = array_shift($tail);
+        $out = array_merge(
+            $cut['head'],
+            ['en: {'], $cut['en'], ['},'],
+            ['hi: {'], in_array('hi', $stubs, true) ? [] : $cut['hi'], ['},'],
+            ['ne: {'], in_array('ne', $stubs, true) ? [] : $cut['ne'], ['}'],
+            [(string) $first, $mark],
+            $tail
+        );
+        return implode("\n", $out);
+    }
+
+    /**
+     * The words of one language as a script of its own. A key the dictionary already
+     * holds is kept: in the whole file everything written after the big block (the add()
+     * lines, other scripts) overrides the block, and those ran before this arrives.
+     *
+     * @param list<string> $inner
+     */
+    public static function i18nPack(array $inner, string $lang): string
+    {
+        return "/* S Hari Global - the '" . $lang . "' words of 04-i18n.js, sent when a phone asks for them (includes/assetpipe.php) */\n"
+            . "(function () {\n"
+            . "if (typeof I18N === 'undefined' || !I18N." . $lang . ") return;\n"
+            . "var P = {\n" . implode("\n", $inner) . "\n};\n"
+            . "var d = I18N." . $lang . ", has = Object.prototype.hasOwnProperty, k;\n"
+            . "for (k in P) { if (has.call(P, k) && !has.call(d, k)) d[k] = P[k]; }\n"
+            . "try { if (window.SHG_I18N_STUB) delete window.SHG_I18N_STUB." . $lang . "; } catch (e) {}\n"
+            . "})();\n";
+    }
+
+    private static function i18nRel(string $h, string $kind): string
+    {
+        return self::OUT_DIR . '/' . $h . '-04-i18n.' . $kind . '.js';
+    }
+
+    /** Write the three page files and the two packs for the current content. false = not now (no lock / no time), or never for this content (state sp = 0). */
+    private static function i18nBuild(): bool
+    {
+        if (!self::mayBuild()) {
+            return false;
+        }
+        $e = self::entry(self::I18N_PATH);            // the state may have been re-read under the lock
+        if ($e === null) {
+            return false;
+        }
+        if (self::i18nKnown($e) === 0) {
+            return false;
+        }
+        $h   = self::i18nName((string) $e['h']);
+        $src = @file_get_contents(self::root() . self::I18N_PATH);
+        $cut = is_string($src) ? self::i18nCut($src) : null;
+        if ($cut === null) {
+            self::$state[self::I18N_PATH]['sp'] = self::I18N_VER . ':0';  // not the expected shape: the whole file, until it changes
+            self::$dirty = true;
+            return false;
+        }
+        $min = self::flag('asset_min_on');
+        $files = [];
+        foreach (['hi', 'ne'] as $l) {                // packs first: a page file on disk means its packs are there
+            $files['pack-' . $l] = self::i18nPack($cut[$l], $l);
+        }
+        foreach (array_keys(self::I18N_STUBS) as $l) {
+            $files[$l] = self::i18nVariant($cut, $l);
+        }
+        foreach ($files as $kind => $text) {
+            if ($min) {
+                $small = self::minifyJs($text);
+                if ($small === null) {                // the copier lost its place: no split for this content
+                    self::$state[self::I18N_PATH]['sp'] = self::I18N_VER . ':0';
+                    self::$dirty = true;
+                    return false;
+                }
+                $text = $small;
+            }
+            if (!self::put(self::i18nRel($h, $kind), $text)) {
+                return false;
+            }
+        }
+        self::$state[self::I18N_PATH]['sp'] = self::I18N_VER . ':1';
+        self::$dirty = true;
+        self::prune();
+        return true;
+    }
+
+    /** The URL of 04-i18n.js for a page in $lang ('' = no split: the caller uses the whole file). */
+    public static function i18nUrl(string $lang): string
+    {
+        if (!isset(self::I18N_STUBS[$lang]) || !self::on() || !self::flag('asset_lang_split_on')) {
+            return '';
+        }
+        $e = self::entry(self::I18N_PATH);
+        if ($e === null || self::i18nKnown($e) === 0) {
+            return '';
+        }
+        $h   = self::i18nName((string) $e['h']);
+        $rel = self::i18nRel($h, $lang);
+        if (!is_file(self::root() . '/' . $rel) || !is_file(self::root() . '/' . self::i18nRel($h, 'pack-hi')) || !is_file(self::root() . '/' . self::i18nRel($h, 'pack-ne'))) {
+            if (!self::i18nBuild()) {
+                return '';
+            }
+        } elseif (self::i18nKnown($e) !== 1) {        // made earlier (the state file was lost)
+            self::$state[self::I18N_PATH]['sp'] = self::I18N_VER . ':1';
+            self::$dirty = true;
+        }
+        return '/' . $rel . '?v=' . $h;
+    }
+
+    /**
+     * Where the phone finds the words it was not sent (window.SHG_ASSET_URLS).
+     *
+     * @return array<string,string>
+     */
+    public static function i18nPackUrls(): array
+    {
+        $e = self::entry(self::I18N_PATH);
+        if ($e === null) {
+            return [];
+        }
+        $h = self::i18nName((string) $e['h']);
+        $out = [];
+        foreach (['hi', 'ne'] as $l) {
+            $rel = self::i18nRel($h, 'pack-' . $l);
+            if (is_file(self::root() . '/' . $rel)) {
+                $out['/assets/js/04-i18n.pack-' . $l . '.js'] = '/' . $rel . '?v=' . $h;
+            }
+        }
+        return count($out) === 2 ? $out : [];
+    }
+
     /**
      * The page, with every stamped script / stylesheet URL replaced by its content-named
-     * one and the lazy loaders' map added. Any failure returns the page untouched.
+     * one and the lazy loaders' map added. $lang = the page's language (null: pageLang())
+     * - 04-i18n.js is sent with that language and English only. Any failure returns the
+     * page untouched.
      */
-    public static function rewriteHtml(string $html): string
+    public static function rewriteHtml(string $html, ?string $lang = null): string
     {
         if ($html === '' || !self::on()) {
             return $html;
         }
         try {
+            /* its own try: a fault in the language split costs the split, never the whole pipe */
+            $i18n = '';
+            $packs = [];
+            try {
+                $i18n  = self::i18nUrl($lang ?? self::pageLang());
+                $packs = $i18n !== '' ? self::i18nPackUrls() : [];
+            } catch (Throwable $e) {
+                self::complain('language split: ' . $e->getMessage());
+                $packs = [];
+            }
+            if ($packs === []) {
+                $i18n = '';                           // never a file with stubs without the way to fill them
+            }
             $out = preg_replace_callback(
                 '~(/assets/(?:js|css)/[A-Za-z0-9_\-.]+\.(?:js|css))\?v=\d{8}[a-z]{1,2}(?![A-Za-z0-9])~',
-                static function (array $m): string {
+                static function (array $m) use ($i18n): string {
+                    if ($i18n !== '' && $m[1] === self::I18N_PATH) {
+                        return $i18n;
+                    }
                     $u = self::url($m[1]);
                     return $u !== '' ? $u : $m[0];
                 },
@@ -322,7 +682,7 @@ final class AssetPipe
             if (!is_string($out) || $out === '') {
                 return $html;
             }
-            $lazy = self::map(self::LAZY);
+            $lazy = self::map(self::LAZY) + $packs;
             $pos  = stripos($out, '</head>');
             if ($lazy !== [] && $pos !== false) {
                 $tag = '<script>window.SHG_ASSET_URLS=' . json_encode($lazy, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>' . "\n";

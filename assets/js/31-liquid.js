@@ -214,6 +214,8 @@
     document.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('[data-lang]')) setTimeout(function () { paintPill(b); }, 60);
     });
+    /* speed2 (1 Dec 2026): …or a moment after the tap, when its words had to be fetched first (04-i18n.js setLang) */
+    window.addEventListener('shg:lang-ready', function () { try { paintPill(b); } catch (e) {} });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountPill); else mountPill();
 })();

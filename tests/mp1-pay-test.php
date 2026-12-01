@@ -304,7 +304,8 @@ foreach ($notSimple as $nk => $au) {
 check('E fail-closed: nested comment, double quote, backslash, unclosed "(", stray ")", ")" before "(", non-ASCII (é, NBSP), tab, \x01 in the topmost Authentication-Results -> dkim_ok false, "auth header not simple"',
     $nsBad === [] && BankMail::authSimple($genuine) && !BankMail::authSimple(''), json_encode($nsBad));
 check('E fail-closed: authResults() of a not-simple header reads nothing (serv_ok false, no dkim, no dmarc, the note)',
-    BankMail::authResults($notSimple['double quote'], 'mx.google.com') === ['serv_ok' => false, 'dkim' => [], 'dmarc' => [], 'note' => 'auth header not simple']
+    /* fp1 (1 Dec 2026): + dkim_units (each passing unit's domain / selector / b= prefix) - empty here too */
+    BankMail::authResults($notSimple['double quote'], 'mx.google.com') === ['serv_ok' => false, 'dkim' => [], 'dmarc' => [], 'note' => 'auth header not simple', 'dkim_units' => []]
     && BankMail::authResults($genuine, 'mx.google.com')['note'] === '' && BankMail::authResults($genuine, 'mx.google.com')['serv_ok'] === true);
 $pk = BankMail::parse($mail(['plain' => $credit('SHG-2026-00842', '2,400.00', '7712345613'), 'from' => 'Global IME Bank <alerts@alerts.gibl.test>',
     'auth' => "mx.google.com;\r\n       dkim=pass header.i=@gibl.test header.s=s1 header.b=AbC;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=alerts.gibl.test"]), $opts);

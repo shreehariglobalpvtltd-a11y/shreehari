@@ -106,7 +106,7 @@ check('dry run: shg_pay_request would be submitted', ($acts['shg_pay_request'] ?
 
 $real = WaTplMeta::submitMissing(false);
 $postedNames = array_column($posts, 'name');
-check('real run posts only the missing 8', $real['ok'] && $real['submitted'] === 8 && count($posts) === 8, implode(',', $postedNames));
+check('real run posts only the missing 11 (8 + the 3 BODY-only copies of 1 Dec 2026)', $real['ok'] && $real['submitted'] === 11 && count($posts) === 11, implode(',', $postedNames));
 check('never posts a hand-made name or an existing one', array_intersect($postedNames, array_merge(array_keys(WaTplMeta::KNOWN), ['shg_ticket_v2', 'shg_booking_form'])) === []);
 check('media headers got an upload handle', in_array('DOCUMENT', $uploads, true) && in_array('IMAGE', $uploads, true));
 $stmtPost = array_values(array_filter($posts, static fn($p) => $p['name'] === 'shg_agent_statement'))[0] ?? [];
