@@ -77,11 +77,22 @@ function poll(){
   else $('#gcPoll').textContent='Simulation paused on screen · '+e.message;
  }).finally(function(){clearTimeout(abort);busy=false;schedule(Math.min(30000,1000*Math.pow(2,failures)));});
 }
+/* map1 #49 (1 Dec 2026): the tracker-health list, refreshed every 30 s while the Live tab shows (server-escaped HTML) */
+var healthTimer=null,healthBusy=false;
+function healthPoll(){
+ clearTimeout(healthTimer);var box=$('#gcHealthList');if(!box||document.hidden||mode!=='real'||healthBusy)return;healthBusy=true;
+ var open={},closed={};box.querySelectorAll('[data-bus]').forEach(function(li){var d=li.querySelector('details');if(d){if(d.open)open[li.dataset.bus]=1;else closed[li.dataset.bus]=1;}});
+ fetch('/admin/api/gps-fleet.php?health=1',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}})
+ .then(function(r){if(!r.ok)throw Error('HTTP '+r.status);return r.json();})
+ .then(function(j){if(!j.ok||!j.data||typeof j.data.html!=='string')return;box.innerHTML=j.data.html;
+  box.querySelectorAll('[data-bus]').forEach(function(li){var d=li.querySelector('details');if(!d)return;if(open[li.dataset.bus])d.open=true;else if(closed[li.dataset.bus])d.open=false;});})
+ .catch(function(){}).finally(function(){healthBusy=false;healthTimer=setTimeout(healthPoll,30000);});
+}
 function setMode(next){if(next===mode)return;mode=next;selected=null;$('#gcFollow').checked=false;Object.keys(markers).forEach(clearMarker);firstFit=true;needLine=true;line=null;drawLine();
  document.querySelectorAll('[data-gc-mode]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.gcMode===mode));});
  $('#gcSimControls').hidden=mode!=='sim';$('#gcSimRows').hidden=mode!=='sim';$('#gcRealRows').hidden=mode!=='real';
  $('#gcMapHint').textContent=mode==='sim'?'SIMULATION · private demo · no real GPS/booking data is changed.':'Screen refresh: 1 second. GPS positions change only when a new device fix arrives.';
- history.replaceState(null,'','?mode='+mode);poll();
+ history.replaceState(null,'','?mode='+mode);poll();healthPoll();
 }
 function wire(){
  document.querySelectorAll('[data-gc-mode]').forEach(function(b){b.onclick=function(){setMode(b.dataset.gcMode);};});
@@ -104,7 +115,7 @@ function wire(){
  else if(OS)OS.load(false).then(function(st){if(!st)downNote(OS.downText);mkMap(st||OS.blank(false));});
  else{downNote('नक्सा अहिले खुलेन · Map did not open');mkMap(plain);}
  if(mode==='sim')$('#gcMapHint').textContent='SIMULATION · private demo · no real GPS/booking data is changed.';
- poll();document.addEventListener('visibilitychange',function(){if(document.hidden){clearTimeout(timer);Object.keys(markers).forEach(function(k){if(markers[k].anim)cancelAnimationFrame(markers[k].anim);});}else poll();});window.addEventListener('online',poll);
+ poll();healthTimer=setTimeout(healthPoll,30000);document.addEventListener('visibilitychange',function(){if(document.hidden){clearTimeout(timer);clearTimeout(healthTimer);Object.keys(markers).forEach(function(k){if(markers[k].anim)cancelAnimationFrame(markers[k].anim);});}else{poll();healthPoll();}});window.addEventListener('online',poll);
 }
 wire();
 })();

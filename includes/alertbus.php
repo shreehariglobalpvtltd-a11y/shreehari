@@ -91,6 +91,11 @@ final class AlertBus
                                 ['superadmin', 'counter', 'agent']],
         'pickup_call_office' => ['यात्रुलाई फोन (अफिसको सूची)', 'Call pickup passengers (office list)', '📞', 'ring', true,
                                 ['superadmin', 'manager', 'operations', 'support']],
+        /* map1 #47 (1 Dec 2026): a "Bus GPS silent" bell nobody opened for alert_gps_escalate_min minutes while
+           the bus is still on the road (AdminAlerts::gpsSilentWatch, cron/alert-ring.php): the owner's phone
+           rings ONCE per alert (raised with 'once'), at most 3 per silence and alert_gps_escalate_max a night. */
+        'gps_silent'        => ['बसको GPS बन्द', 'Bus GPS silent', '📡', 'alert', true,
+                                ['superadmin']],
     ];
 
     /** Roles a row of the matrix may name. 'viewer' is read-only and never gets an alert. */
@@ -104,7 +109,7 @@ final class AlertBus
      * day report). For these the matrix alone decides whether a COUNTER gets them; everything
      * else a counter gets only for its own desk. An agent never gets them at all.
      */
-    private const NEVER_OWNED = ['new_booking', 'driver_sos', 'bus_late', 'report_ready'];
+    private const NEVER_OWNED = ['new_booking', 'driver_sos', 'bus_late', 'report_ready', 'gps_silent'];
 
     /** Events that ring through quiet hours. */
     private const LOUD = ['driver_sos', 'pickup_call', 'pickup_call_office'];   // journey1 (owner 30 Nov): night pickups ring through quiet hours

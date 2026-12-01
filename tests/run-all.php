@@ -113,6 +113,7 @@ const CORE_SUITES = [
     'npj-counter-test.php'         => 'Nepal desk sells Rupaidiha -> Gujarat only; Nepal office on every ticket; company locations',
     'location-maps-test.php'       => 'satellite + road pictures of our places behind map_satellite_on (1 = pictures as before, 0 = Nepali road guide text only, no tile asked), road from our own engine',
     'map0-wave0-test.php'          => 'Map Wave 0: no third-party geo host, own Valhalla only, kill switches, retention, forward-key grace, duty window, no placeholder bus',
+    'map1-wave1-test.php'          => 'Map Wave 1: an unopened GPS-silent bell rings the owner (30 min apart, 3 per silence, nightly cap, stops when read / Seen / GPS back), tracker health red-amber-green per bus',
     'wx1-c1-test.php'              => 'office cards: in-charge name/phone/photo, WhatsApp on every card, real map pin first; home pickup map links',
     'agent-isolation-test.php'     => 'an agent never reads another agent’s book',
     'agent-controls-test.php'      => 'agent limits hold under pressure',
