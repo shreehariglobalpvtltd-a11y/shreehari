@@ -43,6 +43,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     header('Location: /admin/gps-center.php?mode=' . $mode, true, 303); exit;
 }
 $buses = GpsTrackers::busesWithTrackers();
+require_once INCLUDE_PATH . '/gpshealth.php';   // map1 #49: tracker health, one line per bus
+$health = GpsHealth::read();
 $routes = Database::fetchAll('SELECT id,from_city,to_city FROM routes WHERE is_active=1 ORDER BY id');
 $simulation = GpsSimulator::state();
 $initialMode = ($_GET['mode'] ?? '') === 'sim' ? 'sim' : 'real';
