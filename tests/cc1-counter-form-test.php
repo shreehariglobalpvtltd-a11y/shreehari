@@ -24,6 +24,8 @@ if (($argv[1] ?? '') === '--run') {
     $root = dirname(__DIR__);
     require_once $root . '/includes/bootstrap.php';
     if (DB_NAME !== 'shari_test') { fwrite(STDERR, "refusing: not shari_test\n"); exit(2); }
+    /* acct1: the day-account WhatsApp hooks (includes/dayaccount.php) send nothing from a test page */
+    if (is_file(INCLUDE_PATH . '/dayaccount.php')) { require_once INCLUDE_PATH . '/dayaccount.php'; DayAccount::$transport = static fn(): bool => true; }
     $_SESSION = [];
     if ($id > 0) {
         $u = Database::fetch('SELECT username, full_name, role FROM admins WHERE id = :i', ['i' => $id]) ?? [];
@@ -68,6 +70,8 @@ function page(string $page, array $get = [], int $id = 0): array {
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/counterformview.php';
 if (DB_NAME !== 'shari_test') { exit("Refusing to run: DB_NAME is not shari_test.\n"); }
+/* acct1: the day-account WhatsApp hooks (includes/dayaccount.php) send nothing from this test */
+if (is_file(INCLUDE_PATH . '/dayaccount.php')) { require_once INCLUDE_PATH . '/dayaccount.php'; DayAccount::$transport = static fn(): bool => true; }
 
 $PASS = 0; $FAIL = 0;
 function check(string $l, bool $ok, string $extra = ''): void {

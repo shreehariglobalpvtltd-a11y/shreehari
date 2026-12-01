@@ -50,7 +50,7 @@ final class CompanyRules
 
     /** For the ticket: the same promises seen from the seat (short - one line each on the picture). */
     public const PASSENGER = [
-        'बस छुट्नु ६० मिनेट अगाडि चढ्ने ठाउँमा आइपुग्नुहोस्।',
+        'बस छुट्नु {report} मिनेट अगाडि चढ्ने ठाउँमा आइपुग्नुहोस्।',
         'सरकारी परिचयपत्र (ID) र यो टिकट यात्राभर साथमा राख्नुहोस्।',
         'टिकटको सिटमै बस्नुहोस् - एकल महिला र वृद्धवृद्धालाई प्राथमिकता।',
         'खाना/खाजा रोकाइमा अनाउन्स सुनेर समयमै बसमा फर्कनुहोस्।',
@@ -136,7 +136,13 @@ final class CompanyRules
             $list = self::builtIn($kind);
         }
         [$office, $wa] = self::phones();
-        $list = array_values(array_map(static fn(string $s): string => strtr($s, ['{office}' => $office, '{wa}' => $wa]), array_slice($list, 0, 15)));
+        try {
+            $rep = class_exists('Settings') ? max(0, Settings::getInt('report_before_min', 60)) : 60;   // the ticket's own "report by" minutes
+        } catch (Throwable $e) {
+            $rep = 60;
+        }
+        $map  = ['{office}' => $office, '{wa}' => $wa, '{report}' => self::digits((string) $rep)];
+        $list = array_values(array_map(static fn(string $s): string => strtr($s, $map), array_slice($list, 0, 15)));
         return self::$cache[$kind] = $list;
     }
 

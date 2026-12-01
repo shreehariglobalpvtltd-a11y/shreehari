@@ -105,7 +105,7 @@ admin_header('📋 नियमहरू · Company rules', 'company-rules');
   <div class="cr-tools">
     <a href="/admin/company-rules.php?poster=crew" target="_blank" rel="noopener">🖨️ बसमा टाँस्ने पोस्टर · Crew poster (A4)</a>
     <a href="/admin/counter-form.php">📄 काउन्टर फारम · Counter form</a>
-    <?php if (BranchCash::mayViewBoard($admin)): ?><a href="/admin/collection-report.php">🏢 HO रिपोर्ट</a><?php endif; ?>
+    <?php if (BranchCash::mayViewBoard($admin)): ?><a href="/admin/counter-ho-report.php">🏢 HO रिपोर्ट</a><?php endif; ?>
   </div>
   <?php if ($flash !== ''): ?><div class="cr-msg"><?= $e($flash) ?></div><?php endif; ?>
   <?php foreach (CompanyRules::KINDS as $k): ?>

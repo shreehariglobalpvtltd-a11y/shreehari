@@ -161,7 +161,7 @@ admin_header('🏦 शाखाको दैनिक हिसाब · Branch 
   <div class="bc-tools">
     <a href="/admin/branch-cash.php?day=<?= $e($day) ?>&amp;export=csv">⬇ CSV</a>
     <button type="button" id="bcPrintBtn">🖨 HO रिपोर्ट प्रिन्ट · Print HO report (A4)</button>
-    <a href="/admin/collection-report.php?day=<?= $e($day) ?>">🏢 HO दैनिक संकलन फारम · Collection report</a>
+    <a href="/admin/counter-ho-report.php?day=<?= $e($day) ?>">🏢 HO दैनिक संकलन फारम · Collection report</a>
     <a href="/admin/counter-form.php?day=<?= $e($day) ?>">📄 काउन्टर फारम · Counter forms</a>
     <a href="/admin/day-memo.php?day=<?= $e($day) ?>">🧾 दैनिक मेमो · Day memo</a>
   </div>

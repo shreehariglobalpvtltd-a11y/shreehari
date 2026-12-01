@@ -548,8 +548,8 @@ final class OfficeReport
         }
         $lines[] = '🔗 ' . appUrl('admin/counters.php?from=' . $day . '&to=' . $day);
         $lines[] = '🧾 मेमो · Memo: ' . appUrl('admin/day-memo.php?day=' . $day);
-        if (is_file(dirname(__DIR__) . '/admin/collection-report.php')) {
-            $lines[] = '🏢 HO संकलन फारम · Collection report: ' . appUrl('admin/collection-report.php?day=' . $day);   // acct1 (owner 1 Dec)
+        if (is_file(dirname(__DIR__) . '/admin/counter-ho-report.php')) {
+            $lines[] = '🏢 HO संकलन फारम · Collection report: ' . appUrl('admin/counter-ho-report.php?day=' . $day);   // acct1 (owner 1 Dec)
         }
         $lines[] = 'EN: ' . (int) $tot['tickets'] . ' tickets · ' . (int) $tot['pax'] . ' pax · cash ' . inr((float) $tot['cash']) . ' · online ' . inr((float) $tot['online'])
             . ' · net ' . inr((float) $tot['net']) . ' · to collect ' . inr($boardDue) . '.';

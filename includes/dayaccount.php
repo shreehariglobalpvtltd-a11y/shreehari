@@ -1,40 +1,37 @@
 <?php
 /**
  * =====================================================================
- *  includes/dayaccount.php — the owner's two PAPER FORMS, digital and auto-sent (acct1, 1 Dec 2026).
+ *  includes/dayaccount.php — the day's money on WHATSAPP, by itself (acct1, owner 1 Dec 2026).
  *
- *  Owner (1 Dec 2026, with "SHari Global Daily Counter Account Form" and "Daily Collection Report"):
- *  "harek counter ko lagi yo vanda better khalko form - digital ni, auto WhatsApp send ni, AiSensy
- *  lai bharpur use garnu, admin / agent / app bich relation connection msg haru ... daily cash
- *  collection ko kura haru lai ekdam milayera".
+ *  Owner (1 Dec 2026, with his two paper forms): "harek counter ko lagi ... form - digital ni, auto
+ *  WhatsApp send ni, AiSensy lai bharpur use garnu, admin / agent / app bich relation connection msg
+ *  haru ... daily cash collection ko kura haru lai ekdam milayera".
  *
- *  Built ON ops2's branch cash (includes/branchcash.php: counter_day_close + counter_day_lines,
- *  submit -> verify -> approve / return). Nothing here writes money: every rupee is
- *  BranchCash::state() / board() (the day account, frozen at submit) or ChalaniPng::departureMoney()
- *  (the bus, the chalani's own rule). This file only READS them into the two forms and SENDS:
+ *  The forms themselves are cc1 (includes/counterform.php: counter form + HO collection report) and the
+ *  day account is ops2 (includes/branchcash.php). This file adds ONLY the messages between the counter,
+ *  the agent and the head office, and the cross-check of every typed figure against the system:
  *
- *    counterForm()  form 1 "दैनिक काउन्टर हिसाब · Daily Counter Account" of one desk and day:
- *                   the 4 buses ticked, bus / driver / chalani no., the passenger box (reserved seats,
- *                   online booked boarding here, offline booked by this desk, sleeper, seater, total),
- *                   pax x fare rate = gross - discount = net, the expense lines, the cash account
- *                   (cash, online, total, discount, expenses, handover, left with me), given by /
- *                   received by, the rules.
- *    hoReport()     form 2 "हेड अफिस - दैनिक संकलन विवरण · HO Daily Collection Report": desk by desk
- *                   (contact, pax, cash, online, discount, expenses, handover, total), location-wise
- *                   passengers, head office / en-route extra expenses (bus costs NOT paid from a desk),
- *                   the financial summary and the final remaining balance.
+ *    onFormSaved()   cc1 counter form saved (new, or its money changed)   -> office numbers: the form's
+ *                    figures + "🔎 सिस्टमसँग मिलान" (the counter's typed cash / online for the day against
+ *                    CounterBook, the register) + links; the person / counter that filled it: a receipt
+ *    onHoMarked()    HO report checked / approved                          -> the preparer; on approve
+ *                    every counter of that day (its registered phone) and the office numbers
+ *    onSubmitted()   ops2 day account submitted                            -> office + the filer's receipt
+ *    onChecked()     ops2 verify / approve / return (with the reason)      -> the filer
+ *    cron()          day_acct_remind_time (21:00): a desk / seller that sold today and filed neither a
+ *                    form nor a day account -> its staff (with the counter's morning link, no login);
+ *                    day_acct_report_time (22:30): the HO collection summary -> the office numbers
  *
- *  WhatsApp (Notify::whatsapp -> the sender chain in force: AiSensy when the office turns it on,
- *  else Meta Cloud with the approved office template outside the 24 h window; GENERIC_OK purposes):
- *    onSubmitted()  a desk files its day  -> the office numbers (form summary + links) and a receipt
- *                                            to the person who filed it
- *    onChecked()    verify / approve / return -> the person who filed it (with the reason)
- *    cron()         day_acct_remind_time (21:00): every desk / seller who sold today and filed nothing
- *                   gets a reminder; day_acct_report_time (22:30): the HO collection summary to the office
+ *  Delivery: Notify::whatsapp() - the sender chain in force (AiSensy when the office turns it on, else
+ *  the Meta Cloud API; outside a number's 24 h window the approved office template carries GENERIC_OK
+ *  purposes: counter_day / staff_note / office_report). Money figures and counts only, never a
+ *  passenger's name or number. Receipts go only to REGISTERED phones (the staff profile, the counter's
+ *  own row in Locations) - never to a number typed into a form.
  *
- *  Switches: day_acct_on (1), day_acct_wa_on (1), day_acct_receipt_on (1), day_acct_remind_on (1),
- *  day_acct_remind_time (21:00), day_acct_report_on (1), day_acct_report_time (22:30).
- *  Never throws from a hook: a failed message is logged and the day account is unchanged.
+ *  Never writes money, a form or a day account. Every hook is called after the write's transaction
+ *  and never throws. Switches: day_acct_on (1), day_acct_wa_on (1), day_acct_receipt_on (1),
+ *  day_acct_remind_on (1), day_acct_remind_time (21:00), day_acct_report_on (1),
+ *  day_acct_report_time (22:30), day_acct_match_tolerance (1 = ₹1).
  * =====================================================================
  */
 
@@ -46,456 +43,52 @@ if (!defined('SHG_APP')) {
 }
 
 require_once INCLUDE_PATH . '/branchcash.php';
-require_once INCLUDE_PATH . '/companyrules.php';
 
 final class DayAccount
 {
     /** Tests replace the sender: fn(string $to, string $text, string $purpose): bool. */
     public static $transport = null;
 
-    /** @var list<array{to:string,purpose:string,ok:bool}> what the last calls sent (tests, the page's answer) */
+    /** @var list<array{to:string,purpose:string,ok:bool}> what this request sent (last 4 digits only) */
     public static array $sent = [];
+
+    /** @var list<array{0:string,1:string,2:string}> messages held until the page has answered (PHP-FPM) */
+    private static array $queue = [];
 
     public static function on(): bool
     {
-        return Settings::getBool('day_acct_on', true);
-    }
-
-    public static function waOn(): bool
-    {
-        return Settings::getBool('day_acct_wa_on', true);
+        return Settings::getBool('day_acct_on', true) && Settings::getBool('day_acct_wa_on', true);
     }
 
     /* =================================================================
-     *  Buses of a day, desk by desk (the chalani's own money rule)
-     * ================================================================= */
-
-    /** Seller admin id -> desk code (admin_profiles.counter_code), cached per request. @var array<int,string> */
-    private static array $sellerDesk = [];
-
-    private static function sellerDesk(int $seller): string
-    {
-        if ($seller <= 0) {
-            return '';
-        }
-        if (!array_key_exists($seller, self::$sellerDesk)) {
-            try {
-                self::$sellerDesk[$seller] = strtoupper(trim((string) Database::scalar(
-                    'SELECT COALESCE(counter_code, \'\') FROM admin_profiles WHERE admin_id = :a', ['a' => $seller], '')));
-            } catch (Throwable $e) {
-                self::$sellerDesk[$seller] = '';
-            }
-        }
-        return self::$sellerDesk[$seller];
-    }
-
-    /** The desk key of one chalani row: the code frozen on the sale, else the seller's desk, else AG:<seller>, else '' (online). */
-    public static function rowDesk(array $r): string
-    {
-        $code = strtoupper(trim((string) ($r['counter_code'] ?? '')));
-        if ($code !== '') {
-            return $code;
-        }
-        $seller = (int) ($r['sold_by_admin_id'] ?? 0);
-        $d = self::sellerDesk($seller);
-        return $d !== '' ? $d : ($seller > 0 ? 'AG:' . $seller : '');
-    }
-
-    /** sleeper | seater for one passenger row. */
-    public static function berthKind(string $seat, string $coach): string
-    {
-        if (strtolower($coach) === 'seater') {
-            return 'seater';
-        }
-        return preg_match('/^[LU]\d/i', trim($seat)) === 1 ? 'sleeper' : 'seater';
-    }
-
-    /** The first word of a place ("Ahmedabad — Paldi" -> "ahmedabad"), for matching a boarding stop to a desk's town. */
-    public static function town(string $place): string
-    {
-        $p = trim((string) (preg_split('/\s+[—–-]\s+|,|\(/u', $place)[0] ?? $place));
-        return mb_strtolower(trim((string) (preg_split('/\s+/u', $p)[0] ?? $p)));
-    }
-
-    /** Does a boarding stop belong to a desk's town (first word of the desk name / its default_from)? */
-    public static function stopAtDesk(string $stop, string $deskKey): bool
-    {
-        if ($deskKey === '' || str_starts_with($deskKey, 'AG:')) {
-            return false;
-        }
-        $d = CounterDesk::get($deskKey);
-        if ($d === null) {
-            return false;
-        }
-        $s = self::town($stop);
-        if ($s === '') {
-            return false;
-        }
-        foreach ([(string) ($d['name'] ?? ''), (string) ($d['default_from'] ?? '')] as $n) {
-            $t = self::town($n);
-            if ($t !== '' && mb_strlen($t) >= 3 && ($s === $t || str_starts_with($s, $t) || str_starts_with($t, $s))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Every departure on $day with passengers, each split desk by desk (ChalaniPng::departureMoney).
-     *
-     * @return list<array<string,mixed>>
-     */
-    public static function departures(string $day, ?int $onlySid = null): array
-    {
-        require_once INCLUDE_PATH . '/chalanipng.php';
-        require_once INCLUDE_PATH . '/driverlist.php';
-        $day = Security::isValidDate($day) ? $day : todayISO();
-        $out = [];
-        $sql = "SELECT s.id, s.slot, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, r.from_city, r.to_city, r.route_code,
-                       COALESCE(s.bus_id, r.bus_id) AS bus_id, bu.bus_number, bu.bus_name, bu.coach_type
-                  FROM schedules s JOIN routes r ON r.id = s.route_id
-                  LEFT JOIN buses bu ON bu.id = COALESCE(s.bus_id, r.bus_id)
-                 WHERE s.travel_date = :d AND s.status <> 'cancelled'" . ($onlySid !== null ? ' AND s.id = :s' : '') . '
-                 ORDER BY dep_time, s.slot, s.id';
-        $p = ['d' => $day] + ($onlySid !== null ? ['s' => $onlySid] : []);
-        foreach (Database::fetchAll($sql, $p) as $s) {
-            $sid = (int) $s['id'];
-            $dm  = ChalaniPng::departureMoney($sid);
-            $rows = $dm['rows'];
-            if ($rows === []) {
-                continue;
-            }
-            $money = $dm['money'];
-            $extrasOf = $dm['extrasOf'];
-            $coach = (string) ($s['coach_type'] ?? 'sleeper');
-            $desks = [];
-            $stops = [];
-            $seenDisc = [];
-            $tot = self::blankLine('', 'जम्मा · Total');
-            foreach ($rows as $r) {
-                $key = self::rowDesk($r);
-                if (!isset($desks[$key])) {
-                    $desks[$key] = self::blankLine($key, $key === '' ? 'अनलाइन · Online (website)' : BranchCash::label($key));
-                }
-                $m   = $money($r);
-                $bid = (int) ($r['booking_id'] ?? 0);
-                $disc = 0.0;
-                if ($bid > 0 && !isset($seenDisc[$bid])) {
-                    $seenDisc[$bid] = true;
-                    $base = (float) ($r['base_total'] ?? 0);
-                    if ($base > 0) {
-                        $disc = max(0.0, $base - max(0.0, (float) ($r['total_amount'] ?? 0) - $extrasOf($r)));
-                    }
-                }
-                $web  = strtolower((string) ($r['source'] ?? '')) === 'web' && $key === '';
-                $kind = self::berthKind((string) ($r['seat_no'] ?? ''), $coach);
-                foreach ([&$desks[$key], &$tot] as &$L) {
-                    $L['pax']++;
-                    $L['seats'][(string) ($r['seat_no'] ?? '')] = true;
-                    $L[$web ? 'online' : 'offline']++;
-                    $L[$kind]++;
-                    $L['net']      += (float) $m['ticket'];
-                    $L['discount'] += $disc;
-                    $L['cash']     += (float) $m['cash'];
-                    $L['onlineAmt'] += (float) $m['online'];
-                    $L['extras']   += (float) $m['extra'];
-                    $L['bookings'][$bid] = true;
-                }
-                unset($L);
-                $stop = trim((string) (preg_split('/\s+·\s+/u', (string) ($r['boarding_stop'] ?? ''))[0] ?? ''));
-                $stop = $stop !== '' ? $stop : '—';
-                $stops[$stop] = ($stops[$stop] ?? 0) + 1;
-            }
-            foreach ($desks as &$L) {
-                $L = self::finishLine($L);
-            }
-            unset($L);
-            uasort($desks, static fn(array $a, array $b): int => ($a['key'] === '') <=> ($b['key'] === '') ?: strcmp($a['label'], $b['label']));
-            arsort($stops);
-            $crew = DriverList::crewFor($sid);
-            $bus  = CompanyRules::bus((int) ($s['bus_id'] ?? 0));
-            $trip = ['route_code' => (string) ($s['route_code'] ?? ''), 'slot' => (int) ($s['slot'] ?? 1)];
-            $out[] = [
-                'sid' => $sid, 'day' => $day, 'time' => substr((string) $s['dep_time'], 0, 5),
-                'from' => trim((string) $s['from_city']), 'to' => trim((string) $s['to_city']),
-                'route' => trim((string) $s['from_city']) . ' → ' . trim((string) $s['to_city']),
-                'busId' => (int) ($s['bus_id'] ?? 0), 'busNo' => Fleet::publicNumber((string) ($s['bus_number'] ?? '')),
-                'busName' => trim((string) ($s['bus_name'] ?? '')), 'busCode' => $bus['code'] ?? '', 'busPhone' => $bus['phone'] ?? '',
-                'coach' => $coach, 'driver' => $crew['name'], 'driverPhone' => $crew['phone'],
-                'chalaniNo' => ChalaniPng::chalaniNo($trip, $day),
-                'desks' => $desks, 'stops' => $stops, 'totals' => self::finishLine($tot),
-                'boardDue' => (float) $dm['boardDue'], 'boardDueN' => (int) $dm['boardDueN'],
-            ];
-        }
-        return $out;
-    }
-
-    /** @return array<string,mixed> */
-    private static function blankLine(string $key, string $label): array
-    {
-        return ['key' => $key, 'label' => $label, 'pax' => 0, 'seats' => [], 'online' => 0, 'offline' => 0, 'sleeper' => 0, 'seater' => 0,
-                'net' => 0.0, 'discount' => 0.0, 'cash' => 0.0, 'onlineAmt' => 0.0, 'extras' => 0.0, 'bookings' => []];
-    }
-
-    /** @return array<string,mixed> */
-    private static function finishLine(array $L): array
-    {
-        $L['reserved'] = count(array_filter(array_keys($L['seats']), 'strlen'));
-        $L['tickets']  = count(array_filter(array_keys($L['bookings'])));
-        unset($L['seats'], $L['bookings']);
-        foreach (['net', 'discount', 'cash', 'onlineAmt', 'extras'] as $f) {
-            $L[$f] = round((float) $L[$f], 2);
-        }
-        $L['gross'] = round($L['net'] + $L['discount'], 2);
-        $L['rate']  = $L['pax'] > 0 ? round($L['gross'] / $L['pax']) : 0.0;
-        $L['collected'] = round($L['cash'] + $L['onlineAmt'], 2);
-        return $L;
-    }
-
-    /* =================================================================
-     *  Form 1 - one desk's Daily Counter Account
+     *  Who hears it
      * ================================================================= */
 
     /**
-     * @param array<string,mixed> $admin
-     * @return array<string,mixed>
+     * A number to send to: 91 / 977 + 10 digits as stored, a bare 10-digit mobile with the profile's country
+     * code in front - or, with no country known, the bare number, which Notify::whatsapp() resolves exactly
+     * as it does for every other staff message. '' when it is not a phone.
      */
-    public static function counterForm(array $admin, string $day, ?string $desk = null): array
+    public static function intl(string $raw, string $cc = ''): string
     {
-        $s    = BranchCash::state($admin, $day, $desk);
-        $key  = (string) $s['desk'];
-        $dRow = CounterDesk::get($key);
-        $buses = [];
-        $sum  = self::blankLine($key, (string) $s['label']);
-        $sum  = self::finishLine($sum);
-        $online = 0;
-        foreach (self::departures((string) $s['day']) as $dep) {
-            $mine = $dep['desks'][$key] ?? null;
-            /* online (website) passengers who board at this desk's town are the desk's to seat and count */
-            $webHere = 0;
-            if (isset($dep['desks'][''])) {
-                $webHere = self::webBoardingAt((int) $dep['sid'], $key);
-            }
-            if ($mine === null && $webHere === 0) {
-                continue;
-            }
-            $mine ??= self::finishLine(self::blankLine($key, (string) $s['label']));
-            $mine['online'] = $webHere;
-            $mine['pax']   += $webHere;
-            $online += $webHere;
-            $buses[] = ['dep' => $dep, 'line' => $mine];
-            foreach (['pax', 'offline', 'online', 'sleeper', 'seater', 'reserved', 'tickets'] as $f) {
-                $sum[$f] += (int) $mine[$f];
-            }
-            foreach (['net', 'discount', 'cash', 'onlineAmt', 'gross'] as $f) {
-                $sum[$f] = round((float) $sum[$f] + (float) $mine[$f], 2);
-            }
+        $d = preg_replace('/\D+/', '', $raw) ?? '';
+        if (str_starts_with($d, '00')) {
+            $d = substr($d, 2);
         }
-        $sum['rate'] = ($sum['pax'] - $online) > 0 ? round($sum['gross'] / max(1, $sum['pax'] - $online)) : 0.0;
-
-        $f = $s['figures'];
-        $expenses = [];
-        foreach ($s['lines'] as $l) {
-            if ($l['kind'] === 'expense') {
-                $expenses[] = $l;
+        if (strlen($d) === 11 && str_starts_with($d, '0')) {
+            $d = substr($d, 1);
+        }
+        if (strlen($d) === 10) {
+            if (preg_match('/^[6-9]\d{9}$/', $d) !== 1 || $d === '0000000000') {
+                return '';
             }
+            $cc = preg_replace('/\D+/', '', $cc) ?? '';
+            return in_array($cc, ['91', '977'], true) ? $cc . $d : $d;
         }
-        foreach ($s['tripCosts'] as $t) {
-            $expenses[] = ['kind' => 'expense', 'icon' => $t['icon'], 'ne' => $t['ne'], 'en' => $t['en'], 'amountDesk' => $t['amountDesk'],
-                'trip' => $t['trip'], 'note' => $t['note'], 'at' => '', 'by' => ''];
-        }
-        $handovers = array_values(array_filter($s['lines'], static fn(array $l): bool => $l['kind'] === 'handover'));
-        $collected = round((float) $f['cash'] + (float) $f['online'], 2);
-        return [
-            'state' => $s, 'desk' => $key, 'deskRow' => $dRow, 'label' => (string) $s['label'],
-            'deskPhone' => CompanyRules::pretty((string) ($dRow['phone'] ?? '')),
-            'buses' => $buses, 'busIds' => array_values(array_unique(array_map(static fn(array $b): int => (int) $b['dep']['busId'], $buses))),
-            'pax' => $sum, 'expenses' => $expenses, 'handovers' => $handovers,
-            'cash' => [
-                'cash' => (float) $f['cash'], 'online' => (float) $f['online'], 'total' => $collected,
-                'discount' => (float) $f['discount'], 'expenses' => (float) $f['expenses'], 'handed' => (float) $f['handed'],
-                'opening' => (float) $f['opening'], 'left' => (float) $f['left'],
-                'counted' => $f['counted'], 'variance' => $f['variance'],
-            ],
-            'rules' => CompanyRules::get('counter'),
-            'link' => appUrl('admin/counter-form.php?day=' . rawurlencode((string) $s['day']) . '&desk=' . rawurlencode($key)),
-        ];
+        return preg_match('/^(91[6-9]\d{9}|977[9]\d{9})$/', $d) === 1 ? $d : '';
     }
 
-    /** Website passengers of one departure whose boarding stop is in this desk's town. */
-    public static function webBoardingAt(int $sid, string $deskKey): int
-    {
-        if ($deskKey === '' || str_starts_with($deskKey, 'AG:')) {
-            return 0;
-        }
-        $n = 0;
-        try {
-            require_once INCLUDE_PATH . '/chalanipng.php';
-            foreach (ChalaniPng::departureMoney($sid)['rows'] as $r) {
-                if (self::rowDesk($r) === '' && strtolower((string) ($r['source'] ?? '')) === 'web'
-                    && self::stopAtDesk((string) ($r['boarding_stop'] ?? ''), $deskKey)) {
-                    $n++;
-                }
-            }
-        } catch (Throwable $e) {
-            return 0;
-        }
-        return $n;
-    }
-
-    /* =================================================================
-     *  Form 2 - the Head Office Daily Collection Report
-     * ================================================================= */
-
-    /** @return array<string,mixed> */
-    public static function hoReport(string $day, ?int $sid = null): array
-    {
-        $day   = Security::isValidDate($day) ? $day : todayISO();
-        $board = BranchCash::board($day);
-        $deps  = self::departures($day);
-        $pick  = null;
-        foreach ($deps as $d) {
-            if ($sid !== null && $d['sid'] === $sid) {
-                $pick = $d;
-            }
-        }
-        $use = $pick !== null ? [$pick] : $deps;
-
-        /* desk rows: the day account (money), the passengers of the chosen bus(es) */
-        $rows = [];
-        $sum  = ['pax' => 0, 'cash' => 0.0, 'online' => 0.0, 'discount' => 0.0, 'expenses' => 0.0, 'handed' => 0.0, 'total' => 0.0];
-        $busPax = [];
-        foreach ($use as $d) {
-            foreach ($d['desks'] as $k => $L) {
-                $busPax[(string) $k] = ($busPax[(string) $k] ?? 0) + (int) $L['pax'];
-            }
-        }
-        foreach ($board['rows'] as $r) {
-            if ($r['noSales'] && !isset($busPax[$r['key']])) {
-                continue;
-            }
-            $d   = CounterDesk::get((string) $r['key']);
-            $inr = $r['currency'] === 'INR';
-            $rate = $inr ? 1.0 : max(0.0001, BranchCash::rateOf((string) $r['key']));
-            /* expenses / handover live in the desk's money: the INR column needs rupees */
-            $exp  = $inr ? (float) $r['expenses'] : (float) $r['expensesInr'];
-            $hand = $inr ? (float) $r['handed'] : round((float) $r['handed'] / $rate, 2);
-            $row = [
-                'key' => (string) $r['key'], 'label' => (string) $r['label'], 'phone' => CompanyRules::pretty((string) ($d['phone'] ?? '')),
-                'pax' => $pick !== null ? (int) ($busPax[$r['key']] ?? 0) : (int) $r['pax'],
-                'cash' => (float) $r['cash'], 'online' => (float) $r['online'], 'discount' => (float) $r['discount'],
-                'expenses' => round($exp, 2), 'handed' => round($hand, 2),
-                'status' => (string) $r['status'], 'statusIcon' => (string) $r['statusIcon'], 'statusNe' => (string) $r['statusNe'],
-                'noEntry' => (bool) $r['noEntry'], 'variance' => $r['variance'], 'currency' => (string) $r['currency'],
-                'counted' => $r['counted'], 'signed' => (string) $r['signed'], 'makerName' => (string) $r['makerName'],
-                'verifiedBy' => (string) $r['verifiedBy'], 'approvedBy' => (string) $r['approvedBy'],
-            ];
-            $row['total'] = round($row['cash'] + $row['online'] - $row['expenses'] - $row['handed'], 2);
-            $rows[] = $row;
-            foreach (['pax', 'cash', 'online', 'discount', 'expenses', 'handed', 'total'] as $f) {
-                $sum[$f] = is_int($sum[$f]) ? $sum[$f] + (int) $row[$f] : round($sum[$f] + (float) $row[$f], 2);
-            }
-        }
-        /* website passengers on the bus (no desk money: the company was paid online) */
-        if (($busPax[''] ?? 0) > 0) {
-            $webCash = 0.0; $webOnline = 0.0; $webDisc = 0.0;
-            foreach ($use as $d) {
-                if (isset($d['desks'][''])) {
-                    $webCash += (float) $d['desks']['']['cash'];
-                    $webOnline += (float) $d['desks']['']['onlineAmt'];
-                    $webDisc += (float) $d['desks']['']['discount'];
-                }
-            }
-            $rows[] = ['key' => '', 'label' => 'अनलाइन (वेबसाइट) · Online (website)', 'phone' => '', 'pax' => (int) $busPax[''],
-                'cash' => round($webCash, 2), 'online' => round($webOnline, 2), 'discount' => round($webDisc, 2), 'expenses' => 0.0, 'handed' => 0.0,
-                'total' => round($webCash + $webOnline, 2), 'status' => 'online', 'statusIcon' => '🌐', 'statusNe' => 'बुकिङ बस', 'noEntry' => false,
-                'variance' => null, 'currency' => 'INR', 'counted' => null, 'signed' => '', 'makerName' => '', 'verifiedBy' => '', 'approvedBy' => '',
-                'busOnly' => true];
-            $sum['pax'] += (int) $busPax[''];
-        }
-
-        /* location-wise passengers + en-route extra expenses of the chosen bus(es) */
-        $stops = [];
-        $extra = [];
-        $extraTot = 0.0;
-        foreach ($use as $d) {
-            foreach ($d['stops'] as $st => $n) {
-                $stops[$st] = ($stops[$st] ?? 0) + (int) $n;
-            }
-            foreach (self::enRouteCosts((int) $d['sid']) as $x) {
-                $extra[] = $x + ['bus' => $d['busCode'] !== '' ? $d['busCode'] : $d['busNo']];
-                $extraTot += (float) $x['inr'];
-            }
-        }
-        arsort($stops);
-        $extraTot = round($extraTot, 2);
-        $collection = round($sum['cash'] + $sum['online'], 2);
-        $expAll = round($sum['expenses'] + $extraTot, 2);
-        $final  = round($collection - $expAll - $sum['handed'], 2);
-
-        $status = ['none' => 0, 'submitted' => 0, 'verified' => 0, 'approved' => 0, 'returned' => 0, 'draft' => 0];
-        $missing = [];
-        foreach ($rows as $r) {
-            if (isset($status[$r['status']])) {
-                $status[$r['status']]++;
-            }
-            if ($r['noEntry']) {
-                $missing[] = $r['label'];
-            }
-        }
-        return [
-            'day' => $day, 'bs' => $board['bs'], 'departures' => $deps, 'pick' => $pick, 'rows' => $rows, 'sum' => $sum,
-            'stops' => $stops, 'extra' => $extra, 'extraTotal' => $extraTot,
-            'summary' => ['cash' => $sum['cash'], 'online' => $sum['online'], 'collection' => $collection, 'discount' => $sum['discount'],
-                          'expenses' => $expAll, 'deskExpenses' => $sum['expenses'], 'extraExpenses' => $extraTot,
-                          'handed' => $sum['handed'], 'final' => $final],
-            'status' => $status, 'missing' => $missing,
-            'link' => appUrl('admin/collection-report.php?day=' . rawurlencode($day) . ($pick !== null ? '&sid=' . $pick['sid'] : '')),
-        ];
-    }
-
-    /**
-     * A bus's costs that were NOT paid from a desk's drawer (the driver, the head office): the
-     * "हेड अफिस र बाटोको अतिरिक्त खर्च" table. A cost paid from a drawer is already in that desk's
-     * expenses, so it is never counted twice.
-     *
-     * @return list<array{type:string,where:string,by:string,inr:float,note:string}>
-     */
-    public static function enRouteCosts(int $sid): array
-    {
-        $out = [];
-        try {
-            require_once INCLUDE_PATH . '/tripexpense.php';
-            $hasDesk = TripExpense::hasCol('paid_from_desk');
-            foreach (Database::fetchAll(
-                'SELECT te.*, a.full_name AS by_admin, d.full_name AS by_driver
-                   FROM trip_expenses te
-                   LEFT JOIN admins a ON a.id = te.created_by
-                   LEFT JOIN drivers d ON d.id = te.driver_id
-                  WHERE te.schedule_id = :s' . ($hasDesk ? " AND COALESCE(te.paid_from_desk, '') = ''" : '') . '
-                  ORDER BY te.id', ['s' => $sid]) as $te) {
-                $amt = (float) ($te['amount'] ?? 0) > 0 ? (float) $te['amount'] : (float) ($te['total'] ?? 0);
-                if ($amt <= 0) {
-                    continue;
-                }
-                $cur = strtoupper((string) ($te['currency'] ?? 'INR'));
-                $rate = (float) ($te['fx_rate'] ?? 0);
-                $inr = TripExpense::toInr($amt, $cur !== '' ? $cur : 'INR', $rate > 0 ? $rate : null);
-                $out[] = ['type' => TripExpense::label(TripExpense::categoryOf($te)), 'where' => trim((string) ($te['note'] ?? '')),
-                          'by' => trim((string) ($te['by_driver'] ?? '')) !== '' ? 'चालक · ' . trim((string) $te['by_driver']) : trim((string) ($te['by_admin'] ?? 'Office')),
-                          'inr' => round($inr, 2), 'note' => $cur !== 'INR' ? $cur . ' ' . indianNumber($amt) : ''];
-            }
-        } catch (Throwable $e) {
-            Logger::warning('day account: en-route costs not read: ' . $e->getMessage());
-        }
-        return $out;
-    }
-
-    /* =================================================================
-     *  WhatsApp - admin <-> counter / agent, automatically
-     * ================================================================= */
-
-    /** The phone(s) of a staff member: admin_profiles.whatsapp, else admins.phone. @return list<string> */
+    /** The registered WhatsApp of a staff member (profile whatsapp, else admins.phone). @return list<string> */
     public static function staffPhones(int $adminId): array
     {
         if ($adminId <= 0) {
@@ -511,19 +104,35 @@ final class DayAccount
             return [];
         }
         foreach ([(string) ($r['whatsapp'] ?? ''), (string) ($r['phone'] ?? '')] as $p) {
-            $d = preg_replace('/\D+/', '', $p) ?? '';
-            if (strlen($d) >= 10) {
-                $cc = preg_replace('/\D+/', '', (string) ($r['country_code'] ?? '')) ?? '';
-                if (strlen($d) === 10 && $cc !== '') {
-                    $d = $cc . $d;
-                }
-                return [$d];
+            $n = self::intl($p, (string) ($r['country_code'] ?? ''));
+            if ($n !== '') {
+                return [$n];
             }
         }
         return [];
     }
 
-    /** People who work a desk (counter staff / agents with that counter_code), for the reminder. @return list<int> */
+    /** The counter's own registered number (Locations: whatsapp, else phone). @return list<string> */
+    public static function deskPhones(string $deskKey): array
+    {
+        if ($deskKey === '' || str_starts_with($deskKey, 'AG:')) {
+            return str_starts_with($deskKey, 'AG:') ? self::staffPhones((int) substr($deskKey, 3)) : [];
+        }
+        $d = CounterDesk::get($deskKey);
+        if ($d === null) {
+            return [];
+        }
+        $cc = strtoupper((string) ($d['country'] ?? 'IN')) === 'NP' ? '977' : '91';
+        foreach ([(string) ($d['whatsapp'] ?? ''), (string) ($d['phone'] ?? '')] as $p) {
+            $n = self::intl($p, $cc);
+            if ($n !== '') {
+                return [$n];
+            }
+        }
+        return [];
+    }
+
+    /** Active staff whose profile carries this desk (counter / agent / office people at that window). @return list<int> */
     public static function deskStaff(string $deskKey): array
     {
         if (str_starts_with($deskKey, 'AG:')) {
@@ -532,45 +141,166 @@ final class DayAccount
         try {
             return array_map('intval', array_column(Database::fetchAll(
                 "SELECT a.id FROM admins a JOIN admin_profiles ap ON ap.admin_id = a.id
-                  WHERE a.is_active = 1 AND UPPER(COALESCE(ap.counter_code, '')) = :c AND a.role IN ('counter','agent','manager','operations','support','accountant')
+                  WHERE a.is_active = 1 AND UPPER(COALESCE(ap.counter_code, '')) = :c
+                    AND a.role IN ('counter','agent','manager','operations','support','accountant')
                   ORDER BY a.id LIMIT 6", ['c' => strtoupper($deskKey)]), 'id'));
         } catch (Throwable $e) {
             return [];
         }
     }
 
-    /** One message, never throws. */
-    public static function send(string $to, string $text, string $purpose): bool
-    {
-        $ok = false;
-        try {
-            if (self::$transport !== null) {
-                $ok = (self::$transport)($to, $text, $purpose) === true;
-            } else {
-                require_once INCLUDE_PATH . '/notify.php';
-                $ok = Notify::whatsapp($to, $text, null, null, [], null, ['purpose' => $purpose]) === true;
-            }
-        } catch (Throwable $e) {
-            Logger::warning('day account WhatsApp not sent: ' . $e->getMessage(), [], 'whatsapp');
-            $ok = false;
-        }
-        self::$sent[] = ['to' => substr(preg_replace('/\D+/', '', $to) ?? '', -4), 'purpose' => $purpose, 'ok' => $ok];
-        return $ok;
-    }
-
-    /** The office numbers of the counter report (admin, CEO, counter_day_report_numbers). @return list<string> */
+    /** The office numbers of the counter report (admin, CEO, office_report_numbers, counter_day_report_numbers). @return list<string> */
     public static function officeNumbers(): array
     {
         require_once INCLUDE_PATH . '/officereport.php';
-        return OfficeReport::counterDayNumbers();
+        $out = [];
+        foreach (OfficeReport::counterDayNumbers() as $n) {
+            $i = self::intl((string) $n);
+            if ($i !== '') {
+                $out[] = $i;
+            }
+        }
+        return self::minus($out, []);
     }
+
+    /** $a without the people already in $b, one entry per person however the number was written. @return list<string> */
+    private static function minus(array $a, array $b): array
+    {
+        $skip = [];
+        foreach ($b as $n) {
+            $skip[normalisePhone((string) $n)] = true;
+        }
+        $out = [];
+        foreach ($a as $n) {
+            $k = normalisePhone((string) $n);
+            if ($k !== '' && !isset($skip[$k])) {
+                $skip[$k] = true;
+                $out[] = (string) $n;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * One message; never throws. On the web (PHP-FPM) it is held until the page has answered the phone -
+     * a counter tapping Save never waits on WhatsApp - and sent right after (fastcgi_finish_request);
+     * the answer is then true = "on its way". From cron / CLI it goes at once: true only when the sender
+     * says it went (a waiting / click-to-chat one is false).
+     */
+    public static function send(string $to, string $text, string $purpose): bool
+    {
+        if (self::$transport === null && PHP_SAPI === 'fpm-fcgi' && function_exists('fastcgi_finish_request')) {
+            if (self::$queue === []) {
+                register_shutdown_function([self::class, 'flush']);
+            }
+            self::$queue[] = [$to, $text, $purpose];
+            self::$sent[] = ['to' => substr($to, -4), 'purpose' => $purpose, 'ok' => true];
+            return true;
+        }
+        return self::deliver($to, $text, $purpose);
+    }
+
+    /** The held messages, after the answer has gone (register_shutdown_function). */
+    public static function flush(): void
+    {
+        $q = self::$queue;
+        self::$queue = [];
+        if ($q === []) {
+            return;
+        }
+        try {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();          // never hold this browser's session lock while sending
+            }
+            ignore_user_abort(true);
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            @set_time_limit(120);
+        } catch (Throwable $e) {
+            // send anyway
+        }
+        foreach ($q as [$to, $text, $purpose]) {
+            self::deliver($to, $text, $purpose);
+        }
+    }
+
+    /**
+     * The real send. On the Meta Cloud API (live: whatsapp_driver = cloud_api) a message goes through the
+     * OUTBOX, WaSend::fallback(): free with the whole text inside the person's 24 h window, outside it on
+     * the approved office template (wa_cloud_tpl_message, "{{1}}: {{2}}" - GENERIC_OK purposes), paced,
+     * deduped, and re-sent on the template when a free text later fails with 131047. Notify::whatsapp()
+     * would send free text into a closed window, which Meta accepts and then drops - lost without a trace.
+     * With AiSensy turned on (whatsapp_driver = aisensy) Notify's AiSensy chain runs (it falls back to the
+     * same outbox); with no Cloud API the old Notify route. True = sent or on its way (queued).
+     */
+    private static function deliver(string $to, string $text, string $purpose): bool
+    {
+        $state = 'failed';
+        try {
+            if (self::$transport !== null) {
+                $state = (self::$transport)($to, $text, $purpose) === true ? 'sent' : 'failed';
+            } else {
+                $text = trim((string) preg_replace(['/\t+/u', '/ {4,}/u'], [' ', '   '], $text));   // Meta refuses a tab / 4+ spaces in a template variable
+                $viaNotify = Settings::getString('whatsapp_driver', 'click_to_chat') === 'aisensy';
+                if (!$viaNotify) {
+                    require_once INCLUDE_PATH . '/wasend.php';
+                    $r = WaSend::fallback($to, $text, null, $purpose, ['label' => self::label($purpose), 'source' => 'day_account']);
+                    $state = (string) ($r['state'] ?? 'failed');
+                    $viaNotify = $state === 'skipped';   // outbox off / no Cloud API on this server
+                }
+                if ($viaNotify) {
+                    require_once INCLUDE_PATH . '/notify.php';
+                    $state = Notify::whatsapp($to, $text, null, null, [], null, ['purpose' => $purpose]) === true ? 'sent' : 'failed';
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('day account WhatsApp not sent: ' . $e->getMessage(), [], 'whatsapp');
+            $state = 'failed';
+        }
+        $ok = in_array($state, ['sent', 'queued'], true);
+        self::$sent[] = ['to' => substr($to, -4), 'purpose' => $purpose, 'ok' => $ok, 'state' => $state];
+        return $ok;
+    }
+
+    /** {{1}} of the office template (60 chars at most). */
+    private static function label(string $purpose): string
+    {
+        return match ($purpose) {
+            'counter_day'   => 'काउन्टर हिसाब · Counter account',
+            'office_report' => 'HO दैनिक संकलन · HO collection',
+            default         => 'S Hari Global',
+        };
+    }
+
+    /** Send one text to many numbers. @param list<string> $nums @return int how many went */
+    private static function sendAll(array $nums, string $text, string $purpose): int
+    {
+        $n = 0;
+        foreach (self::minus($nums, []) as $to) {
+            if (self::send($to, $text, $purpose)) {
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    /* =================================================================
+     *  Words
+     * ================================================================= */
 
     private static function m(float $v, string $cur = 'INR'): string
     {
         return BranchCash::fmt($v, $cur);
     }
 
-    /** The verdict words of a variance. */
+    private static function dayLabel(string $day): string
+    {
+        $bs = BranchCash::bsLabel($day);
+        return date('j M Y', (int) strtotime($day)) . ($bs !== '' ? ' (' . $bs . ')' : '');
+    }
+
+    /** The verdict words of a variance (ops2 rule). */
     public static function verdictText(?float $v, string $cur): string
     {
         if ($v === null) {
@@ -580,7 +310,229 @@ final class DayAccount
         return $ver === 'ok' ? '✅ मिल्यो · matches' : ($ver === 'short' ? '🔴 कम · SHORT ' : '🟠 बढी · MORE ') . ($ver === 'ok' ? '' : self::m(abs($v), $cur));
     }
 
-    /** The WhatsApp text of a filed day (from the saved row). */
+    /**
+     * "Ekdam milayera": the cash / online a counter TYPED on its forms of the day against what the
+     * system took that day (CounterBook - verified payments by the desk). Only a whole-day form set is
+     * compared (a counter may file one form per bus; all of that day's forms are added up).
+     *
+     * @return array{text:string, ok:bool, typedCash:float, typedOnline:float, sysCash:float, sysOnline:float}
+     */
+    public static function systemMatch(string $deskKey, string $day): array
+    {
+        $none = ['text' => '', 'ok' => true, 'typedCash' => 0.0, 'typedOnline' => 0.0, 'sysCash' => 0.0, 'sysOnline' => 0.0];
+        if ($deskKey === '') {
+            return $none;
+        }
+        try {
+            require_once INCLUDE_PATH . '/counterbook.php';
+            $tc = 0.0; $to = 0.0; $n = 0;
+            foreach (Database::fetchAll('SELECT cash, online FROM counter_forms WHERE form_date = :d AND desk_key = :k AND deleted_at IS NULL',
+                ['d' => $day, 'k' => $deskKey]) as $f) {
+                $tc += (float) $f['cash'];
+                $to += (float) $f['online'];
+                $n++;
+            }
+            if ($n === 0) {
+                return $none;
+            }
+            $L  = CounterBook::line($day, $deskKey);
+            $sc = round((float) ($L['cash'] ?? 0), 2);
+            $so = round((float) ($L['online'] ?? 0), 2);
+            $tol = max(0.0, Settings::getFloat('day_acct_match_tolerance', 1.0));
+            $dc = round($tc - $sc, 2);
+            $do = round($to - $so, 2);
+            $ok = abs($dc) <= $tol && abs($do) <= $tol;
+            $w  = static fn(float $d): string => abs($d) <= $tol ? '✅' : ($d < 0 ? '🔴 कम ' . inr(abs($d)) : '🟠 बढी ' . inr(abs($d)));
+            $text = '🔎 सिस्टमसँग मिलान · System check (' . $n . ' फारम): नगद फारम ' . inr($tc) . ' / सिस्टम ' . inr($sc) . ' ' . $w($dc)
+                  . ' · अनलाइन फारम ' . inr($to) . ' / सिस्टम ' . inr($so) . ' ' . $w($do);
+            return ['text' => $text, 'ok' => $ok, 'typedCash' => round($tc, 2), 'typedOnline' => round($to, 2), 'sysCash' => $sc, 'sysOnline' => $so];
+        } catch (Throwable $e) {
+            return $none;
+        }
+    }
+
+    /* =================================================================
+     *  cc1 - the counter form and the HO collection report
+     * ================================================================= */
+
+    /** The WhatsApp text of one saved counter form. $kind: office | receipt; $update: an edit of a saved form. */
+    public static function formText(array $f, string $kind, bool $update = false): string
+    {
+        $d   = is_array($f['data'] ?? null) ? $f['data'] : [];
+        $pay = is_array($d['pay'] ?? null) ? $d['pay'] : [];
+        $z   = static fn($v): float => $v === null || $v === '' ? 0.0 : (float) $v;
+        $desk = (string) ($f['desk'] ?? '');
+        $l = [];
+        $l[] = $kind === 'office'
+            ? ($update ? '✏️ *काउन्टर फारम सच्याइयो* · Counter form updated' : '🧾 *दैनिक काउन्टर हिसाब आयो* · Daily counter account received')
+            : '✅ *तपाईंको फारम हेड अफिसमा पुग्यो* · Your counter form reached the head office';
+        $l[] = '📍 ' . BranchCash::label($desk) . ' · ' . self::dayLabel((string) $f['day']);
+        $l[] = '💵 नगद ' . inr($z($f['cash'] ?? 0)) . ' · 📲 अनलाइन ' . inr($z($f['online'] ?? 0)) . ' · जम्मा ' . inr($z($f['cash'] ?? 0) + $z($f['online'] ?? 0));
+        $l[] = '💰 आफूसँग बाँकी · Cash left: *' . inr($z($f['left'] ?? 0)) . '*';
+        if ($kind === 'office') {
+            $l[] = '📄 ' . appUrl('admin/counter-form.php?id=' . (int) $f['id'] . '&day=' . rawurlencode((string) $f['day']));
+            $m = self::systemMatch($desk, (string) $f['day']);
+            if ($m['text'] !== '') {
+                $l[] = $m['text'];
+            }
+        }
+        $bus = trim((string) ($f['bus'] ?? '') . ' ' . (string) ($d['bus_no'] ?? ''));
+        if ($bus !== '') {
+            $l[] = '🚌 ' . $bus . (trim((string) ($d['driver'] ?? '')) !== '' ? ' · चालक ' . trim((string) $d['driver']) : '');
+        }
+        $l[] = '👥 यात्रु ' . (int) ($f['pax'] ?? 0) . ' · खुद भाडा ' . inr($z($f['net'] ?? 0));
+        $l[] = '🏷️ छुट ' . inr($z($pay['discount'] ?? 0)) . ' · 🧾 खर्च ' . inr($z($f['expenses'] ?? 0)) . ' · 🏦 हस्तान्तरण ' . inr($z($f['handover'] ?? 0))
+             . (trim((string) ($d['received']['name'] ?? '')) !== '' ? ' (' . trim((string) $d['received']['name']) . ')' : '');
+        $l[] = '✍️ ' . trim((string) ($f['filledBy'] ?? '')) . ((string) ($f['via'] ?? '') === 'link' ? ' (बिहानको लिंक · morning link)' : '');
+        if ($kind === 'office') {
+            $l[] = '🏢 HO: ' . appUrl('admin/counter-ho-report.php?day=' . rawurlencode((string) $f['day']));
+        } else {
+            $l[] = 'हेड अफिसले जाँचेपछि यहीँ खबर आउँछ। · You will hear here once the office checks it.';
+        }
+        return implode("\n", array_values(array_filter($l, static fn(string $s): bool => trim($s) !== '')));
+    }
+
+    /**
+     * CounterForm::save() calls this after a write (never for a resend of the same client_uuid). A new form
+     * always goes; an edit goes only when its money changed, at most once in 10 minutes per form.
+     *
+     * @param array<string,mixed> $form  CounterForm::view() of the saved row
+     * @param array<string,mixed> $actor CounterForm actor (admin | link)
+     * @param array<string,mixed>|null $before the row before an edit (null = a new form)
+     * @return array{office:int, receipt:int, skipped:string}
+     */
+    public static function onFormSaved(array $form, array $actor, ?array $before = null): array
+    {
+        $res = ['office' => 0, 'receipt' => 0, 'skipped' => ''];
+        if ($form === [] || !self::on() || !Settings::getBool('day_acct_form_wa_on', true)) {
+            $res['skipped'] = 'off';
+            return $res;
+        }
+        try {
+            $update = $before !== null;
+            if ($update) {
+                $moved = false;
+                foreach (['cash' => 'cash', 'online' => 'online', 'expenses' => 'expenses', 'handover' => 'handover', 'left' => 'cash_left'] as $v => $c) {
+                    if (abs((float) ($form[$v] ?? 0) - (float) ($before[$c] ?? 0)) >= 0.01) {
+                        $moved = true;
+                    }
+                }
+                if (!$moved) {
+                    $res['skipped'] = 'no_money_change';
+                    return $res;
+                }
+                if (!Security::rateLimit('day_acct_form_wa', 'form:' . (int) $form['id'], 1, 600)) {
+                    $res['skipped'] = 'throttled';
+                    return $res;
+                }
+            }
+            $desk = (string) ($form['desk'] ?? '');
+            $mine = ($actor['kind'] ?? '') === 'admin' ? self::staffPhones((int) ($actor['id'] ?? 0)) : self::deskPhones($desk);
+            $res['office'] = self::sendAll(self::minus(self::officeNumbers(), $mine), self::formText($form, 'office', $update), 'counter_day');
+            if (!$update && Settings::getBool('day_acct_receipt_on', true)) {
+                $res['receipt'] = self::sendAll($mine, self::formText($form, 'receipt'), 'staff_note');
+            }
+        } catch (Throwable $e) {
+            Logger::warning('day account form message failed: ' . $e->getMessage(), [], 'whatsapp');
+        }
+        return $res;
+    }
+
+    /** The WhatsApp summary of an HO report state (CounterForm::hoState). */
+    public static function hoText(array $st, string $head = ''): string
+    {
+        $data = is_array($st['data'] ?? null) ? $st['data'] : [];
+        $sum  = is_array($data['sum'] ?? null) ? $data['sum'] : [];
+        $z    = static fn($v): float => $v === null || $v === '' ? 0.0 : (float) $v;
+        $day  = (string) ($st['day'] ?? ($data['date'] ?? todayISO()));
+        $l = [$head !== '' ? $head : '🏢 *हेड अफिस - दैनिक संकलन विवरण* · HO daily collection'];
+        $l[] = '📅 ' . self::dayLabel($day) . ((string) ($st['bus'] ?? '') !== '' ? ' · 🚌 ' . $st['bus'] : '') . ' · ' . (string) ($st['statusNe'] ?? '');
+        $l[] = '💵 कुल नगद ' . inr($z($sum['cash'] ?? 0)) . ' + 📲 अनलाइन ' . inr($z($sum['online'] ?? 0)) . ' = *' . inr($z($sum['collection'] ?? 0)) . '*';
+        $l[] = '🧾 कुल खर्च ' . inr($z($sum['expenses'] ?? 0)) . ($z($data['extra_total'] ?? 0) > 0 ? ' (बाटो ' . inr($z($data['extra_total'])) . ')' : '')
+             . ' · 🏦 हस्तान्तरण ' . inr($z($sum['handover'] ?? 0));
+        $l[] = '💰 *अन्तिम बाँकी · Final balance: ' . inr($z($sum['remaining'] ?? 0)) . '*';
+        $l[] = '📄 ' . appUrl('admin/counter-ho-report.php?day=' . rawurlencode($day) . ((string) ($st['bus'] ?? '') !== '' ? '&bus=' . rawurlencode((string) $st['bus']) : ''));
+        foreach ((array) ($data['rows'] ?? []) as $r) {
+            if (!is_array($r) || (string) ($r['desk'] ?? '') === '' && (string) ($r['name'] ?? '') === '') {
+                continue;
+            }
+            if (($r['cash'] ?? null) === null && ($r['online'] ?? null) === null && ($r['pax'] ?? null) === null) {
+                $l[] = ' • ⏳ ' . (string) $r['name'] . ': फारम छैन';
+                continue;
+            }
+            $l[] = ' • ' . (string) $r['name'] . ': यात्रु ' . (int) $z($r['pax'] ?? 0) . ' · नगद ' . inr($z($r['cash'] ?? 0)) . ' · अनलाइन ' . inr($z($r['online'] ?? 0))
+                 . ($z($r['expenses'] ?? 0) > 0 ? ' · खर्च ' . inr($z($r['expenses'])) : '') . ($z($r['handover'] ?? 0) > 0 ? ' · हस्तान्तरण ' . inr($z($r['handover'])) : '');
+        }
+        $text = implode("\n", $l);
+        while (mb_strlen($text) > 3900 && count($l) > 7) {
+            array_pop($l);   // the counter rows go first, from the end; the totals, balance and link stay
+            $text = implode("\n", $l);
+        }
+        return $text;
+    }
+
+    /**
+     * CounterForm::hoMark() calls this after check / approve. Check: the preparer. Approve: the preparer,
+     * every counter that filed that day (its registered number) and the office numbers (the final sheet).
+     *
+     * @return array{preparer:int, counters:int, office:int}
+     */
+    public static function onHoMarked(array $st, string $action, array $admin, string $prevStatus = 'prepared'): array
+    {
+        $res = ['preparer' => 0, 'counters' => 0, 'office' => 0];
+        if ($st === [] || !self::on() || !Settings::getBool('day_acct_form_wa_on', true)) {
+            return $res;
+        }
+        if ($action === 'check' && $prevStatus !== 'prepared') {
+            return $res;   // a second "check" of the same report (the API allows it) is not news
+        }
+        try {
+            $me   = self::staffPhones((int) ($admin['id'] ?? 0));
+            $prep = self::minus(self::staffPhones((int) ($st['preparedBy'] ?? 0)), $me);
+            $who  = trim((string) ($admin['full_name'] ?? $admin['username'] ?? ''));
+            $head = $action === 'approve'
+                ? '🔒 *HO रिपोर्ट स्वीकृत भयो* · HO report approved' . ($who !== '' ? ' (' . $who . ')' : '')
+                : '🔍 *HO रिपोर्ट जाँचियो* · HO report checked' . ($who !== '' ? ' (' . $who . ')' : '');
+            $text = self::hoText($st, $head);
+            $res['preparer'] = self::sendAll($prep, $text, 'staff_note');
+            if ($action !== 'approve') {
+                return $res;
+            }
+            $res['office'] = self::sendAll(self::minus(self::officeNumbers(), array_merge($me, $prep)), $text, 'office_report');
+            $day = (string) ($st['day'] ?? '');
+            $desks = [];
+            foreach (Database::fetchAll('SELECT DISTINCT desk_key FROM counter_forms WHERE form_date = :d AND deleted_at IS NULL'
+                . ((string) ($st['bus'] ?? '') !== '' ? ' AND bus_code = :b' : ''), ['d' => $day] + ((string) ($st['bus'] ?? '') !== '' ? ['b' => (string) $st['bus']] : [])) as $r) {
+                $desks[] = (string) $r['desk_key'];
+            }
+            $sentTo = array_merge($me, $prep, self::officeNumbers());
+            foreach ($desks as $k) {
+                $line = null;
+                foreach ((array) ($st['data']['rows'] ?? []) as $r) {
+                    if (is_array($r) && (string) ($r['desk'] ?? '') === $k) {
+                        $line = $r;
+                    }
+                }
+                $t = '🔒 *तपाईंको हिसाब हेड अफिसबाट स्वीकृत भयो* · Your day account is approved' . "\n"
+                   . '📍 ' . BranchCash::label($k) . ' · ' . self::dayLabel($day)
+                   . ($line !== null ? "\n" . '💵 नगद ' . inr((float) ($line['cash'] ?? 0)) . ' · 📲 अनलाइन ' . inr((float) ($line['online'] ?? 0))
+                       . ' · 🏦 हस्तान्तरण ' . inr((float) ($line['handover'] ?? 0)) : '')
+                   . "\n" . 'धन्यवाद 🙏 S Hari Global';
+                $nums = self::minus(self::deskPhones($k), $sentTo);
+                $res['counters'] += self::sendAll($nums, $t, 'staff_note');
+                $sentTo = array_merge($sentTo, $nums);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('day account HO message failed: ' . $e->getMessage(), [], 'whatsapp');
+        }
+        return $res;
+    }
+
+    /* =================================================================
+     *  ops2 - the day account (admin/day-close.php -> admin/branch-cash.php)
+     * ================================================================= */
+
+    /** The WhatsApp text of a filed day account (from the saved counter_day_close row). */
     public static function submittedText(array $row, bool $forOffice): string
     {
         $key  = (string) $row['desk_key'];
@@ -590,10 +542,10 @@ final class DayAccount
         $onl  = (float) ($row['online_inr'] ?? 0);
         $left = $row['left_in_drawer'] !== null ? (float) $row['left_in_drawer'] : 0.0;
         $l = [];
-        $l[] = $forOffice ? '🧾 *दैनिक काउन्टर हिसाब बुझायो* · Day account submitted' : '✅ *तपाईंको आजको हिसाब हेड अफिसमा पुग्यो* · Your day account reached the head office';
-        $l[] = '📍 ' . BranchCash::label($key) . ' · ' . date('j M Y', (int) strtotime($day)) . (BranchCash::bsLabel($day) !== '' ? ' (' . BranchCash::bsLabel($day) . ')' : '');
-        $l[] = '👥 टिकट ' . (int) ($row['tickets'] ?? 0) . ' · यात्रु ' . (int) ($row['pax'] ?? 0);
+        $l[] = $forOffice ? '🧾 *आजको हिसाब बुझायो* · Day account submitted' : '✅ *तपाईंको आजको हिसाब हेड अफिसमा पुग्यो* · Your day account reached the head office';
+        $l[] = '📍 ' . BranchCash::label($key) . ' · ' . self::dayLabel($day);
         $l[] = '💵 नगद ' . inr($cash) . ' · 📲 अनलाइन ' . inr($onl) . ' · जम्मा ' . inr($cash + $onl);
+        $l[] = '👥 टिकट ' . (int) ($row['tickets'] ?? 0) . ' · यात्रु ' . (int) ($row['pax'] ?? 0);
         $l[] = '🏷️ छुट ' . inr((float) ($row['discount_inr'] ?? 0)) . ' · 🧾 खर्च ' . self::m((float) ($row['expenses'] ?? 0), $cur)
              . ' · 🏦 बुझाएको ' . self::m((float) ($row['handed_over'] ?? 0), $cur);
         $l[] = '💰 आफूसँग बाँकी हुनुपर्ने ' . self::m($left, $cur) . ' · गनेको ' . self::m((float) ($row['counted_cash'] ?? 0), $cur);
@@ -601,10 +553,7 @@ final class DayAccount
         if (trim((string) ($row['signed_name'] ?? '')) !== '') {
             $l[] = '✍️ ' . trim((string) $row['signed_name']);
         }
-        $l[] = '📄 फारम · Form: ' . appUrl('admin/counter-form.php?day=' . $day . '&desk=' . rawurlencode($key));
-        if ($forOffice) {
-            $l[] = '✔️ जाँच्ने · Verify: ' . appUrl('admin/branch-cash.php?day=' . $day);
-        }
+        $l[] = $forOffice ? '✔️ जाँच्ने · Verify: ' . appUrl('admin/branch-cash.php?day=' . $day) : 'हेड अफिसले जाँचेपछि यहीँ खबर आउँछ। · You will hear here once the office checks it.';
         return implode("\n", array_values(array_filter($l, static fn(string $s): bool => $s !== '')));
     }
 
@@ -612,24 +561,14 @@ final class DayAccount
     public static function onSubmitted(array $row, int $by): array
     {
         $res = ['office' => 0, 'receipt' => 0];
-        if ($row === [] || !self::on() || !self::waOn()) {
+        if ($row === [] || !self::on()) {
             return $res;
         }
         try {
-            $text = self::submittedText($row, true);
             $mine = self::staffPhones($by);
-            $mineK = array_map('normalisePhone', $mine);
-            foreach (self::officeNumbers() as $n) {
-                if (in_array(normalisePhone($n), $mineK, true)) {
-                    continue;   // the office person who filed it gets the receipt below, once
-                }
-                self::send($n, $text, 'counter_day') && $res['office']++;
-            }
+            $res['office'] = self::sendAll(self::minus(self::officeNumbers(), $mine), self::submittedText($row, true), 'counter_day');
             if (Settings::getBool('day_acct_receipt_on', true)) {
-                $rec = self::submittedText($row, false);
-                foreach ($mine as $n) {
-                    self::send($n, $rec, 'staff_note') && $res['receipt']++;
-                }
+                $res['receipt'] = self::sendAll($mine, self::submittedText($row, false), 'staff_note');
             }
         } catch (Throwable $e) {
             Logger::warning('day account submit message failed: ' . $e->getMessage(), [], 'whatsapp');
@@ -637,10 +576,10 @@ final class DayAccount
         return $res;
     }
 
-    /** BranchCash::check() calls this after verify / approve / return. To the person who filed the day. Never throws. */
+    /** BranchCash::check() calls this after verify / approve / return - to the person who filed the day. Never throws. */
     public static function onChecked(array $row, string $action, int $by): int
     {
-        if ($row === [] || !self::on() || !self::waOn()) {
+        if ($row === [] || !self::on()) {
             return 0;
         }
         try {
@@ -652,149 +591,137 @@ final class DayAccount
             } catch (Throwable $e) {
                 $who = '';
             }
-            $head = match ($action) {
+            $l = [match ($action) {
                 'verify'  => '🔍 *तपाईंको हिसाब जाँचियो* · Your day account was verified',
                 'approve' => '🔒 *तपाईंको हिसाब स्वीकृत भयो* · Your day account is approved',
                 default   => '↩️ *तपाईंको हिसाब फर्काइयो - सच्याएर फेरि बुझाउनुहोस्* · Returned - correct it and submit again',
-            };
-            $l = [$head, '📍 ' . BranchCash::label($key) . ' · ' . date('j M Y', (int) strtotime($day))];
+            }, '📍 ' . BranchCash::label($key) . ' · ' . self::dayLabel($day)];
             if ($action === 'return' && trim((string) ($row['return_reason'] ?? '')) !== '') {
                 $l[] = '📝 कारण · Reason: ' . trim((string) $row['return_reason']);
             }
-            $l[] = '💰 गनेको ' . self::m((float) ($row['counted_cash'] ?? 0), (string) ($row['currency'] ?? 'INR')) . ' · ' . self::verdictText((float) ($row['variance'] ?? 0), (string) ($row['currency'] ?? 'INR'));
+            $cur = (string) ($row['currency'] ?? 'INR');
+            $l[] = '💰 गनेको ' . self::m((float) ($row['counted_cash'] ?? 0), $cur) . ' · ' . self::verdictText((float) ($row['variance'] ?? 0), $cur);
             if ($who !== '') {
                 $l[] = '👤 ' . $who . ' (हेड अफिस)';
             }
-            $l[] = $action === 'return' ? '✍️ सच्याउने · Fix: ' . appUrl('admin/day-close.php?day=' . $day) : '📄 ' . appUrl('admin/counter-form.php?day=' . $day . '&desk=' . rawurlencode($key));
-            $n = 0;
-            foreach (self::staffPhones((int) ($row['closed_by'] ?? 0)) as $p) {
-                self::send($p, implode("\n", $l), 'staff_note') && $n++;
+            if ($action === 'return') {
+                $l[] = '✍️ सच्याउने · Fix: ' . appUrl('admin/day-close.php?day=' . $day);
             }
-            return $n;
+            return self::sendAll(self::minus(self::staffPhones((int) ($row['closed_by'] ?? 0)), self::staffPhones($by)), implode("\n", $l), 'staff_note');
         } catch (Throwable $e) {
             Logger::warning('day account check message failed: ' . $e->getMessage(), [], 'whatsapp');
             return 0;
         }
     }
 
-    /** Send form 1 of a desk/day to the office now (the counter form's button). @return array{sent:int,numbers:int} */
-    public static function sendFormToOffice(array $form): array
-    {
-        $s = $form['state'];
-        $c = $form['cash'];
-        $cur = (string) $s['currency'];
-        $l = ['🧾 *दैनिक काउन्टर हिसाब* · Daily counter account',
-              '📍 ' . $form['label'] . ' · ' . date('j M Y', (int) strtotime((string) $s['day'])) . ' · ' . $s['statusNe']];
-        foreach ($form['buses'] as $b) {
-            $d = $b['dep']; $L = $b['line'];
-            $l[] = '🚌 ' . trim($d['busCode'] . ' ' . $d['busNo']) . ' ' . $d['time'] . ' · यात्रु ' . $L['pax'] . ' (अफलाइन ' . $L['offline'] . ', अनलाइन ' . $L['online'] . ')';
-        }
-        $l[] = '💵 नगद ' . inr($c['cash']) . ' · 📲 अनलाइन ' . inr($c['online']) . ' · जम्मा ' . inr($c['total']);
-        $l[] = '🏷️ छुट ' . inr($c['discount']) . ' · 🧾 खर्च ' . self::m($c['expenses'], $cur) . ' · 🏦 बुझाएको ' . self::m($c['handed'], $cur);
-        $l[] = '💰 आफूसँग बाँकी ' . self::m($c['left'], $cur) . ($c['counted'] !== null ? ' · गनेको ' . self::m((float) $c['counted'], $cur) : '');
-        if ($c['variance'] !== null) {
-            $l[] = self::verdictText((float) $c['variance'], $cur);
-        }
-        $l[] = '📄 ' . $form['link'];
-        $text = implode("\n", $l);
-        $nums = self::officeNumbers();
-        $sent = 0;
-        foreach ($nums as $n) {
-            self::send($n, $text, 'counter_day') && $sent++;
-        }
-        return ['sent' => $sent, 'numbers' => count($nums)];
-    }
+    /* =================================================================
+     *  Evening: reminder + HO summary
+     * ================================================================= */
 
-    /** The HO summary text (form 2). */
-    public static function hoText(array $rep): string
+    /** Desks / sellers that sold or took money today and filed neither a counter form nor a day account. @return list<array<string,mixed>> */
+    public static function missing(string $day): array
     {
-        $s = $rep['summary'];
-        $l = ['🏢 *हेड अफिस - दैनिक संकलन विवरण* · HO daily collection',
-              '📅 ' . date('j M Y', (int) strtotime($rep['day'])) . ($rep['bs'] !== '' ? ' (' . $rep['bs'] . ')' : '')];
-        foreach ($rep['departures'] as $d) {
-            $l[] = '🚌 ' . trim($d['busCode'] . ' ' . $d['busNo']) . ' ' . $d['time'] . ' ' . $d['route'] . ' · यात्रु ' . (int) $d['totals']['pax'];
+        require_once INCLUDE_PATH . '/counterbook.php';
+        $book  = CounterBook::day($day);
+        $forms = [];
+        try {
+            foreach (Database::fetchAll('SELECT DISTINCT desk_key FROM counter_forms WHERE form_date = :d AND deleted_at IS NULL', ['d' => $day]) as $r) {
+                $forms[(string) $r['desk_key']] = true;
+            }
+        } catch (Throwable $e) {
+            $forms = [];
         }
-        foreach ($rep['rows'] as $r) {
-            $l[] = ' • ' . $r['statusIcon'] . ' ' . $r['label'] . ': यात्रु ' . $r['pax'] . ' · नगद ' . inr($r['cash']) . ' · अनलाइन ' . inr($r['online'])
-                 . ($r['expenses'] > 0 ? ' · खर्च ' . inr($r['expenses']) : '') . ($r['handed'] > 0 ? ' · बुझाएको ' . inr($r['handed']) : '')
-                 . ($r['noEntry'] ? ' · ⏳ हिसाब छैन' : '');
+        $closed = [];
+        try {
+            foreach (Database::fetchAll("SELECT desk_key, status, return_reason FROM counter_day_close WHERE business_date = :d", ['d' => $day]) as $r) {
+                $closed[(string) $r['desk_key']] = $r;
+            }
+        } catch (Throwable $e) {
+            $closed = [];
         }
-        $l[] = '💵 कुल नगद ' . inr($s['cash']) . ' + 📲 अनलाइन ' . inr($s['online']) . ' = *' . inr($s['collection']) . '*';
-        $l[] = '🧾 कुल खर्च ' . inr($s['expenses']) . ($s['extraExpenses'] > 0 ? ' (बाटो ' . inr($s['extraExpenses']) . ')' : '') . ' · 🏦 हस्तान्तरण ' . inr($s['handed']);
-        $l[] = '💰 *अन्तिम बाँकी · Final balance: ' . inr($s['final']) . '*';
-        $st = $rep['status'];
-        $l[] = '📊 बुझायो ' . ($st['submitted'] + $st['verified'] + $st['approved']) . ' · स्वीकृत ' . $st['approved'] . ' · फर्काइयो ' . $st['returned']
-             . ($rep['missing'] !== [] ? ' · ⏳ बाँकी: ' . implode(', ', array_slice($rep['missing'], 0, 8)) : '');
-        $l[] = '📄 ' . $rep['link'];
-        $text = implode("\n", $l);
-        while (mb_strlen($text) > 3900 && count($l) > 6) {
-            array_splice($l, 3, 1);
-            $text = implode("\n", $l);
-        }
-        return $text;
-    }
-
-    /** Send form 2 to the office numbers. @return array{sent:int,numbers:int} */
-    public static function sendHoReport(string $day, ?int $sid = null): array
-    {
-        $rep  = self::hoReport($day, $sid);
-        $text = self::hoText($rep);
-        $nums = self::officeNumbers();
-        $sent = 0;
-        foreach ($nums as $n) {
-            self::send($n, $text, 'office_report') && $sent++;
-        }
-        return ['sent' => $sent, 'numbers' => count($nums)];
-    }
-
-    /** Remind every desk / seller who sold today and filed nothing. @return array{desks:int,sent:int} */
-    public static function remindMissing(string $day): array
-    {
-        $out = ['desks' => 0, 'sent' => 0];
-        $board = BranchCash::board($day);
-        foreach ($board['rows'] as $r) {
-            $key = (string) $r['key'];
-            if ($r['status'] !== 'none' && $r['status'] !== 'draft' && $r['status'] !== 'returned') {
+        $out = [];
+        foreach ($book['rows'] as $key => $r) {
+            $key = (string) $key;
+            if ($key === '' || ((int) ($r['tickets'] ?? 0) <= 0 && (float) ($r['cash'] ?? 0) <= 0)) {
+                continue;   // online, or nothing sold / taken
+            }
+            $c = $closed[$key] ?? null;
+            $returned = $c !== null && (string) $c['status'] === 'returned';
+            if (isset($forms[$key]) || ($c !== null && !$returned)) {
                 continue;
             }
-            if ((float) $r['cash'] <= 0 && (int) $r['tickets'] <= 0) {
-                continue;
-            }
-            $out['desks']++;
-            $text = '⏳ *आजको हिसाब बुझाउन बाँकी* · Day account not filed yet' . "\n"
-                  . '📍 ' . $r['label'] . ' · ' . date('j M', (int) strtotime($day)) . "\n"
-                  . '👥 टिकट ' . (int) $r['tickets'] . ' · यात्रु ' . (int) $r['pax'] . "\n"
-                  . '💵 नगद ' . inr((float) $r['cash']) . ' · 📲 अनलाइन ' . inr((float) $r['online']) . "\n"
-                  . ($r['status'] === 'returned' ? '↩️ हेड अफिसले फर्काएको: ' . $r['returnReason'] . "\n" : '')
-                  . '👉 खर्च, बुझाएको र दराजको नगद भरेर बुझाउनुहोस्: ' . appUrl('admin/day-close.php?day=' . $day);
-            $done = [];
-            foreach (self::deskStaff($key) as $aid) {
-                foreach (self::staffPhones($aid) as $p) {
-                    $k = normalisePhone($p);
-                    if (isset($done[$k])) {
-                        continue;
-                    }
-                    $done[$k] = true;
-                    self::send($p, $text, 'staff_note') && $out['sent']++;
-                }
-            }
+            $out[] = ['key' => $key, 'label' => BranchCash::label($key), 'tickets' => (int) ($r['tickets'] ?? 0), 'pax' => (int) ($r['pax'] ?? 0),
+                      'cash' => (float) ($r['cash'] ?? 0), 'online' => (float) ($r['online'] ?? 0),
+                      'returned' => $returned ? (string) ($c['return_reason'] ?? '') : null];
         }
         return $out;
     }
 
+    /** Remind every desk / seller in missing(). @return array{desks:int, sent:int} */
+    public static function remindMissing(string $day): array
+    {
+        $out = ['desks' => 0, 'sent' => 0];
+        $office = self::officeNumbers();
+        foreach (self::missing($day) as $r) {
+            $out['desks']++;
+            $key  = $r['key'];
+            $link = '';
+            try {
+                require_once INCLUDE_PATH . '/counterform.php';
+                if (!str_starts_with($key, 'AG:') && CounterForm::ready() && CounterForm::on() && CounterForm::linkOn()) {
+                    $link = CounterForm::linkUrl($key);
+                }
+            } catch (Throwable $e) {
+                $link = '';
+            }
+            $text = '⏳ *आजको हिसाब बुझाउन बाँकी* · Today\'s account not filed yet' . "\n"
+                  . '📍 ' . $r['label'] . ' · ' . self::dayLabel($day) . "\n"
+                  . '👥 टिकट ' . $r['tickets'] . ' · यात्रु ' . $r['pax'] . "\n"
+                  . '💵 सिस्टमको नगद ' . inr($r['cash']) . ' · 📲 अनलाइन ' . inr($r['online']) . "\n"
+                  . ($r['returned'] !== null ? '↩️ हेड अफिसले फर्काएको: ' . $r['returned'] . "\n" : '')
+                  . '👉 फारम भर्नुहोस् · Fill the form: ' . ($link !== '' ? $link : appUrl('admin/counter-form.php?day=' . $day));
+            $nums = [];
+            foreach (self::deskStaff($key) as $aid) {
+                $nums = array_merge($nums, self::staffPhones($aid));
+            }
+            if ($nums === []) {
+                $nums = self::deskPhones($key);
+            }
+            $out['sent'] += self::sendAll(self::minus($nums, $office), $text, 'staff_note');
+        }
+        return $out;
+    }
+
+    /** The evening HO summary to the office numbers (the saved HO report of the day, else the one the forms make). @return array{sent:int, numbers:int} */
+    public static function sendHoReport(string $day): array
+    {
+        require_once INCLUDE_PATH . '/counterform.php';
+        if (!CounterForm::ready()) {
+            return ['sent' => 0, 'numbers' => 0];
+        }
+        $st = CounterForm::hoState($day, '');
+        $text = self::hoText($st);
+        $miss = self::missing($day);
+        if ($miss !== []) {
+            $text .= "\n" . '⏳ हिसाब नआएका · Not filed: ' . implode(', ', array_slice(array_column($miss, 'label'), 0, 10));
+        }
+        $nums = self::officeNumbers();
+        return ['sent' => self::sendAll($nums, $text, 'office_report'), 'numbers' => count($nums)];
+    }
+
     /**
-     * The evening run, from cron/office-report.php: reminder then HO report, each once a day at its
-     * time (OfficeReport::dueSlot, with its grace).
+     * From cron/office-report.php (every 15 min): the reminder and the HO summary, each once a day at its
+     * time (OfficeReport::dueSlot, with its grace; the slot is remembered BEFORE sending).
      *
      * @return array<string,mixed>
      */
     public static function cron(string $now): array
     {
-        $out = [];
-        if (!self::on() || !self::waOn() || !BranchCash::ready()) {
+        if (!self::on()) {
             return ['skipped' => 'off'];
         }
         require_once INCLUDE_PATH . '/officereport.php';
+        $out = [];
         $day = substr($now, 0, 10);
         if (Settings::getBool('day_acct_remind_on', true)) {
             $slot = OfficeReport::dueSlot(Settings::getString('day_acct_remind_time', '21:00'), $now, Settings::getString('day_acct_remind_last', ''));

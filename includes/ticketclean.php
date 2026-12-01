@@ -190,7 +190,10 @@ trait TicketClean
     public static function stampFor(int $bookingId): array
     {
         $b = self::loadBooking($bookingId);
-        return ['stamp' => self::paidStamp($b), 'bookedBy' => self::bookedByText($b)];
+        $st = self::paidStamp($b);
+        /* acct1 (owner 1 Dec 2026): the payment-taker row of the PNG for the 80 mm receipt (no QR is printed there) */
+        $pay = self::payTakerRow($b, $st, false);
+        return ['stamp' => $st, 'bookedBy' => self::bookedByText($b), 'payTo' => $pay[1] !== '' ? ['label' => $pay[0], 'value' => $pay[1]] : null];
     }
 
     /**
@@ -421,7 +424,8 @@ trait TicketClean
            VIP ko kura nachhutaunu"): who took the money (or whom alone to pay), the bus's own phone, and the
            passenger rules (admin/company-rules.php). Drawn under "Booked by"; the canvas grows by $extraH and
            nothing above moves. Switches ticket_paid_to_on / ticket_bus_phone_on / ticket_rules_on (default 1). */
-        $infoRows = array_values(array_filter([self::payTakerRow($booking, $stamp), self::busPhoneRow($booking)],
+        $infoRows = array_values(array_filter([self::payTakerRow($booking, $stamp, in_array(self::v2PayCard($booking, $sum, $payQ), ['qr', 'img'], true)),
+            self::busPhoneRow($booking)],
             static fn(array $r): bool => ($r[1] ?? '') !== ''));
         $infoH  = $infoRows !== [] ? 16 + count($infoRows) * 46 + 6 : 0;
         $rules  = self::v2RuleLines($X2 - $X1 - 84);
@@ -997,7 +1001,7 @@ trait TicketClean
      *
      * @return array{0:string,1:string,2:array<int,int>}
      */
-    public static function payTakerRow(array $booking, array $stamp): array
+    public static function payTakerRow(array $booking, array $stamp, ?bool $hasPayQr = null): array
     {
         if (!Settings::getBool('ticket_paid_to_on', true)) {
             return ['', '', [0, 0, 0]];
@@ -1015,18 +1019,27 @@ trait TicketClean
                 $desk = self::latinUpper(trim((string) ($r['counter_code'] ?? '')));
                 $way  = ($stamp['way'] ?? '') === 'cash' ? 'नगद · Cash' : (($stamp['way'] ?? '') === 'online' ? 'अनलाइन · Online' : '');
                 if ($name === '') {
+                    /* nobody's name on the money row (a bank / UPI auto-match, an old cash row): online money
+                       went to the company's own account; cash went to the seller - or, for a website ticket
+                       paid on the bus, to the counter / bus staff */
                     $iss  = self::issuedBy($booking);
-                    $name = ($stamp['way'] ?? '') === 'online' || $iss['kind'] === 'online'
+                    $name = ($stamp['way'] ?? '') === 'online'
                         ? self::latin((string) (self::companyOf($booking)['name'] ?? 'S Hari Global')) . ' (company account)'
-                        : self::display((string) $iss['name']);
+                        : ($iss['kind'] === 'online' ? 'काउन्टर / बस स्टाफ · Counter / bus staff' : self::display((string) $iss['name']));
                 }
                 return ['भुक्तानी लिने · Received by:', implode(' · ', array_filter([$name . ($desk !== '' ? ' (' . $desk . ')' : ''), $way], 'strlen')), [18, 104, 60]];
             }
+            /* never point at a QR the ticket does not print (pay at boarding / an NPR id-only card carry none) */
+            $hasPayQr ??= in_array(self::v2PayCard($booking), ['qr', 'img'], true);
             $iss = self::issuedBy($booking);
             $who = $iss['kind'] === 'online' ? '' : self::display((string) $iss['name']);
-            $val = ($stamp['state'] ?? '') === 'board'
-                ? 'बस स्टाफ वा यो टिकटको QR · Bus staff or this QR'
-                : 'यो टिकटको QR' . ($who !== '' ? ' वा ' . $who : '') . ' · QR' . ($who !== '' ? ' or the agent' : '') . ' only';
+            if (($stamp['state'] ?? '') === 'board') {
+                $val = $hasPayQr ? 'बस स्टाफ वा यो टिकटको QR · Bus staff or this QR' : 'बस स्टाफ वा काउन्टर मात्र · Bus staff or the counter only';
+            } elseif ($hasPayQr) {
+                $val = 'यो टिकटको QR' . ($who !== '' ? ' वा ' . $who : '') . ' · This QR' . ($who !== '' ? ' or the agent' : '') . ' only';
+            } else {
+                $val = ($who !== '' ? $who . ' वा ' : '') . 'काउन्टर मात्र · ' . ($who !== '' ? 'The agent or the counter only' : 'The counter only');
+            }
             return ['भुक्तानी गर्ने · Pay only to:', $val, [180, 83, 9]];
         } catch (Throwable $e) {
             return ['', '', [0, 0, 0]];
@@ -1041,7 +1054,7 @@ trait TicketClean
         }
         try {
             $b = Database::fetch(
-                "SELECT bu.public_code, bu.bus_name, bu.public_phone, bu.show_public
+                "SELECT bu.public_code, bu.bus_name, bu.public_phone, bu.show_public, bu.is_active
                    FROM booking_legs bl JOIN schedules s ON s.id = bl.schedule_id JOIN routes r ON r.id = s.route_id
                    LEFT JOIN buses bu ON bu.id = COALESCE(s.bus_id, r.bus_id)
                   WHERE bl.booking_id = :b ORDER BY (bl.leg_type = 'outbound') DESC, bl.id LIMIT 1",
@@ -1050,7 +1063,11 @@ trait TicketClean
             return ['', '', [0, 0, 0]];
         }
         $ph = trim((string) ($b['public_phone'] ?? ''));
-        if ($b === null || $ph === '' || (int) ($b['show_public'] ?? 1) !== 1) {
+        if ($b === null || $ph === '' || (int) ($b['show_public'] ?? 1) !== 1 || (int) ($b['is_active'] ?? 1) !== 1) {
+            return ['', '', [0, 0, 0]];
+        }
+        $dial = CounterDesk::firstDial($ph, 'IN');   // the SiteFacts::publicBusForSchedule rule: a typo never prints as a dead number
+        if ($dial === '' || preg_match('/^[1-9]\d{9,14}$/', $dial) !== 1) {
             return ['', '', [0, 0, 0]];
         }
         if (!class_exists('CompanyRules')) {

@@ -208,7 +208,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,
 .row span{color:var(--mut)}.row b{text-align:right}
 .tk{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff}
 /* acct1 (owner 1 Dec 2026: "ticket thulo banaideu mobile full size ma"): edge to edge on a phone + a full-screen view */
-.tkfs{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin:10px 0 0;border:0;border-radius:12px;background:#0b2a63;color:#fff;font:800 16px/1.2 inherit;cursor:pointer}
+.tkfs{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin:10px 0 0;border:0;border-radius:12px;background:#0b2a63;color:#fff;font-family:inherit;font-weight:800;font-size:16px;line-height:1.2;cursor:pointer}
 #tkFull{position:fixed;inset:0;z-index:50;background:#0b1220;overflow-y:auto;-webkit-overflow-scrolling:touch;display:none}
 #tkFull.on{display:block}
 #tkFull img{display:block;width:100%;max-width:820px;height:auto;margin:0 auto}
@@ -307,8 +307,8 @@ details.rq[open]>summary{border-color:var(--brand)}
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { shut(); } });
   })();
   </script>
-  <?php endif; ?>
   <?= CompanyRules::card('passenger', true) ?>
+  <?php endif; ?>
   <div class="card">
     <a class="btn wa" href="<?= $e($facts['hi']) ?>" target="_blank" rel="noopener">💬 Get this ticket on WhatsApp · WhatsApp मा टिकट लिनुहोस्</a>
     <p class="hint">Opens WhatsApp with “Hi <?= $e($facts['pnr']) ?>” — press send and the ticket arrives in a few seconds, free. · पठाउनुहोस् थिच्नुहोस्, टिकट केही सेकेन्डमै आउँछ (निःशुल्क)।</p>
