@@ -671,11 +671,24 @@ final class CounterShift
             'updated_at'     => $now,
         ];
         $before = Database::fetch('SELECT * FROM counter_day_close WHERE day_key = :k', ['k' => $key]);
+        /* ops2 (owner 30 Nov): the head office's check (includes/branchcash.php). A day the office has
+           verified or approved is read-only - from this page too; saving a submitted / returned day again
+           sends it back to the office as 'submitted' and moves its version (a stale check is refused). */
+        $checked = CounterDesk::hasColumn('counter_day_close', 'status');
+        if ($checked) {
+            if ($before !== null && in_array((string) ($before['status'] ?? ''), ['verified', 'approved'], true)) {
+                throw new RuntimeException('अफिसले जाँचिसकेको हिसाब बदल्न मिल्दैन · The office has already checked this day - it cannot be changed.');
+            }
+            $row['status'] = 'submitted';
+        }
         $cols = array_keys($row);
         $sql = 'INSERT INTO counter_day_close (' . implode(', ', $cols) . ', created_at) VALUES (:'
              . implode(', :', $cols) . ', :created_at) ON DUPLICATE KEY UPDATE '
              . implode(', ', array_map(static fn(string $c): string => $c . ' = VALUES(' . $c . ')', array_diff($cols, ['day_key', 'business_date', 'desk_key'])));
         Database::run($sql, $row + ['created_at' => $now]);
+        if ($checked && $before !== null && CounterDesk::hasColumn('counter_day_close', 'version')) {
+            Database::run('UPDATE counter_day_close SET version = version + 1 WHERE day_key = :k', ['k' => $key]);   // ops2
+        }
         $saved = Database::fetch('SELECT * FROM counter_day_close WHERE day_key = :k', ['k' => $key]) ?? $row;
         Logger::audit('dayclose.save', 'counter_day_close', $key, $before, $saved,
             ($before === null ? 'day closed' : 'day close corrected') . ' by admin #' . $byAdminId);

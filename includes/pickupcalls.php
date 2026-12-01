@@ -40,8 +40,13 @@
  * live bus-near push replaces it - #8 one updating notification). On the GPS basis the passenger is
  * left to EtaAlerts' bus_near (eta_alert_on), so nobody is told twice.
  *
+ * ESCALATION (ops2, owner 30 Nov): an agent's or a desk's list that nobody touched - not one mark, not
+ * even 📞 - pickup_call_escalate_min minutes after it rang, with passengers still to call and the bus
+ * not yet at the stop, rings the OFFICE once ('pickup_call_office', "escalated"; escalate()).
+ *
  * Settings: pickup_call_on (1), pickup_call_minutes (30), pickup_call_office_fallback_on (1),
- * pickup_call_pax_push_on (1), pickup_call_include_pending (1).
+ * pickup_call_pax_push_on (1), pickup_call_include_pending (1), pickup_call_escalate_on (1),
+ * pickup_call_escalate_min (10; database/upgrade-2026-11-30-ops2-hofix.sql).
  * Tables: database/upgrade-2026-11-30-journey1-pickup-calls.sql. Cron: cron/pickup-calls.php (3 min).
  */
 declare(strict_types=1);
@@ -102,16 +107,20 @@ final class PickupCalls
     /** @var ?array<string, true> */
     private static ?array $staffed = null;
 
+    /** ops2: navCount() per admin id for this request (the menu is built several times a page). @var array<int, ?int> */
+    private static array $navCounts = [];
+
     /* =================================================================
      *  Switches
      * ================================================================= */
 
     public static function flush(): void
     {
-        self::$ready   = null;
-        self::$admins  = [];
-        self::$desks   = null;
-        self::$staffed = null;
+        self::$ready     = null;
+        self::$admins    = [];
+        self::$desks     = null;
+        self::$staffed   = null;
+        self::$navCounts = [];
     }
 
     /** Both tables exist (the migration has run). */
@@ -162,7 +171,7 @@ final class PickupCalls
     public static function run(?int $now = null): array
     {
         $now = $now ?? time();
-        $out = ['stops' => 0, 'created' => 0, 'extended' => 0, 'rang' => 0, 'closed' => 0, 'pushed' => 0, 'gps' => 0, 'timetable' => 0];
+        $out = ['stops' => 0, 'created' => 0, 'extended' => 0, 'rang' => 0, 'closed' => 0, 'pushed' => 0, 'gps' => 0, 'timetable' => 0, 'escalated' => 0];
         if (!self::ready()) {
             return $out + ['skipped' => 'tables missing - run database/upgrade-2026-11-30-journey1-pickup-calls.sql'];
         }
@@ -209,6 +218,7 @@ final class PickupCalls
             }
         }
         $out['closed'] += self::closeFinished($now);
+        $out['escalated'] = self::escalate($now);   // ops2: after the minutes moved on and the finished lists closed
         return $out;
     }
 
@@ -702,6 +712,119 @@ final class PickupCalls
     }
 
     /* =================================================================
+     *  ops2 (owner 30 Nov): a list nobody touched rings the office
+     * ================================================================= */
+
+    /** pickup_call_escalate_on (default on; database/upgrade-2026-11-30-ops2-hofix.sql seeds it). */
+    public static function escalateOn(): bool
+    {
+        try {
+            return Settings::getBool('pickup_call_escalate_on', true);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** Minutes an agent's / desk's list may sit without one mark before the office is rung (3-60, default 10). */
+    public static function escalateMinutes(): int
+    {
+        return max(3, min(60, Settings::getInt('pickup_call_escalate_min', 10)));
+    }
+
+    /** The escalation ring's src_key: matches close()'s 'pcall:<id>:%', so closing the list stops it too. */
+    public static function escalateKey(int $taskId): string
+    {
+        return 'pcall:' . $taskId . ':esc';
+    }
+
+    /**
+     * Ring the OFFICE once for every agent's / desk's open list that has had NO mark at all (not even
+     * 📞 "called") for pickup_call_escalate_min minutes since it rang, still has passengers to call, and
+     * whose bus is not yet at the stop (due_at - the newest GPS or timetable minutes run() wrote - is
+     * still ahead). AlertBus 'pickup_call_office' (LOUD: through quiet hours; manager / operations /
+     * support / the owner), src_key escalateKey() - UNIQUE in alert_events, so once per list.
+     * REALISTIC: the words say how long the list sat and where the minutes come from; no phone number.
+     *
+     * @return int lists escalated now
+     */
+    public static function escalate(?int $now = null): int
+    {
+        $now = $now ?? time();
+        if (!self::ready() || !self::escalateOn() || !AlertBus::on() || !isset(AlertBus::EVENTS['pickup_call_office'])) {
+            return 0;
+        }
+        $wait = self::escalateMinutes();
+        $rows = Database::fetchAll(
+            "SELECT t.* FROM pickup_call_tasks t
+              WHERE t.closed_at IS NULL AND t.owner_key <> 'office'
+                AND t.created_at <= :old AND t.due_at > :now
+                AND NOT EXISTS (SELECT 1 FROM pickup_call_marks m WHERE m.task_id = t.id AND m.status IS NOT NULL)
+              ORDER BY t.due_at, t.id LIMIT 100",
+            ['old' => date('Y-m-d H:i:s', $now - $wait * 60), 'now' => date('Y-m-d H:i:s', $now)]
+        );
+        $n = 0;
+        foreach ($rows as $t) {
+            $tid = (int) $t['id'];
+            $key = self::escalateKey($tid);
+            if (Database::exists('SELECT 1 FROM alert_events WHERE src_key = :k', ['k' => $key])) {
+                continue;   // this list already rang the office
+            }
+            $left = self::progress($t)['left'];
+            if ($left <= 0) {
+                continue;   // everyone boarded / cancelled: nobody left to call
+            }
+            [$whoNe, $whoEn] = self::ownerWords($t);
+            $sat   = max($wait, (int) floor(($now - (int) strtotime((string) $t['created_at'])) / 60));
+            $min   = max(0, (int) floor(((int) strtotime((string) $t['due_at']) - $now) / 60));
+            $gps   = (string) $t['basis'] === 'gps';
+            $s     = Database::fetch('SELECT s.bus_id, r.from_city, r.to_city FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :i',
+                ['i' => (int) $t['schedule_id']]);
+            $title = '⚠️ जवाफ आएन · Escalated: ' . $t['stop_name'] . ' · ' . $left . ' यात्रु · ~' . self::said($min) . ' मिनेट ('
+                   . ($gps ? 'GPS' : 'तालिका अनुसार · by timetable') . ')';
+            $body  = $whoNe . 'ले ' . $sat . ' मिनेटसम्म कसैलाई फोन गरेको चिनो छैन — अफिसले यात्रुलाई फोन गर्नुहोस्। · '
+                   . 'No one on the list of ' . $whoEn . ' was marked for ' . $sat . ' min - office, please call the passengers. '
+                   . ($s !== null ? self::busLabel((int) ($s['bus_id'] ?? 0), (string) $s['from_city'], (string) $s['to_city']) : '')
+                   . ($gps ? ' · GPS' : ' · समय तालिका अनुसारको अनुमान · timetable estimate');
+            $id = AlertBus::raise('pickup_call_office', [
+                'title' => $title,
+                'body'  => $body,
+                'link'  => '/admin/pickup-calls.php?t=' . $tid,
+                'icon'  => '⚠️',
+                'at'    => $now,
+            ], $key, $now);
+            if ($id <= 0) {
+                continue;
+            }
+            $n++;
+            try {
+                Logger::audit('pickup.call_escalated', 'pickup_call_task', (string) $tid, null,
+                    ['owner' => (string) $t['owner_key'], 'stop' => (string) $t['stop_name'], 'no_mark_min' => $sat, 'left' => $left, 'alert' => $id],
+                    'ops2: no mark on the list for ' . $sat . ' min - the office was rung');
+            } catch (Throwable $e) {
+                // the ring is raised; the audit line is best-effort
+            }
+        }
+        return $n;
+    }
+
+    /**
+     * Whose list it is, for the escalation words: ['एजेन्ट <name>', 'agent <name>'] or ['काउन्टर <DESK>', 'desk <DESK>'].
+     *
+     * @return array{0:string, 1:string}
+     */
+    private static function ownerWords(array $task): array
+    {
+        $owner = (string) ($task['owner_key'] ?? '');
+        if (str_starts_with($owner, 'a:')) {
+            $a = self::admin((int) substr($owner, 2));
+            $name = trim((string) ($a['full_name'] ?? '')) ?: (string) ($a['username'] ?? ('#' . substr($owner, 2)));
+            return ['एजेन्ट ' . $name, 'agent ' . $name];
+        }
+        $desk = (string) ($task['desk_code'] ?? '') ?: substr($owner, 2);
+        return ['काउन्टर ' . $desk, 'desk ' . $desk];
+    }
+
+    /* =================================================================
      *  Who may see / mark what
      * ================================================================= */
 
@@ -781,6 +904,43 @@ final class PickupCalls
         } catch (Throwable $e) {
             return 0;
         }
+    }
+
+    /**
+     * ops2 (owner 30 Nov): the open-list count for the menu row (admin/_guard.php), the home tile
+     * (HomeBoard 'calls') and the hub - the same lists openFor() shows, in one COUNT. NULL = this login
+     * has no list at all (viewer / scanner, a counter without a desk, pickup_call_on off, the tables not
+     * there), so no door is drawn to an empty page. The caller checks pickups.call. Remembered per
+     * person for the request (the menu is built several times a page); a $now (tests) is never cached.
+     */
+    public static function navCount(array $admin, ?int $now = null): ?int
+    {
+        $id = (int) ($admin['id'] ?? 0);
+        if ($now === null && array_key_exists($id, self::$navCounts)) {
+            return self::$navCounts[$id];
+        }
+        $n = null;
+        try {
+            $s = self::enabled() ? self::scope($admin) : ['kind' => 'none', 'id' => $id, 'desk' => ''];
+            if ($s['kind'] !== 'none') {
+                $sql = 'SELECT COUNT(*) FROM pickup_call_tasks WHERE closed_at IS NULL AND due_at >= :d';
+                $p   = ['d' => date('Y-m-d H:i:s', ($now ?? time()) - 12 * 3600)];
+                if ($s['kind'] === 'agent') {
+                    $sql .= ' AND assignee_admin_id = :a';
+                    $p['a'] = $s['id'];
+                } elseif ($s['kind'] === 'desk') {
+                    $sql .= ' AND desk_code = :k';
+                    $p['k'] = $s['desk'];
+                }
+                $n = (int) Database::scalar($sql, $p, 0);
+            }
+        } catch (Throwable $e) {
+            $n = null;
+        }
+        if ($now === null) {
+            self::$navCounts[$id] = $n;
+        }
+        return $n;
     }
 
     /**

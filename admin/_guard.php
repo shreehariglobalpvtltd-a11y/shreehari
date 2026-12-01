@@ -142,6 +142,19 @@ function admin_nav(): array
         /* 6 Nov 2026 (owner: "bus fleet ma seat, chalani, bus management — sapai eutai setting vitra"):
            one page for the bus of a date — seats, chalani money, bus number, routes, extra seats, AI. */
         ['href' => 'bus-control.php',  'icon' => 'bus',       'label' => 'Bus Control · बस, सिट, चलानी', 'perm' => 'schedules.view', 'section' => $S3],
+        /* ops2 (owner 30 Nov): the 30-minute pickup call list (journey1) had no menu row - only its ring opened it.
+           Shown to pickups.call holders who have a list (agent: own sales, counter: own desk, office: all), with the
+           open-list count in the label (the hub menu has no badge slot yet; 'badge' carries the number for one). */
+        ...((static function () use ($S3): array {
+            if (!is_file(__DIR__ . '/pickup-calls.php') || !is_file(INCLUDE_PATH . '/pickupcalls.php') || !Auth::can('pickups.call')) {
+                return [];
+            }
+            require_once INCLUDE_PATH . '/pickupcalls.php';
+            $n = PickupCalls::navCount(Auth::admin() ?? []);
+            return $n === null ? [] : [['href' => 'pickup-calls.php', 'icon' => 'clock',
+                'label' => '📞 फोन गर्नुपर्ने यात्रु · Pickup calls' . ($n > 0 ? ' (' . $n . ')' : ''),
+                'perm' => 'pickups.call', 'section' => $S3, 'hot' => $n > 0, 'badge' => $n]];
+        })()),
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => '/index.php?counter=1#/', 'icon' => 'plus', 'label' => '+ Counter Booking', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'reschedule.php',   'icon' => 'calendar-plus',  'label' => 'Change Date / Reschedule', 'perm' => 'bookings.view',  'section' => $S3],

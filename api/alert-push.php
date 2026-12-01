@@ -30,6 +30,21 @@
  *  (AlertBus::pushEndpointOk - https, port 443, host fcm.googleapis.com /
  *  *.push.services.mozilla.com / *.push.apple.com / *.notify.windows.com);
  *  switch alert_push_host_check, default ON.
+ *
+ *  ops2 (owner 30 Nov): "फोन तयार गर्नुहोस् · Phone setup" (admin/phone-setup.php,
+ *  class StaffPhoneSetup at its top; table staff_phone_ready):
+ *  GET ?setup=1 [&alert=<test id>]      -> + setup: this person's readiness (phones that ring,
+ *       the newest test ring and its Seen, ready yes / no, need = open the setup page by itself
+ *       now - once per sign-in, switch phone_setup_on); alert = one of MY test rings: answered?
+ *  GET ?setup=1&for=<id>[&alert=<id>]   -> the same for a colleague: the office only
+ *       (Settings permission or staff.manage) - the readiness board on admin/alert-settings.php
+ *  POST { action:'test' }               a TEST RING to this person only: AlertBus test path
+ *       (src_key 'test:<id>:...' - nobody else sees or hears it, never the office WhatsApp),
+ *       the in-page card + a push to this person's ringing phones now; "Seen" finishes it
+ *  POST { action:'test', admin_id }     the office rings one colleague's phone the same way
+ *       (office only; 3 per 10 min per colleague)
+ *  POST { action:'setup_skip' }         "७ दिन नसोध्नुहोस् · Don't ask for 7 days"
+ *  Push text carries no phone number (AlertBus::scrub on every title / body).
  * =====================================================================
  */
 
@@ -37,6 +52,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/_init.php';
 require_once INCLUDE_PATH . '/webpush.php';
 require_once INCLUDE_PATH . '/alertbus.php';
+if (!defined('SHG_PHONE_SETUP_LIB')) {
+    define('SHG_PHONE_SETUP_LIB', true);           // admin/phone-setup.php: the StaffPhoneSetup class only, not the page
+}
+require_once dirname(__DIR__) . '/admin/phone-setup.php';
 
 try {
     $admin = Auth::admin();
@@ -50,7 +69,34 @@ try {
     $ready = AlertBus::on() && Settings::getBool('alert_push_on', true) && WebPush::enabled();
 
     if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET') {
-        Response::success(['enabled' => $ready, 'publicKey' => $ready ? WebPush::publicKey() : '']);
+        $out = ['enabled' => $ready, 'publicKey' => $ready ? WebPush::publicKey() : ''];
+        if (!empty($_GET['setup'])) {
+            /* ops2: the setup page's step-5 poll, admin-ring.js's once-per-tab check, the board's poll */
+            if (!Security::rateLimit('alert_push_get', 'admin:' . $me, 120, 60)) {
+                Response::error('धेरै पटक सोधियो, एकछिन पर्खनुहोस् · Too many requests.', 429);
+            }
+            $for   = (int) ($_GET['for'] ?? 0);
+            $alert = (int) ($_GET['alert'] ?? 0);
+            if ($for > 0 && $for !== $me) {
+                if (!StaffPhoneSetup::mayManage()) {
+                    Response::forbidden('अरूको फोन अफिसले मात्र हेर्छ · Only the office can see a colleague\'s phone.');
+                }
+                $row = StaffPhoneSetup::staffRow($for);
+                if ($row === null || !StaffPhoneSetup::eligible($row)) {
+                    Response::notFound('यो व्यक्ति भेटिएन · That person was not found.');
+                }
+                $setup = StaffPhoneSetup::status($for);
+            } else {
+                $for   = $me;
+                $setup = StaffPhoneSetup::status($me);
+                $setup += ['need' => StaffPhoneSetup::need($admin, null, $setup), 'on' => StaffPhoneSetup::autoOn(), 'say' => StaffPhoneSetup::NUDGE];
+            }
+            if ($alert > 0) {
+                $setup['alert'] = StaffPhoneSetup::alertState($alert, $for);
+            }
+            $out['setup'] = $setup;
+        }
+        Response::success($out);
     }
 
     Security::requireCsrf();
@@ -58,6 +104,38 @@ try {
         Response::error('धेरै पटक थिचियो, एकछिन पर्खनुहोस् · Too many requests.', 429);
     }
     $action = Security::clean((string) Response::field('action', ''), 20);
+
+    if ($action === 'test') {
+        /* ops2: a test ring. To myself (phone setup step 5) or - the office only - to one colleague. */
+        $for    = (int) Response::field('admin_id', 0);
+        $target = $admin;
+        if ($for > 0 && $for !== $me) {
+            if (!StaffPhoneSetup::mayManage()) {
+                Response::forbidden('अरूको फोनमा जाँच घण्टी अफिसले मात्र पठाउँछ · Only the office can ring a colleague\'s phone.');
+            }
+            $target = StaffPhoneSetup::staffRow($for);
+            if ($target === null || !StaffPhoneSetup::eligible($target)) {
+                Response::notFound('यो व्यक्ति भेटिएन वा उसलाई घण्टी जाँदैन · That person was not found or gets no rings.');
+            }
+            if (!Security::rateLimit('alert_push_test_office', 'admin:' . $me, 40, 600)
+                || !Security::rateLimit('alert_push_test_to', 'admin:' . $for, 3, 600)) {
+                Response::error('धेरै जाँच घण्टी भयो, १० मिनेटपछि फेरि · Too many test rings - try again in 10 minutes.', 429);
+            }
+        } elseif (!Security::rateLimit('alert_push_test', 'admin:' . $me, 6, 600)) {
+            Response::error('धेरै जाँच घण्टी भयो, १० मिनेटपछि फेरि · Too many test rings - try again in 10 minutes.', 429);
+        }
+        $r = StaffPhoneSetup::sendTest($target, $admin);
+        if (!$r['ok']) {
+            Response::error($r['detail'], ($r['why'] ?? '') === 'who' ? 422 : 503);
+        }
+        unset($r['ok']);
+        Response::success($r, $r['detail']);
+    }
+
+    if ($action === 'setup_skip') {
+        $until = StaffPhoneSetup::skip($me);
+        Response::success(['skipUntil' => $until], '७ दिनसम्म आफैँ खुल्दैन · It will not open by itself for 7 days.');
+    }
 
     if ($action === 'unsubscribe') {
         $ep      = trim((string) Response::field('endpoint', ''));

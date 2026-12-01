@@ -274,14 +274,20 @@ final class TripNotify
 
         $notified = 0; $failed = 0; $skipped = 0;
 
-        /* journey1 (owner 30 Nov, #5): the lifecycle cron's TIMETABLE "departed" (adminId 0) is
-           not sent when the journey notifier is on and this departure has a live GPS trip - the
-           passengers hear the real GPS "your bus has started" (JourneyNotify) instead. No GPS
-           trip, or an office click: exactly as before. */
-        if ($event === 'departed' && $adminId <= 0 && self::journeyTakesDeparted($scheduleId)) {
-            $skipped = -2;
-        } elseif (Notify::tripEventEnabled($event)) {
+        /* journey1 (owner 30 Nov, #5) skipped the lifecycle cron's TIMETABLE "departed" (adminId 0) for
+           the WHOLE trip as soon as a live GPS trip ran - but JourneyNotify speaks by push (and free
+           WhatsApp only inside the 24 h window), so with few push phones most passengers heard nothing.
+           ops2 (owner 30 Nov, regression fix): skip ONLY the bookings the GPS "your bus has started"
+           really reached (journey_notices 'started', ok = 1 - a push delivered or the WhatsApp sent);
+           everyone else gets the old message. An office click: exactly as before (everyone). */
+        $reached = ($event === 'departed' && $adminId <= 0) ? self::journeyReachedStarted($scheduleId) : [];
+        $gps     = 0;   // passengers the live GPS already told
+        if (Notify::tripEventEnabled($event)) {
             foreach (self::passengersOn($scheduleId) as $row) {
+                if (isset($reached[(int) $row['booking_id']])) {
+                    $gps++;
+                    continue;
+                }
                 $res = self::deliver($row, $event);
                 if ($res === null)      { $skipped++; }
                 elseif ($res['ok'])     { $notified++; }
@@ -289,6 +295,7 @@ final class TripNotify
             }
         } else {
             $skipped = -1;   // channel switched off in Settings
+            $gps     = count($reached);
         }
 
         Database::update('trip_status',
@@ -299,26 +306,28 @@ final class TripNotify
 
         Logger::audit('trip.' . $event, 'schedule', (string) $scheduleId, null, null,
             self::LABELS[$event] . ' · ' . $trip['from_city'] . '→' . $trip['to_city']
-            . ' ' . $trip['travel_date'] . ' · notified ' . $notified);
+            . ' ' . $trip['travel_date'] . ' · notified ' . $notified . ($gps > 0 ? ' · told by live GPS ' . $gps : ''));
 
         $message = self::LABELS[$event] . ' recorded for '
             . $trip['from_city'] . ' → ' . $trip['to_city'] . ' (' . formatDate((string) $trip['travel_date']) . '). ';
+        $gpsLine = $gps > 0
+            ? ' ' . $gps . ' passenger' . ($gps === 1 ? '' : 's') . ' already heard "your bus has started" from the live GPS and '
+              . ($gps === 1 ? 'was' : 'were') . ' not messaged again.'
+            : '';
 
-        if ($skipped === -2) {
-            $message .= 'The bus sends live GPS, so passengers hear "your bus has started" from the GPS instead.';
-        } elseif ($skipped === -1) {
-            $message .= 'Passenger messages are switched off in Settings, so nobody was notified.';
+        if ($skipped === -1) {
+            $message .= 'Passenger messages are switched off in Settings, so nobody was notified.' . $gpsLine;
         } elseif ($notified === 0 && $failed === 0 && $skipped === 0) {
-            $message .= 'No confirmed passengers on this trip yet.';
+            $message .= $gps > 0 ? ltrim($gpsLine) : 'No confirmed passengers on this trip yet.';
         } else {
             $message .= $notified . ' passenger' . ($notified === 1 ? '' : 's') . ' notified'
                 . ($skipped > 0 ? ', ' . $skipped . ' already had this message' : '')
                 . ($failed  > 0 ? ', ' . $failed . ' could not be delivered — see Message Log' : '')
-                . '.';
+                . '.' . $gpsLine;
         }
 
         return ['ok' => true, 'event' => $event, 'fresh' => $fresh,
-                'notified' => $notified, 'failed' => $failed, 'skipped' => max(0, $skipped),
+                'notified' => $notified, 'failed' => $failed, 'skipped' => max(0, $skipped), 'gps' => $gps,
                 'message' => $message];
     }
 
@@ -515,9 +524,39 @@ final class TripNotify
     }
 
     /**
+     * ops2 (owner 30 Nov, regression fix): the bookings of this departure that the GPS "your bus has
+     * started" (JourneyNotify) REALLY reached - a journey_notices 'started' row with ok = 1 (a push was
+     * delivered, or the free WhatsApp inside the 24 h window was sent). Only these skip the timetable
+     * "departed" in markTrip(); a claim that reached nobody (ok 0 / NULL) does not count. [] on any
+     * doubt (no table on an older database, an error) = everyone gets the timetable message.
+     *
+     * @return array<int, true> booking id => true
+     */
+    public static function journeyReachedStarted(int $scheduleId): array
+    {
+        if ($scheduleId <= 0) {
+            return [];
+        }
+        try {
+            $out = [];
+            foreach (Database::fetchAll(
+                "SELECT DISTINCT booking_id FROM journey_notices WHERE schedule_id = :s AND event = 'started' AND ok = 1",
+                ['s' => $scheduleId]
+            ) as $r) {
+                $out[(int) $r['booking_id']] = true;
+            }
+            return $out;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
      * journey1 (owner 30 Nov): the GPS journey notifier speaks for this departure's start -
      * journey_notify_on + journey_started_on, its table exists and the driver app runs this
      * trip with a fresh fix. Any doubt (an error, an older database, no fix) = false = old path.
+     * ops2: markTrip() no longer skips a whole trip on this; it skips per booking
+     * (journeyReachedStarted). Kept for callers and tests.
      */
     public static function journeyTakesDeparted(int $scheduleId): bool
     {
