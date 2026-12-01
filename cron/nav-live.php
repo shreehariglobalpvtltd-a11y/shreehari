@@ -39,13 +39,18 @@ if (!$feedOn) {
     $out['feedOff'] = true;
 }
 $t0 = time();
-for ($i = 0; $feedOn && $i < 12; $i++) {
+/* map2 (1 Dec 2026): the loop also runs with the public feed off - the passengers' own track maps (trk:<hash>,
+   NavLive::trackSweep) do not depend on the public bus feed; nothing is done for a departure nobody watches. */
+for ($i = 0; $i < 12; $i++) {
     $st = json_decode((string) @file_get_contents('/run/shg-live/stats.json'), true);
     $fresh = is_array($st) && time() - (int) ($st['t'] ?? 0) < 30;
-    if ($fresh && (int) ($st['subs']['bus'] ?? 0) > 0) {
+    if ($feedOn && $fresh && (int) ($st['subs']['bus'] ?? 0) > 0) {
         @unlink(sys_get_temp_dir() . '/shg-navlive-bus-v3.json');      /* a fresh snapshot, not the 12 s cache */
         NavLive::publish('bus', NavLive::buses());
         $out['pushed']++;
+    }
+    if ($fresh && (int) ($st['subs']['trk'] ?? 0) > 0) {
+        $out['trk'] = ($out['trk'] ?? 0) + NavLive::trackSweep();
     }
     $next = $t0 + ($i + 1) * 5;
     if ($i < 11 && $next > time()) {
