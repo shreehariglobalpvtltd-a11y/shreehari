@@ -283,6 +283,8 @@ details.dc-more summary{cursor:pointer;min-height:48px;display:flex;align-items:
       <button type="button" class="dc-btn dc-pr" id="dcPrintBtn">🖨 प्रिन्ट<small>Print A4</small></button>
       <a class="dc-btn dc-wa" id="dcWa" href="#" target="_blank" rel="noopener">💬 WhatsApp<small>अफिसलाई · to office</small></a>
     </div>
+    <?php /* acct1 (owner 1 Dec 2026): the same day on the owner's paper form, filled by the system */ ?>
+    <a class="dc-btn dc-pr" href="/admin/counter-form.php?day=<?= $e($state !== null ? (string) $state['day'] : $today) ?><?= $state !== null && $isChk ? '&amp;desk=' . $e((string) $state['desk']) : '' ?>" style="text-decoration:none;text-align:center">📄 दैनिक काउन्टर हिसाब फारम<small>Counter form · print / WhatsApp</small></a>
   </div>
   <p class="dc-note">💡 अंक रजिस्टरबाट आउँछन्; टिकट, नगद, अनलाइन यहाँ बदलिँदैन। तपाईंले खर्च, बुझाएको र गनेको नगद मात्र लेख्ने। इन्टरनेट गए पनि यहीँ सेभ हुन्छ, आएपछि आफैं पठाउँछ।
     · The figures come from the register; you type only the expenses, the handover and the cash you counted. Without signal it is kept on this phone and sent when the signal is back.</p>

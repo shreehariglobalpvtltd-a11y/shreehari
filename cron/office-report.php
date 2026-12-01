@@ -110,4 +110,16 @@ if (DriverList::on()) {
         $out['driver_list'] = ['error' => $e->getMessage()];
     }
 }
+
+/* acct1 (owner 1 Dec 2026): the day account on WhatsApp - at day_acct_remind_time (21:00) every desk /
+   seller that sold today and filed nothing gets a reminder; at day_acct_report_time (22:30) the HO daily
+   collection summary goes to the office numbers (includes/dayaccount.php). Same line, no crontab change. */
+if (is_file(INCLUDE_PATH . '/dayaccount.php')) {
+    try {
+        require_once INCLUDE_PATH . '/dayaccount.php';
+        $out['day_account'] = DayAccount::cron($now);
+    } catch (Throwable $e) {
+        $out['day_account'] = ['error' => $e->getMessage()];
+    }
+}
 cron_done($out);

@@ -195,6 +195,7 @@ function admin_nav(): array
         ['href' => 'branch-cash.php',  'icon' => 'ledger',    'label' => '🏦 शाखा हिसाब · Branch cash', 'perm' => 'reports.view', 'section' => $S4],   // ops2 (1 Dec): head-office board
         ['href' => 'counter-form.php', 'icon' => 'doc',       'label' => '🧾 काउन्टर फारम · Counter form (A4)', 'perm' => 'bookings.view', 'section' => $S4],   // cc1 (1 Dec): the owner's paper form
         ['href' => 'counter-ho-report.php', 'icon' => 'doc',  'label' => '🏢 HO संकलन विवरण · HO collection report', 'perm' => 'reports.view', 'section' => $S4],   // cc1 (1 Dec): HO daily collection report
+        ['href' => 'company-rules.php', 'icon' => 'shield',   'label' => '📋 नियमहरू · Company rules', 'perm' => 'bookings.view', 'section' => $S4],   // acct1 (1 Dec): crew / passenger / counter rules + crew poster
         ['href' => 'shift.php',        'icon' => 'clock',     'label' => 'Shift & Cash Handover',  'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'reconcile.php',    'icon' => 'ledger',    'label' => 'Money Reconciliation',   'perm' => 'reports.view',     'section' => $S4],
         ['href' => 'pnl.php',          'icon' => 'chart-up',  'label' => 'Profit & Loss (route · agent)', 'perm' => 'reports.view', 'section' => $S4],   // 29 Oct 2026 (management upgrade 4.4)

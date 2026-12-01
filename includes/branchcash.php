@@ -970,6 +970,7 @@ final class BranchCash
             Database::scalar('SELECT RELEASE_LOCK(:n)', ['n' => $lock]);
         }
         self::alertSubmitted($saved, $by);
+        self::waHook('submit', $saved, $by);   // acct1 (owner 1 Dec): office WhatsApp + the filer's receipt
         return ['row' => $saved, 'duplicate' => false];
     }
 
@@ -1088,7 +1089,7 @@ final class BranchCash
             throw new BranchCashError('फर्काउने कारण लेख्नुहोस् · Write why it goes back (3+ letters).', 422, 'reason');
         }
         $by = (int) $admin['id'];
-        return Database::transaction(static function () use ($action, $dayKey, $version, $reason, $by): array {
+        $after = Database::transaction(static function () use ($action, $dayKey, $version, $reason, $by): array {
             $row = Database::fetchForUpdate('SELECT * FROM counter_day_close WHERE day_key = :k', ['k' => $dayKey])[0] ?? null;
             if ($row === null) {
                 throw new BranchCashError('यो दिनको हिसाब बुझाइएको छैन · This day has not been submitted.', 404, 'not_found');
@@ -1125,6 +1126,29 @@ final class BranchCash
                 'Day account ' . $action . ' by admin #' . $by, $reason);
             return $after;
         });
+        self::waHook($action, $after, $by);   // acct1 (owner 1 Dec): the filer hears verify / approve / return on WhatsApp
+        return $after;
+    }
+
+    /**
+     * acct1 (owner 1 Dec 2026): the WhatsApp side of a submit / check (includes/dayaccount.php), after the
+     * transaction. Never throws and never changes the day: a message that fails is only logged.
+     */
+    private static function waHook(string $what, array $row, int $by): void
+    {
+        try {
+            if ($row === [] || !is_file(INCLUDE_PATH . '/dayaccount.php')) {
+                return;
+            }
+            require_once INCLUDE_PATH . '/dayaccount.php';
+            if ($what === 'submit') {
+                DayAccount::onSubmitted($row, $by);
+            } else {
+                DayAccount::onChecked($row, $what, $by);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('branch cash WhatsApp hook: ' . $e->getMessage());
+        }
     }
 
     /** @return array<string,mixed> */

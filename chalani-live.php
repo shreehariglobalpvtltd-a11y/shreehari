@@ -384,6 +384,8 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
       <div class="leg"><span><i style="background:#16A34A"></i>भुक्तानी भयो · Paid</span><span><i style="background:#F59E0B"></i>एजेन्टसँग · With agent</span><span><i style="background:#DC2626"></i>बाँकी · Due</span><span><i style="border:1px solid #ccc"></i>खाली · Free</span></div>
     </section>
   <?php endforeach; ?>
+  <?php /* acct1 (owner 1 Dec 2026): बस कर्मचारीका नियम - the crew opens this link on the bus */
+  if (is_file(INCLUDE_PATH . '/companyrules.php')) { require_once INCLUDE_PATH . '/companyrules.php'; echo CompanyRules::card('crew', false); } ?>
   <p class="foot">© <?= $e($company) ?> · यो link गोप्य राख्नुहोस् · Mobile number लुकेको · Office ले बदलेको तुरुन्त यहाँ देखिन्छ</p>
 </div>
 <?php /* 16 Nov 2026: the 💳 QR card - shows the passenger's pay page as a QR. Nothing here marks a payment. */ ?>
