@@ -40,6 +40,7 @@ if (!defined('SHG_APP')) {
 
 require_once __DIR__ . '/agentpro.php';
 require_once __DIR__ . '/qr.php';
+require_once __DIR__ . '/agentpro-tpl.php';   // 1 Dec 2026 (aid1): the card studio's five template families
 
 /** A card side as a list of shapes, in units of 0.1 mm. */
 final class ApScene
@@ -294,9 +295,23 @@ final class ApScene
     }
 
     /** A photo, cropped to cover the box. $shape: 'round' (radius $r) or 'circle'. */
-    public function image(float $x, float $y, float $w, float $h, string $abs, float $r = 0, string $shape = 'round'): self
+    /**
+     * 1 Dec 2026 (aid1): $crop = ['zoom' => 1..2.5, 'fx' => 0..1, 'fy' => 0..1] moves the
+     * crop window (the card studio's "photo fit"). Left out, the picture is cut exactly
+     * as before: centred across, 30 % from the top.
+     *
+     * @param array{zoom?: float, fx?: float, fy?: float} $crop
+     */
+    public function image(float $x, float $y, float $w, float $h, string $abs, float $r = 0, string $shape = 'round', array $crop = []): self
     {
-        $this->ops[] = ['t' => 'image', 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'abs' => $abs, 'r' => $r, 'shape' => $shape];
+        $op = ['t' => 'image', 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'abs' => $abs, 'r' => $r, 'shape' => $shape];
+        $zoom = max(1.0, min(2.5, (float) ($crop['zoom'] ?? 1.0)));
+        $fx   = max(0.0, min(1.0, (float) ($crop['fx'] ?? 0.5)));
+        $fy   = max(0.0, min(1.0, (float) ($crop['fy'] ?? 0.3)));
+        if ($zoom !== 1.0 || $fx !== 0.5 || $fy !== 0.3) {
+            $op += ['zoom' => $zoom, 'fx' => $fx, 'fy' => $fy];
+        }
+        $this->ops[] = $op;
         return $this;
     }
 
@@ -530,6 +545,16 @@ final class ApCard
     public static function scene(array $m, string $side, string $variant = ''): ApScene
     {
         $m   = self::prepare($m);
+        // 1 Dec 2026 (aid1): the five studio templates (ID + visiting card as one family).
+        // An asked template key, or this member's own saved design when nothing is asked.
+        $design = ApTpl::pick($m, $variant);
+        if ($design !== null) {
+            if (!in_array($side, self::SIDES, true)) {
+                throw new RuntimeException('Unknown card side.');
+            }
+            self::hbPrime(self::devaStrings($m));
+            return ApTpl::scene($m, $side, $design);
+        }
         $tpl = (string) ($m['theme'] ?? '');
         $id  = self::idStyle($variant);
         $vc  = self::vcStyle($variant);
@@ -555,6 +580,12 @@ final class ApCard
         'modern'   => 'Modern Blue (blue → purple)',
         'heritage' => 'Nepal-India Heritage (saffron & crimson)',
         'portrait' => 'Classic portrait (13 Nov design)',
+        // 1 Dec 2026 (aid1): the card studio's five template families (ApTpl::TEMPLATES).
+        'spine'    => 'Studio · Vertical Name',
+        'frame'    => 'Studio · Collector Frame',
+        'bold'     => 'Studio · Bold Portrait',
+        'corp'     => 'Studio · Corporate Clean',
+        'trust'    => 'Studio · Travel Partner',
     ];
 
     /** The three designs that come with every card (the API's ?variant=). */
@@ -791,7 +822,7 @@ final class ApCard
      * fills 'tagline' with ap_card_tagline when vc_tagline is empty - that is the
      * service line the card already prints top right, so it counts as "not set".
      */
-    private static function vcTagline(array $m): string
+    public static function vcTagline(array $m): string
     {
         $tag = trim((string) ($m['tagline'] ?? ''));
         if ($tag === '' || $tag === trim(Settings::getString('ap_card_tagline', 'India & Nepal Travel Service'))) {
@@ -812,7 +843,7 @@ final class ApCard
     }
 
     /** India and Nepal flags side by side, $h tall, starting at $x ('start') or ending there ('end'). */
-    private static function flags(ApScene $s, float $x, float $y, float $h, string $align = 'start', bool $npFirst = false, bool $plate = false): void
+    public static function flags(ApScene $s, float $x, float $y, float $h, string $align = 'start', bool $npFirst = false, bool $plate = false): void
     {
         $wIn = $h * 1.5;
         $wNp = $h * 0.82;
@@ -837,7 +868,7 @@ final class ApCard
     }
 
     /** The KYC mark at the photo's lower right: the red seal when verified, else an amber pill. */
-    private static function kycMark(ApScene $s, array $m, float $cx, float $cy, float $photoMidX, float $photoBottom): void
+    public static function kycMark(ApScene $s, array $m, float $cx, float $cy, float $photoMidX, float $photoBottom): void
     {
         if (self::kycVerified($m)) {
             $s->circle($cx, $cy, 27, '#FFFFFF');
@@ -856,7 +887,7 @@ final class ApCard
     }
 
     /** A QR on a white plate; $badge puts the green WhatsApp disc in its heart (only at ECC H). */
-    private static function qrPlate(ApScene $s, float $x, float $y, float $size, array $texts, string $rule, bool $badge = false, int $maxVersion = 40): void
+    public static function qrPlate(ApScene $s, float $x, float $y, float $size, array $texts, string $rule, bool $badge = false, int $maxVersion = 40): void
     {
         $pad = $size * 0.075;
         $s->rect($x, $y, $size, $size, '#FFFFFF', $size * 0.08, ['stroke' => $rule, 'sw' => 2]);
@@ -886,7 +917,7 @@ final class ApCard
      *
      * @param array<int, array<int, bool>> $mx
      */
-    private static function qrArt(ApScene $s, float $x, float $y, float $size, array $mx, string $c1, string $c2, string $eye): void
+    public static function qrArt(ApScene $s, float $x, float $y, float $size, array $mx, string $c1, string $c2, string $eye): void
     {
         $n = count($mx);
         if ($n < 21) {
@@ -928,7 +959,7 @@ final class ApCard
     }
 
     /** The member's own photo file, or '' when there is none on disk. */
-    private static function photoAbs(array $m): string
+    public static function photoAbs(array $m): string
     {
         $abs = ((string) ($m['photo'] ?? '') !== '' && str_starts_with((string) $m['photo'], 'agents/')) ? UPLOAD_PATH . '/' . $m['photo'] : '';
         return ($abs !== '' && is_file($abs)) ? $abs : '';
@@ -1076,7 +1107,7 @@ final class ApCard
     }
 
     /** "shreehariglobal.in" — the website without scheme or www. */
-    private static function web(array $co): string
+    public static function web(array $co): string
     {
         $w = (string) preg_replace('~^(https?://)?(www\.)?~i', '', trim((string) ($co['web'] ?? '')));
         return rtrim($w !== '' ? $w : 'shreehariglobal.in', '/');
@@ -1329,7 +1360,7 @@ final class ApCard
      * ================================================================= */
 
     /** The Nepali words the designs print beside their English (Nepali label · Roman value). */
-    private const NE = [
+    public const NE = [
         'mobile'    => 'मोबाइल',
         'branch'    => 'शाखा',
         'valid'     => 'मान्य मिति',
@@ -1402,7 +1433,7 @@ final class ApCard
     }
 
     /** The line under the name: AUTHORISED AGENT, or the staff member's designation. */
-    private static function classLine(array $m): string
+    public static function classLine(array $m): string
     {
         if (!empty($m['isAgent'])) {
             return !empty($m['isOrg']) ? 'AUTHORISED AGENCY' : 'AUTHORISED AGENT';
@@ -1411,7 +1442,7 @@ final class ApCard
         return mb_strtoupper($d !== '' ? $d : 'Office Staff');
     }
 
-    private static function classLineNe(array $m): string
+    public static function classLineNe(array $m): string
     {
         return !empty($m['isAgent']) ? (!empty($m['isOrg']) ? self::NE['agency'] : self::NE['agent']) : self::NE['staff'];
     }
@@ -1421,7 +1452,7 @@ final class ApCard
      *
      * @return list<array{0: string, 1: string, 2: string, 3: string}> [icon, LABEL, नेपाली, value]
      */
-    private static function proFacts(array $m): array
+    public static function proFacts(array $m): array
     {
         $out   = [];
         $phone = (string) (($m['callDisplay'] ?? '') !== '' ? $m['callDisplay'] : ($m['waDisplay'] ?? ''));
@@ -1449,7 +1480,7 @@ final class ApCard
      *
      * @return list<array{0: string, 1: string}> [LABEL, number]
      */
-    private static function proPhones(array $m): array
+    public static function proPhones(array $m): array
     {
         $co   = (array) $m['company'];
         $out  = [];
@@ -1482,7 +1513,7 @@ final class ApCard
      * card when the office has set it, else ap_card_signature, else the company's CEO
      * (a Nepal card inherits the India CEO until a Nepal signatory is typed in).
      */
-    private static function signatory(array $co): string
+    public static function signatory(array $co): string
     {
         if (($co['entity'] ?? 'IN') === 'NP') {
             $np = trim(Settings::getString('ap_card_signature_np', ''));
@@ -1494,13 +1525,13 @@ final class ApCard
     }
 
     /** Nepali + English labels on every new design (owner rule), unless ap_card_bilingual=0. */
-    private static function bilingual(): bool
+    public static function bilingual(): bool
     {
         return Settings::getBool('ap_card_bilingual', true);
     }
 
     /** A small round icon: phone, pin, cal, drop, web, home. */
-    private static function icon(ApScene $s, string $kind, float $cx, float $cy, float $r, string $bg, string $fg): void
+    public static function icon(ApScene $s, string $kind, float $cx, float $cy, float $r, string $bg, string $fg): void
     {
         $s->circle($cx, $cy, $r, $bg);
         switch ($kind) {
@@ -2337,13 +2368,13 @@ final class ApCard
     }
 
     /** "AC Sleeper | Live GPS Tracking | USB / Type-C Charging" → "AC Sleeper · Live GPS Tracking · …". */
-    private static function featureLine(array $co): string
+    public static function featureLine(array $co): string
     {
         return implode('  ·  ', self::features($co));
     }
 
     /** @return list<string> */
-    private static function features(array $co): array
+    public static function features(array $co): array
     {
         $parts = preg_split('/\s*(?:\||·|;|\n)\s*/u', (string) ($co['features'] ?? '')) ?: [];
         return array_values(array_filter(array_map('trim', $parts), static fn(string $v): bool => $v !== ''));
@@ -2420,7 +2451,7 @@ final class ApCard
      *
      * @param array{0: float, 1: float, 2: float, 3: float}|array{} $clip
      */
-    private static function rosette(ApScene $s, float $cx, float $cy, float $R, string $color, float $op,
+    public static function rosette(ApScene $s, float $cx, float $cy, float $R, string $color, float $op,
                                     int $n = 32, int $k = 7, float $phase = 0.0, array $clip = []): void
     {
         if ($clip !== []) {
@@ -2443,7 +2474,7 @@ final class ApCard
     }
 
     /** Interlaced sine waves filling a band — two families in opposite phase. */
-    private static function waves(ApScene $s, float $x, float $y, float $w, float $h, string $color, float $op, int $lines, float $gap): void
+    public static function waves(ApScene $s, float $x, float $y, float $w, float $h, string $color, float $op, int $lines, float $gap): void
     {
         $steps = (int) max(40, $w / 6);
         for ($fam = 0; $fam < 2; $fam++) {
@@ -2463,7 +2494,7 @@ final class ApCard
     }
 
     /** WhatsApp, drawn: a green disc with the white speech-bubble ring and its tail. */
-    private static function waGlyph(ApScene $s, float $cx, float $cy, float $r): void
+    public static function waGlyph(ApScene $s, float $cx, float $cy, float $r): void
     {
         $s->circle($cx, $cy, $r, self::WA);
         $s->shape([['M', $cx - $r * 0.52, $cy + $r * 0.34], ['L', $cx - $r * 0.66, $cy + $r * 0.70],
@@ -2493,7 +2524,7 @@ final class ApCard
     }
 
     /** @return list<string> lines no wider than $max, at most $limit (the last one shortened). */
-    private static function wrap(string $text, string $font, float $size, float $max, int $limit): array
+    public static function wrap(string $text, string $font, float $size, float $max, int $limit): array
     {
         $words = preg_split('/\s+/u', trim($text)) ?: [];
         $lines = [];
@@ -2621,10 +2652,10 @@ final class ApCard
                     // the top down (faces sit high in a portrait photo), not dead centre.
                     $dim = self::photoDims((string) $op['abs']);
                     if ($dim !== null) {
-                        $sc = max($op['w'] / $dim[0], $op['h'] / $dim[1]);
+                        $sc = max($op['w'] / $dim[0], $op['h'] / $dim[1]) * (float) ($op['zoom'] ?? 1.0);
                         $dw = $dim[0] * $sc;
                         $dh = $dim[1] * $sc;
-                        $body[] = '<image x="' . $n($op['x'] - ($dw - $op['w']) / 2) . '" y="' . $n($op['y'] - ($dh - $op['h']) * 0.3) . '" width="' . $n($dw) . '" height="' . $n($dh) . '"'
+                        $body[] = '<image x="' . $n($op['x'] - ($dw - $op['w']) * (float) ($op['fx'] ?? 0.5)) . '" y="' . $n($op['y'] - ($dh - $op['h']) * (float) ($op['fy'] ?? 0.3)) . '" width="' . $n($dw) . '" height="' . $n($dh) . '"'
                             . ' preserveAspectRatio="none" clip-path="url(#' . $id . ')" href="' . $e($href) . '"/>';
                     } else {
                         $body[] = '<image x="' . $n($op['x']) . '" y="' . $n($op['y']) . '" width="' . $n($op['w']) . '" height="' . $n($op['h']) . '"'
@@ -3033,13 +3064,13 @@ final class ApCard
         $bh = (int) round($op['h'] * $k);
         $sw = imagesx($src);
         $sh = imagesy($src);
-        $scale = max($bw / $sw, $bh / $sh);
-        $cw = (int) round($bw / $scale);
-        $ch = (int) round($bh / $scale);
+        $scale = max($bw / $sw, $bh / $sh) * (float) ($op['zoom'] ?? 1.0);
+        $cw = max(1, (int) round($bw / $scale));
+        $ch = max(1, (int) round($bh / $scale));
         $tile = imagecreatetruecolor($bw, $bh);
         imagealphablending($tile, false);
         imagesavealpha($tile, true);
-        imagecopyresampled($tile, $src, 0, 0, (int) (($sw - $cw) / 2), (int) max(0, ($sh - $ch) * 0.3), $bw, $bh, $cw, $ch);
+        imagecopyresampled($tile, $src, 0, 0, (int) max(0, ($sw - $cw) * (float) ($op['fx'] ?? 0.5)), (int) max(0, ($sh - $ch) * (float) ($op['fy'] ?? 0.3)), $bw, $bh, $cw, $ch);
         imagedestroy($src);
         // Cut the corners away (transparent), then lay the tile on the card.
         $clear = imagecolorallocatealpha($tile, 0, 0, 0, 127);
@@ -3416,7 +3447,9 @@ final class ApCard
         if ($id <= 0 || !Settings::getBool('ap_card_cache', true)) {
             return self::png($scene, $pxPerUnit);
         }
-        $style = str_starts_with($side, 'id-') ? self::idStyle($variant) : self::vcStyle($variant);
+        $design = ApTpl::pick(self::prepare($m), $variant);
+        $style = $design !== null ? 'tpl' . $design['tpl']
+            : (str_starts_with($side, 'id-') ? self::idStyle($variant) : self::vcStyle($variant));
         $dir   = self::cacheDir();
         $stem  = 'm' . $id . '-' . $side . '-' . $style . '-s' . (int) round($pxPerUnit * 1000) . '-';
         $file  = $dir . '/' . $stem . substr(self::sceneHash($scene, $pxPerUnit), 0, 32) . '.png';
@@ -3467,7 +3500,8 @@ final class ApCard
                 $key = substr(hash('sha256', self::RENDER_VER . '|' . $pxPerUnit . '|' . serialize($m) . '|'
                     . self::sceneHash(self::scene($m, 'id-front', 'royal'), $pxPerUnit) . '|'
                     . self::sceneHash(self::scene($m, 'vc-back', 'royal'), $pxPerUnit) . '|'
-                    . self::idStyle('') . '|' . self::vcStyle('') . '|' . (Settings::getBool('ap_card_prerender_print', true) ? 'p' : '')), 0, 24);
+                    . self::idStyle('') . '|' . self::vcStyle('') . '|' . (Settings::getBool('ap_card_prerender_print', true) ? 'p' : '')
+                    . '|' . serialize(ApTpl::designFor($id))), 0, 24);
             } catch (Throwable $e) {
                 $key = '';
             }

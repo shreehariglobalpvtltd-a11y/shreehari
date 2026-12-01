@@ -268,6 +268,7 @@ const CORE_SUITES = [
     'u5-ag-staff-headcount-test.php'  => 'staff / office logins earn a head count, not new commission; agents and counter unchanged',
     'u5-ag-payout-test.php'           => 'agent withdrawal request + manual office pay / decline, verify tick only when switched on',
     'u5-ag-fix-test.php'              => 'payout WhatsApp: template first, plain text only when the template did not go',
+    'aid1-card-studio-test.php'       => 'Card Studio: five template families x four sides, company + agent halves, Nepal number from Settings, photo fit, saved design',
     'u6-cards-test.php'               => 'ID / visiting cards: royal / modern / heritage, Nepal-first letterhead, bilingual labels, cache keys',
     'u7-remember-login-test.php'      => 'field roles stay signed in N days, office roles N hours, ended by sign-out or password change',
     'u7-customer-remember-test.php'   => 'passengers stay signed in after a proven door, only for customer_remember_days',

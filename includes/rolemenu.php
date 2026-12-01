@@ -79,7 +79,7 @@ final class RoleMenu
                 'map'     => ['लाइभ नक्सा', 'Live map', ['map.php', 'gps-center.php', 'gps-trackers.php', 'nav-reports.php', '/navigate.html']],
             ]],
             'people' => ['icon' => 'users', 'ne' => 'मान्छे', 'en' => 'People', 'tabs' => [
-                'agents'    => ['एजेन्ट र स्टाफ', 'Agents & staff', ['people.php', 'agent-quick.php', 'agents.php', 'agent.php', 'team.php', 'agreements.php', 'team-invite.php', 'agent-ranking.php']],
+                'agents'    => ['एजेन्ट र स्टाफ', 'Agents & staff', ['people.php', 'agent-quick.php', 'agent-cards.php', 'agents.php', 'agent.php', 'team.php', 'agreements.php', 'team-invite.php', 'agent-ranking.php']],
                 'drivers'   => ['चालक', 'Drivers', ['drivers.php', 'driver-app.php']],
                 'customers' => ['ग्राहक', 'Customers', ['customers.php', 'enquiries.php', 'feedback.php']],
                 'logins'    => ['लगइन र सुरक्षा', 'Logins & security', ['staff.php', 'permissions.php', 'sessions.php', 'login-reset.php', 'login-requests.php', 'otp.php']],
@@ -137,7 +137,7 @@ final class RoleMenu
             'buses.php' => ['बसहरू', 'Bus fleet'], 'seatmap.php' => ['सिट नक्सा', 'Seat map'], 'extra-seats.php' => ['थप सिट', 'Extra seats'],
             'map.php' => ['लाइभ बस', 'Live bus map'], 'gps-center.php' => ['GPS कन्ट्रोल', 'GPS control'], 'gps-trackers.php' => ['GPS ट्र्याकर', 'GPS trackers'],
             'nav-reports.php' => ['बाटो रिपोर्ट', 'Road reports'], '/navigate.html' => ['यात्रु लाइभ नक्सा', 'Passenger live map'],
-            'people.php' => ['एजेन्ट र स्टाफ', 'Agents & staff'], 'agent-quick.php' => ['छिटो एजेन्ट + ID', 'Quick agent + ID card'], 'agents.php' => ['एजेन्ट रजिस्टर', 'Agents register'],
+            'people.php' => ['एजेन्ट र स्टाफ', 'Agents & staff'], 'agent-quick.php' => ['छिटो एजेन्ट + ID', 'Quick agent + ID card'], 'agent-cards.php' => ['कार्ड स्टुडियो', 'Card Studio'], 'agents.php' => ['एजेन्ट रजिस्टर', 'Agents register'],
             'agent.php' => ['एजेन्ट पोर्टल', 'Agent portal'], 'team.php' => ['टिम र ID कार्ड', 'Team & ID cards'], 'agreements.php' => ['ठाउँ अनुसार एजेन्ट', 'Agents by location'],
             'team-invite.php' => ['निम्तो र नवीकरण', 'Invites & renewals'], 'agent-ranking.php' => ['एजेन्ट र्‍याङ्किङ', 'Agent rankings'],
             'drivers.php' => ['चालक र बस टोली', 'Drivers & crew'], 'driver-app.php' => ['चालक App', 'Driver app'],

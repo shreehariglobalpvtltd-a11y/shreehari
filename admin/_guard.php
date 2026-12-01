@@ -89,6 +89,7 @@ function admin_nav(): array
         // 1. Staff & Agent Management — accounts, codes / IDs / passwords, KYC, salary or commission
         ['href' => 'people.php',       'icon' => 'users',     'label' => 'Agents & Staff · एजेन्ट र स्टाफ', 'perm' => 'staff.manage', 'section' => $S1],   // 29 Oct 2026 (management upgrade 4.1); 6 Nov 2026: the one people page
         ['href' => 'agent-quick.php',  'icon' => 'plus',      'label' => '⚡ Quick Agent + ID Card', 'perm' => 'staff.manage', 'section' => $S1],   // 29 Oct 2026: the office fills the agent form
+        ['href' => 'agent-cards.php',  'icon' => 'id-card',   'label' => '🎨 Card Studio · ID + Visiting', 'perm' => 'staff.manage', 'section' => $S1],   // 1 Dec 2026 (aid1): photo + name -> five card designs
         ['href' => 'hub.php',          'icon' => 'grid',      'label' => 'Control Center',   'perm' => 'dashboard.view', 'section' => ''],
         ['href' => 'team.php',         'icon' => 'id-card',   'label' => 'Team & ID Cards',  'perm' => 'commissions.view', 'section' => 'Agents'],
         ['href' => '/me/',             'icon' => 'wallet',    'label' => 'My ID & Wallet',   'perm' => '', 'section' => 'Agents'],
@@ -789,7 +790,7 @@ function admin_nav_main(): array
         // 1 Tickets & Bus
         'quick-ticket.php', 'bookings.php', 'bus-control.php', 'manifest.php', 'reschedule.php',
         // 2 Agents & Staff
-        'ticket-statement.php', 'agent-quick.php', 'people.php', 'team.php', 'staff.php', '/me/',
+        'ticket-statement.php', 'agent-quick.php', 'agent-cards.php', 'people.php', 'team.php', 'staff.php', '/me/',
         // 3 Money
         'payments.php', 'cash-book.php', 'settlements.php', 'accounting.php',
         // 4 Places & Map
