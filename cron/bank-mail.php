@@ -26,6 +26,14 @@ if (!BankMail::anythingToRun()) {
 }
 
 $r = BankMail::poll(50);
+/* fp1 (1 Dec 2026): Fonepay matches that waited their 10 minutes (a walk-in counter sale of the same money is
+   seen first) are looked at again: PAID by themselves, or kept for a person (PayCredits::releaseWaiting) */
+$released = 0;
+try {
+    $released = PayCredits::releaseWaiting();
+} catch (Throwable $e) {
+    Logger::warning('bank-mail: releaseWaiting failed', ['err' => $e->getMessage()], 'payment');
+}
 cron_done([
     'ok'         => $r['ok'],
     'msg'        => $r['msg'],
@@ -36,5 +44,6 @@ cron_done([
     'suggested'  => $r['suggested'] ?? 0,
     'unmatched'  => $r['unmatched'],
     'duplicates' => $r['duplicates'],
+    'released'   => $released,
     'last_uid'   => $r['last_uid'] ?? 0,
 ], (bool) $r['ok']);

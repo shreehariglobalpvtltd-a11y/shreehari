@@ -1673,6 +1673,9 @@ final class BankMail
         } elseif ($r['why'] === 'suggested') {
             $res['suggested']++;   // every check passed, Gmail auto-PAID is off: a person presses Confirm
             $log(($r['kind'] ?? 'pnr') === 'amount' ? 'suggestion-amount' : 'suggestion', $id);
+        } elseif ($r['why'] === 'waiting') {
+            $res['suggested']++;   // fp1: a Fonepay match - PAID by itself once the alert is 10 min old (PayCredits::releaseWaiting)
+            $log('waiting', $id);
         } elseif ($r['state'] === 'unmatched') {
             $res['unmatched']++;
             $log('unmatched', $id);

@@ -867,7 +867,16 @@ admin_header('Bus Control', 'bus-control');
           <button class="pc-btn" type="button" onclick="var i=document.getElementById('crewLinkIn');i.select();try{navigator.clipboard.writeText(i.value)}catch(e){document.execCommand('copy')}this.lastChild.textContent='Copied'"><?= pc_icon('link') ?><span>Copy</span></button>
           <a class="pc-btn ok" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode(Settings::getString('company_name', APP_NAME) . ' — ground staff live chalani (आज कति जना, नाम, फोन, नगद / अनलाइन): ' . $crewUrl) ?>"><?= pc_icon('share') ?>WhatsApp</a>
           <a class="pc-btn" target="_blank" href="<?= $e($crewUrl) ?>"><?= pc_icon('right') ?>Open</a></div>
-        <p class="pc-note">एउटै स्थायी link — ground staff (driver, helper, counter) लाई मात्र: हरेक यात्रुको नाम र पूरा फोन नम्बर (थिचेर call / WhatsApp), आज कति जना, र हरेक बसको नगद / अनलाइन / बाँकी। Office मा बदलेको ३० सेकेन्डमा देखिन्छ। Link आफैं बदलिँदैन — "New link" थिचे मात्र बदलिन्छ। हिजोदेखि ३ दिन पछिसम्म मात्र खुल्छ।</p>
+        <p class="pc-note">एउटै स्थायी link — ground staff (driver, helper, counter) लाई मात्र: हरेक यात्रुको नाम र पूरा फोन नम्बर (थिचेर call / WhatsApp), आज कति जना, र हरेक बसको नगद / अनलाइन / बाँकी। Office मा बदलेको ३० सेकेन्डमा देखिन्छ। Link आफैं बदलिँदैन — "New link" थिचे मात्र बदलिन्छ। अस्तिदेखि ३ दिन पछिसम्म मात्र खुल्छ।</p>
+        <?php /* fp1 (review): the link carries full phone numbers and never expires - show how widely it is opened */
+          try {
+              $crewSeen = (int) Database::scalar("SELECT COUNT(*) FROM rate_limits WHERE bucket = 'chalani_crew' AND window_start >= NOW() - INTERVAL 1 DAY", [], 0);
+          } catch (Throwable $ex) {
+              $crewSeen = -1;
+          }
+          if ($crewSeen >= 0): ?>
+        <p class="pc-note">पछिल्लो २४ घण्टामा <b><?= (int) $crewSeen ?></b> ठेगाना (IP) बाट खोलियो · opened from <?= (int) $crewSeen ?> addresses in the last 24 h — अनौठो धेरै भए "New link" थिच्नुहोस्, पुरानो link तुरुन्त बन्द हुन्छ।</p>
+        <?php endif; ?>
       <?php else: ?>
         <p class="pc-note">The ground staff link is switched off.</p>
       <?php endif; ?>

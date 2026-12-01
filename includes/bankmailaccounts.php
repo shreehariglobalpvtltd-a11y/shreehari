@@ -56,7 +56,7 @@ final class BankMailAccounts
         (a Fonepay box - DKIM fonepay.com - needs no digits: isToBox). */
     public const NOT_READY_MSG = 'अधुरो — Edit मा DKIM domain + खाताको अन्तिम अंक राख्नुहोस् (Fonepay: DKIM fonepay.com मात्र); त्यसपछि मात्र mail पढिन्छ · setup incomplete, not reading yet';
     public const OUTCOMES = ['suggestion', 'suggestion-amount', 'confirmed', 'unmatched', 'duplicate', 'debit-ignored',
-                             'not-credit', 'not-bank-sender', 'setup-incomplete', 'unreadable', 'gone'];
+                             'not-credit', 'not-bank-sender', 'setup-incomplete', 'unreadable', 'gone', 'waiting'];
 
     private static ?bool $ready = null;
     private static ?bool $logReady = null;
@@ -184,11 +184,13 @@ final class BankMailAccounts
     /** bank_credits.credit_account for a "to the box" alert that passed the To: + DKIM check. */
     public const TO_BOX_MARK = 'TO-BOX:OK';
 
-    /** The box's DKIM domain is a "to the box" signer (Fonepay): no account digits in its alerts. */
+    /** The box's DKIM domain is a "to the box" signer (Fonepay): no account digits in its alerts.
+        Fonepay money is NPR: only a Nepal box (NP / NPR) is one - on the India tab a fonepay.com box
+        keeps needing account digits (a Fonepay alert there stays unmatched, as before fp1). */
     public static function isToBox(array $a): bool
     {
         $dk = self::dkimDomain($a);
-        if ($dk === '') {
+        if ($dk === '' || strtoupper((string) ($a['country'] ?? 'NP')) !== 'NP' || strtoupper((string) ($a['currency'] ?? 'NPR')) !== 'NPR') {
             return false;
         }
         foreach (self::TO_BOX_DOMAINS as $d) {

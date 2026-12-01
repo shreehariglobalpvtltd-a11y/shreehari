@@ -531,11 +531,15 @@ final class OpsHub
     }
 
     /**
-     * A passenger's number for tap-to-call / WhatsApp: ['tel' => '+9779812345678', 'wa' => '9779812345678',
-     * 'show' => '+977 9812345678'], or null for no usable number (a walk-in placeholder too). A 10-digit
-     * local number takes the booking's country code (977 / 91), else 91 - the Bus Control rule.
+     * A passenger's number for tap-to-call / WhatsApp on the crew copy. The country is the one saved on the
+     * booking (977 / 91); a 10-digit number with NO saved country stays bare for the call (the SIM's own country
+     * dials it - TripEvents::callable's rule; "+91" is never guessed onto a Nepali number) and WhatsApp, which
+     * needs a code, gets both links.
+     *   ['tel' => '+9779812345678', 'show' => '+977 9812345678', 'wa' => '9779812345678', 'wa2' => []]
+     *   no country: ['tel' => '9812345678', 'show' => '9812345678', 'wa' => '', 'wa2' => ['+977' => '977…', '+91' => '91…']]
+     * null = no usable number (a walk-in placeholder too). A leading 00 / trunk 0 is dropped first.
      *
-     * @return array{tel:string, wa:string, show:string}|null
+     * @return array{tel:string, wa:string, show:string, wa2:array<string,string>}|null
      */
     public static function dialPhone(string $phone, string $cc = ''): ?array
     {
@@ -543,15 +547,23 @@ final class OpsHub
             return null;
         }
         $d = (string) preg_replace('/\D+/', '', $phone);
+        if (str_starts_with($d, '00')) {
+            $d = substr($d, 2);
+        } elseif (strlen($d) === 11 && $d[0] === '0') {
+            $d = substr($d, 1);
+        }
         if (strlen($d) < 7) {
             return null;
         }
         $cc = (string) preg_replace('/\D+/', '', $cc);
         if (strlen($d) === 10) {
-            $d = (in_array($cc, ['91', '977'], true) ? $cc : '91') . $d;
+            if (!in_array($cc, ['91', '977'], true)) {
+                return ['tel' => $d, 'show' => $d, 'wa' => '', 'wa2' => ['+977' => '977' . $d, '+91' => '91' . $d]];
+            }
+            $d = $cc . $d;
         }
         $show = str_starts_with($d, '977') ? '+977 ' . substr($d, 3) : (str_starts_with($d, '91') && strlen($d) === 12 ? '+91 ' . substr($d, 2) : '+' . $d);
-        return ['tel' => '+' . $d, 'wa' => $d, 'show' => $show];
+        return ['tel' => '+' . $d, 'wa' => $d, 'show' => $show, 'wa2' => []];
     }
 
     /** "98•••••123" — enough for an agent to recognise, not to harvest. */

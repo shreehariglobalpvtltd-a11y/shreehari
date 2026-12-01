@@ -21,6 +21,9 @@
  *    php -c .claude/php-dev.ini tests/pay1-bank-freeze-test.php
  *  A later, deliberate bank change (with the owner's OK) updates the pins
  *  here in the same commit.
+ *  fp1 (1 Dec 2026) is one: includes/paycredits.php, bankmail.php and
+ *  bankmailaccounts.php carry their fp1 blob ids (PAY1_REPINNED) - the
+ *  Fonepay Gmail alerts; payment/* (ICICI) and the rest stay the base's.
  * =====================================================================
  */
 declare(strict_types=1);
@@ -52,9 +55,9 @@ const PAY1_FROZEN = [
     'payment/payment_webhook.php'       => '719fb13d99bf7caf1ac8017ca81d7614f302b840',
     'payment/test_sandbox.php'          => 'd5d63509c8827935b8be7fddeb2d95ce91accac4',
     'includes/bankapi.php'              => '858d11a38da4ba0a7af81738025f96146e22840c',
-    'includes/paycredits.php'           => '9d7312584bcd7a76b47d2f42434e2fffb8f074fb',
-    'includes/bankmail.php'             => '6d35d305d016618e8761b7607f32b8b386ff4f25',
-    'includes/bankmailaccounts.php'     => 'c7da09ff870a8ffb529cfe85eed287e074547a21',
+    'includes/paycredits.php'           => '3bbcddcb1e95dd92c4f61db39a4d7e2a3df2c533',
+    'includes/bankmail.php'             => '7f4e6d6fc70a193d1e42294ec81cade0d688bf75',
+    'includes/bankmailaccounts.php'     => '8214f7aa73d780b69c8518b350f2bf44763a9a8f',
     'includes/agentdeposits.php'        => '099cb029d60ed5549ecf784c0a4adba92bac1a2b',
     'includes/payqr.php'                => '62bc872d6ac22fb9d5180c9272cb6350cd9fb8ce',
     'includes/payadapter.php'           => 'e84bb4f8ca7a8c406aa0f23881f854514965ecfd',
@@ -63,6 +66,14 @@ const PAY1_FROZEN = [
     'admin/agent-deposits.php'          => 'f01883bfec13354578a7681cea8fe802f6ca4f9f',
 ];
 const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
+/**
+ * fp1 (1 Dec 2026) - a DELIBERATE bank change, asked for and confirmed by the owner ("yei gmail ma aunx payment
+ * notification ... tyo watcher auto accept system chalos", then "हो, live गर"): Fonepay Gmail alerts (To: this Gmail
+ * inside a DKIM signature covering To:), the customer's own RRN claim naming the booking, the 10-minute settle wait
+ * and the counter-sale / other-spelling / agent-deposit guards. These three files are pinned to their fp1 bytes
+ * (above); every OTHER bank file is still the base's, byte for byte (section D diffs only those).
+ */
+const PAY1_REPINNED = ['includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php'];
 
 echo "\n-- A. the bank files are the base's, byte for byte --\n";
 $bad = [];
@@ -72,7 +83,7 @@ foreach (PAY1_FROZEN as $f => $want) {
     $got = $blob((string) file_get_contents($p));
     if ($got !== $want) { $bad[] = "$f changed ($got)"; }
 }
-check('A ' . count(PAY1_FROZEN) . ' bank files unchanged since ' . PAY1_BASE, $bad === [], implode(' | ', $bad));
+check('A ' . count(PAY1_FROZEN) . ' bank files pinned: ' . (count(PAY1_FROZEN) - count(PAY1_REPINNED)) . ' unchanged since ' . PAY1_BASE . ', ' . count(PAY1_REPINNED) . ' at their fp1 bytes (1 Dec 2026)', $bad === [], implode(' | ', $bad));
 $bm = array_map(static fn($p) => 'includes/' . basename($p), glob($ROOT . '/includes/bankmail*.php') ?: []);
 check('A no new includes/bankmail*.php beside the pinned two', array_diff($bm, array_keys(PAY1_FROZEN)) === [], implode(', ', array_diff($bm, array_keys(PAY1_FROZEN))));
 $pm = array_map(static fn($p) => 'payment/' . basename($p), glob($ROOT . '/payment/*.php') ?: []);
@@ -128,11 +139,11 @@ foreach ($saved as $k => $v) {
 echo "\n-- D. git --\n";
 $git = @shell_exec('git --version 2>&1');
 if (is_string($git) && str_starts_with(trim($git), 'git version') && (is_dir($ROOT . '/.git') || is_file($ROOT . '/.git'))) {
-    $files = implode(' ', array_map('escapeshellarg', array_keys(PAY1_FROZEN)));
+    $files = implode(' ', array_map('escapeshellarg', array_values(array_diff(array_keys(PAY1_FROZEN), PAY1_REPINNED))));   // fp1: the three re-pinned files are held by their blob ids in A
     $known = trim((string) @shell_exec('cd ' . escapeshellarg($ROOT) . ' && git cat-file -t ' . PAY1_BASE . ' 2>&1'));
     if ($known === 'commit') {
         exec('cd ' . escapeshellarg($ROOT) . ' && git diff --quiet ' . PAY1_BASE . ' -- ' . $files . ' 2>&1', $o, $code);
-        check('D git diff --quiet ' . PAY1_BASE . ' -- <bank files>', $code === 0, implode(' ', $o));
+        check('D git diff --quiet ' . PAY1_BASE . ' -- <the ' . (count(PAY1_FROZEN) - count(PAY1_REPINNED)) . ' bank files fp1 did not touch>', $code === 0, implode(' ', $o));
     } else {
         echo "  SKIP  D the base commit is not in this clone\n";
     }

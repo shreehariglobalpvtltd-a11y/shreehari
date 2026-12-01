@@ -34,7 +34,8 @@ $key = (string) ($_GET['k'] ?? '');
    page - the passengers' full phone numbers (tap to call / WhatsApp), every passenger's name, the
    day's head-count and the money strip (cash / online / due) per bus - with its own key and switch
    (OpsHub::checkCrewKey; Bus Control -> Share link). ?k= stays the agents' copy: phones masked,
-   no money. The crew copy shows yesterday .. +3 days only. */
+   no money. The crew copy shows the day before yesterday .. +3 days only (a bus arrives two days
+   after it leaves: the staff at the far end still open its list). */
 $ckey = (string) ($_GET['c'] ?? '');
 $crew = $ckey !== '' && OpsHub::checkCrewKey($ckey);
 /* 26 Nov 2026 (fx1): the key is checked FIRST and the two cases are counted apart.
@@ -43,8 +44,11 @@ $crew = $ckey !== '' && OpsHub::checkCrewKey($ckey);
    one office Wi-Fi or one mobile-carrier address locked everybody out with a 429.
    A WRONG key is now held much tighter than before (60 an hour - guessing the key gets
    harder, not easier); a RIGHT key gets room for a whole office on one address. */
-$keyOk = $crew || OpsHub::checkPublicKey($key);
-if (!Security::rateLimit($keyOk ? 'chalani_live' : 'chalani_live_bad', Security::clientIp(), $keyOk ? 6000 : 60, 3600)) {
+/* fp1 (review): a ?c= that is there but wrong is a BAD key even beside a right ?k= (guessing the crew key
+   never rides on the agents' budget); a right crew key is counted in its own bucket - that row per
+   address is what Bus Control shows as "opened from N addresses in the last 24 h". */
+$keyOk = $crew || ($ckey === '' && OpsHub::checkPublicKey($key));
+if (!Security::rateLimit($crew ? 'chalani_crew' : ($keyOk ? 'chalani_live' : 'chalani_live_bad'), Security::clientIp(), $keyOk ? 6000 : 60, 3600)) {
     http_response_code(429);
     exit('Too many requests — try again in a while.');
 }
@@ -78,10 +82,14 @@ if (isset($_GET['qr'])) {
     exit;
 }
 $date  = (string) ($_GET['d'] ?? $today);
-/* fp1: the crew copy (full phone numbers) opens yesterday .. +3 days only; the agents' copy -3 .. +30 */
-$winLo = $crew ? -1 : -3;
+/* fp1: the crew copy (full phone numbers) opens the day before yesterday .. +3 days only (every route
+   reaches the far end two days after its travel date - JourneyNotify::ANN_STAFF_DAYS is 2 for the same
+   reason); the agents' copy -3 .. +30 */
+$winLo = $crew ? -2 : -3;
 $winHi = $crew ? 3 : 30;
+$dateRefused = false;
 if (!Security::isValidDate($date) || $date < date('Y-m-d', strtotime($today . ' ' . $winLo . ' days')) || $date > date('Y-m-d', strtotime($today . ' +' . $winHi . ' days'))) {
+    $dateRefused = $crew && isset($_GET['d']);
     $date = $today;
 }
 /* 12 Nov 2026 (owner: "chalani ko link daily change garnu napros — link tei,
@@ -200,7 +208,9 @@ $crewDay   = ['buses' => 0, 'passengers' => 0, 'amount' => 0.0, 'cash' => 0.0, '
 if ($crew) {
     foreach ($trips as $t) {
         $sidX = (int) $t['dep']['sid'];
-        $crewDay['buses']++;
+        if ($t['rows'] !== []) {
+            $crewDay['buses']++;   // a departure nobody is booked on is listed below, but is not "a bus with people"
+        }
         $crewDay['passengers'] += count($t['rows']);
         if (!ChalaniStrip::on()) {
             continue;
@@ -214,7 +224,7 @@ if ($crew) {
         $agX = 0.0;
         foreach ((array) $sX['rows'] as $lnX) {
             if ((string) (($dmX['pmBook'] ?? [])[(int) ($lnX['bid'] ?? 0)] ?? '') === 'agent') {
-                $agX += (float) $lnX['cash'] + (float) $lnX['online'];
+                $agX += (float) $lnX['cash'];   // the line sits under the Cash box: cash only, never online
             }
         }
         $crewMoney[$sidX] = $sX + ['agent' => round($agX, 2)];
@@ -337,12 +347,13 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
 <p><?= $e(formatDate($date, 'l, j F Y')) ?> · <span id="upd">updated <?= $e(date('g:i:s A')) ?></span> · हरेक ३० सेकेन्डमा आफैं update</p></header>
 <div class="wrap">
   <nav class="days" aria-label="Date">
-    <?php for ($i = -1; $i <= min(6, $winHi); $i++): $d = date('Y-m-d', strtotime($today . ' ' . ($i >= 0 ? '+' : '') . $i . ' days')); ?>
-      <a class="<?= $d === $date ? 'on' : '' ?>" href="?<?= $e($lk) ?>&amp;d=<?= $e($d) ?>"><?= $e(formatDate($d, 'j M')) ?><small><?= $i === 0 ? 'आज' : ($i === 1 ? 'भोलि' : ($i === -1 ? 'हिजो' : $e(formatDate($d, 'D')))) ?></small></a>
+    <?php for ($i = ($crew ? $winLo : -1); $i <= min(6, $winHi); $i++): $d = date('Y-m-d', strtotime($today . ' ' . ($i >= 0 ? '+' : '') . $i . ' days')); ?>
+      <a class="<?= $d === $date ? 'on' : '' ?>" href="?<?= $e($lk) ?>&amp;d=<?= $e($d) ?>"><?= $e(formatDate($d, 'j M')) ?><small><?= $i === 0 ? 'आज' : ($i === 1 ? 'भोलि' : ($i === -1 ? 'हिजो' : ($i === -2 ? 'अस्ति' : $e(formatDate($d, 'D'))))) ?></small></a>
     <?php endfor; ?>
   </nav>
   <?php if ($autoNext !== ''): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">आज बस छैन — अर्को बस <?= $e(formatDate($autoNext, 'l, j M')) ?> को चलानी देखाइएको छ · No bus today; showing the next one.</p><?php endif; ?>
   <div class="tools"><button type="button" onclick="location.reload()">🔄 Refresh</button><button type="button" onclick="window.print()">🖨 Print</button></div>
+  <?php if ($dateRefused): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">यो मिति यो link मा खुल्दैन — आजको देखाइएको छ · This date is outside this link's days; showing today.</p><?php endif; ?>
   <?php if ($crew): /* fp1: the ground staff's day at a glance - how many buses and people, and the money */ ?>
     <section class="day" aria-label="Day total">
       <h2>📋 <?= $e(formatDate($date, 'l, j M')) ?> · जम्मा</h2>
@@ -432,7 +443,7 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
           <div class="bk <?= $e($g['state']) ?>">
             <b><?= $e($g['lead']) ?><?= $g['n'] > 1 ? ' + ' . ($g['n'] - 1) : '' ?> · 💺 <?= $e(implode(', ', $g['seats'])) ?></b>
             <?php if ($crew && $g['n'] > 1): ?><div class="row pax">👥 <?= $e(implode(' · ', array_map(static fn(array $p): string => $p[0] . ($p[2] === 'female' || $p[2] === 'f' ? ' ♀' : '') . ' (' . $p[1] . ')', (array) ($g['pax'] ?? [])))) ?></div><?php endif; ?>
-            <div class="row"><span>➡️ <?= $e($stopShort((string) ($r['drop_stop'] ?: $dep['to_city']))) ?></span><?php if ($crew): $dp = OpsHub::dialPhone((string) $r['contact_phone'], (string) ($r['contact_country_code'] ?? '')); ?><span class="ph"><?php if ($dp !== null): ?>📱 <a class="tel" href="tel:<?= $e($dp['tel']) ?>"><?= $e($dp['show']) ?></a> <a class="wa" href="https://wa.me/<?= $e($dp['wa']) ?>" target="_blank" rel="noopener">WhatsApp</a><?php else: ?>📱 —<?php endif; ?></span><?php else: ?><span>📱 <?= $e(OpsHub::maskPhone((string) $r['contact_phone'])) ?></span><?php endif; ?><span>🧑‍💼 <?= $e($seller($r)) ?></span><span><?= $e($r['pnr']) ?></span></div>
+            <div class="row"><span>➡️ <?= $e($stopShort((string) ($r['drop_stop'] ?: $dep['to_city']))) ?></span><?php if ($crew): $dp = OpsHub::dialPhone((string) $r['contact_phone'], (string) ($r['contact_country_code'] ?? '')); ?><span class="ph"><?php if ($dp !== null): ?>📱 <a class="tel" href="tel:<?= $e($dp['tel']) ?>"><?= $e($dp['show']) ?></a><?php if ($dp['wa'] !== ''): ?> <a class="wa" href="https://wa.me/<?= $e($dp['wa']) ?>" target="_blank" rel="noopener">WhatsApp</a><?php else: foreach ($dp['wa2'] as $waL => $waN): ?> <a class="wa" href="https://wa.me/<?= $e($waN) ?>" target="_blank" rel="noopener">WA <?= $e($waL) ?></a><?php endforeach; endif; ?><?php else: ?>📱 —<?php endif; ?></span><?php else: ?><span>📱 <?= $e(OpsHub::maskPhone((string) $r['contact_phone'])) ?></span><?php endif; ?><span>🧑‍💼 <?= $e($seller($r)) ?></span><span><?= $e($r['pnr']) ?></span></div>
             <?php $xLug = max(0, (int) ($r['luggage_pieces'] ?? 0)); $xInf = max(0, (int) ($r['infant_count'] ?? 0));
                   $xAmt = max(0.0, (float) ($r['luggage_fee'] ?? 0)) + max(0.0, (float) ($r['infant_fee'] ?? 0));
                   if ($xLug > 0 || $xInf > 0): ?>

@@ -215,6 +215,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 if (!BankMailAccounts::goodDomain($dk)) {
                     $bad[] = 'DKIM domain: जस्तै gibl.com.np · a plain domain';
                 }
+                if ((string) $acct['country'] === 'IN' && BankMailAccounts::isToBox(['dkim_domain' => $dk])) {
+                    $bad[] = 'Fonepay (NPR) Gmail: नेपाल tab मा मात्र जोड्नुहोस् · add a Fonepay Gmail on the Nepal tab';   // fp1 (review)
+                }
                 $hint = BankMailAccounts::cleanHint((string) ($_POST['account_hint'] ?? ''));
                 if ($hint === null) {
                     $bad[] = 'खाताको अन्तिम ४ देखि ६ अंक मात्र · last 4-6 digits of our account only';
@@ -282,6 +285,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         if ($hint === null) {
             $bad[] = 'खाताको अन्तिम ४ देखि ६ अंक मात्र · last 4-6 digits of our account only';
+        }
+        if ($country === 'IN' && BankMailAccounts::isToBox(['dkim_domain' => $dk])) {
+            $bad[] = 'Fonepay (NPR) Gmail: नेपाल tab मा मात्र जोड्नुहोस् · add a Fonepay Gmail on the Nepal tab';   // fp1 (review)
+        }
+        /* fp1 (review): the same Gmail already a box with OTHER rules (e.g. the Global IME alert box, or a Google
+           sign-in box) - saving would silently replace its rules / sign-in: refuse, its own Edit changes rules */
+        if ($bad === [] && $mailReady) {
+            $newSenders = implode(', ', array_filter(array_map(static fn(string $s): string => strtolower(trim($s)), explode(',', (string) ($_POST['senders'] ?? '')))));
+            $oldBox = Database::fetch('SELECT * FROM bank_mail_accounts WHERE country = :c AND email = :e', ['c' => $country, 'e' => $email]);
+            if ($oldBox !== null && ((string) $oldBox['method'] !== 'app_password' || BankMailAccounts::dkimDomain($oldBox) !== $dk
+                    || strtolower(trim((string) ($oldBox['senders'] ?? ''))) !== $newSenders || (string) ($oldBox['account_hint'] ?? '') !== (string) $hint)) {
+                $bad[] = $email . ': यो Gmail पहिले नै box #' . (int) $oldBox['id'] . ' हो (' . BankMailAccounts::methodLabel($oldBox) . ', DKIM '
+                    . (BankMailAccounts::dkimDomain($oldBox) ?: '—') . ') — नियम बदल्न त्यसैको ✏️ Edit, वा पहिले हटाउनुहोस् · this Gmail is already a box with other rules';
+            }
         }
         if ($bad === [] && !SecretBox::available()) {
             $bad[] = SecretBox::whyNot();
@@ -843,7 +860,7 @@ $credits = static function (string $cur) use ($e, $stateTxt): void {
         if ($open) {
             echo '<div class="pc-cr-act">'
                . '<form method="post" class="pc-inline">' . Security::csrfField() . '<input type="hidden" name="act" value="link"><input type="hidden" name="id" value="' . (int) $r['id'] . '">'
-               . '<input name="pnr" required maxlength="40" placeholder="SHG-2026-00842" value="' . $e($r['pnr'] ?? '') . '" autocapitalize="characters">'
+               . '<input name="pnr" required maxlength="40" placeholder="SHG-2026-00842" value="' . $e(($r['pnr'] ?? '') !== '' ? $r['pnr'] : ($r['booking_pnr'] ?? '')) . '" autocapitalize="characters">'
                . '<label class="pc-chk"><input type="checkbox" name="bank_checked" value="1" required> बैंकमा पैसा आएको जाँचें · I checked the bank</label>'
                . '<button class="btn btn-orange" type="submit">🔗 Link to PNR</button></form>'
                . '<form method="post" class="pc-inline">' . Security::csrfField() . '<input type="hidden" name="act" value="ignore"><input type="hidden" name="id" value="' . (int) $r['id'] . '">'
@@ -858,6 +875,7 @@ $credits = static function (string $cur) use ($e, $stateTxt): void {
 /* ---------------- 📧 bank Gmail boxes (mp2) ---------------- */
 $outTxt = [
     'suggestion' => ['💡 सुझाव', 'info'], 'suggestion-amount' => ['💡 सुझाव (रकम मात्र)', 'info'], 'confirmed' => ['✔ PAID', 'ok'],
+    'waiting' => ['⏳ १० मिनेटमा PAID', 'info'],
     'unmatched' => ['⏳ व्यक्ति चाहिन्छ', 'warn'], 'duplicate' => ['दोहोरो · duplicate', 'mut'], 'debit-ignored' => ['डेबिट · ignored', 'mut'],
     'not-credit' => ['credit होइन', 'mut'], 'not-bank-sender' => ['बैंकको होइन · not bank sender', 'mut'],
     'setup-incomplete' => ['अधुरो · setup incomplete', 'warn'], 'unreadable' => ['✖ पढ्न सकिएन', 'no'], 'gone' => ['हटाइएको · gone', 'mut'],
@@ -934,8 +952,10 @@ $mailCard = static function (string $country) use ($e, $outTxt, $googleSetup, $m
            . ' · आज credit · today: <b>' . BankMailAccounts::creditsToday($aid) . '</b>'
            . ' · DKIM ' . $e(BankMailAccounts::dkimDomain($a) !== '' ? BankMailAccounts::dkimDomain($a) : '—')
            . (BankMailAccounts::isToBox($a)
-               ? ' · <b>Fonepay</b>: To: यही Gmail (खाता अंक चाहिँदैन) · ग्राहकको RRN + रकम मिले '
-                   . (PayCredits::gmailAutoOn() && Settings::getBool('bankmail_on', false) ? '<b>आफैं PAID</b>' : '💡 सुझाव (auto switch बन्द)')
+               ? ' · <b>Fonepay</b>: To: यही Gmail (खाता अंक चाहिँदैन) · '
+                   . (!PayCredits::claimRefOn() ? 'ग्राहकको RRN मिलान बन्द (pay_bankmail_claim_ref_on) — remarks को PNR मात्र, नत्र 💡 रकम मात्र सुझाव · '
+                       : 'remarks को PNR वा ग्राहकको RRN + रकम मिले ')
+                   . (PayCredits::gmailAutoOn() && Settings::getBool('bankmail_on', false) ? '<b>१० मिनेटमा आफैं PAID</b> (counter मा उही रकम नभए)' : '💡 सुझाव (auto switch बन्द)')
                : ' · A/C …' . $e(BankMailAccounts::hint($a) !== '' ? substr(BankMailAccounts::hint($a), -4) : '—')) . '</div>';
         if (!$ready) {
             echo '<p class="pc-warn" style="margin:6px 0 0;font-size:12.5px">अधुरो: तल "Edit" मा बैंकको <b>DKIM domain</b> र हाम्रो खाताको <b>अन्तिम ४–६ अंक</b> राख्नुहोस्। त्यतिन्जेल यो box को mail <b>पढिँदैन</b> (केही छुट्दैन) — Save गरेपछि पछिल्लो २–३ दिनको mail पढिन्छ।</p>';
@@ -1001,7 +1021,7 @@ $mailCard = static function (string $country) use ($e, $outTxt, $googleSetup, $m
         /* fp1 (1 Dec 2026): the Fonepay merchant alert Gmail in one step - its rules are fixed (sender
            noreply@fonepay.com, DKIM fonepay.com, no account digits: the alert must be addressed To: this Gmail) */
         echo '<details class="pc-adv" id="pc-fonepay"><summary>⚡ Fonepay alert आउने Gmail · Fonepay merchant alerts (App password)</summary>'
-           . '<p class="hint" style="margin:0 0 8px">Fonepay ले <b>"PAYMENT — Received Rs.… for RRN …"</b> mail पठाउने Gmail यहाँ जोड्नुहोस्। Sender र DKIM आफैं भरिन्छ; खाता अंक चाहिँदैन — alert यही Gmail मा (To:) आएको र Fonepay को DKIM छाप जाँचिन्छ। ग्राहकले pay page मा त्यही RRN पठाएमा र रकम ठ्याक्कै मिलेमा टिकट आफैं PAID हुन्छ; RRN नपठाए 💡 सुझाव आउँछ।</p>'
+           . '<p class="hint" style="margin:0 0 8px">Fonepay ले <b>"PAYMENT — Received Rs.… for RRN …"</b> mail पठाउने Gmail यहाँ जोड्नुहोस्। Sender र DKIM आफैं भरिन्छ; खाता अंक चाहिँदैन — alert यही Gmail मा (To:) आएको र Fonepay को DKIM छाप जाँचिन्छ। ग्राहकले Fonepay remarks मा PNR लेखेमा वा pay page मा त्यही RRN पठाएमा, र रकम ठ्याक्कै मिलेमा, alert आएको १० मिनेटमा टिकट आफैं PAID हुन्छ (counter मा त्यही बेला उही रकम बिक्री भएको भए 💡 सुझाव — counter ले RRN लेख्दैनन्); नत्र 💡 सुझाव आउँछ।</p>'
            . '<form method="post" class="pc-f" autocomplete="off">' . Security::csrfField()
            . '<input type="hidden" name="act" value="acct_add_pw"><input type="hidden" name="tab" value="np"><input type="hidden" name="country" value="NP">'
            . '<input type="hidden" name="dkim_domain" value="fonepay.com"><input type="hidden" name="senders" value="noreply@fonepay.com"><input type="hidden" name="account_hint" value="">'
@@ -1101,7 +1121,7 @@ function pcCopy(b){var i=b.previousElementSibling;if(!i)return;i.select();try{if
     <div class="pc-auto" id="pc-auto-state" style="margin-top:8px">
       <b>Gmail Auto-PAID</b> <span class="<?= $autoOn ? 'pc-ok' : 'pc-no' ?>"><?= $autoOn ? '● चालु · ON' : '○ बन्द · OFF' ?></span> <small class="muted">(पढ्न मात्र · read-only · <code>pay_bankmail_autoconfirm_on</code>)</small>
       <p><?= $autoOn
-          ? 'सबै जाँच मिलेको Gmail credit आफैं PAID हुन्छ (PNR भएको मात्र; "रकम मात्र" सधैं सुझाव)। बन्द गर्न: Settings → Payments → pay_bankmail_autoconfirm_on।'
+          ? 'सबै जाँच मिलेको Gmail credit आफैं PAID हुन्छ (PNR' . (PayCredits::claimRefOn() ? ' वा ग्राहकले पठाएको RRN' : '') . ' मिलेको मात्र; Fonepay: alert आएको १० मिनेटपछि, counter मा उही रकम नभए; "रकम मात्र" सधैं सुझाव)। बन्द गर्न: Settings → Payments → pay_bankmail_autoconfirm_on।'
           : 'बन्द: सबै मिलेको credit 💡 सुझाव मात्र हुन्छ, टिकट PAID हुँदैन — बैंक app मा हेरेर तल Confirm थिच्नुहोस्। यहाँबाट खोलिँदैन; साँचो Global IME alert को नमुना मिलाएपछि मात्र Settings → Payments मा खोल्नुहोस्।' ?></p>
     </div>
   </div>

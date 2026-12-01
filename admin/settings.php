@@ -96,6 +96,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
                 if (trim($val) === '') { continue; }
                 if (trim($val) === 'CLEAR') { $val = ''; }
             }
+            /* fp1 (1 Dec 2026, review): a LINK key (chalani_public_key, chalani_crew_key - whoever holds it opens
+               the passenger list) is never written from this form: it changes only through Bus Control ->
+               "New link", so a page left open cannot save a revoked key back, and nobody types a short one. */
+            if (str_ends_with((string) $key, '_key') && !Settings::isSecretKey((string) $key)) { continue; }
             $pairs[(string) $key] = $val;
         }
         // Checkboxes are absent from POST when unticked, so set every known
@@ -308,7 +312,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
 
 $rows = Database::fetchAll('SELECT skey, svalue, stype, sgroup, label, is_public FROM settings ORDER BY sgroup, skey');
 $groups = [];
-foreach ($rows as $r) { $groups[$r['sgroup'] ?: 'general'][] = $r; }
+foreach ($rows as $r) {
+    /* fp1 (review): link keys are not configuration - never drawn here (the export already leaves them out);
+       Bus Control -> Share link shows and changes them, for the logins that may share the link */
+    if (str_ends_with((string) $r['skey'], '_key') && !Settings::isSecretKey((string) $r['skey'])) { continue; }
+    $groups[$r['sgroup'] ?: 'general'][] = $r;
+}
 ksort($groups);
 
 $boolKeys = array_values(array_map(static fn($r) => $r['skey'],

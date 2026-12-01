@@ -105,7 +105,7 @@ $ways = static function (bool $withBank, bool $gwOk) use ($e, $pnr, $due, $hasUp
       <?php if ((string) $w['id'] !== ''): ?><div class="row"><span><?= $e($npW) ?> ID</span><code id="esewaId"><?= $e($w['id']) ?></code></div><?php endif; ?>
       <?php if ((string) $w['name'] !== ''): ?><div class="row"><span data-t="payee">Payee</span><b><?= $e($w['name']) ?></b></div><?php endif; ?>
       <div class="row"><span data-t="amtNpr">Amount (NPR)</span><b>NPR <?= $e(number_format((float) $w['npr'])) ?></b></div>
-      <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks, then type the RRN / transaction number from the receipt below.</p>
+      <p class="note" data-t="esewaNote" data-w="<?= $e($npW) ?>">Send this amount from the <?= $e($npW) ?> app with your PNR in the remarks, then type only the RRN / transaction number of the receipt in the box below.</p>
       <?php if ((string) $w['qr'] !== ''):
           $qsrc = (string) $w['qr'];
           $qext = preg_match('~^data:image/(jpe?g|png|webp|gif)~i', $qsrc, $qm) === 1 ? strtolower($qm[1]) : strtolower((string) pathinfo((string) parse_url($qsrc, PHP_URL_PATH), PATHINFO_EXTENSION));
