@@ -82,10 +82,10 @@ final class WaAiDash
         } catch (Throwable $e) {
             $s['review'] = null;
         }
-        // 1 Dec 2026 (Nepal saver): how much of the last 30 days went free, and what Nepal paid for
+        // 1 Dec 2026 (Nepal saver): how much of the last 30 days went free, and what Nepal paid for (paid = delivered/read only: Meta bills on delivery)
         $s['free30']   = self::n("SELECT COUNT(*) FROM msg_ledger WHERE channel = 'whatsapp' AND category = 'service' AND status IN ('sent','delivered','read') AND created_at >= NOW() - INTERVAL 30 DAY");
-        $s['paid30']   = self::n("SELECT COUNT(*) FROM msg_ledger WHERE channel = 'whatsapp' AND category IN ('utility','marketing','authentication') AND status IN ('sent','delivered','read') AND created_at >= NOW() - INTERVAL 30 DAY");
-        $s['npPaid30'] = self::n("SELECT COUNT(*) FROM msg_ledger WHERE channel = 'whatsapp' AND country = 'NP' AND category IN ('utility','marketing','authentication') AND status IN ('sent','delivered','read') AND created_at >= NOW() - INTERVAL 30 DAY");
+        $s['paid30']   = self::n("SELECT COUNT(*) FROM msg_ledger WHERE channel = 'whatsapp' AND category IN ('utility','marketing','authentication') AND status IN ('delivered','read') AND created_at >= NOW() - INTERVAL 30 DAY");
+        $s['npPaid30'] = self::n("SELECT COUNT(*) FROM msg_ledger WHERE channel = 'whatsapp' AND country = 'NP' AND category IN ('utility','marketing','authentication') AND status IN ('delivered','read') AND created_at >= NOW() - INTERVAL 30 DAY");
         $s['nudges7'] = self::n("SELECT COUNT(*) FROM kv_store WHERE kscope = 'wa_pay_nudge' AND created_at >= NOW() - INTERVAL 7 DAY");
         return $s;
     }

@@ -552,6 +552,20 @@ final class Notify
                     $tplTried = (string) $spec['name'];
                 }
             }
+            /* 1 Dec 2026 (npsave1 review): a Nepal customer's reminder / trip update / offer outside the free
+               window is HELD, not failed - one 'skipped' row, so no office "WhatsApp failed" alert and no outbox
+               row that would go out stale days later. It still goes free the moment the window is open
+               (freeFirst above, TripNotify::retryMissed). Tickets, money, cancel and codes never stop here. */
+            if ($tplTried === '' && !WaRoute::metaWindowOpen($number)) {
+                $npWhy = WaRoute::nepalRefusal($number, $spec !== null ? (string) $spec['name'] : '', $purpose);
+                if ($npWhy !== '') {
+                    self::$journal[] = ['to' => $number, 'ok' => false, 'link' => null, 'driver' => $driver, 'reason' => 'nepal_saver'];
+                    self::logMessage('whatsapp', $number, $message, 'skipped', [
+                        'provider' => $driver, 'bookingId' => $bookingId, 'error' => $npWhy,
+                    ] + $meta);
+                    return false;
+                }
+            }
         } catch (Throwable $e) {
             Logger::warning('WaRoute meta-first failed: ' . $e->getMessage(), ['to' => $number], 'whatsapp');
         }

@@ -766,9 +766,10 @@ final class WaRoute
     /** Words of a purpose / template name that a Nepal customer gets FREE only. */
     public const NP_FREE_ONLY = ['reminder', 'trip', 'depart', 'arrived', 'border', 'delay', 'journey', 'review',
                                  'feedback', 'hold_exp', 'nudge', 'good_morning', 'greeting', 'festival', 'wish',
-                                 'offer', 'promo', 'campaign', 'broadcast', 'marketing'];
+                                 'offer', 'promo', 'campaign', 'broadcast', 'marketing', 'bus_near', 'bus_live', 'eta_'];
 
-    /** Always allowed (paid if it must be): the ticket, money, sign-in. */
+    /** Always allowed (paid if it must be): the ticket, money, sign-in. Checked FIRST - a purpose with one of
+        these words is never held, not even when Meta files its template as MARKETING (npsave1 review). */
     public const NP_ALWAYS = ['ticket', 'otp', 'login', 'auth', 'verify', 'code', 'cancel', 'refund', 'payment',
                               'sos', 'booking'];
 
@@ -806,10 +807,12 @@ final class WaRoute
             if (self::isLoginTemplate($template) || in_array($p, ['otp', 'login', 'auth'], true)) {
                 return '';
             }
-            $marketing = MsgLedger::templateCategory($template) === 'marketing';
-            $freeOnly = $marketing
-                || $has($p, self::NP_FREE_ONLY)
-                || (!$has($p, self::NP_ALWAYS) && $has($t, self::NP_FREE_ONLY));
+            // essential first: a ticket / money / cancel purpose, or (no purpose) a ticket-family template name
+            if ($has($p, self::NP_ALWAYS) || ($p === '' && $has($t, self::NP_ALWAYS) && !$has($t, self::NP_FREE_ONLY))) {
+                return '';
+            }
+            $marketing = $t !== '' && MsgLedger::templateCategory($template) === 'marketing';
+            $freeOnly = $marketing || $has($p, self::NP_FREE_ONLY) || $has($t, self::NP_FREE_ONLY);
             if (!$freeOnly) {
                 return '';
             }

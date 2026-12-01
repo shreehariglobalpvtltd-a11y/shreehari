@@ -185,7 +185,7 @@ final class AiSensyAPI
      *
      * @param list<string|int|float> $params body variables {{1}}..{{n}} in order
      */
-    public static function sendMessage(string $phone, string $templateName, array $params = [], ?string $headerImage = null, bool $allowMarketing = false): array
+    public static function sendMessage(string $phone, string $templateName, array $params = [], ?string $headerImage = null, bool $allowMarketing = false, string $purpose = ''): array
     {
         $out = ['success' => false, 'message_id' => '', 'http' => 0, 'error' => '', 'response' => null];
 
@@ -212,7 +212,7 @@ final class AiSensyAPI
            is meta_only. includes/waroute.php. */
         $why = self::routeRefusal($templateName, $allowMarketing);
         if ($why === '' && class_exists('WaRoute')) {
-            $why = WaRoute::nepalRefusal($to, $templateName);     // 1 Dec 2026: Nepal saver
+            $why = WaRoute::nepalRefusal($to, $templateName, $purpose);     // 1 Dec 2026: Nepal saver
         }
         if ($why !== '') {
             $out['error'] = $why;
@@ -775,7 +775,7 @@ final class AiSensyAPI
                 return $out;
             }
             $r = self::sendMessage($to, self::tpl('aisensy_tpl_trip', self::TPL_TRIP),
-                [$name !== '' ? $name : 'Passenger', $pnr, $headline !== '' ? $headline : 'Bus update', $details !== '' ? $details : '-']);
+                [$name !== '' ? $name : 'Passenger', $pnr, $headline !== '' ? $headline : 'Bus update', $details !== '' ? $details : '-'], null, false, 'trip_' . $event);
             $how = 'template';
             if (!$r['success'] && $fullText !== '') {
                 $r   = self::sendText($to, $fullText);     // reaches only an open 24 h window
