@@ -38,11 +38,12 @@ final class AssetPipe
     public const OUT_DIR  = 'assets/m';
     /**
      * Files that read their own <script src> to find a sibling: 14-counter.js -> agent-picker.js
-     * (and its version badge), 18-journey.js -> css/journey.css with the same ?v=. They keep
+     * (and its version badge), 18-journey.js -> css/journey.css with the same ?v= (so that
+     * stylesheet is listed too: the worker must store the URL the page asks for). They keep
      * the stamped URL. A new script that does the same belongs here
      * (tests/speed1-assetpipe-test.php looks for document.currentScript / script[src*=).
      */
-    public const LEAVE = ['/assets/js/14-counter.js', '/assets/js/agent-picker.js', '/assets/js/18-journey.js'];
+    public const LEAVE = ['/assets/js/14-counter.js', '/assets/js/agent-picker.js', '/assets/js/18-journey.js', '/assets/css/journey.css'];
     /** A single request spends at most this long making copies; the next request continues. */
     private const BUILD_BUDGET_S = 1.5;
     /** @var array<string,array{m:int,s:int,h:string,min:?string}>|null */
