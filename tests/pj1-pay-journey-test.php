@@ -79,6 +79,13 @@ check('C smartpay.php prints the journey after PaySheet::js()', $iJs !== false &
 check('C ... only behind PayJourney::on()', (bool) preg_match('/if \(\$booking !== null && PayJourney::on\(\)\) \{\s*echo PayJourney::tags\(/', $sp));
 check('C ... the trip route / date only for the booking owner', str_contains($sp, "'route' => \$owns && \$leg") && str_contains($sp, "'date' => \$owns && \$leg"));
 
+check('C pj5 the pay page keeps the chosen language in the shg_lang cookie too (path /, Lax, Secure on https), one of ne / hi / en only',
+    str_contains($sp, "document.cookie = 'shg_lang=' + l + '; path=/; max-age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')")
+    && str_contains($sp, 'if (!LANGS[l]) return;') && str_contains($sp, 'shg_lang=(ne|hi|en)'));
+check('C pj5 ... and reads the cookie only when this browser stored no language here', (bool) preg_match("/localStorage\.getItem\('shg:lang'\) \|\| '';[^
+]*
+\s*if \(!LANGS\[lang\]\) \{ var lm = /", $sp));
+
 /* ---------- D the layer is display only ---------- */
 $js  = (string) file_get_contents($ROOT . '/assets/js/payjourney.js');
 $css = (string) file_get_contents($ROOT . '/assets/css/payjourney.css');

@@ -511,7 +511,16 @@ if ($booking !== null && PayJourney::on()) {
   };
 <?php if ($one): echo PayPage::i18nJs(); endif; ?>
   var EN = {}; document.querySelectorAll('[data-t]').forEach(function (el) { EN[el.getAttribute('data-t')] = el.textContent; });
-  var lang = 'ne'; try { lang = localStorage.getItem('shg:lang') || 'ne'; } catch (e) {}
+  /* pj5: the phone's language is also kept in the shg_lang cookie (speed2 sends the app only that language's words) -
+     this page reads it when the app never stored one here, and writes it when the customer picks a language */
+  var LANGS = { ne: 1, hi: 1, en: 1 }, lang = '';
+  try { lang = localStorage.getItem('shg:lang') || ''; } catch (e) {}
+  if (!LANGS[lang]) { var lm = /(?:^|;\s*)shg_lang=(ne|hi|en)(?:;|$)/.exec(document.cookie || ''); lang = lm ? lm[1] : 'ne'; }
+  var keepLang = function (l) {
+    if (!LANGS[l]) return;
+    try { localStorage.setItem('shg:lang', l); } catch (e) {}
+    try { document.cookie = 'shg_lang=' + l + '; path=/; max-age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
+  };
   if (!W[lang]) lang = 'en';
   function tr(k) { return (W[lang] && W[lang][k]) || EN[k] || k; }
   var hooks = [];   /* pg2: parts drawn by script (the remembered UPI app) follow the language too */
@@ -522,7 +531,7 @@ if ($booking !== null && PayJourney::on()) {
     document.querySelectorAll('.lang button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-l') === lang); });
     hooks.forEach(function (f) { f(); });
   }
-  document.querySelectorAll('.lang button').forEach(function (b) { b.addEventListener('click', function () { lang = b.getAttribute('data-l'); try { localStorage.setItem('shg:lang', lang); } catch (e) {} apply(); }); });
+  document.querySelectorAll('.lang button').forEach(function (b) { b.addEventListener('click', function () { var l = b.getAttribute('data-l'); if (!LANGS[l]) return; lang = l; keepLang(l); apply(); }); });
   apply();
 
   document.querySelectorAll('.tabs button').forEach(function (b) {
