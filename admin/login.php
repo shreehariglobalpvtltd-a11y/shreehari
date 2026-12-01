@@ -209,7 +209,8 @@ if (Auth::oneDoorOn()) {
        (the classic one door); first time = WhatsApp code once, then the person's own password; the
        code + PIN door stays one tap away (?step=c_code) and a remembered phone keeps its lock screen. */
     $mobileFirst = OneDoor::mobileFirstOn();
-    $classic   = $codeFirst && ((string) ($_GET['classic'] ?? ($_POST['classic'] ?? '')) === '1' || $mobileFirst);
+    // 1 Dec 2026 (otp6): password-free opens on the number door (mobile -> WhatsApp hi / code), not the code + PIN door
+    $classic   = $codeFirst && ((string) ($_GET['classic'] ?? ($_POST['classic'] ?? '')) === '1' || $mobileFirst || Auth::passwordFree());
     $odDest = static function (string $go = 'home') use ($keepNext, $back): string {
         if ($go === 'team') {
             return '/team/';
