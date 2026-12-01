@@ -9,11 +9,17 @@
  *  real road line per route (table route_geometry, migration
  *  database/upgrade-2026-10-route-geometry.sql):
  *
- *    build()   asks the Valhalla router (the same engine api/nav-route.php
- *              uses: our own first, the public server only when ours does
- *              not answer) for the road through the route's stops that HAVE
- *              coordinates, in travel order, simplifies it to ~15 m and
- *              stores it as an encoded polyline. Each rebuild bumps version.
+ *    build()   asks OUR Valhalla (includes/navengine.php; since Map Wave 0
+ *              no public server) for the road through the route's stops that
+ *              HAVE coordinates, in travel order - one leg per pair of stops
+ *              (map3), so the one-thread engine is never held for long -
+ *              simplifies it to ~15 m and stores it as an encoded polyline.
+ *              Each rebuild bumps version (an identical line does not).
+ *    stale() / autoRebuild()   map3 (#26, 2 Dec 2026): is the stored line out
+ *              of date (built elsewhere, stops changed, a stop off it)? The
+ *              nightly cron/road-line.php rebuilds it on our engine, keeps a
+ *              new line only when it passes accept()'s checks, and audits the
+ *              old polyline for rollback. One build at a time (GET_LOCK).
  *    load()    the stored line, decoded, with the running km at every point.
  *    locate()  where a GPS fix lies along that line: {km, off}.
  *
@@ -316,7 +322,7 @@ final class RouteGeo
      * @param list<array{lat:float,lng:float}> $stops
      * @return array{ok:bool, pts:list<array{0:float,1:float}>, source:string, error:string, routerKm:?float}
      */
-    public static function valhalla(array $stops): array
+    public static function valhalla(array $stops, int $timeout = 30): array
     {
         require_once __DIR__ . '/navengine.php';
         $body = (string) json_encode([
@@ -325,7 +331,7 @@ final class RouteGeo
             'directions_options' => ['units' => 'kilometers'],
             'directions_type'    => 'none',
         ], JSON_UNESCAPED_SLASHES);
-        [$http, $raw, $engine] = NavEngine::request('/route', $body, 30, [NavEngine::class, 'outsideMap']);
+        [$http, $raw, $engine] = NavEngine::request('/route', $body, $timeout, [NavEngine::class, 'outsideMap']);
         $source = 'valhalla:' . $engine;
         if ($raw === '') {
             $raw = (string) json_encode(['error' => 'no answer']);
@@ -349,16 +355,50 @@ final class RouteGeo
     }
 
     /**
-     * Build and store the road line of one route.
+     * map3: the same road, one leg per pair of stops (2 locations a call,
+     * 20 s each), joined. Our engine serves one request at a time - a single
+     * 1,900 km call held it for up to 30 s, so a driver's re-route or a
+     * passenger's "way to my pickup" timed out meanwhile. Between legs others
+     * get their turn. Source 'valhalla:own' only when every leg was ours.
      *
-     * @param callable(list<array{lat:float,lng:float}>):array|null $router  test override; default valhalla()
-     * @return array{ok:bool, error?:string, version?:int, km?:float, points?:int, rawPoints?:int, stops:list<string>, missing:list<string>, source?:string}
+     * @param list<array{lat:float,lng:float}> $stops
+     * @return array{ok:bool, pts:list<array{0:float,1:float}>, source:string, error:string, routerKm:?float}
      */
-    public static function build(int $routeId, ?callable $router = null): array
+    public static function legRouter(array $stops): array
     {
-        if (!self::available()) {
-            return ['ok' => false, 'error' => 'the route_geometry table is missing (apply database/upgrade-2026-10-route-geometry.sql)', 'stops' => [], 'missing' => []];
+        $pts = [];
+        $km = 0.0;
+        $own = true;
+        $source = 'valhalla:own';
+        for ($i = 0, $n = count($stops); $i < $n - 1; $i++) {
+            $r = self::valhalla([$stops[$i], $stops[$i + 1]], 20);
+            if (empty($r['ok'])) {
+                return ['ok' => false, 'pts' => [], 'source' => (string) $r['source'], 'routerKm' => null,
+                        'error' => (string) $r['error'] . ' (leg ' . ($i + 1) . ' of ' . ($n - 1) . ')'];
+            }
+            if ($r['source'] !== 'valhalla:own') {
+                $own = false;
+                $source = (string) $r['source'];
+            }
+            $p = $r['pts'];
+            if ($pts !== [] && $p !== []) {
+                array_shift($p);
+            }
+            array_push($pts, ...$p);
+            $km += (float) ($r['routerKm'] ?? 0);
         }
+        return ['ok' => count($pts) >= 2, 'pts' => $pts, 'source' => $own ? 'valhalla:own' : $source,
+                'error' => count($pts) >= 2 ? '' : 'the route engine returned no road', 'routerKm' => round($km, 2)];
+    }
+
+    /**
+     * The router's stops: the route's pinned stops in travel order (one point
+     * for two pins within 50 m).
+     *
+     * @return array{stops: list<array<string,mixed>>, names: list<string>, missing: list<string>}
+     */
+    public static function routerStops(int $routeId): array
+    {
         $geo   = EtaAlerts::stopLine($routeId);
         $stops = [];
         foreach ($geo['line'] as $s) {
@@ -368,14 +408,67 @@ final class RouteGeo
             }
             $stops[] = $s;
         }
-        $names = array_map(static fn(array $s): string => $s['name'], $stops);
-        if (count($stops) < 2) {
-            return ['ok' => false, 'error' => 'fewer than two stops of this route have coordinates', 'stops' => $names, 'missing' => $geo['missing']];
-        }
+        return ['stops' => $stops, 'names' => array_map(static fn(array $s): string => $s['name'], $stops), 'missing' => $geo['missing']];
+    }
 
-        $r = $router !== null ? $router($stops) : self::valhalla($stops);
+    /** The fingerprint of what the line was built through (the router's own 6-decimal points, in order). */
+    public static function stopsKey(array $stops): string
+    {
+        return sha1(implode('|', array_map(static fn(array $s): string => sprintf('%.6f,%.6f', (float) $s['lat'], (float) $s['lng']), $stops)));
+    }
+
+    private static ?bool $hashCols = null;
+    /** map3 migration applied (stops_hash, router_km)? Code works without it. */
+    public static function hasHashColumns(): bool
+    {
+        if (self::$hashCols === null) {
+            try {
+                Database::fetch('SELECT stops_hash, router_km FROM route_geometry LIMIT 1');
+                self::$hashCols = true;
+            } catch (Throwable $e) {
+                self::$hashCols = false;
+            }
+        }
+        return self::$hashCols;
+    }
+
+    /** One build at a time - the button and the nightly job share our one-thread engine. */
+    private static function lock(): bool
+    {
+        try {
+            return (int) Database::scalar("SELECT GET_LOCK('shg_road_line', 0)", [], 0) === 1;
+        } catch (Throwable $e) {
+            return true;   // no lock function: never block the owner's button for it
+        }
+    }
+
+    private static function unlock(): void
+    {
+        try {
+            Database::scalar("SELECT RELEASE_LOCK('shg_road_line')", [], 0);
+        } catch (Throwable $e) {
+        }
+    }
+
+    /**
+     * A new road line for one route, NOT stored: the router's road through
+     * the pinned stops, simplified, with the checks build() always made
+     * (every stop on the road, in order) plus what accept() measures.
+     *
+     * @param callable(list<array{lat:float,lng:float}>):array|null $router test override; default legRouter()
+     * @return array<string,mixed>
+     */
+    public static function candidate(int $routeId, ?callable $router = null): array
+    {
+        $rs = self::routerStops($routeId);
+        $stops = $rs['stops'];
+        $base = ['ok' => false, 'stops' => $rs['names'], 'missing' => $rs['missing'], 'hash' => self::stopsKey($stops)];
+        if (count($stops) < 2) {
+            return $base + ['error' => 'fewer than two stops of this route have coordinates'];
+        }
+        $r = $router !== null ? $router($stops) : self::legRouter($stops);
         if (empty($r['ok'])) {
-            return ['ok' => false, 'error' => (string) ($r['error'] ?? 'no road'), 'stops' => $names, 'missing' => $geo['missing']];
+            return $base + ['error' => (string) ($r['error'] ?? 'no road'), 'source' => (string) ($r['source'] ?? '')];
         }
         $raw  = (array) $r['pts'];
         $pts  = self::simplify($raw, self::TOLERANCE_M);
@@ -384,33 +477,214 @@ final class RouteGeo
 
         // Every stop must sit on the road, in travel order.
         $prev = -1.0;
-        foreach ($stops as $s) {
+        $maxOff = 0.0;
+        $straight = 0.0;
+        foreach ($stops as $i => $s) {
             $at = self::locate($road, $s['lat'], $s['lng']);
             if ($at === null || $at['off'] > self::STOP_SNAP_KM) {
-                return ['ok' => false, 'stops' => $names, 'missing' => $geo['missing'],
-                        'error' => 'stop "' . $s['name'] . '" is ' . ($at !== null ? round($at['off'], 1) : '?') . ' km from the road the router found - check its coordinates'];
+                return $base + ['error' => 'stop "' . $s['name'] . '" is ' . ($at !== null ? round($at['off'], 1) : '?') . ' km from the road the router found - check its coordinates'];
             }
             if ($at['km'] + 0.5 < $prev) {
-                return ['ok' => false, 'stops' => $names, 'missing' => $geo['missing'],
-                        'error' => 'stop "' . $s['name'] . '" comes before the previous stop on the road - check the stop order'];
+                return $base + ['error' => 'stop "' . $s['name'] . '" comes before the previous stop on the road - check the stop order'];
             }
             $prev = $at['km'];
+            $maxOff = max($maxOff, $at['off']);
+            if ($i > 0) {
+                $straight += EtaAlerts::haversineKm($stops[$i - 1]['lat'], $stops[$i - 1]['lng'], $s['lat'], $s['lng']);
+            }
         }
+        $poly = self::encode($pts);
+        return ['ok' => true, 'error' => '', 'pts' => count($pts), 'rawPoints' => count($raw), 'poly' => $poly,
+                'len_m' => (int) round(end($cum) * 1000), 'routerKm' => isset($r['routerKm']) ? (float) $r['routerKm'] : null,
+                'source' => mb_substr((string) ($r['source'] ?? 'valhalla'), 0, 40), 'maxOffKm' => round($maxOff, 3),
+                'straightKm' => round($straight, 2)] + $base;
+    }
 
-        $len    = (int) round(end($cum) * 1000);
-        $poly   = self::encode($pts);
-        $source = mb_substr((string) ($r['source'] ?? 'valhalla'), 0, 40);
-        Database::run(
-            'INSERT INTO route_geometry (route_id, version, polyline6, length_m, source, built_at)
-             VALUES (:r, 1, :p, :l, :s, :t)
-             ON DUPLICATE KEY UPDATE version = version + 1, polyline6 = VALUES(polyline6), length_m = VALUES(length_m),
-                                     source = VALUES(source), built_at = VALUES(built_at)',
-            ['r' => $routeId, 'p' => $poly, 'l' => $len, 's' => $source, 't' => date('Y-m-d H:i:s')]
-        );
+    /** Store a candidate. An identical line changes no version (no phone downloads it again, no km scale shifts mid-trip). */
+    public static function store(int $routeId, array $cand): int
+    {
+        $old = Database::fetch('SELECT version, polyline6 FROM route_geometry WHERE route_id = :r', ['r' => $routeId]);
+        $now = date('Y-m-d H:i:s');
+        $hash = self::hasHashColumns();
+        if ($old !== null && (string) $old['polyline6'] === (string) $cand['poly']) {
+            Database::run('UPDATE route_geometry SET source = :s, built_at = :t' . ($hash ? ', stops_hash = :h, router_km = :k' : '') . ' WHERE route_id = :r',
+                ['s' => $cand['source'], 't' => $now, 'r' => $routeId] + ($hash ? ['h' => $cand['hash'], 'k' => $cand['routerKm']] : []));
+        } else {
+            Database::run(
+                'INSERT INTO route_geometry (route_id, version, polyline6, length_m, source, built_at' . ($hash ? ', stops_hash, router_km' : '') . ')
+                 VALUES (:r, 1, :p, :l, :s, :t' . ($hash ? ', :h, :k' : '') . ')
+                 ON DUPLICATE KEY UPDATE version = version + 1, polyline6 = VALUES(polyline6), length_m = VALUES(length_m),
+                                         source = VALUES(source), built_at = VALUES(built_at)' . ($hash ? ', stops_hash = VALUES(stops_hash), router_km = VALUES(router_km)' : ''),
+                ['r' => $routeId, 'p' => $cand['poly'], 'l' => $cand['len_m'], 's' => $cand['source'], 't' => $now] + ($hash ? ['h' => $cand['hash'], 'k' => $cand['routerKm']] : [])
+            );
+        }
         self::resetCache();
-        $info = self::info($routeId);
-        return ['ok' => true, 'version' => (int) ($info['version'] ?? 1), 'km' => round($len / 1000, 1),
-                'points' => count($pts), 'rawPoints' => count($raw), 'bytes' => strlen($poly),
-                'stops' => $names, 'missing' => $geo['missing'], 'source' => $source];
+        return (int) (self::info($routeId)['version'] ?? 1);
+    }
+
+    /**
+     * Build and store the road line of one route (the owner's button in
+     * admin/map.php; the nightly job uses autoRebuild()).
+     *
+     * @param callable(list<array{lat:float,lng:float}>):array|null $router  test override; default legRouter()
+     * @return array{ok:bool, error?:string, version?:int, km?:float, points?:int, rawPoints?:int, stops:list<string>, missing:list<string>, source?:string}
+     */
+    public static function build(int $routeId, ?callable $router = null): array
+    {
+        if (!self::available()) {
+            return ['ok' => false, 'error' => 'the route_geometry table is missing (apply database/upgrade-2026-10-route-geometry.sql)', 'stops' => [], 'missing' => []];
+        }
+        if (!self::lock()) {
+            return ['ok' => false, 'error' => 'another road-line build is running - try again in a minute', 'stops' => [], 'missing' => []];
+        }
+        try {
+            $c = self::candidate($routeId, $router);
+            if (empty($c['ok'])) {
+                return ['ok' => false, 'error' => (string) $c['error'], 'stops' => $c['stops'], 'missing' => $c['missing']];
+            }
+            $v = self::store($routeId, $c);
+            return ['ok' => true, 'version' => $v, 'km' => round($c['len_m'] / 1000, 1),
+                    'points' => $c['pts'], 'rawPoints' => $c['rawPoints'], 'bytes' => strlen($c['poly']),
+                    'stops' => $c['stops'], 'missing' => $c['missing'], 'source' => $c['source']];
+        } finally {
+            self::unlock();
+        }
+    }
+
+    /**
+     * Is the stored line out of date? Reasons:
+     *   none    no line yet (and at least two pinned stops)
+     *   source  not built on our own engine (the 20 Oct lines came from the public server)
+     *   stops   the pins it was built through changed (stops_hash; needs the map3 migration)
+     *   snap    a pinned stop is off the line or out of order (EtaAlerts::routeLine then
+     *           falls back to straight lines for every ETA)
+     *
+     * @return array{stale:bool, why:list<string>}
+     */
+    public static function stale(int $routeId): array
+    {
+        $rs = self::routerStops($routeId);
+        if (count($rs['stops']) < 2 || !self::available()) {
+            return ['stale' => false, 'why' => []];
+        }
+        $row = Database::fetch('SELECT source' . (self::hasHashColumns() ? ', stops_hash' : '') . ' FROM route_geometry WHERE route_id = :r', ['r' => $routeId]);
+        if ($row === null) {
+            return ['stale' => true, 'why' => ['none']];
+        }
+        $why = [];
+        if ((string) $row['source'] !== 'valhalla:own') {
+            $why[] = 'source';
+        }
+        if (self::hasHashColumns() && (string) ($row['stops_hash'] ?? '') !== self::stopsKey($rs['stops'])) {
+            $why[] = 'stops';
+        }
+        $road = self::load($routeId);
+        if ($road !== null) {
+            $prev = -1.0;
+            foreach ($rs['stops'] as $s) {
+                $at = self::locate($road, $s['lat'], $s['lng']);
+                if ($at === null || $at['off'] > self::STOP_SNAP_KM || $at['km'] + 0.5 < $prev) {
+                    $why[] = 'snap';
+                    break;
+                }
+                $prev = $at['km'];
+            }
+        }
+        return ['stale' => $why !== [], 'why' => $why];
+    }
+
+    /** The nightly job's limits for a line nobody looked at (the owner's button keeps build()'s own checks). */
+    public const AUTO_MAX_OFF_KM = 1.5;
+
+    /**
+     * May an automatic rebuild replace the stored line? Our engine only;
+     * the stored km agree with the router's own (a cut-off answer fails);
+     * the road is 1.0-2.0 x the straight stop-to-stop distance (live ~1.45);
+     * every stop within AUTO_MAX_OFF_KM; against the old line at most 5 %
+     * longer / shorter when the stops did not change, 30 % when they did.
+     *
+     * @param array<string,mixed>|null $old route_geometry row (length_m)
+     * @param array<string,mixed>      $cand candidate()
+     * @return array{ok:bool, why:list<string>, ratio:?float, dPct:?float}
+     */
+    public static function accept(?array $old, array $cand, bool $stopsChanged): array
+    {
+        $why = [];
+        $km = (float) ($cand['len_m'] ?? 0) / 1000;
+        if (($cand['source'] ?? '') !== 'valhalla:own') {
+            $why[] = 'not our own engine (' . ($cand['source'] ?? '?') . ')';
+        }
+        $rk = isset($cand['routerKm']) && $cand['routerKm'] !== null ? (float) $cand['routerKm'] : 0.0;
+        if ($rk <= 0 || abs($km - $rk) / $rk > 0.02) {
+            $why[] = 'line km ' . round($km, 1) . ' vs the engine\'s ' . round($rk, 1);
+        }
+        $st = (float) ($cand['straightKm'] ?? 0);
+        $ratio = $st > 0 ? round($km / $st, 3) : null;
+        if ($ratio === null || $ratio < 0.99 || $ratio > 2.0) {   // a road is never shorter than the straight line (0.99: rounding)
+            $why[] = 'road / straight = ' . ($ratio ?? '?');
+        }
+        if ((float) ($cand['maxOffKm'] ?? 99) > self::AUTO_MAX_OFF_KM) {
+            $why[] = 'a stop is ' . $cand['maxOffKm'] . ' km from the road';
+        }
+        $dPct = null;
+        if ($old !== null && (int) ($old['length_m'] ?? 0) > 0) {
+            $dPct = round(100 * ($km * 1000 - (int) $old['length_m']) / (int) $old['length_m'], 1);
+            if (abs($dPct) > ($stopsChanged ? 30.0 : 5.0)) {
+                $why[] = 'length changed ' . $dPct . ' % (' . ($stopsChanged ? 'stops changed' : 'same stops') . ')';
+            }
+        }
+        return ['ok' => $why === [], 'why' => $why, 'ratio' => $ratio, 'dPct' => $dPct];
+    }
+
+    /**
+     * The nightly job for one route (cron/road-line.php): nothing when the
+     * line is fresh; else a candidate on our engine, accept()'s checks, and
+     * - only when $write - store(). Every outcome is audited
+     * (route.road_line.auto / .shadow / .held / .failed / .busy); a stored
+     * one keeps the old polyline in the audit's old_value for rollback.
+     *
+     * @return array{status:string, why?:list<string>, version?:int, km?:float, ms:int}
+     */
+    public static function autoRebuild(int $routeId, bool $write, bool $force = false, ?callable $router = null): array
+    {
+        $t0 = microtime(true);
+        $ms = static fn(): int => (int) round((microtime(true) - $t0) * 1000);
+        if (!self::available()) {
+            return ['status' => 'failed', 'why' => ['no route_geometry table'], 'ms' => $ms()];
+        }
+        $st = self::stale($routeId);
+        if (!$st['stale'] && !$force) {
+            return ['status' => 'fresh', 'ms' => $ms()];
+        }
+        if (!self::lock()) {
+            return ['status' => 'busy', 'ms' => $ms()];
+        }
+        try {
+            $old = Database::fetch('SELECT version, polyline6, length_m, source, built_at' . (self::hasHashColumns() ? ', stops_hash' : '')
+                . ' FROM route_geometry WHERE route_id = :r', ['r' => $routeId]);
+            $c = self::candidate($routeId, $router);
+            $info = ['stale' => $st['why'], 'stops' => $c['stops'], 'missing' => $c['missing']];
+            if (empty($c['ok'])) {
+                Logger::audit('route.road_line.failed', 'route', (string) $routeId, null, $info + ['error' => $c['error'], 'ms' => $ms()], 'road line (nightly)');
+                return ['status' => 'failed', 'why' => [(string) $c['error']], 'ms' => $ms()];
+            }
+            $changed = $old === null || !isset($old['stops_hash']) || (string) $old['stops_hash'] !== (string) $c['hash'];
+            $acc = self::accept($old, $c, $changed);
+            $meta = $info + ['km' => round($c['len_m'] / 1000, 1), 'routerKm' => $c['routerKm'], 'ratio' => $acc['ratio'], 'dPct' => $acc['dPct'],
+                             'maxOffKm' => $c['maxOffKm'], 'points' => $c['pts'], 'source' => $c['source'], 'ms' => $ms()];
+            if (!$acc['ok']) {
+                Logger::audit('route.road_line.held', 'route', (string) $routeId, null, $meta + ['why' => $acc['why']], 'road line (nightly)');
+                return ['status' => 'held', 'why' => $acc['why'], 'km' => $meta['km'], 'ms' => $ms()];
+            }
+            if (!$write) {
+                Logger::audit('route.road_line.shadow', 'route', (string) $routeId, null, $meta, 'road line (nightly, not stored: road_line_auto_on = 0)');
+                return ['status' => 'shadow', 'km' => $meta['km'], 'ms' => $ms()];
+            }
+            $v = self::store($routeId, $c);
+            Logger::audit('route.road_line.auto', 'route', (string) $routeId, $old, $meta + ['version' => $v], 'road line (nightly) - old_value holds the old polyline for rollback');
+            return ['status' => 'built', 'version' => $v, 'km' => $meta['km'], 'ms' => $ms()];
+        } finally {
+            self::unlock();
+        }
     }
 }

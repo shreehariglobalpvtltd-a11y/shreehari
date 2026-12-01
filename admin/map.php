@@ -728,6 +728,12 @@ $fmChips = [
           <div class="meta">
             <?= $gi !== null ? '<span>built ' . Security::e(date('j M H:i', (int) strtotime($gi['built_at']))) . '</span><span>' . Security::e($gi['source']) . '</span>' : '<span>The map and ETA use the straight line of stops.</span>' ?>
             <?= $missing !== [] ? '<span style="color:#9a5b00">No coordinates: ' . Security::e(implode(', ', $missing)) . '</span>' : '' ?>
+            <?php /* map3 (#26): out of date? (built elsewhere / stops changed / a stop off the line) + the nightly job's last word */
+              $stl = RouteGeo::stale((int) $r['id']);
+              $whyTxt = ['none' => 'not built', 'source' => 'not built on our own engine', 'stops' => 'stops changed since it was built', 'snap' => 'a stop is off the line - ETAs use straight lines now'];
+              $lastAuto = Database::fetch("SELECT action, new_value, created_at FROM audit_logs WHERE entity_type = 'route' AND entity_id = :r AND action LIKE 'route.road_line.%' ORDER BY id DESC LIMIT 1", ['r' => (string) (int) $r['id']]); ?>
+            <?= $stl['stale'] ? '<span style="color:#b42318">⚠️ Out of date: ' . Security::e(implode(' · ', array_map(static fn(string $w): string => $whyTxt[$w] ?? $w, $stl['why']))) . ' - rebuilt tonight (03:40) or press Rebuild</span>' : '' ?>
+            <?= $lastAuto !== null ? '<span>Nightly: ' . Security::e(substr((string) $lastAuto['action'], strlen('route.road_line.')) . ' · ' . date('j M H:i', (int) strtotime((string) $lastAuto['created_at']))) . '</span>' : '' ?>
           </div>
           <?php if (Auth::isSuperadmin()): ?>
             <form method="post" class="acts" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Building… (up to a minute)'">
@@ -737,7 +743,7 @@ $fmChips = [
           <?php endif; ?>
         </div>
       <?php endforeach; ?>
-      <div class="muted" style="padding:8px 14px 12px;font-size:12px">Built by the route engine through the stops that have coordinates, in travel order. A pickup without coordinates is never guessed - add it in Routes, then rebuild.</div>
+      <div class="muted" style="padding:8px 14px 12px;font-size:12px">Built by OUR route engine through the stops that have coordinates, in travel order. A pickup without coordinates is never guessed - add it in Routes, then rebuild. Every night (03:40) an out-of-date line is rebuilt and kept only when it passes the checks (cron/road-line.php, switch road_line_auto_on).</div>
     </div>
 
     <!-- CARD 6: PASSENGERS BY PICKUP WITH LIVE ETA MINUTES -->

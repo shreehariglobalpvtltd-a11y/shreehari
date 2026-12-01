@@ -42,6 +42,8 @@ require_once INCLUDE_PATH . '/health.php';
  * @var array<string, array{every:int, grace:int, severity:string, what:string}>
  */
 const EXPECTED = [
+    'road-line.php'       => ['every' => 1440, 'grace' => 480,  'severity' => Health::INFO,
+                              'what'  => 'The road lines of the routes are not being checked at night - a moved stop pin can leave ETAs on straight lines (map3).'],
     'expire.php'          => ['every' => 5,    'grace' => 25,   'severity' => Health::CRITICAL,
                               'what'  => 'Unpaid seat holds are not being released — seats stay stuck as "pending" and the bus looks full when it is not.'],
     'whatsapp-retry.php'  => ['every' => 15,   'grace' => 60,   'severity' => Health::WARN,

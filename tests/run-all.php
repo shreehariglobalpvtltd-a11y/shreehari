@@ -115,6 +115,7 @@ const CORE_SUITES = [
     'map0-wave0-test.php'          => 'Map Wave 0: no third-party geo host, own Valhalla only, kill switches, retention, forward-key grace, duty window, no placeholder bus',
     'map1-wave1-test.php'          => 'Map Wave 1: an unopened GPS-silent bell rings the owner (30 min apart, 3 per silence, nightly cap, stops when read / Seen / GPS back), tracker health red-amber-green per bus',
     'map2-wave2-test.php'          => 'Map Wave 2: track map halts + border on the road, my own stop, me -> pickup on our engine (walk / road / far / weak / down), push channel trk:<hash> with coach-only frames, satellite on its one allow-listed line',
+    'map3-road-line-test.php'      => 'Map Wave 3 (#26): the road line kept up to date on our own engine - stale reasons, leg router, nightly shadow/write with checks, rollback copy, lock, identical line keeps its version',
     'wx1-c1-test.php'              => 'office cards: in-charge name/phone/photo, WhatsApp on every card, real map pin first; home pickup map links',
     'agent-isolation-test.php'     => 'an agent never reads another agent’s book',
     'agent-controls-test.php'      => 'agent limits hold under pressure',
