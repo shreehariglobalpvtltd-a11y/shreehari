@@ -138,6 +138,30 @@ final class WaBot
                 Logger::exception($e, 'whatsapp');
             }
         }
+        /* 1 Dec 2026 (waai1): a customer's trip rating (the "how was your trip?" buttons, includes/wareview.php)
+           and the customer's own memory words - "yaad rakha: ...", "mero notes", "notes mitau"
+           (includes/wamemory.php). Both switched off by default (wa_review_on, wa_memory_on) and both
+           null for anything they do not own, so every other message carries on below unchanged. */
+        if ($kind === 'text' && $body !== '' && $senderDigits !== '') {
+            try {
+                require_once INCLUDE_PATH . '/wareview.php';
+                $rvAns = WaReview::handle($from, $body);
+                if ($rvAns === null) {
+                    require_once INCLUDE_PATH . '/wamemory.php';
+                    $rvAns = WaMemory::handle($from, $body);
+                    if ($rvAns !== null) {
+                        self::$lastRouter = 'memory';
+                    }
+                } else {
+                    self::$lastRouter = 'review';
+                }
+                if ($rvAns !== null) {
+                    return self::out($rvAns['text'], null);
+                }
+            } catch (Throwable $e) {
+                Logger::exception($e, 'whatsapp');
+            }
+        }
         /* 26 Nov 2026 (fx1): the OWNER's questions — "kun agent le kati kate?", "pending payment?", "bus 3 kaha cha?",
            "revenue", "sanjh ko report" — are answered here, before the staff desk. The desk answers every line from
            a staff number, so the office words further down never ran for the owner (he got "no sure answer", and
