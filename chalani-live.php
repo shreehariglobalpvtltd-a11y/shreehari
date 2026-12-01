@@ -474,6 +474,8 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
       <div class="leg"><span><i style="background:#16A34A"></i>भुक्तानी भयो · Paid</span><span><i style="background:#F59E0B"></i>एजेन्टसँग · With agent</span><span><i style="background:#DC2626"></i>बाँकी · Due</span><span><i style="border:1px solid #ccc"></i>खाली · Free</span></div>
     </section>
   <?php endforeach; ?>
+  <?php /* acct1 (owner 1 Dec 2026): बस कर्मचारीका नियम - the crew opens this link on the bus */
+  if (is_file(INCLUDE_PATH . '/companyrules.php')) { require_once INCLUDE_PATH . '/companyrules.php'; echo CompanyRules::card('crew', false); } ?>
   <?php if ($crew): ?>
   <p class="foot">© <?= $e($company) ?> · Ground staff link — यात्रुको पूरा फोन नम्बर छ, अरूलाई नपठाउनुहोस् · Office ले बदलेको तुरुन्त यहाँ देखिन्छ</p>
   <?php else: ?>

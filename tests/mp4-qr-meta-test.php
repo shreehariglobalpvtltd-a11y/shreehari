@@ -621,7 +621,8 @@ try {
     $r = $send($to8);
     check('W the next ticket to that number skips the free message and goes on the template (never a second free refusal)',
         $r['state'] === 'sent' && count($CALLS) === 1 && ($CALLS[0]['type'] ?? '') === 'template', json_encode($CALLS));
-    Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('wa_inbound', :k, :v, 'test') ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue)", ['k' => $to8, 'v' => (string) time()]);
+    /* wad1 (1 Dec 2026): an inbound from BEFORE the refusal - one written after it ends the hold (tests/wad1-wa-delivery-test.php) */
+    Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('wa_inbound', :k, :v, 'test') ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue)", ['k' => $to8, 'v' => (string) (time() - 600)]);
     $ROUTE = [];
     WaRoute::$transport = static function (string $to, string $text, ?string $img) use (&$ROUTE): array { $ROUTE[] = $to; return ['success' => true, 'message_id' => 'wamid.MP4R', 'error' => '']; };
     $fr = WaRoute::freeFirst($to8, 'hello', null, 'bot_reply');
@@ -631,7 +632,7 @@ try {
     $heldTxt = 'provider refused the send: Meta billing missing (held 131042) since 25 Nov 10:00 - template messages paused';
     check('W a held send: codeIn reads nothing (no self-renewing hold), heldCodeIn / parkCode read 131042 / 131070',
         WaHealth::codeIn($heldTxt) === 0 && WaHealth::heldCodeIn($heldTxt) === 131042 && WaHealth::parkCode($heldTxt) === 131042
-        && WaHealth::parkCode('this number answered 131070 - another app owns the chat (held 131070); no free message for now') === 131070
+        && WaHealth::parkCode('this number answered 131070 - Meta refuses a free message until the person writes (held 131070); no free message for now') === 131070
         && WaHealth::parkCode('WhatsApp failed (code 132001) x') === 132001);
     $hl = Database::insert('message_logs', ['booking_id' => $bid, 'channel' => 'whatsapp', 'provider' => 'cloud_api', 'purpose' => 'ticket', 'to_number' => $num('00'),
         'status' => 'failed', 'body' => 'held', 'error' => $heldTxt, 'created_at' => date('Y-m-d H:i:s', time() + 1)]);
@@ -643,7 +644,8 @@ try {
     $cronSrc = (string) file_get_contents($ROOT . '/cron/whatsapp-retry.php');
     check('W the retry cron does not count held sends / 131042 as tries (while parking is on)', str_contains($cronSrc, "LIKE '%(held %'") && str_contains($cronSrc, '" . $heldNoTry . "'));
     $nSrc = (string) file_get_contents($ROOT . '/includes/notify.php');
-    check('W Notify writes the 131070 hold with the "(held 131070)" marker', str_contains($nSrc, '(held 131070)'));
+    check('W Notify writes the 131070 hold with the "(held 131070)" marker (wad1: the text lives in WaHealth::freeHold)',
+        str_contains($nSrc, 'WaHealth::freeHold($number)') && str_contains((string) file_get_contents($ROOT . '/includes/wahealth.php'), '(held 131070)'));
     check('W codeIn reads "(code N)" and "(#N)"', WaHealth::codeIn('Cloud API (outbox #4): (code 131070) Caller') === 131070 && WaHealth::codeIn('(#132001) does not exist') === 132001 && WaHealth::codeIn('no code') === 0);
 
     echo "\n-- W parked tickets: no loop, one office alert\n";
@@ -688,7 +690,7 @@ try {
     $h = $page('wa-templates.php', $SUP);
     check('H the card: title, the red billing notice, counts per code, template language vs what the code sends, the Nepali owner steps, the two buttons',
         !$warn($h) && str_contains($h, 'Meta स्वास्थ्य · WhatsApp health') && str_contains($h, 'Meta billing missing') && str_contains($h, '× 131070')
-        && str_contains($h, 'mp4_ticket_tpl') && str_contains($h, 'en_US') && str_contains($h, 'Conversation routing') && str_contains($h, 'SHG Messaging API')
+        && str_contains($h, 'mp4_ticket_tpl') && str_contains($h, 'en_US') && str_contains($h, 'Conversation routing') && str_contains($h, 'SHG Messaging API') && str_contains($h, '१३८ मा १३८') && str_contains($h, '1488167709907835')
         && str_contains($h, 'value="meta_fixed"') && str_contains($h, 'value="meta_phone"'),
         'missing: ' . implode(' | ', array_filter(['Meta स्वास्थ्य · WhatsApp health', 'Meta billing missing', '× 131070', 'mp4_ticket_tpl', 'en_US', 'Conversation routing', 'SHG Messaging API', 'value="meta_fixed"', 'value="meta_phone"'],
             static fn(string $s): bool => !str_contains($h, $s))) . ($warn($h) && preg_match('/(Warning|Notice|Deprecated|Fatal error|Uncaught)[: ].{0,300}/', $h, $wm) === 1 ? ' + ' . strip_tags($wm[0]) : ''));

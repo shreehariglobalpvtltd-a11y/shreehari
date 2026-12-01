@@ -211,6 +211,9 @@ final class AiSensyAPI
            it only when Campaigns asks on purpose; and never while the policy
            is meta_only. includes/waroute.php. */
         $why = self::routeRefusal($templateName, $allowMarketing);
+        if ($why === '' && class_exists('WaRoute')) {
+            $why = WaRoute::nepalRefusal($to, $templateName);     // 1 Dec 2026: Nepal saver
+        }
         if ($why !== '') {
             $out['error'] = $why;
             self::log('SKIP', $to, $templateName, $out);

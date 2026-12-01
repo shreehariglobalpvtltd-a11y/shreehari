@@ -308,7 +308,7 @@ if (PHP_SAPI !== 'cli'
     $shgApiDir = realpath(ROOT_PATH . '/api');
     $shgDir    = $shgScript !== '' ? realpath(dirname($shgScript)) : false;
     if ($shgApiDir !== false && $shgDir !== false && $shgDir === $shgApiDir
-        && !in_array(basename($shgScript), ['csrf.php', 'lang.php', 'wa-verify.php'], true)) {
+        && !in_array(basename($shgScript), ['csrf.php', 'lang.php', 'wa-verify.php', 'asset-map.php'], true)) {   // asset-map.php (speed2): public file names for the service worker, no staff power
         $shgRowSays    = false;
         $shgMustChange = !empty($_SESSION[ADMIN_SESSION_KEY]['must_change_pw']);
         if (!$shgMustChange) {

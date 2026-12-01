@@ -99,7 +99,14 @@ check('D a vibration only after the customer touched the page', str_contains($js
 check('D two-panel layout on a computer, one panel on a phone', str_contains($css, '@media (min-width:860px)') && str_contains($css, 'env(safe-area-inset-bottom)'));
 check('D no outside assets (images / fonts / libraries)', !preg_match('/url\((?!"data:)|@import|https?:\/\//', preg_replace('/url\("data:[^"]*"\)/', '', $css) ?? '') && !preg_match('/https?:\/\//', preg_replace('/\/\*.*?\*\//s', '', $js) ?? ''));
 check('D Nepali first: the default language is ne', str_contains($js, "return T[l] ? l : 'ne';"));
-check('D small: JS < 32 KB (Nepali / Hindi text is 3 bytes a letter), CSS < 16 KB', strlen($js) < 32768 && strlen($css) < 16384, strlen($js) . ' / ' . strlen($css));
+check('D small: JS < 36 KB (Nepali / Hindi text is 3 bytes a letter), CSS < 20 KB', strlen($js) < 36864 && strlen($css) < 20480, strlen($js) . ' / ' . strlen($css));
+check('D pj3 the green grows out of the tick: one small disc scaled on the GPU, sized from the real layout', str_contains($css, '.pj-wash.go{transform:scale(var(--pj-s,34))}') && str_contains($js, "w.style.setProperty('--pj-s'") && str_contains($css, 'will-change:transform'));
+check('D pj3 the amount counts up big on success, and is simply there with reduced motion', str_contains($js, 'countUp(el.pjBig') && str_contains($js, "if (reduce || !(to > 0) || !window.requestAnimationFrame) { node.textContent = money(to, c); return; }"));
+check('D pj3 confirming shows a progress arc, a changing line and the seconds; it stops when the bank is slow', str_contains($css, '.pj-ring .ar{') && substr_count($js, "h1: '") === 3 && str_contains($js, "clearInterval(slowT); slowT = 0; el.pjCd.textContent = '';"));
+check('D pj3 the top line fills while the bank page opens and drains with the ticket countdown', str_contains($js, 'bar(o.wait || 2200);') && str_contains($js, 'bar(n * 1000, true);') && str_contains($css, '.pj-top.drain{transform:scaleX(0)}'));
+check('D pj3 "did not go through" offers the retry and "pay another way"', str_contains($js, "t(o.retry ? 'otherWay' : 'close')") && substr_count($js, 'otherWay:') === 3);
+check('D pj3 every new motion is switched off with reduced motion', str_contains($css, '.pj-wash,.pj-top,') && str_contains($css, '.pj-sparks{display:none}') && str_contains($js, 'if (!ms || reduce) return;'));
+check('D pj3 still transform / opacity only: no width / height / top / left animated', !preg_match('/@keyframes[^{]+\{[^}]*\{[^}]*(width|height|top|left|margin|padding)\s*:/', $css));
 
 /* ---------- E the demo lab ---------- */
 $lab = (string) file_get_contents($ROOT . '/admin/pay-journey.php');

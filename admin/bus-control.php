@@ -961,4 +961,6 @@ admin_header('Bus Control', 'bus-control');
 })();
 </script>
 <?php endif; ?>
+<?php /* acct1 (owner 1 Dec 2026): the crew rules + the 4 bus phones, from admin/company-rules.php */
+if (is_file(INCLUDE_PATH . '/companyrules.php')) { require_once INCLUDE_PATH . '/companyrules.php'; echo '<div style="max-width:1100px;margin:0 auto;padding:0 12px 40px">' . CompanyRules::card('crew', false) . '<a href="/admin/company-rules.php?poster=crew" target="_blank" rel="noopener" style="font-weight:800">🖨️ बसमा टाँस्ने पोस्टर · Print the crew poster</a></div>'; } ?>
 <?php admin_footer();

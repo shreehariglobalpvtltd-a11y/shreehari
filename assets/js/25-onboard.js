@@ -265,6 +265,10 @@
     root.addEventListener('submit', function (e) { e.preventDefault(); });
   }
 
+  /* speed2 (1 Dec 2026): the words of a language this phone did not hold yet arrive a moment
+     after the tap (04-i18n.js setLang fetches them) - draw the sheet again when they are here */
+  try { window.addEventListener('shg:lang-ready', function () { try { paint(); } catch (e) {} }); } catch (e) {}
+
   /* every word on the sheet, in the language the page is in now */
   function paint() {
     if (!root) return;
@@ -278,7 +282,11 @@
     s1.querySelector('.ob-sub').textContent = tr('obSub1');
     s1.querySelector('.ob-langs').setAttribute('aria-label', tr('obTitle1'));
     s1.querySelector('[data-ob-act="next1"]').textContent = tr('obNext') + ' →';
-    Array.prototype.forEach.call(root.querySelectorAll('.ob-lang'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-l') === L ? 'true' : 'false'); });
+    Array.prototype.forEach.call(root.querySelectorAll('.ob-lang'), function (b) {
+      var me = b.getAttribute('data-l');
+      b.setAttribute('aria-pressed', (picking ? me === picking : me === L) ? 'true' : 'false');
+      if (picking && me === picking) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+    });
     s2.querySelector('h2').textContent = tr('obTitle2');
     s2.querySelector('.ob-sub').textContent = tr('obSub2');
     s2.querySelector('label[for="obName"]').textContent = tr('obName');
@@ -310,11 +318,35 @@
     try { root.scrollTop = 0; } catch (e) {}
   }
 
+  var picking = '';
   function pickLang(l) {
-    if (l !== curLang() && typeof setLang === 'function') { try { setLang(l); } catch (e) {} }
+    /* speed2 (1 Dec 2026): the words of l may still be on their way (04-i18n.js SHG_I18N_STUB).
+       setLang() is called for EVERY pick, so the last pick is the one it waits for (a pick of the
+       page's own language after a slow one must win); while they load the tapped button is marked
+       and the sheet stays on this step - it never moves on in the old language. */
+    var late = false;
+    try { late = !!(window.SHG_I18N_STUB && window.SHG_I18N_STUB[l]) && typeof shgLangLoad === 'function'; } catch (e) {}
+    if (typeof setLang === 'function' && (l !== curLang() || late || picking)) { try { setLang(l); } catch (e) {} }
     else lsSet('shg:lang', l);   /* the page language was a guess; make it a choice */
+    if (!late) {
+      picking = '';
+      paint();
+      setTimeout(function () { if (root && step === 1) show(2); }, 260);
+      return;
+    }
+    picking = l;
     paint();
-    setTimeout(function () { if (root && step === 1) show(2); }, 260);
+    shgLangLoad(l).then(function () {
+      if (picking !== l) return;
+      picking = '';
+      setTimeout(function () { paint(); if (root && step === 1) show(2); }, 60);   /* after setLang's own switch */
+    }, function () {
+      if (picking !== l) return;
+      picking = '';
+      paint();
+      /* the toast is under this sheet: say it here, in both scripts */
+      try { if (root) root.querySelector('[data-step="1"] .ob-sub').textContent = '📶 इन्टरनेट चाहिन्छ — फेरि थिच्नुहोस् · Needs internet — tap again'; } catch (e) {}
+    });
   }
 
   function save() {
@@ -393,6 +425,14 @@
     document.documentElement.classList.add('shg-ob-open');
     document.addEventListener('focusin', keepFocus, true);
     show(1);
+    /* speed2 (1 Dec 2026): the phone was sent English and one language (04-i18n.js, SHG_I18N_STUB).
+       The sheet asks which language - fetch the others now, while the question is being read,
+       so the tap answers at once (a tap that is faster still works: setLang waits for the words). */
+    try {
+      if (window.SHG_I18N_STUB && typeof shgLangLoad === 'function') {
+        Object.keys(window.SHG_I18N_STUB).forEach(function (l) { shgLangLoad(l).catch(function () {}); });
+      }
+    } catch (e) {}
     requestAnimationFrame(function () { if (root) root.classList.add('in'); });
   }
 

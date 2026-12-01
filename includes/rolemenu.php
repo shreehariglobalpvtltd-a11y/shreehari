@@ -83,7 +83,7 @@ final class RoleMenu
                 'drivers'   => ['चालक', 'Drivers', ['drivers.php', 'driver-app.php']],
                 'customers' => ['ग्राहक', 'Customers', ['customers.php', 'enquiries.php', 'feedback.php']],
                 'logins'    => ['लगइन र सुरक्षा', 'Logins & security', ['staff.php', 'permissions.php', 'sessions.php', 'login-reset.php', 'login-requests.php', 'otp.php']],
-                'office'    => ['कार्यालय', 'Office', ['office-ops.php', 'company.php']],
+                'office'    => ['कार्यालय', 'Office', ['office-ops.php', 'company.php', 'company-rules.php']],
                 'me'        => ['मेरो ID', 'My ID', ['/me/']],
             ]],
             'money' => ['icon' => 'card', 'ne' => 'पैसा', 'en' => 'Money', 'tabs' => [
@@ -131,7 +131,7 @@ final class RoleMenu
             'missed-bus.php' => ['बस छुटेको', 'Missed bus'], 'refunds.php' => ['रिफन्ड र रद्द', 'Refunds & cancellations'],
             'wa-queue.php' => ['WhatsApp टिकट', 'WhatsApp tickets'], 'scan.php' => ['QR स्क्यान', 'Scan boarding QR'],
             'agent-offline.php' => ['कागजी टिकट', 'Paper tickets'],
-            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'counter-form.php' => ['काउन्टर फारम', 'Counter form (A4)'], 'counter-ho-report.php' => ['HO संकलन विवरण', 'HO collection report'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
+            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'counter-form.php' => ['काउन्टर फारम', 'Counter form (A4)'], 'counter-ho-report.php' => ['HO संकलन विवरण', 'HO collection report'], 'company-rules.php' => ['नियमहरू', 'Company rules'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
             'manifest.php' => ['चलानी', 'Chalani'], 'parcels.php' => ['पार्सल', 'Parcels'],
             'schedule.php' => ['बस रुटिन', 'Bus routine'], 'calendar.php' => ['बस क्यालेन्डर', 'Bus calendar'], '/routine.php' => ['रुटिन (लाइभ)', 'Routine (live)'],
             'buses.php' => ['बसहरू', 'Bus fleet'], 'seatmap.php' => ['सिट नक्सा', 'Seat map'], 'extra-seats.php' => ['थप सिट', 'Extra seats'],

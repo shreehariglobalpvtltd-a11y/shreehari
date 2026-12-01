@@ -47,6 +47,7 @@
       rcNote: '✓ बैंकले पक्का गरेको भुक्तानी', rcNoteN: '✓ भुक्तानी पक्का भयो', lockN: '🔒 सुरक्षित भुक्तानी', footN: '🔒 पैसा सिधै कम्पनीको खातामा', redirect: '{n} सेकेन्डमा टिकट खुल्छ', ticket: 'टिकट हेर्नुहोस्', done: 'ठीक छ',
       held: 'बैंकमा पैसा पुग्यो — फेरि नतिर्नुहोस्', heldSub: 'बुकिङमा केही फेरिएकाले अफिसले तपाईंलाई सम्पर्क गर्छ (टिकट वा फिर्ता)।', call: 'अफिसमा फोन',
       fail: 'भुक्तानी भएन', failSub: 'पैसा काटिएको छैन भने फेरि प्रयास गर्नुहोस्। काटिएको भए फेरि नतिर्नुहोस् — अफिसलाई भन्नुहोस्।', retry: 'फेरि प्रयास', close: 'बन्द',
+      h1: 'बैंकसँग कुरा गर्दै…', h2: 'भुक्तानी जाँच्दै…', h3: 'लगभग भयो…', otherWay: 'अर्को तरिकाले तिर्ने',
       chip: 'भुक्तानी सफल ✓', demo: 'DEMO — पैसा होइन', foot: '🔒 {bank} · पैसा सिधै कम्पनीको खातामा'
     },
     hi: {
@@ -61,6 +62,7 @@
       rcNote: '✓ बैंक द्वारा पुष्टि किया गया भुगतान', rcNoteN: '✓ भुगतान पक्का हो गया', lockN: '🔒 सुरक्षित भुगतान', footN: '🔒 पैसा सीधे कंपनी के खाते में', redirect: '{n} सेकंड में टिकट खुलेगा', ticket: 'टिकट देखें', done: 'ठीक है',
       held: 'बैंक में पैसा पहुँच गया — दोबारा भुगतान न करें', heldSub: 'बुकिंग में कुछ बदला है, ऑफिस आपसे संपर्क करेगा (टिकट या वापसी)।', call: 'ऑफिस को फ़ोन',
       fail: 'भुगतान नहीं हुआ', failSub: 'पैसा नहीं कटा है तो फिर से कोशिश करें। कटा है तो दोबारा न भरें — ऑफिस को बताएं।', retry: 'फिर से कोशिश', close: 'बंद',
+      h1: 'बैंक से बात हो रही है…', h2: 'भुगतान जाँच रहे हैं…', h3: 'लगभग हो गया…', otherWay: 'दूसरे तरीके से भुगतान',
       chip: 'भुगतान सफल ✓', demo: 'DEMO — असली पैसा नहीं', foot: '🔒 {bank} · पैसा सीधे कंपनी के खाते में'
     },
     en: {
@@ -75,6 +77,7 @@
       rcNote: '✓ Payment confirmed by the bank', rcNoteN: '✓ Payment confirmed', lockN: '🔒 Secure payment', footN: '🔒 Money goes straight to the company account', redirect: 'The ticket opens in {n} seconds', ticket: 'View ticket', done: 'Done',
       held: 'The bank has your money — do not pay again', heldSub: 'Something on the booking changed — our office contacts you (ticket or refund).', call: 'Call the office',
       fail: 'Payment did not go through', failSub: 'If no money was taken, try again. If it was taken, do not pay again — tell our office.', retry: 'Try again', close: 'Close',
+      h1: 'Talking to the bank…', h2: 'Checking the payment…', h3: 'Almost there…', otherWay: 'Pay another way',
       chip: 'Payment successful ✓', demo: 'DEMO — no real money', foot: '🔒 {bank} · money goes straight to the company account'
     }
   };
@@ -96,8 +99,8 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   /* ---------- the layer (built once) ---------- */
-  var MARK = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#fff"/><path d="M27 12.5c-1.6-1.4-3.9-2.3-6.6-2.3-4.4 0-7.4 2.3-7.4 5.7 0 3.2 2.4 4.5 6.4 5.4 3 .7 4 1.3 4 2.6 0 1.4-1.4 2.3-3.6 2.3-2.4 0-4.5-1-6-2.6l-2.2 3c1.9 1.9 4.8 3.1 8 3.1 4.7 0 7.7-2.4 7.7-6 0-3.2-2.2-4.6-6.5-5.5-2.9-.6-3.9-1.2-3.9-2.4 0-1.2 1.2-2 3.2-2 1.8 0 3.5.7 4.8 1.9z" fill="#0054A8"/></svg>';
-  var SHIELD = '<svg viewBox="0 0 96 112" aria-hidden="true"><defs><linearGradient id="pjSg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1A44C8"/><stop offset="1" stop-color="#0C306C"/></linearGradient></defs><path d="M48 4 88 18v34c0 26-17 46-40 56C25 98 8 78 8 52V18z" fill="url(#pjSg)"/><path d="M48 4 88 18v34c0 26-17 46-40 56z" fill="#fff" opacity=".08"/><path d="M58 38c-2.4-2-5.6-3.2-9.4-3.2-6.2 0-10.4 3.2-10.4 8 0 4.5 3.4 6.4 9 7.6 4.2 1 5.6 1.8 5.6 3.6 0 2-2 3.2-5.1 3.2-3.4 0-6.3-1.4-8.4-3.6l-3.1 4.2c2.7 2.7 6.7 4.3 11.3 4.3 6.6 0 10.9-3.4 10.9-8.4 0-4.5-3.1-6.5-9.2-7.8-4.1-.9-5.5-1.7-5.5-3.4 0-1.7 1.7-2.8 4.5-2.8 2.5 0 4.9 1 6.8 2.7z" fill="#fff"/></svg>';
+  var MARK = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#fff"/><path d="M27 12.5c-1.6-1.4-3.9-2.3-6.6-2.3-4.4 0-7.4 2.3-7.4 5.7 0 3.2 2.4 4.5 6.4 5.4 3 .7 4 1.3 4 2.6 0 1.4-1.4 2.3-3.6 2.3-2.4 0-4.5-1-6-2.6l-2.2 3c1.9 1.9 4.8 3.1 8 3.1 4.7 0 7.7-2.4 7.7-6 0-3.2-2.2-4.6-6.5-5.5-2.9-.6-3.9-1.2-3.9-2.4 0-1.2 1.2-2 3.2-2 1.8 0 3.5.7 4.8 1.9z" fill="#C2410C"/></svg>';
+  var SHIELD = '<svg viewBox="0 0 96 112" aria-hidden="true"><defs><linearGradient id="pjSg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EA580C"/><stop offset="1" stop-color="#9A3412"/></linearGradient></defs><path d="M48 4 88 18v34c0 26-17 46-40 56C25 98 8 78 8 52V18z" fill="url(#pjSg)"/><path d="M48 4 88 18v34c0 26-17 46-40 56z" fill="#fff" opacity=".08"/><path d="M58 38c-2.4-2-5.6-3.2-9.4-3.2-6.2 0-10.4 3.2-10.4 8 0 4.5 3.4 6.4 9 7.6 4.2 1 5.6 1.8 5.6 3.6 0 2-2 3.2-5.1 3.2-3.4 0-6.3-1.4-8.4-3.6l-3.1 4.2c2.7 2.7 6.7 4.3 11.3 4.3 6.6 0 10.9-3.4 10.9-8.4 0-4.5-3.1-6.5-9.2-7.8-4.1-.9-5.5-1.7-5.5-3.4 0-1.7 1.7-2.8 4.5-2.8 2.5 0 4.9 1 6.8 2.7z" fill="#fff"/></svg>';
   var root = null, el = {}, state = '', cur = {}, timers = [], lastFocus = null, slowT = 0, fromBank = '';
 
   function build() {
@@ -106,6 +109,7 @@
     root.className = 'pj'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', 'pjT');
     root.innerHTML =
       '<div class="pj-card">' +
+        '<i class="pj-wash" id="pjWash"></i><i class="pj-top" id="pjTop"></i>' +
         '<button type="button" class="pj-x" id="pjX">×</button>' +
         '<aside class="pj-side"><div class="pj-brand">' + MARK + '<span id="pjBrand"></span></div>' +
           '<div class="pj-sum"><small id="pjSumL"></small><div class="pj-amt" id="pjAmt"></div></div>' +
@@ -115,11 +119,13 @@
           '<div class="pj-art" aria-hidden="true">' +
             '<div class="pj-shield">' + SHIELD + '</div>' +
             '<div class="pj-bcard"><i></i><b>•••• •••• ••••</b><small id="pjCardB"></small></div>' +
+            '<svg class="pj-ring" viewBox="0 0 128 128"><circle class="tr" cx="64" cy="64" r="58"/><circle class="ar" cx="64" cy="64" r="58"/></svg>' +
             '<div class="pj-coin"><b id="pjCoin">₹</b></div>' +
+            '<div class="pj-sparks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
             '<div class="pj-tick"><svg viewBox="0 0 110 110"><circle cx="55" cy="55" r="48"/><path d="M34 57l14 14 28-30"/></svg></div>' +
             '<div class="pj-bad">!</div><div class="pj-held" id="pjHeldC">₹</div>' +
           '</div>' +
-          '<h2 id="pjT" tabindex="-1"></h2><p id="pjS"></p>' +
+          '<h2 id="pjT" tabindex="-1"></h2><div class="pj-big" id="pjBig"></div><p id="pjS"></p>' +
           '<div class="pj-bar" id="pjBar"><span id="pjBarT"></span><span class="pj-dots"><i></i><i></i><i></i></span></div>' +
           '<ol class="pj-steps" id="pjSteps" hidden></ol>' +
           '<div class="pj-rc" id="pjRc"></div>' +
@@ -128,7 +134,7 @@
         '</div><p class="pj-foot" id="pjFoot"></p><p class="pj-sr" id="pjLive" aria-live="polite"></p></section>' +
       '</div>';
     document.body.appendChild(root);
-    ['pjX', 'pjBrand', 'pjSumL', 'pjAmt', 'pjMeta', 'pjLock', 'pjTag', 'pjCardB', 'pjCoin', 'pjHeldC', 'pjT', 'pjS', 'pjBar', 'pjBarT', 'pjSteps', 'pjRc', 'pjCd', 'pjPri', 'pjSec', 'pjFoot', 'pjLive']
+    ['pjX', 'pjWash', 'pjTop', 'pjBig', 'pjBrand', 'pjSumL', 'pjAmt', 'pjMeta', 'pjLock', 'pjTag', 'pjCardB', 'pjCoin', 'pjHeldC', 'pjT', 'pjS', 'pjBar', 'pjBarT', 'pjSteps', 'pjRc', 'pjCd', 'pjPri', 'pjSec', 'pjFoot', 'pjLive']
       .forEach(function (id) { el[id] = document.getElementById(id); });
     el.pjX.onclick = function () { close(); };
     document.addEventListener('keydown', function (e) {
@@ -173,7 +179,9 @@
     cur = o || {}; state = s; root.setAttribute('data-s', s);
     side(cur);
     root.className = 'pj on'; document.documentElement.classList.add('pj-open');
-    el.pjBar.hidden = false; el.pjSteps.hidden = true; el.pjRc.innerHTML = ''; el.pjCd.textContent = '';
+    el.pjBar.hidden = false; el.pjSteps.hidden = true; el.pjRc.innerHTML = ''; el.pjCd.textContent = ''; el.pjBig.textContent = '';
+    if (s !== 'ok') el.pjWash.className = 'pj-wash';
+    bar(0);
     btn(el.pjPri, '', null); btn(el.pjSec, '', null);
     el.pjX.hidden = s === 'open' || s === 'bank';
     el.pjX.setAttribute('aria-label', t('close'));
@@ -181,6 +189,30 @@
   }
   function text(k, sub, v) { el.pjT.textContent = t(k, v); el.pjS.textContent = sub ? t(sub, v) : ''; el.pjLive.textContent = el.pjT.textContent + '. ' + el.pjS.textContent; }
   function btn(b, label, fn) { b.hidden = !label; b.textContent = label || ''; b.onclick = fn || null; }
+  /** The thin line on top: fills over ms (opening the bank page) or drains over ms (the countdown to the ticket). 0 = off. */
+  function bar(ms, drain) {
+    var b = el.pjTop; b.style.transitionDuration = '0ms'; b.className = 'pj-top' + (ms && drain ? ' full' : '');
+    if (!ms || reduce) return;
+    void b.offsetWidth;                                   /* the start state is painted before the run */
+    b.style.transitionDuration = ms + 'ms'; b.className = 'pj-top ' + (drain ? 'drain' : 'run');
+  }
+  /** The amount counts up once (0.6 s); with reduced motion it is simply there. */
+  function countUp(node, to, c) {
+    if (reduce || !(to > 0) || !window.requestAnimationFrame) { node.textContent = money(to, c); return; }
+    var s0 = performance.now(), d = 600;
+    (function f(n) { var k = Math.max(0, Math.min(1, (n - s0) / d)), e = 1 - Math.pow(1 - k, 3); if (k < 1 && state === 'ok') { node.textContent = money(Math.round(to * e), c); requestAnimationFrame(f); } else { node.textContent = money(to, c); } })(s0);
+  }
+  /** Success: the green grows out of the tick until it fills the panel (one small disc, scaled on the GPU). */
+  function wash() {
+    var w = el.pjWash, card = root.firstChild, a = root.querySelector('.pj-art');
+    if (!card || !a || !card.getBoundingClientRect) { w.className = 'pj-wash go'; return; }
+    var c = card.getBoundingClientRect(), r = a.getBoundingClientRect();
+    var x = r.left + r.width / 2 - c.left, y = r.top + r.height / 2 - c.top;
+    var far = Math.sqrt(Math.pow(Math.max(x, c.width - x), 2) + Math.pow(Math.max(y, c.height - y), 2));
+    w.style.left = (x - 50) + 'px'; w.style.top = (y - 50) + 'px';
+    w.style.setProperty('--pj-s', String(Math.ceil(far / 50) + 1));
+    if (w.className.indexOf(' go') < 0) { void w.offsetWidth; w.className = 'pj-wash go'; }
+  }
   function steps(now) {
     var k = ['s1', 's2', 's3'], h = '';
     for (var i = 0; i < k.length; i++) h += '<li class="' + (i < now ? 'done' : i === now ? 'now' : '') + '">' + esc(t(k[i])) + '</li>';
@@ -205,6 +237,7 @@
     steps(0);
     var go = function () { if (o.noGo) { if (o.after) o.after(); return; } try { location.href = href; } catch (e) {} };
     if (reduce) { later(go, 250); return; }
+    bar(o.wait || 2200);
     later(function () {
       if (state !== 'open') return;
       state = 'bank'; root.setAttribute('data-s', 'bank');
@@ -218,7 +251,13 @@
     o = o || {}; if (state === 'ok' || state === 'held') return;
     if (o.bank) fromBank = o.bank;
     show('confirm', o); text('confirm', 'confirmSub'); steps(1);
-    later(function () { if (state === 'confirm') { state = 'slow'; root.setAttribute('data-s', 'slow'); text('slow', 'slowSub'); btn(el.pjSec, t('close'), function () { close(true); }); el.pjX.hidden = false; } }, o.slowAfter || 60000);
+    var t0 = Date.now(), hint = function () {
+      if (state !== 'confirm') return;
+      var sec = Math.floor((Date.now() - t0) / 1000);
+      el.pjCd.textContent = t(sec < 6 ? 'h1' : sec < 20 ? 'h2' : 'h3') + ' · ' + Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+    };
+    hint(); slowT = setInterval(hint, 1000);
+    later(function () { if (state === 'confirm') { state = 'slow'; root.setAttribute('data-s', 'slow'); clearInterval(slowT); slowT = 0; el.pjCd.textContent = ''; text('slow', 'slowSub'); btn(el.pjSec, t('close'), function () { close(true); }); el.pjX.hidden = false; } }, o.slowAfter || 60000);
   }
   /** D. the server said paid (PaySheet.success): green, tick, receipt, countdown. */
   function success(o) {
@@ -226,6 +265,8 @@
     if (state === 'ok' && !(cur.bankOnly && !o.bankOnly)) return;   /* only an upgrade (bank → ticket confirmed) redraws */
     show('ok', o);
     text(o.bankOnly ? 'bankOk' : 'ok', o.bankOnly ? 'bankOkSub' : 'okSub');
+    wash();
+    countUp(el.pjBig, Number(o.amount != null ? o.amount : CFG.amount) || 0, o.cur);
     var now = new Date(), when = '';
     try { when = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); } catch (e) { when = now.toString(); }
     var ref = o.ref || CFG.pnr || '';
@@ -245,6 +286,7 @@
     if (href && !o.stay) {
       var n = o.seconds || 5;
       btn(el.pjPri, t('ticket'), function () { goTo(href); });
+      bar(n * 1000, true);
       var tick = function () { el.pjCd.textContent = t('redirect', { n: n }); if (n <= 0) { goTo(href); return; } n--; later(tick, 1000); };
       tick();
     } else {
@@ -268,7 +310,7 @@
     show('fail', o); el.pjT.textContent = o.title || t('fail'); el.pjS.textContent = o.sub || t('failSub');
     el.pjLive.textContent = el.pjT.textContent + '. ' + el.pjS.textContent;
     if (o.retry) btn(el.pjPri, t('retry'), function () { var r = o.retry; close(true); r(); });
-    btn(el.pjSec, t('close'), function () { close(); });
+    btn(el.pjSec, t(o.retry ? 'otherWay' : 'close'), function () { close(); });
     buzz(60);
   }
   /** H. back on the page: the summary card says paid, with Done. */

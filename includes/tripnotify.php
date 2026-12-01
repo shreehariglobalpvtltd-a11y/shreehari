@@ -28,6 +28,15 @@
  *  re-queues every passenger on every cron tick for the next twelve
  *  hours; a failed row is visible in Admin -> Message Log instead, and
  *  the office can resend that one booking by hand.
+ *
+ *  1 Dec 2026 (wad1): two narrow exceptions, both still exactly-once per
+ *  reminder. (a) noteAsyncFailure(): Meta accepted the WhatsApp and then
+ *  reported it failed (webhook) - the row says ok = 0 with the code instead
+ *  of "Sent via wa". (b) retryMissed(): a reminder that reached nobody gets
+ *  ONE more try, only while the pickup is still ahead and only when it can
+ *  now arrive - the passenger has written since (free 24 h window) or the
+ *  office pressed "Meta fixed". Never a blind re-send. Switch
+ *  reminder_retry_on (default 1).
  * =====================================================================
  */
 
@@ -171,7 +180,120 @@ final class TripNotify
             $res['ok'] ? $out['sent']++ : $out['failed']++;
         }
 
+        /* 1 Dec 2026 (wad1): a reminder that reached nobody, and can reach its passenger now. */
+        try {
+            $retried = self::retryMissed($due);
+            if ($retried['tried'] > 0) {
+                $out['retried'] = $retried;
+            }
+        } catch (Throwable $e) {
+            Logger::warning('Reminder retry failed: ' . $e->getMessage(), [], 'notify');
+        }
+
         return $out;
+    }
+
+    /** The automatic reminders, newest band last. */
+    public const REMINDER_EVENTS = ['reminder_24h', 'reminder_12h', 'reminder_2h'];
+
+    /** Marks a trip_events row that already had its one retry. */
+    public const RETRY_MARK = 'retry ';
+
+    /**
+     * 1 Dec 2026 (wad1): ONE more try for the newest reminder of a booking that reached nobody
+     * (trip_events.ok = 0), while the pickup is still ahead. Only when the message can arrive
+     * now: the passenger wrote after the failed try (the free 24 h window is open) or the office
+     * pressed "Meta fixed" since. On live, 44 of 55 reminder / departed rows in 14 days were
+     * ok = 0 and none was ever tried again, even when the passenger wrote to the bot an hour
+     * later. A row is retried once (its detail then starts with RETRY_MARK).
+     *
+     * @param list<array<string,mixed>> $due rows of runReminders() (pickup ahead, with pickup_ts)
+     * @return array{tried:int, sent:int}
+     */
+    public static function retryMissed(array $due, int $max = 10): array
+    {
+        $out = ['tried' => 0, 'sent' => 0];
+        if ($due === [] || !Settings::getBool('reminder_retry_on', true)) {
+            return $out;
+        }
+        $byKey = [];
+        foreach ($due as $row) {
+            $byKey[(int) $row['booking_id'] . ':' . (int) $row['schedule_id']] = $row;
+        }
+        $ids  = array_values(array_unique(array_map(static fn(array $r): int => (int) $r['booking_id'], $due)));
+        $in   = implode(',', array_map('intval', $ids));
+        $evIn = "'" . implode("','", self::REMINDER_EVENTS) . "'";
+        $last = [];
+        foreach (Database::fetchAll(
+            "SELECT booking_id, schedule_id, `event`, ok, COALESCE(detail, '') AS detail, UNIX_TIMESTAMP(created_at) AS at
+               FROM trip_events
+              WHERE booking_id IN ({$in}) AND `event` IN ({$evIn}) AND created_at >= NOW() - INTERVAL 26 HOUR
+              ORDER BY id"
+        ) as $t) {
+            $last[(int) $t['booking_id'] . ':' . (int) $t['schedule_id']] = $t;   // the newest claim wins
+        }
+        require_once __DIR__ . '/wahealth.php';
+        require_once __DIR__ . '/waroute.php';
+        $fixedAt = WaHealth::fixedAt();
+        foreach ($last as $key => $t) {
+            if ($out['tried'] >= $max) {
+                break;
+            }
+            if ((int) $t['ok'] === 1 || str_starts_with((string) $t['detail'], self::RETRY_MARK) || !isset($byKey[$key])) {
+                continue;
+            }
+            $event = (string) $t['event'];
+            if (!Notify::tripEventEnabled($event)) {
+                continue;
+            }
+            $row = $byKey[$key];
+            if ((int) ($row['pickup_ts'] ?? 0) <= time() + 300) {
+                continue;                       // too late to be a reminder
+            }
+            $full = Database::fetch('SELECT * FROM bookings WHERE id = :b LIMIT 1', ['b' => (int) $t['booking_id']]);
+            $to   = is_array($full) ? Notify::whatsappNumberFor($full) : '';
+            if ($to === '') {
+                continue;
+            }
+            $wroteSince = WaHealth::lastInboundAt($to) > (int) $t['at'] && WaRoute::metaWindowOpen($to);
+            $metaFixed  = $fixedAt > (int) $t['at'];
+            if (!$wroteSince && !$metaFixed) {
+                continue;                       // nothing changed: it would fail the same way
+            }
+            $res = self::deliver($row, $event, true);
+            if ($res === null) {
+                continue;
+            }
+            $out['tried']++;
+            if ($res['ok']) {
+                $out['sent']++;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * 1 Dec 2026 (wad1): Meta accepted a trip message and then reported it FAILED (webhook
+     * status). trip_events said "Sent via wa" for a message nobody got (#8636, 131026). When
+     * WhatsApp was the only channel that "delivered" it, the row now says ok = 0 with the code.
+     * A row that also went by push / SMS / AiSensy keeps ok = 1. true = a row was corrected.
+     */
+    public static function noteAsyncFailure(int $bookingId, string $event, int $code): bool
+    {
+        if ($bookingId <= 0 || !in_array($event, Notify::TRIP_EVENTS, true)) {
+            return false;
+        }
+        try {
+            return Database::run(
+                "UPDATE trip_events SET ok = 0, channels = '', detail = :d
+                  WHERE booking_id = :b AND `event` = :e AND ok = 1 AND channels = 'wa'
+                    AND created_at >= NOW() - INTERVAL 3 DAY",
+                ['d' => 'WhatsApp accepted, then failed' . ($code > 0 ? ' (code ' . $code . ')' : '') . ' - nobody was reached',
+                 'b' => $bookingId, 'e' => $event]
+            ) > 0;
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
 
@@ -842,16 +964,33 @@ final class TripNotify
         return $out;
     }
 
-    private static function deliver(array $row, string $event): ?array
+    private static function deliver(array $row, string $event, bool $retry = false): ?array
     {
         $bookingId  = (int) $row['booking_id'];
         $scheduleId = (int) $row['schedule_id'];
+        if ($retry) {
+            /* wad1: the claim exists (ok = 0). Marked BEFORE sending, so two overlapping crons
+               cannot both retry it - the same exactly-once rule as the claim itself. */
+            if (in_array($event, ['delayed', 'cancelled'], true)) {
+                return null;
+            }
+            $mark = Database::run(
+                "UPDATE trip_events SET detail = CONCAT(:m, COALESCE(detail, ''))
+                  WHERE booking_id = :b AND schedule_id = :s AND `event` = :e AND ok = 0 AND COALESCE(detail, '') NOT LIKE :l",
+                ['m' => self::RETRY_MARK, 'b' => $bookingId, 's' => $scheduleId, 'e' => $event, 'l' => self::RETRY_MARK . '%']
+            );
+            if ($mark === 0) {
+                return null;
+            }
+        }
 
         /* 'delayed' and 'cancelled' are not in trip_events' ENUM: they claim
            in automation_log (a VARCHAR dedupe key) instead — see notifyDelay().
            The five ENUM events keep their trip_events row. */
         $viaBus = in_array($event, ['delayed', 'cancelled'], true);
-        if ($viaBus) {
+        if ($retry) {
+            // already claimed and marked above
+        } elseif ($viaBus) {
             $key = 'trip:' . $event . ':' . $bookingId . ':' . $scheduleId
                  . ($event === 'delayed' ? ':' . (int) ($row['delayMinutes'] ?? 0) : '');
             if (!EventBus::claim($key, 'trip.' . $event . '.notify')) {
@@ -931,7 +1070,7 @@ final class TripNotify
             Database::update('trip_events', [
                 'channels' => substr($res['channels'], 0, 40),
                 'ok'       => $res['ok'] ? 1 : 0,
-                'detail'   => mb_substr($res['detail'], 0, 255),
+                'detail'   => mb_substr(($retry ? self::RETRY_MARK . date('j M H:i') . ': ' : '') . $res['detail'], 0, 255),
             ], 'booking_id = :b AND schedule_id = :s AND `event` = :e',
                ['b' => $bookingId, 's' => $scheduleId, 'e' => $event]);
         }

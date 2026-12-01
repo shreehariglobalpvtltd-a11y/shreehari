@@ -24,6 +24,7 @@ require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/ticketlink.php';
 require_once INCLUDE_PATH . '/seats.php';
 require_once INCLUDE_PATH . '/ticketrequests.php';   // 15 Nov 2026 (P6): date-change / seat-cancel REQUESTS
+require_once INCLUDE_PATH . '/companyrules.php';     // acct1 (owner 1 Dec 2026): the passenger rules under the ticket
 
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
@@ -206,6 +207,16 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,
 .row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px dashed var(--line)}
 .row span{color:var(--mut)}.row b{text-align:right}
 .tk{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff}
+/* acct1 (owner 1 Dec 2026: "ticket thulo banaideu mobile full size ma"): edge to edge on a phone + a full-screen view */
+.card.tkc{padding:10px}
+.tkfs{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin:10px 0 0;border:0;border-radius:12px;background:#0b2a63;color:#fff;font-family:inherit;font-weight:800;font-size:16px;line-height:1.2;cursor:pointer}
+#tkFull{position:fixed;inset:0;z-index:50;background:#0b1220;overflow-y:auto;-webkit-overflow-scrolling:touch;display:none}
+#tkFull.on{display:block}
+#tkFull img{display:block;width:100%;max-width:820px;height:auto;margin:0 auto}
+#tkFull .x{position:fixed;top:max(10px,env(safe-area-inset-top));right:10px;width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#0b1220;font:900 24px/1 sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#tkFull .dl{display:block;max-width:820px;margin:0 auto;padding:14px 16px calc(18px + env(safe-area-inset-bottom));text-align:center}
+#tkFull .dl a{display:inline-flex;align-items:center;min-height:50px;padding:0 20px;border-radius:12px;background:#128C4B;color:#fff;font-weight:800;text-decoration:none}
+@media (max-width:560px){.card.tkc{margin-left:-16px;margin-right:-16px;border-radius:0;border-left:0;border-right:0;padding:0 0 12px}.card.tkc .tk{border-radius:0;border:0}.card.tkc .hint,.card.tkc .tkfs{width:auto;margin-left:12px;margin-right:12px}}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 14px;border-radius:12px;font-weight:700;text-decoration:none;margin:8px 0 0;border:1px solid var(--line);color:var(--ink);background:var(--card)}
 .btn.wa{background:var(--wa);border-color:var(--wa);color:#fff}
 .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
@@ -276,10 +287,28 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php endforeach; ?>
   </div>
   <?php if ($facts['img'] !== ''): ?>
-  <div class="card" style="padding:10px">
-    <a href="<?= $e($facts['img']) ?>" target="_blank" rel="noopener"><img class="tk" src="<?= $e($facts['img']) ?>" alt="Ticket <?= $e($facts['pnr']) ?>" loading="eager" decoding="async"></a>
+  <div class="card tkc">
+    <a href="<?= $e($facts['img']) ?>" target="_blank" rel="noopener" data-full><img class="tk" src="<?= $e($facts['img']) ?>" alt="Ticket <?= $e($facts['pnr']) ?>" loading="eager" decoding="async"></a>
+    <button type="button" class="tkfs" data-full>📱 पूरा स्क्रिनमा टिकट · Full-screen ticket</button>
     <p class="hint">Tap the ticket to open it full size and save it. · टिकट थिचेर ठूलो खोल्नुहोस् र सेभ गर्नुहोस्।</p>
   </div>
+  <div id="tkFull" role="dialog" aria-modal="true" aria-label="Ticket <?= $e($facts['pnr']) ?>">
+    <button type="button" class="x" aria-label="बन्द · Close">✕</button>
+    <img src="<?= $e($facts['img']) ?>" alt="Ticket <?= $e($facts['pnr']) ?>" decoding="async">
+    <div class="dl"><a href="<?= $e($facts['img']) ?>" download="ticket-<?= $e($facts['pnr']) ?>.png">⬇️ फोनमा सेभ · Save to phone</a></div>
+  </div>
+  <script>
+  (function () {
+    var box = document.getElementById('tkFull');
+    if (!box) { return; }
+    var open = function (ev) { if (ev) { ev.preventDefault(); } box.classList.add('on'); document.body.style.overflow = 'hidden'; box.scrollTop = 0; };
+    var shut = function () { box.classList.remove('on'); document.body.style.overflow = ''; };
+    document.querySelectorAll('[data-full]').forEach(function (el) { el.addEventListener('click', open); });
+    box.querySelector('.x').addEventListener('click', shut);
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { shut(); } });
+  })();
+  </script>
+  <?= Settings::getBool('ticket_rules_on', true) ? CompanyRules::card('passenger', true) : '' ?>
   <?php endif; ?>
   <div class="card">
     <a class="btn wa" href="<?= $e($facts['hi']) ?>" target="_blank" rel="noopener">💬 Get this ticket on WhatsApp · WhatsApp मा टिकट लिनुहोस्</a>

@@ -209,12 +209,27 @@ final class CounterFormView
         };
         $h .= '<div class="cf-two cf-two-p">' . $person('given', 'CASH GIVEN BY', 'पैसा दिने व्यक्ति', 'blue') . $person('received', 'CASH RECEIVED BY', 'पैसा लिने व्यक्ति', 'orange') . '</div>';
 
+        /* acct1 (owner 1 Dec 2026): the notice list is the office's own (admin/company-rules.php, CompanyRules 'counter'),
+           the owner's five rules when untouched; {office} / {wa} = the numbers this form prints */
+        $rulesLi = '';
+        try {
+            require_once INCLUDE_PATH . '/companyrules.php';
+            foreach (CompanyRules::raw('counter') as $rule) {
+                $rulesLi .= '<li>' . htmlspecialchars(strtr($rule, ['{office}' => CounterForm::HO_PHONE, '{wa}' => CounterForm::WA_PHONE,
+                    '{report}' => CompanyRules::digits((string) max(0, Settings::getInt('report_before_min', 60)))]), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</li>';
+            }
+        } catch (Throwable $e) {
+            $rulesLi = '';
+        }
+        if ($rulesLi === '') {
+            $rulesLi = '<li>यो आधिकारिक आर्थिक प्रमाण (Evidence) हो; सम्पूर्ण रकम र हिसाब राम्ररी नजाँची कृपया हस्ताक्षर (Signature) नगर्नुहोस्।</li>'
+                . '<li>यो पैसा लेनदेनको गोप्य हिसाबकिताब हो। कतै फेला परेमा कृपया नजिकको S Hari Global Pvt. Ltd. काउन्टर वा ' . CounterForm::HO_PHONE . ' / ' . CounterForm::WA_PHONE . ' मा बुझाइदिनुहोला।</li>'
+                . '<li>रकम वा यात्रु संख्यामा केरमेट (Overwriting) नगर्नुहोस्; त्रुटि भएमा सच्याएर काउन्टर इन्चार्जको सही अनिवार्य गर्नुहोस्।</li>'
+                . '<li>नगद हस्तान्तरण गर्नुअघि अनलाइन भुक्तानी रसिद र नगद रकम दुवै मिलाएर मात्र बुझाउनुहोस्।</li>'
+                . '<li>यो दैनिक हिसाब फारम प्रत्येक दिन समयमै हेड अफिसमा बुझाउनु अनिवार्य छ।</li>';
+        }
         $h .= '<div class="cf-bottom"><div class="cf-card cf-rules"><div class="cf-ch2">IMPORTANT RULES &amp; NOTICE / <em>महत्त्वपूर्ण नियम तथा सूचना</em></div><ol>'
-            . '<li>यो आधिकारिक आर्थिक प्रमाण (Evidence) हो; सम्पूर्ण रकम र हिसाब राम्ररी नजाँची कृपया हस्ताक्षर (Signature) नगर्नुहोस्।</li>'
-            . '<li>यो पैसा लेनदेनको गोप्य हिसाबकिताब हो। कतै फेला परेमा कृपया नजिकको S Hari Global Pvt. Ltd. काउन्टर वा ' . CounterForm::HO_PHONE . ' / ' . CounterForm::WA_PHONE . ' मा बुझाइदिनुहोला।</li>'
-            . '<li>रकम वा यात्रु संख्यामा केरमेट (Overwriting) नगर्नुहोस्; त्रुटि भएमा सच्याएर काउन्टर इन्चार्जको सही अनिवार्य गर्नुहोस्।</li>'
-            . '<li>नगद हस्तान्तरण गर्नुअघि अनलाइन भुक्तानी रसिद र नगद रकम दुवै मिलाएर मात्र बुझाउनुहोस्।</li>'
-            . '<li>यो दैनिक हिसाब फारम प्रत्येक दिन समयमै हेड अफिसमा बुझाउनु अनिवार्य छ।</li></ol></div>'
+            . $rulesLi . '</ol></div>'
             . '<div class="cf-qrc wa"><div class="cf-qh">WHATSAPP</div>' . self::qrSvg('https://wa.me/' . preg_replace('/\D/', '', CounterForm::WA_PHONE), 'WhatsApp QR')
             . '<b>' . CounterForm::WA_PHONE . '</b><small>व्हाट्सएप नम्बर</small></div>'
             . '<div class="cf-qrc of"><div class="cf-qh">OFFICE / अफिस</div>' . self::qrSvg('tel:+' . preg_replace('/\D/', '', CounterForm::HO_PHONE), 'Office phone QR')

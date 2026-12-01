@@ -205,7 +205,7 @@ function wh_status(array $st): void
     }
 
     $row = Database::fetch(
-        'SELECT id, booking_id FROM message_logs WHERE provider_ref = :ref ORDER BY id DESC LIMIT 1',
+        'SELECT id, booking_id, purpose FROM message_logs WHERE provider_ref = :ref ORDER BY id DESC LIMIT 1',
         ['ref' => $wamid]
     );
     if ($row === null) {
@@ -254,6 +254,17 @@ function wh_status(array $st): void
         Logger::warning('WhatsApp delivery FAILED (Meta, async)', [
             'wamid' => $wamid, 'booking' => $row['booking_id'], 'code' => $code,
         ], 'whatsapp');
+        /* 1 Dec 2026 (wad1): a reminder / "bus started" Meta accepted and then failed - the trip
+           record no longer says "Sent via wa" for it (includes/tripnotify.php). */
+        try {
+            if ((int) ($row['booking_id'] ?? 0) > 0 && (string) ($row['purpose'] ?? '') !== '') {
+                require_once INCLUDE_PATH . '/notify.php';
+                require_once INCLUDE_PATH . '/tripnotify.php';
+                TripNotify::noteAsyncFailure((int) $row['booking_id'], (string) $row['purpose'], (int) $code);
+            }
+        } catch (Throwable $e) {
+            Logger::exception($e, 'whatsapp');
+        }
         /* 9 Oct 2026: a ticket the Meta route sent free (window we believed
            open) did not arrive — the AiSensy template takes over at once. */
         try {

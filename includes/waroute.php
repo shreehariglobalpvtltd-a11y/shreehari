@@ -402,6 +402,12 @@ final class WaRoute
         if ($to === '') {
             return null;
         }
+        /* 1 Dec 2026 (Nepal saver): a Nepal customer's reminder / trip update / offer waits for the free window. */
+        $np = self::nepalRefusal($to, $name, $purpose);
+        if ($np !== '') {
+            Logger::info('WaRoute: Meta template not sent - ' . $np, ['template' => $name, 'purpose' => $purpose], 'whatsapp');
+            return null;
+        }
         /* 19 Nov 2026 (WA-2): $meta['header'] = ['document' => pdf] / ['image' => png]
            (WaTplMeta::forPurpose) wins over $headerImage; $meta['buttons'] carries a
            URL button's value (pay.php?pnr=…) or a FLOW button's token. */
@@ -743,6 +749,91 @@ final class WaRoute
     public const CAP_NEVER = ['ticket', 'otp', 'login', 'auth', 'verify', 'reset', 'security', 'credential', 'code',
                               'bot_reply', 'inbox_reply', 'alert', 'admin', 'office', 'trip', 'sos', 'payment', 'refund',
                               'booking', 'seller', 'cancel', 'support'];
+
+    /* -----------------------------------------------------------------
+     *  Nepal saver (1 Dec 2026, owner: "Nepal lai mahango naparnu, aru
+     *  ticket haru bina fee wala badi use garne")
+     *
+     *  Meta charges a +977 number ~₹1 per utility and ~₹6.45 per marketing
+     *  template (India ₹0.13 / ₹0.88). With wa_np_saver_on (default ON) a
+     *  Nepal CUSTOMER gets a paid template only for what they cannot do
+     *  without: the ticket, a cancel / refund / payment note, a login code.
+     *  Reminders, trip updates, review asks, offers and every marketing
+     *  template go to a Nepal number only inside its free 24 h window.
+     *  A team number (staff, agent, admin) is never held back.
+     * ----------------------------------------------------------------- */
+
+    /** Words of a purpose / template name that a Nepal customer gets FREE only. */
+    public const NP_FREE_ONLY = ['reminder', 'trip', 'depart', 'arrived', 'border', 'delay', 'journey', 'review',
+                                 'feedback', 'hold_exp', 'nudge', 'good_morning', 'greeting', 'festival', 'wish',
+                                 'offer', 'promo', 'campaign', 'broadcast', 'marketing'];
+
+    /** Always allowed (paid if it must be): the ticket, money, sign-in. */
+    public const NP_ALWAYS = ['ticket', 'otp', 'login', 'auth', 'verify', 'code', 'cancel', 'refund', 'payment',
+                              'sos', 'booking'];
+
+    /** Tests replace the team-number check: fn(string $intl): string role. */
+    public static $npRoleOf = null;
+
+    /**
+     * '' when a PAID template may go to this number, else why not (Nepal saver).
+     * $purpose is the caller's purpose ('' when unknown - the template name decides).
+     */
+    public static function nepalRefusal(string $to, string $template, string $purpose = ''): string
+    {
+        try {
+            if (!Settings::getBool('wa_np_saver_on', true)) {
+                return '';
+            }
+            require_once __DIR__ . '/msgledger.php';
+            $intl = self::intl($to);
+            if ($intl === '' || MsgLedger::countryOf($intl) !== 'NP') {
+                return '';
+            }
+            $p = strtolower(trim($purpose));
+            $t = strtolower(trim($template));
+            $has = static function (string $s, array $words): bool {
+                if ($s === '') {
+                    return false;
+                }
+                foreach ($words as $w) {
+                    if (str_contains($s, $w)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (self::isLoginTemplate($template) || in_array($p, ['otp', 'login', 'auth'], true)) {
+                return '';
+            }
+            $marketing = MsgLedger::templateCategory($template) === 'marketing';
+            $freeOnly = $marketing
+                || $has($p, self::NP_FREE_ONLY)
+                || (!$has($p, self::NP_ALWAYS) && $has($t, self::NP_FREE_ONLY));
+            if (!$freeOnly) {
+                return '';
+            }
+            $role = self::$npRoleOf !== null ? (string) (self::$npRoleOf)($intl) : self::teamRole($intl);
+            if ($role !== 'customer') {
+                return '';
+            }
+            return 'Nepal saver: ' . ($marketing ? 'no marketing template' : 'no paid ' . ($p !== '' ? $p : $t))
+                 . ' to a Nepal number - free 24 h window only (wa_np_saver_on)';
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
+    /** staff / agent / admin / customer for one number; unsure = staff (never held back). */
+    private static function teamRole(string $intl): string
+    {
+        try {
+            require_once __DIR__ . '/wareview.php';
+            return WaTeamNumber::role($intl);
+        } catch (Throwable $e) {
+            return 'staff';
+        }
+    }
 
     /** The ceiling, 0 = none. */
     public static function globalCap(): int
