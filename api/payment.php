@@ -80,6 +80,20 @@ try {
         ]);
     }
 
+    /* dup1 (2 Dec 2026, pay1 item 10): a UTR already on ANOTHER booking - any spelling, a split-pay share or an
+       agent's deposit to the company - is refused here exactly as pay.php refuses it: before any file is written,
+       nothing stored, the seat's expiry clock not stopped. The SmartBook card and smartpay's form post here;
+       pay.php, WhatsApp and the pay-later page already refused it. The customer never sees the other PNR. */
+    if ($utr !== '') {
+        require_once INCLUDE_PATH . '/wapayproof.php';
+        $other = WaPayProof::utrUsedElsewhere($utr, (int) $booking['id']);
+        if ($other !== '') {
+            Logger::audit('payment.dup_utr_refused', 'booking', $pnr, null, ['utr_tail' => substr($utr, -4), 'also_on' => $other, 'via' => 'api_payment'],
+                'A payment reference already used on another booking was refused (api/payment.php, nothing stored)');
+            Response::error('यो UTR पहिले नै प्रयोग भइसकेको छ · This UTR has already been used.', 409);
+        }
+    }
+
     // Screenshot first, so the payment record is marked with proof.
     $uploadInfo = null;
     if ($hasScreenshot) {

@@ -24,6 +24,8 @@
  *  fp1 (1 Dec 2026) is one: includes/paycredits.php, bankmail.php and
  *  bankmailaccounts.php carry their fp1 blob ids (PAY1_REPINNED) - the
  *  Fonepay Gmail alerts; payment/* (ICICI) and the rest stay the base's.
+ *  dup1 (2 Dec 2026) is another: api/payment.php refuses a UTR already on
+ *  another booking (as pay.php does) - also in PAY1_REPINNED.
  * =====================================================================
  */
 declare(strict_types=1);
@@ -61,7 +63,7 @@ const PAY1_FROZEN = [
     'includes/agentdeposits.php'        => '099cb029d60ed5549ecf784c0a4adba92bac1a2b',
     'includes/payqr.php'                => '62bc872d6ac22fb9d5180c9272cb6350cd9fb8ce',
     'includes/payadapter.php'           => 'e84bb4f8ca7a8c406aa0f23881f854514965ecfd',
-    'api/payment.php'                   => '9fa1287d2d4c4b964590dc2c12d5097644ccbda5',
+    'api/payment.php'                   => '388d1f515dab8cd873a0199b921b854e2105912d',
     'api/paylive.php'                   => '1ff1826ad16b6dab72b41a912eb302f3ce55ebcd',
     'admin/agent-deposits.php'          => 'f01883bfec13354578a7681cea8fe802f6ca4f9f',
 ];
@@ -73,7 +75,12 @@ const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
  * and the counter-sale / other-spelling / agent-deposit guards. These three files are pinned to their fp1 bytes
  * (above); every OTHER bank file is still the base's, byte for byte (section D diffs only those).
  */
-const PAY1_REPINNED = ['includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php'];
+/**
+ * dup1 (2 Dec 2026, pay1 item 10, owner "aru kam ni k k xa ... gardai jau"): api/payment.php refuses a UTR already
+ * on another booking before anything is stored - the same WaPayProof::utrUsedElsewhere check pay.php runs. Only the
+ * customer's typed-proof path changes; no bank / ICICI / credit file is touched.
+ */
+const PAY1_REPINNED = ['includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php'];
 
 echo "\n-- A. the bank files are the base's, byte for byte --\n";
 $bad = [];
@@ -83,7 +90,7 @@ foreach (PAY1_FROZEN as $f => $want) {
     $got = $blob((string) file_get_contents($p));
     if ($got !== $want) { $bad[] = "$f changed ($got)"; }
 }
-check('A ' . count(PAY1_FROZEN) . ' bank files pinned: ' . (count(PAY1_FROZEN) - count(PAY1_REPINNED)) . ' unchanged since ' . PAY1_BASE . ', ' . count(PAY1_REPINNED) . ' at their fp1 bytes (1 Dec 2026)', $bad === [], implode(' | ', $bad));
+check('A ' . count(PAY1_FROZEN) . ' bank files pinned: ' . (count(PAY1_FROZEN) - count(PAY1_REPINNED)) . ' unchanged since ' . PAY1_BASE . ', ' . count(PAY1_REPINNED) . ' at their fp1 / dup1 bytes (1-2 Dec 2026)', $bad === [], implode(' | ', $bad));
 $bm = array_map(static fn($p) => 'includes/' . basename($p), glob($ROOT . '/includes/bankmail*.php') ?: []);
 check('A no new includes/bankmail*.php beside the pinned two', array_diff($bm, array_keys(PAY1_FROZEN)) === [], implode(', ', array_diff($bm, array_keys(PAY1_FROZEN))));
 $pm = array_map(static fn($p) => 'payment/' . basename($p), glob($ROOT . '/payment/*.php') ?: []);
@@ -143,7 +150,7 @@ if (is_string($git) && str_starts_with(trim($git), 'git version') && (is_dir($RO
     $known = trim((string) @shell_exec('cd ' . escapeshellarg($ROOT) . ' && git cat-file -t ' . PAY1_BASE . ' 2>&1'));
     if ($known === 'commit') {
         exec('cd ' . escapeshellarg($ROOT) . ' && git diff --quiet ' . PAY1_BASE . ' -- ' . $files . ' 2>&1', $o, $code);
-        check('D git diff --quiet ' . PAY1_BASE . ' -- <the ' . (count(PAY1_FROZEN) - count(PAY1_REPINNED)) . ' bank files fp1 did not touch>', $code === 0, implode(' ', $o));
+        check('D git diff --quiet ' . PAY1_BASE . ' -- <the ' . (count(PAY1_FROZEN) - count(PAY1_REPINNED)) . ' bank files fp1 / dup1 did not touch>', $code === 0, implode(' ', $o));
     } else {
         echo "  SKIP  D the base commit is not in this clone\n";
     }
