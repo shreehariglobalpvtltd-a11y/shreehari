@@ -64,6 +64,46 @@ if ($action === 'bs') {
     cfOut(['date' => $d, 'bs' => Security::isValidDate($d) ? CounterForm::bs($d) : '']);
 }
 
+/* cc2 (owner 2 Dec 2026): the sheet as a downloadable A4 PDF. It draws only what it is sent (cleaned and
+   totalled again by normalize / hoNormalize) or the blank / demo sheet - it reads no saved form, so it
+   needs no login, like the blank print page.
+     GET  ?action=pdf&form=counter|ho&demo=1 | &blank=1[&desk=AMD]
+     POST {action:'pdf', form:'counter'|'ho', data{...}} */
+if ($action === 'pdf') {
+    if (!Security::rateLimit('cform_pdf', 'ip:' . $ip, 20, 60)) {
+        cfErr('एकछिन पर्खनुहोस् · Wait a moment.', 429);
+    }
+    require_once INCLUDE_PATH . '/counterformpdf.php';
+    $src  = $method === 'POST' ? $body : $_GET;
+    $isHo = (string) ($src['form'] ?? '') === 'ho';
+    $demo = $method === 'GET' && (string) ($_GET['demo'] ?? '') === '1';
+    $blank = $method === 'GET' && !$demo;
+    try {
+        if ($isHo) {
+            $d = $demo ? CounterForm::demoHo() : ($blank ? CounterForm::hoBlank() : CounterForm::hoNormalize(is_array($src['data'] ?? null) ? $src['data'] : []));
+            $pdf = CounterFormPdf::ho($d, ['demo' => $demo, 'blank' => $blank]);
+            $name = 'SHG-Daily-Collection-Report' . ($demo ? '-DEMO' : ($blank ? '-blank' : '-' . ($d['date'] !== '' ? $d['date'] : date('Y-m-d')))) . '.pdf';
+        } else {
+            if ($demo) {
+                $d = CounterForm::demoCounter();
+            } elseif ($blank) {
+                $dk = CounterForm::cleanKey($_GET['desk'] ?? '');
+                $dk = $dk !== '' && !str_starts_with($dk, 'AG:') && CounterDesk::get($dk) !== null ? $dk : '';
+                $d = CounterForm::emptyData($dk);
+            } else {
+                $d = CounterForm::normalize(is_array($src['data'] ?? null) ? $src['data'] : []);
+            }
+            $pdf = CounterFormPdf::counter($d, ['demo' => $demo, 'blank' => $blank]);
+            $tag = preg_replace('/[^A-Za-z0-9]+/', '-', (string) ($d['counter_no'] !== '' ? $d['counter_no'] : $d['counter_name']));
+            $name = 'SHG-Counter-Account' . ($demo ? '-DEMO' : ($blank ? '-blank' : ($tag !== '' ? '-' . trim((string) $tag, '-') : '') . '-' . ($d['date'] !== '' ? $d['date'] : date('Y-m-d')))) . '.pdf';
+        }
+    } catch (Throwable $e) {
+        error_log('[cc2 pdf] ' . $e->getMessage());
+        cfErr('PDF बनेन · Could not make the PDF - use Print instead.', 500, 'pdf');
+    }
+    CounterFormPdf::send($pdf, $name);
+}
+
 if (!CounterForm::ready()) {
     cfErr('Not set up on this server yet (database/upgrade-2026-12-01-cc1-counter-forms.sql).', 503, 'not_ready');
 }

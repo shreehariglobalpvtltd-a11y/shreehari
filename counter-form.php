@@ -6,6 +6,10 @@
  *   /counter-form.php?desk=AMD[&bus=…]   the same, with that counter's printed name / number / mobile.
  *   /counter-form.php?form=ho            BLANK "HEAD OFFICE DAILY COLLECTION REPORT". Anyone.
  *   /counter-form.php?k=<morning link>   FILL + auto-fill + SAVE for ONE counter, today / yesterday, no login.
+ *   /counter-form.php?demo=1[&form=ho]   cc2: the owner's DEMO sheet ("नमूना - यसरी भर्नुहोस्"), filled with his example figures.
+ *
+ * cc2 (owner 2 Dec 2026): the layout is SHariGlobal_Daily_*_with_Demo.pdf, and every page has "⬇ PDF" (a real A4 PDF
+ * drawn by the server: api/counter-form.php?action=pdf) next to Print.
  *
  * A blank page shows no money figure ever (the boxes may be typed into and printed, nothing is saved).
  * The morning link is per counter and signed (CounterForm::linkToken); the office resets it from
@@ -53,12 +57,14 @@ if ($desk !== null) {
     echo CounterFormView::pageOpen('दैनिक काउन्टर हिसाब · ' . $info['name']);
     ?>
 <div class="cf-nav no-print"><h1>🧾 <?= $e($info['name']) ?> · दैनिक काउन्टर हिसाब</h1><span class="cf-chip" id="cf-status">नयाँ फारम · New form</span></div>
-<div class="cf-msg info no-print">☀️ बिहानको लिंक: लगइन चाहिँदैन। मिति, बस ✓, यात्रु र रकम भर्नुहोस् (वा ⚡ सिस्टमबाट भर्ने), "फारम भर्ने" मा नाम, अनि 💾 सेभ र 🖨️ प्रिन्ट।
-  · Morning link, no login: fill (or ⚡ auto-fill), write your name, Save, then Print / PDF.</div>
+<div class="cf-msg info no-print">☀️ बिहानको लिंक: लगइन चाहिँदैन। मिति, बस ✓, यात्रु र रकम भर्नुहोस् (वा ⚡ सिस्टमबाट भर्ने) - जोड/घटाउ आफैं हुन्छ। तल "Counter Incharge" मा नाम, अनि 💾 सेभ र ⬇ PDF।
+  · Morning link, no login: fill (or ⚡ auto-fill) - totals work themselves out; write your name at the bottom, Save, then download the PDF.
+  <a href="/counter-form.php?demo=1" target="_blank" rel="noopener">👀 नमूना हेर्नुहोस् · See the demo</a></div>
 <div class="cf-bar no-print">
   <button type="button" class="cf-btn or" id="cf-auto"<?= CounterForm::linkAutofillOn() ? '' : ' hidden' ?>>⚡ सिस्टमबाट भर्ने · Auto-fill</button>
   <button type="button" class="cf-btn pri" id="cf-save">💾 सेभ · Save</button>
-  <button type="button" class="cf-btn gr" id="cf-print">🖨️ प्रिन्ट / PDF</button>
+  <button type="button" class="cf-btn gr" id="cf-pdf">⬇ PDF डाउनलोड</button>
+  <button type="button" class="cf-btn" id="cf-print">🖨️ प्रिन्ट · Print</button>
   <button type="button" class="cf-btn" id="cf-new">📄 नयाँ फारम · New</button>
   <a class="cf-btn" href="/counter-form.php?desk=<?= $e($desk) ?>" target="_blank" rel="noopener">⬜ खाली प्रिन्ट · Blank</a>
 </div>
@@ -77,32 +83,46 @@ if ($deskQ !== '' && (str_starts_with($deskQ, 'AG:') || CounterDesk::get($deskQ)
 }
 $busQ = strtoupper(trim((string) ($_GET['bus'] ?? '')));
 $busQ = CounterForm::busByCode($busQ) !== null ? $busQ : '';
-$title = $form === 'ho' ? 'HO दैनिक संकलन विवरण · Blank' : 'दैनिक काउन्टर हिसाब · Blank';
+$demo  = (string) ($_GET['demo'] ?? '') === '1';
+$title = ($form === 'ho' ? 'दैनिक संकलन विवरण' : 'दैनिक काउन्टर हिसाब') . ($demo ? ' · नमूना Demo' : ' · Blank');
+$pdfQ  = '/api/counter-form.php?action=pdf&form=' . $form . ($demo ? '&demo=1' : '&blank=1' . ($deskQ !== '' && $form !== 'ho' ? '&desk=' . rawurlencode($deskQ) : ''));
+$other = $form === 'ho' ? 'counter' : 'ho';
 echo CounterFormView::pageOpen($title);
 ?>
 <div class="cf-nav no-print">
-  <h1>⬜ <?= $form === 'ho' ? 'हेड अफिस दैनिक संकलन विवरण' : 'दैनिक काउन्टर हिसाब' ?> · खाली फारम</h1>
+  <h1><?= $demo ? '👀' : '⬜' ?> <?= $form === 'ho' ? 'दैनिक संकलन विवरण (HO)' : 'दैनिक काउन्टर हिसाब' ?> · <?= $demo ? 'नमूना - यसरी भर्नुहोस्' : 'खाली फारम' ?></h1>
   <a href="/admin/counter-form.php">🔐 लगइन गरेर भर्ने · Sign in to fill &amp; save →</a>
 </div>
 <div class="cf-bar no-print">
-  <button type="button" class="cf-btn gr" onclick="window.print()">🖨️ खाली प्रिन्ट · Print blank</button>
-  <?php if ($form === 'ho'): ?>
-  <a class="cf-btn" href="/counter-form.php">🧾 काउन्टर फारम · Counter form</a>
+  <a class="cf-btn gr" href="<?= $e($pdfQ) ?>">⬇ <?= $demo ? 'नमूना PDF' : 'खाली PDF' ?> डाउनलोड</a>
+  <button type="button" class="cf-btn" id="cf-pdf">⬇ टाइप गरेको PDF · Typed PDF</button>
+  <button type="button" class="cf-btn" onclick="window.print()">🖨️ प्रिन्ट · Print</button>
+  <?php if ($demo): ?>
+  <a class="cf-btn or" href="/counter-form.php<?= $form === 'ho' ? '?form=ho' : '' ?>">⬜ खाली फारम · Blank form</a>
   <?php else: ?>
-  <a class="cf-btn" href="/counter-form.php?form=ho">🏢 HO रिपोर्ट फारम · HO report form</a>
+  <a class="cf-btn or" href="/counter-form.php?demo=1<?= $form === 'ho' ? '&amp;form=ho' : '' ?>">👀 नमूना हेर्ने · See demo</a>
   <?php endif; ?>
+  <a class="cf-btn" href="/counter-form.php?<?= $demo ? 'demo=1&amp;' : '' ?>form=<?= $other ?>"><?= $form === 'ho' ? '🧾 काउन्टर फारम · Counter form' : '🏢 HO संकलन फारम · HO report' ?></a>
 </div>
-<div class="cf-msg info no-print">🖊️ यो खाली फारम हो - प्रिन्ट गरेर कलमले भर्नुहोस्। यहाँ टाइप गरेर पनि प्रिन्ट गर्न सकिन्छ, तर यहाँबाट सेभ हुँदैन।
-  · A blank form: print it and fill by pen. You may type and print too, but nothing is saved from this page.</div>
+<?php if ($demo): ?>
+<div class="cf-msg info no-print">👀 यो <b>नमूना</b> हो - यसरी भर्नुहोस्। नीलो अंक बदलेर हेर्नुहोस्: जम्मा, खुद भाडा, बाँकी नगद आफैं मिल्छ। यहाँबाट केही सेभ हुँदैन।
+  · A DEMO: change any figure and watch the totals work themselves out. Nothing is saved from this page.</div>
+<?php else: ?>
+<div class="cf-msg info no-print">🖊️ यो खाली फारम हो - प्रिन्ट / PDF गरेर कलमले भर्नुहोस्। यहाँ टाइप गरे जोड/घटाउ आफैं हुन्छ र "⬇ टाइप गरेको PDF" ले त्यही PDF दिन्छ, तर यहाँबाट सेभ हुँदैन।
+  · A blank form: print or download it and fill by pen - or type here (totals are automatic) and download that as PDF. Nothing is saved from this page.</div>
+<?php endif; ?>
+<div class="cf-msg" id="cf-msg"></div>
 <div class="cf-msg ok no-print">📲 काउन्टरको आफ्नै फोनबाट WhatsApp <b>+<?= $e(Settings::chatWhatsApp()) ?></b> मा <b>हिसाब</b> लेखेर पठाउनुहोस् - भर्ने र सेभ गर्ने लिंक तुरुन्तै आउँछ (लगइन चाहिँदैन)।
   · From the counter's own phone, send "hisab" to our WhatsApp - the fill-and-save link comes back at once.</div>
 <?php
+$pdfJs = 'var M=document.getElementById("cf-msg"),b=document.getElementById("cf-pdf");'
+    . 'if(b)b.addEventListener("click",function(){ if(!f.valid()){CF.msg(M,"❌ रातो बक्सको अंक मिलेन · A number looks wrong.","err");return;} CF.pdf(' . CounterFormView::json($form) . ',f.data(),b,M); });';
 if ($form === 'ho') {
-    $ho = CounterForm::hoBlank();
-    echo CounterFormView::hoSheet($ho, ['blank' => true]);
-    echo CounterFormView::pageClose('new CF.Form(document.querySelector(".cf-sheet"),' . CounterFormView::json($ho) . ');');
+    $ho = $demo ? CounterForm::demoHo() : CounterForm::hoBlank();
+    echo CounterFormView::hoSheet($ho, ['blank' => !$demo, 'demo' => $demo]);
+    echo CounterFormView::pageClose('var f=new CF.Form(document.querySelector(".cf-sheet"),' . CounterFormView::json($ho) . ');' . $pdfJs);
 } else {
-    $data = CounterForm::emptyData($deskQ, '', $busQ);
-    echo CounterFormView::counterSheet($data, ['blank' => $busQ === '']);
-    echo CounterFormView::pageClose('new CF.Form(document.querySelector(".cf-sheet"),' . CounterFormView::json($data) . ');');
+    $data = $demo ? CounterForm::demoCounter() : CounterForm::emptyData($deskQ, '', $busQ);
+    echo CounterFormView::counterSheet($data, ['blank' => !$demo && $busQ === '', 'demo' => $demo]);
+    echo CounterFormView::pageClose('var f=new CF.Form(document.querySelector(".cf-sheet"),' . CounterFormView::json($data) . ');' . $pdfJs);
 }

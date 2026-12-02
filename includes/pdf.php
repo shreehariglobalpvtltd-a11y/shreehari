@@ -329,6 +329,12 @@ final class Pdf
         return isset($this->cidFonts[$fontKey]);
     }
 
+    /** cc2 (2 Dec 2026): does a registered CID font carry a glyph for this code point? */
+    public function hasGlyph(string $fontKey, int $codePoint): bool
+    {
+        return isset($this->cidFonts[$fontKey]['metrics']['unicodeToGID'][$codePoint]);
+    }
+
     /** Draw a line of Unicode text using a registered CID font. */
     public function textCID(float $x, float $y, string $text, float $size, string $fontKey = 'F7', array $rgb = [0, 0, 0]): void
     {

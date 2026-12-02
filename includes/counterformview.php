@@ -91,66 +91,87 @@ final class CounterFormView
              . '<rect width="' . $s . '" height="' . $s . '" fill="#fff"/><path d="' . $p . '" fill="#000"/></svg>';
     }
 
-    private static function header(bool $centered, string $sub): string
+    private static function header(string $sub, bool $demo): string
     {
-        $logo = '<img class="cf-logo" src="/assets/img/logo-mark.png" alt="S Hari Global" width="110" height="57">';
-        return '<div class="cf-brand' . ($centered ? ' cf-brand-c' : '') . '">' . $logo . '<div class="cf-brand-t">'
-             . '<div class="cf-om">॥ ॐ नमो भगवते वासुदेवाय नमः ॥</div>'
+        return '<div class="cf-brand"><img class="cf-logo" src="/assets/img/logo-mark.png" alt="S Hari Global" width="110" height="57">'
+             . '<div class="cf-brand-t"><div class="cf-om">॥ ॐ नमो भगवते वासुदेवाय नमः ॥</div>'
              . '<div class="cf-co">S HARI <span>GLOBAL</span> PVT LTD</div>'
-             . '<div class="cf-sub">' . $sub . '</div></div></div>';
+             . '<div class="cf-sub">' . $sub . '</div></div>'
+             . ($demo ? '<div class="cf-stamp"><b>DEMO / नमूना</b><small>यसरी भर्नुहोस्</small></div>' : '')
+             . '</div>';
     }
 
-    private static function footer(): string
+    private static function title(string $en, string $ne): string
     {
-        return '<div class="cf-foot">Thank You for Your Visit <i>•</i> S HARI GLOBAL PVT LTD <i>•</i> Safe Journey | Happy Travel | Visit Again</div>';
+        return '<div class="cf-title"><span>' . $en . '</span> <i>/</i> <em>' . $ne . '</em></div>';
+    }
+
+    private static function sec(string $en, string $ne, string $cls = ''): string
+    {
+        return '<div class="cf-sec' . ($cls !== '' ? ' ' . $cls : '') . '"><b>' . $en . '</b> <em>/ ' . $ne . '</em></div>';
+    }
+
+    /** A labelled box: label on top, the value under it. */
+    private static function field(string $label, string $input, string $cls = ''): string
+    {
+        return '<label class="cf-fld' . ($cls !== '' ? ' ' . $cls : '') . '"><span>' . $label . '</span>' . $input . '</label>';
+    }
+
+    /** CASH GIVEN BY / CASH RECEIVED BY */
+    private static function handover(array $d, bool $auto): string
+    {
+        $one = static function (string $k, string $en, string $ne, string $cls) use ($d, $auto): string {
+            $x = is_array($d[$k] ?? null) ? $d[$k] : [];
+            return '<div class="cf-person ' . $cls . '"><div class="cf-ph2">' . $en . ' / <em>' . $ne . '</em></div>'
+                . '<label><span>Name / नाम:</span>' . self::in($k . '.name', $x['name'] ?? '', 'cf-line', ['max' => 80, 'label' => $en . ' name']) . '</label>'
+                . '<label><span>Amount / रकम ₹:</span>' . self::in($k . '.amount', $x['amount'] ?? null, 'cf-line', ['n' => true, 'auto' => $auto, 'label' => $en . ' amount']) . '</label>'
+                . '<label><span>Signature / सही:</span><span class="cf-sigline"></span></label></div>';
+        };
+        return '<div class="cf-two cf-two-p">' . $one('given', 'CASH GIVEN BY', 'पैसा दिने', 'blue') . $one('received', 'CASH RECEIVED BY', 'पैसा लिने', 'orange') . '</div>';
+    }
+
+    private static function watermark(bool $demo): string
+    {
+        return $demo ? '<div class="cf-wm" aria-hidden="true">नमूना</div>' : '';
     }
 
     /* =================================================================
-     *  DAILY COUNTER ACCOUNT
+     *  DAILY COUNTER ACCOUNT (cc2: SHariGlobal_Daily_Counter_Account_with_Demo.pdf)
      * ================================================================= */
 
     /**
      * @param array<string,mixed> $d   CounterForm::normalize() data
-     * @param array<string,mixed> $opt blank(bool)
+     * @param array<string,mixed> $opt blank(bool), demo(bool)
      */
     public static function counterSheet(array $d, array $opt = []): string
     {
         $blank = (bool) ($opt['blank'] ?? false);
-        $h = '<div class="cf-sheet cf-counter" data-form="counter">';
-        $flags = '<b>IN</b> <img src="/assets/img/flag-in.svg" alt="" width="14" height="10"> ⇄ <img src="/assets/img/flag-np.svg" alt="" width="9" height="11"> <b>NP</b>';
-        $h .= '<div class="cf-top">' . self::header(false,
-                'shreehariglobal.in <span class="cf-sep">|</span> ' . $flags . '<br>HO: <b>' . CounterForm::HO_PHONE . '</b> <span class="cf-sep">|</span> WhatsApp: <b class="cf-green">' . CounterForm::WA_PHONE . '</b>')
-            . '<div class="cf-cbox">'
-            . '<label><span>COUNTER NO.<small>काउन्टर नं.:</small></span>' . self::in('counter_no', $d['counter_no'] ?? '', 'cf-box', ['max' => 20, 'label' => 'Counter no.']) . '</label>'
-            . '<label><span>COUNTER MOB.<small>फोन नं.:</small></span>' . self::in('counter_mob', $d['counter_mob'] ?? '', 'cf-box', ['max' => 24, 'label' => 'Counter mobile', 'type' => 'tel']) . '</label>'
-            . '</div></div>';
-
-        $h .= '<div class="cf-title"><span>DAILY COUNTER ACCOUNT</span> <i>/</i> <span>दैनिक काउन्टर हिसाब</span></div>';
+        $demo  = (bool) ($opt['demo'] ?? false);
+        $h = '<div class="cf-sheet cf-counter' . ($demo ? ' cf-demo' : '') . '" data-form="counter">' . self::watermark($demo);
+        $h .= self::header('shreehariglobal.in <i>|</i> HO: ' . CounterForm::HO_PHONE . ' <i>|</i> WhatsApp: ' . CounterForm::WA_PHONE, $demo);
+        $h .= self::title('DAILY COUNTER ACCOUNT', 'दैनिक काउन्टर हिसाब');
 
         $h .= '<div class="cf-buses">';
         foreach (CounterForm::buses() as $b) {
             $on = !$blank && ($d['bus'] ?? '') === $b['code'];
-            $h .= '<label class="cf-bus"><span class="cf-bus-h"><input type="checkbox" data-k="bus" data-v="' . self::e($b['code']) . '"' . ($on ? ' checked' : '')
-                . ' aria-label="' . self::e($b['name']) . '"><i>' . self::e($b['name']) . '</i></span><b>' . self::e($b['phone']) . '</b></label>';
+            $h .= '<label class="cf-bus"><input type="checkbox" data-k="bus" data-v="' . self::e($b['code']) . '"' . ($on ? ' checked' : '')
+                . ' aria-label="' . self::e($b['name']) . '"><i></i><b>' . self::e($b['name']) . '</b></label>';
         }
         $h .= '</div>';
 
-        $bs = (string) ($d['bs'] ?? '');
-        $h .= '<div class="cf-info">'
-            . '<label class="w1"><span>Date / मिति:</span>' . self::in('date', $d['date'] ?? '', 'cf-line', ['type' => $blank ? 'text' : 'date', 'label' => 'Date'])
-            . '<em class="cf-bs" data-t="bs">' . self::e($bs) . '</em></label>'
-            . '<label class="w2"><span>Route / मार्ग:</span>' . self::in('route', $d['route'] ?? '', 'cf-line', ['max' => 60]) . '</label>'
-            . '<label class="w1"><span>Counter Name / काउन्टर:</span>' . self::in('counter_name', $d['counter_name'] ?? '', 'cf-line', ['max' => 60]) . '</label>'
-            . '<label class="w1"><span>Bus No. / बस नं.:</span>' . self::in('bus_no', $d['bus_no'] ?? '', 'cf-line', ['max' => 24]) . '</label>'
-            . '<label class="w2"><span>Driver / चालक:</span>' . self::in('driver', $d['driver'] ?? '', 'cf-line', ['max' => 60]) . '</label>'
-            . '<label class="w1"><span>Ticket / Chalani No. / टिकट नं.:</span>' . self::in('chalani_no', $d['chalani_no'] ?? '', 'cf-line', ['max' => 40]) . '</label>'
-            . '<label class="w3"><span>Filled by / फारम भर्ने:</span>' . self::in('filled_by', $d['filled_by'] ?? '', 'cf-line', ['max' => 80, 'ph' => $blank ? '' : 'नाम लेख्नुहोस् · your name']) . '</label>'
+        $h .= '<div class="cf-grid3">'
+            . self::field('Date / मिति', self::in('date', $d['date'] ?? '', 'cf-v', ['type' => $blank ? 'text' : 'date', 'label' => 'Date'])
+                . '<em class="cf-bs" data-t="bs">' . self::e((string) ($d['bs'] ?? '')) . '</em>')
+            . self::field('Counter Name / काउन्टर', self::in('counter_name', $d['counter_name'] ?? '', 'cf-v', ['max' => 60, 'label' => 'Counter name']))
+            . self::field('Counter Mob. / फोन नं.', self::in('counter_mob', $d['counter_mob'] ?? '', 'cf-v', ['max' => 24, 'type' => 'tel', 'label' => 'Counter mobile']))
+            . self::field('Bus No. / बस नं.', self::in('bus_no', $d['bus_no'] ?? '', 'cf-v', ['max' => 24, 'label' => 'Bus no.']))
+            . self::field('Driver / चालक', self::in('driver', $d['driver'] ?? '', 'cf-v', ['max' => 60, 'label' => 'Driver']))
+            . self::field('Ticket No. / टिकट नं.', self::in('chalani_no', $d['chalani_no'] ?? '', 'cf-v', ['max' => 40, 'label' => 'Ticket no.']))
             . '</div>';
 
-        $seats = [
-            ['reserved', 'RESERVED SEAT', 'आरक्षित सिट'], ['online', 'ONLINE BOOKED', 'अनलाइन बुकिङ'], ['offline', 'OFFLINE BOOKED', 'अफलाइन बुकिङ'],
-            ['sleeper', 'SLEEPER', 'स्लीपर'], ['seater', 'SEATER', 'सिटर'], ['total', 'TOTAL PASSENGERS', 'कुल यात्रु'],
-        ];
+        $h .= self::sec('PASSENGERS', 'यात्रु विवरण');
+        $seats = [['reserved', 'Reserved', 'आरक्षित'], ['online', 'Online', 'अनलाइन'], ['offline', 'Offline', 'अफलाइन'],
+            ['sleeper', 'Sleeper', 'स्लीपर'], ['seater', 'Seater', 'सिटर'], ['total', 'TOTAL PAX', 'कुल यात्रु']];
         $h .= '<div class="cf-seats">';
         foreach ($seats as [$k, $en, $ne]) {
             $h .= '<label class="cf-seat' . ($k === 'total' ? ' tot' : '') . '"><span>' . $en . '<small>' . $ne . '</small></span>'
@@ -159,186 +180,173 @@ final class CounterFormView
         $h .= '</div>';
 
         $f = $d['fare'] ?? [];
+        $fb = static fn(string $k, string $en, string $ne, array $o = [], string $cls = ''): string
+            => '<label class="cf-fb' . ($cls !== '' ? ' ' . $cls : '') . '"><span>' . $en . '<small>' . $ne . '</small></span>'
+               . self::in('fare.' . $k, $f[$k] ?? null, 'cf-v', ['n' => true, 'label' => $en] + $o) . '</label>';
+        $h .= self::sec('FARE', 'भाडा हिसाब');
         $h .= '<div class="cf-fare">'
-            . '<label><span>Total Passengers<small>कुल यात्रु</small></span>' . self::in('fare.pax', $f['pax'] ?? null, 'cf-box', ['n' => true, 'auto' => true, 'label' => 'Total passengers']) . '</label>'
-            . '<i class="op">×</i>'
-            . '<label><span>Fare Rate<small>भाडा दर (₹)</small></span>' . self::in('fare.rate', $f['rate'] ?? null, 'cf-box', ['n' => true, 'label' => 'Fare rate']) . '</label>'
-            . '<i class="op">=</i>'
-            . '<label><span>Gross Fare<small>जम्मा भाडा (₹)</small></span>' . self::in('fare.gross', $f['gross'] ?? null, 'cf-box', ['n' => true, 'auto' => true, 'label' => 'Gross fare']) . '</label>'
-            . '<i class="op">−</i>'
-            . '<label><span>Discount<small>छुट (₹)</small></span>' . self::in('fare.discount', $f['discount'] ?? null, 'cf-box', ['n' => true, 'label' => 'Discount']) . '</label>'
-            . '<i class="op">=</i>'
-            . '<label class="net"><span>NET TOTAL FARE<small>कुल खुद भाडा (₹)</small></span>' . self::in('fare.net', $f['net'] ?? null, 'cf-box', ['n' => true, 'out' => true, 'label' => 'Net total fare']) . '</label>'
+            . $fb('pax', 'Passengers', 'यात्रु', ['auto' => true]) . '<i class="op">×</i>'
+            . $fb('rate', 'Fare Rate ₹', 'भाडा दर') . '<i class="op">=</i>'
+            . $fb('gross', 'Gross Fare ₹', 'जम्मा भाडा', ['auto' => true]) . '<i class="op">−</i>'
+            . $fb('discount', 'Discount ₹', 'छुट') . '<i class="op">=</i>'
+            . $fb('net', 'NET FARE ₹', 'खुद भाडा', ['out' => true], 'net')
             . '</div>';
 
-        $h .= '<div class="cf-two">';
-        $h .= '<div class="cf-card cf-exp"><div class="cf-ch">EXPENSES <i>/</i> <em>खर्च विवरण</em></div><table><thead><tr>'
-            . '<th class="sn">S.N.</th><th>Type<small>प्रकार</small></th><th>Detail<small>विवरण</small></th><th class="amt">Amount<small>रकम (₹)</small></th></tr></thead><tbody>';
+        $h .= '<div class="cf-two cf-two-x"><div class="cf-col">' . self::sec('EXPENSES', 'खर्च')
+            . '<table class="cf-exp"><thead><tr><th class="sn">#</th><th>Expense / खर्च</th><th class="amt">Amount ₹</th></tr></thead><tbody>';
         for ($i = 0; $i < CounterForm::EXP_ROWS; $i++) {
             $r = $d['exp'][$i] ?? [];
-            $h .= '<tr><td class="sn">' . ($i + 1) . '</td><td>' . self::in('exp.' . $i . '.type', $r['type'] ?? '', 'cf-cell', ['max' => 40, 'label' => 'Expense ' . ($i + 1) . ' type'])
-                . '</td><td>' . self::in('exp.' . $i . '.detail', $r['detail'] ?? '', 'cf-cell', ['max' => 80, 'label' => 'Expense ' . ($i + 1) . ' detail'])
+            $h .= '<tr><td class="sn">' . ($i + 1) . '</td><td>' . self::in('exp.' . $i . '.detail', $r['detail'] ?? '', 'cf-cell', ['max' => 120, 'label' => 'Expense ' . ($i + 1)])
                 . '</td><td class="amt">' . self::in('exp.' . $i . '.amount', $r['amount'] ?? null, 'cf-cell', ['n' => true, 'label' => 'Expense ' . ($i + 1) . ' amount']) . '</td></tr>';
         }
-        $h .= '</tbody><tfoot><tr><td colspan="3">TOTAL EXPENSES / कुल खर्च (₹)</td><td class="amt">'
+        $h .= '</tbody><tfoot><tr><td colspan="2">TOTAL / कुल खर्च ₹</td><td class="amt">'
             . self::in('exp_total', $d['exp_total'] ?? null, 'cf-cell', ['n' => true, 'out' => true, 'label' => 'Total expenses']) . '</td></tr></tfoot></table></div>';
 
         $p = $d['pay'] ?? [];
-        $pr = static fn(string $k, string $en, string $ne, array $o = [], string $cls = ''): string
-            => '<label class="cf-pr' . ($cls !== '' ? ' ' . $cls : '') . '"><span>' . $en . '<small>' . $ne . '</small></span>'
-               . self::in('pay.' . $k, $p[$k] ?? null, 'cf-box', ['n' => true, 'label' => $en] + $o) . '</label>';
-        $h .= '<div class="cf-card cf-pay"><div class="cf-ch">PAYMENT &amp; CASH ACCOUNT <i>/</i> <em>भुक्तानी तथा नगद हिसाब</em></div>'
-            . $pr('cash', '1. Cash Collection (₹):', 'नगद संकलन (₹)')
-            . $pr('online', '2. Online Collection (₹):', 'अनलाइन संकलन (₹)')
-            . $pr('total', 'TOTAL (Cash + Online) (₹):', 'कुल संकलन (नगद + अनलाइन) (₹)', ['out' => true], 'hl')
-            . $pr('discount', '3. Total Discount (₹):', 'कुल छुट (₹)', ['auto' => true])
-            . $pr('expenses', '4. Less: Expenses (₹):', 'घटाउने: कुल खर्च (₹)', ['auto' => true])
-            . $pr('handover', '5. Less: Handover (₹):', 'घटाउने: हस्तान्तरण रकम (₹)')
-            . $pr('left', 'CASH LEFT WITH ME (₹):', 'आफूसँग बाँकी नगद (₹)', ['out' => true], 'left')
-            . '<div class="cf-formula">= नगद − खर्च − हस्तान्तरण · Cash − Expenses − Handover</div>'
+        $pr = static fn(string $k, string $label, array $o = [], string $cls = ''): string
+            => '<label class="cf-pr' . ($cls !== '' ? ' ' . $cls : '') . '"><span>' . $label . '</span>'
+               . self::in('pay.' . $k, $p[$k] ?? null, 'cf-v', ['n' => true, 'label' => strip_tags($label)] + $o) . '</label>';
+        $h .= '<div class="cf-col">' . self::sec('CASH ACCOUNT', 'नगद हिसाब') . '<div class="cf-pay">'
+            . $pr('cash', 'Cash / नगद ₹')
+            . $pr('online', 'Online / अनलाइन ₹')
+            . $pr('total', 'TOTAL / कुल संकलन ₹', ['out' => true], 'hl')
+            . $pr('discount', 'Discount / छुट ₹', ['auto' => true])
+            . $pr('expenses', '(−) Expenses / खर्च ₹', ['auto' => true])
+            . $pr('handover', '(−) Handover / हस्तान्तरण ₹')
+            . $pr('left', 'CASH LEFT / बाँकी नगद ₹', ['out' => true], 'left')
             . '<div class="cf-hint no-print" data-hint="handover"></div>'
-            . '</div>';
-        $h .= '</div>';
+            . '</div></div></div>';
 
-        $person = static function (string $k, string $en, string $ne, string $cls) use ($d): string {
-            $x = $d[$k] ?? [];
-            return '<div class="cf-card cf-person ' . $cls . '"><div class="cf-ch2">' . $en . ' / <em>' . $ne . '</em></div>'
-                . '<label><span>Name / नाम:</span>' . self::in($k . '.name', $x['name'] ?? '', 'cf-line', ['max' => 80]) . '</label>'
-                . '<label><span>Amount / रकम (₹):</span>' . self::in($k . '.amount', $x['amount'] ?? null, 'cf-line', ['n' => true, 'auto' => true]) . '</label>'
-                . '<label><span>Signature / सही:</span><span class="cf-sigline"></span></label></div>';
-        };
-        $h .= '<div class="cf-two cf-two-p">' . $person('given', 'CASH GIVEN BY', 'पैसा दिने व्यक्ति', 'blue') . $person('received', 'CASH RECEIVED BY', 'पैसा लिने व्यक्ति', 'orange') . '</div>';
+        $h .= self::sec('CASH HANDOVER', 'नगद हस्तान्तरण') . self::handover($d, true);
 
-        /* acct1 (owner 1 Dec 2026): the notice list is the office's own (admin/company-rules.php, CompanyRules 'counter'),
-           the owner's five rules when untouched; {office} / {wa} = the numbers this form prints */
-        $rulesLi = '';
-        try {
-            require_once INCLUDE_PATH . '/companyrules.php';
-            foreach (CompanyRules::raw('counter') as $rule) {
-                $rulesLi .= '<li>' . htmlspecialchars(strtr($rule, ['{office}' => CounterForm::HO_PHONE, '{wa}' => CounterForm::WA_PHONE,
-                    '{report}' => CompanyRules::digits((string) max(0, Settings::getInt('report_before_min', 60)))]), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</li>';
+        if ($demo) {
+            $h .= '<div class="cf-rules cf-howto"><p><b>भर्ने तरिका:</b> Online = UPI/बैंकमा आएको पैसा, Cash = हातमा आएको पैसा। Cash Left = Cash − खर्च − हस्तान्तरण।</p>'
+                . '<p>Discount जानकारीका लागि मात्र हो (Net Fare मा पहिल्यै घटिसकेको)। Total = Net Fare सँग मिल्नुपर्छ।</p></div>';
+        } else {
+            $rules = [];
+            try {
+                require_once INCLUDE_PATH . '/companyrules.php';
+                foreach (CompanyRules::raw('counter') as $rule) {
+                    $rules[] = strtr($rule, ['{office}' => CounterForm::HO_PHONE, '{wa}' => CounterForm::WA_PHONE,
+                        '{report}' => CompanyRules::digits((string) max(0, Settings::getInt('report_before_min', 60)))]);
+                }
+            } catch (Throwable $e) {
+                $rules = [];
             }
-        } catch (Throwable $e) {
-            $rulesLi = '';
+            if ($rules === []) {
+                $rules = ['हिसाब र रकम राम्ररी जाँचेर मात्र सही गर्नुहोस्।', 'केरमेट नगर्नुहोस्; सच्याए इन्चार्जको सही अनिवार्य।',
+                    'हस्तान्तरण अघि अनलाइन रसिद र नगद मिलाउनुहोस्।', 'यो फारम हरेक दिन हेड अफिसमा बुझाउनुहोस्।'];
+            }
+            $li = '';
+            foreach ($rules as $i => $rule) {
+                $li .= '<li><b>' . strtr((string) ($i + 1), ['1' => '१', '2' => '२', '3' => '३', '4' => '४', '5' => '५', '6' => '६', '7' => '७', '8' => '८', '9' => '९', '0' => '०']) . '.</b> ' . self::e($rule) . '</li>';
+            }
+            $h .= '<ol class="cf-rules">' . $li . '</ol>';
         }
-        if ($rulesLi === '') {
-            $rulesLi = '<li>यो आधिकारिक आर्थिक प्रमाण (Evidence) हो; सम्पूर्ण रकम र हिसाब राम्ररी नजाँची कृपया हस्ताक्षर (Signature) नगर्नुहोस्।</li>'
-                . '<li>यो पैसा लेनदेनको गोप्य हिसाबकिताब हो। कतै फेला परेमा कृपया नजिकको S Hari Global Pvt. Ltd. काउन्टर वा ' . CounterForm::HO_PHONE . ' / ' . CounterForm::WA_PHONE . ' मा बुझाइदिनुहोला।</li>'
-                . '<li>रकम वा यात्रु संख्यामा केरमेट (Overwriting) नगर्नुहोस्; त्रुटि भएमा सच्याएर काउन्टर इन्चार्जको सही अनिवार्य गर्नुहोस्।</li>'
-                . '<li>नगद हस्तान्तरण गर्नुअघि अनलाइन भुक्तानी रसिद र नगद रकम दुवै मिलाएर मात्र बुझाउनुहोस्।</li>'
-                . '<li>यो दैनिक हिसाब फारम प्रत्येक दिन समयमै हेड अफिसमा बुझाउनु अनिवार्य छ।</li>';
-        }
-        $h .= '<div class="cf-bottom"><div class="cf-card cf-rules"><div class="cf-ch2">IMPORTANT RULES &amp; NOTICE / <em>महत्त्वपूर्ण नियम तथा सूचना</em></div><ol>'
-            . $rulesLi . '</ol></div>'
-            . '<div class="cf-qrc wa"><div class="cf-qh">WHATSAPP</div>' . self::qrSvg('https://wa.me/' . preg_replace('/\D/', '', CounterForm::WA_PHONE), 'WhatsApp QR')
-            . '<b>' . CounterForm::WA_PHONE . '</b><small>व्हाट्सएप नम्बर</small></div>'
-            . '<div class="cf-qrc of"><div class="cf-qh">OFFICE / अफिस</div>' . self::qrSvg('tel:+' . preg_replace('/\D/', '', CounterForm::HO_PHONE), 'Office phone QR')
-            . '<b>' . CounterForm::HO_PHONE . '</b><small>हेड अफिस नम्बर</small></div></div>';
 
-        $h .= self::footer() . '</div>';
-        return $h;
+        $h .= '<div class="cf-signs cf-signs2">'
+            . '<div class="cf-sign">' . self::in('filled_by', $d['filled_by'] ?? '', 'cf-signin', ['max' => 80, 'label' => 'Counter incharge', 'ph' => $blank ? '' : 'नाम लेख्नुहोस् · your name'])
+            . '<b>Counter Incharge / काउन्टर इन्चार्जको सही</b></div>'
+            . '<div class="cf-sign">' . self::in('checked_by', $d['checked_by'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Checked by']) . '<b>Checked By (HO) / जाँच गर्ने</b></div>'
+            . '</div>';
+        $h .= '<div class="cf-foot">' . ($demo
+            ? 'यो नमूना (Demo) हिसाब हो — सबै नाम र रकम उदाहरणका लागि मात्र।'
+            : 'यो गोप्य आर्थिक प्रमाण हो — भेटिएमा S Hari Global Pvt. Ltd. (' . CounterForm::HO_PHONE . ' / ' . CounterForm::WA_PHONE . ') मा बुझाउनुहोला।') . '</div>';
+        return $h . '</div>';
     }
 
     /* =================================================================
-     *  HEAD OFFICE DAILY COLLECTION REPORT
+     *  DAILY COLLECTION REPORT (cc2: SHariGlobal_Daily_Collection_Report_with_Demo.pdf)
      * ================================================================= */
 
     /**
      * @param array<string,mixed> $d   CounterForm::hoNormalize() data
-     * @param array<string,mixed> $opt blank(bool)
+     * @param array<string,mixed> $opt blank(bool), demo(bool)
      */
     public static function hoSheet(array $d, array $opt = []): string
     {
         $blank = (bool) ($opt['blank'] ?? false);
-        $h = '<div class="cf-sheet cf-ho" data-form="ho">';
-        $h .= '<div class="cf-top cf-top-c">' . self::header(true, 'shreehariglobal.in <span class="cf-sep">|</span> Head Office: Mehsana (<b>' . CounterForm::HO_PHONE . '</b>)') . '</div>';
-        $h .= '<div class="cf-title"><span>HEAD OFFICE – DAILY COLLECTION REPORT</span> <i>/</i> <span>हेड अफिस – दैनिक संकलन विवरण</span></div>';
-        $list = [];
-        $order = CounterForm::hoDesks();
-        usort($order, static fn(string $a, string $b): int => ($b === 'MSA') <=> ($a === 'MSA'));   // Mehsana HO first, as printed
-        foreach (array_slice($order, 0, 5) as $k) {
-            $ph = CounterForm::shortPhone(CounterForm::desk($k)['mobile']);
-            if ($ph === '' && isset(CounterForm::DEFAULT_DESKS[$k])) {
-                $ph = CounterForm::DEFAULT_DESKS[$k][1];
-            }
-            if ($ph !== '') {
-                $list[] = '<b>' . self::e(preg_replace('/\s*Counter$/', '', CounterForm::hoName($k))) . ':</b> ' . self::e($ph);
-            }
-        }
-        $h .= '<div class="cf-clist"><em>Counters:</em> ' . implode(' <i>|</i> ', $list) . '</div>';
-        $h .= '<div class="cf-info cf-info-ho">'
-            . '<label><span>Date / मिति:</span>' . self::in('date', $d['date'] ?? '', 'cf-line', ['type' => $blank ? 'text' : 'date', 'label' => 'Date']) . '<em class="cf-bs" data-t="bs">' . self::e((string) ($d['bs'] ?? '')) . '</em></label>'
-            . '<label><span>Bus No. / बस नं.:</span>' . self::in('bus_no', $d['bus_no'] ?? '', 'cf-line', ['max' => 24]) . '</label>'
-            . '<label><span>Route / मार्ग:</span>' . self::in('route', ($d['route'] ?? '') !== '' ? $d['route'] : 'Gujarat → Nepal', 'cf-line cf-route', ['max' => 60]) . '</label>'
-            . '<label><span>Driver / चालक:</span>' . self::in('driver', $d['driver'] ?? '', 'cf-line', ['max' => 60]) . '</label>'
+        $demo  = (bool) ($opt['demo'] ?? false);
+        $h = '<div class="cf-sheet cf-ho' . ($demo ? ' cf-demo' : '') . '" data-form="ho">' . self::watermark($demo);
+        $h .= self::header('shreehariglobal.in <i>|</i> Head Office: Mehsana (' . CounterForm::HO_PHONE . ')', $demo);
+        $h .= self::title('DAILY COLLECTION REPORT', 'दैनिक संकलन विवरण');
+        $h .= '<div class="cf-grid3">'
+            . self::field('Date / मिति', self::in('date', $d['date'] ?? '', 'cf-v', ['type' => $blank ? 'text' : 'date', 'label' => 'Date'])
+                . '<em class="cf-bs" data-t="bs">' . self::e((string) ($d['bs'] ?? '')) . '</em>')
+            . self::field('Bus No. / बस नं.', self::in('bus_no', $d['bus_no'] ?? '', 'cf-v', ['max' => 24, 'label' => 'Bus no.']))
+            . self::field('Driver / चालक', self::in('driver', $d['driver'] ?? '', 'cf-v', ['max' => 60, 'label' => 'Driver']))
             . '</div>';
 
-        $cols = [['pax', 'Pax', 'यात्रु'], ['cash', 'Cash', 'नगद (₹)'], ['online', 'Online', 'अनलाइन (₹)'], ['discount', 'Discount', 'छुट (₹)'],
-            ['expenses', 'Expenses', 'खर्च (₹)'], ['handover', 'Handover', 'हस्तान्तरण (₹)'], ['total', 'Total', 'जम्मा (₹)']];
-        $h .= '<div class="cf-tablewrap"><table class="cf-hot"><thead><tr><th class="sn">S.N.</th><th class="nm">Counter &amp; Contact<small>काउन्टर र नं.</small></th>';
+        $cols = [['pax', 'Pax', 'यात्रु'], ['cash', 'Cash', 'नगद ₹'], ['online', 'Online', 'अनलाइन ₹'],
+            ['expenses', 'Expenses', 'खर्च ₹'], ['handover', 'Handover', 'हस्तान्तरण ₹'], ['total', 'Total', 'जम्मा ₹']];
+        $h .= '<div class="cf-tablewrap"><table class="cf-hot"><thead><tr><th class="nm">Counter<small>काउन्टर</small></th>';
         foreach ($cols as [, $en, $ne]) {
             $h .= '<th>' . $en . '<small>' . $ne . '</small></th>';
         }
         $h .= '</tr></thead><tbody>';
-        $rows = $d['rows'] ?? [];
-        foreach ($rows as $i => $r) {
-            $h .= '<tr><td class="sn">' . ($i + 1) . '</td><td class="nm">'
-                . '<input type="hidden" data-k="rows.' . $i . '.desk" value="' . self::e($r['desk'] ?? '') . '">'
+        foreach (($d['rows'] ?? []) as $i => $r) {
+            $h .= '<tr><td class="nm"><input type="hidden" data-k="rows.' . $i . '.desk" value="' . self::e($r['desk'] ?? '') . '">'
                 . self::in('rows.' . $i . '.name', $r['name'] ?? '', 'cf-nm', ['max' => 40, 'label' => 'Counter ' . ($i + 1)])
-                . self::in('rows.' . $i . '.phone', $r['phone'] ?? '', 'cf-ph', ['max' => 22, 'label' => 'Counter ' . ($i + 1) . ' phone'])
-                . (!$blank && (int) ($r['forms'] ?? 0) === 0 && ($r['desk'] ?? '') !== '' ? '<span class="cf-nof no-print">फारम छैन · no form</span>' : '')
+                . (!$blank && !$demo && (int) ($r['forms'] ?? 0) === 0 && ($r['desk'] ?? '') !== '' ? '<span class="cf-nof no-print">फारम छैन</span>' : '')
                 . '</td>';
             foreach ($cols as [$k, $en]) {
                 $h .= '<td>' . self::in('rows.' . $i . '.' . $k, $blank ? null : ($r[$k] ?? null), 'cf-cell', ['n' => true, 'out' => $k === 'total', 'label' => $en . ' ' . ($i + 1)]) . '</td>';
             }
             $h .= '</tr>';
         }
-        $h .= '</tbody><tfoot><tr><td colspan="2" class="tl">TOTAL / जम्मा</td>';
+        $h .= '</tbody><tfoot><tr><td class="tl">TOTAL / जम्मा</td>';
         foreach ($cols as [$k, $en]) {
             $h .= '<td>' . self::in('tot.' . $k, $blank ? null : ($d['tot'][$k] ?? null), 'cf-cell', ['n' => true, 'out' => true, 'label' => 'Total ' . $en]) . '</td>';
         }
         $h .= '</tr></tfoot></table></div>';
 
-        $h .= '<div class="cf-sec">LOCATION-WISE PASSENGERS <em>/ स्थान अनुसार यात्रु संख्या</em></div><div class="cf-locs">';
-        for ($i = 0; $i < CounterForm::LOC_BOXES; $i++) {
-            $l = $d['locs'][$i] ?? [];
-            $h .= '<label class="cf-loc"><span>Loc / स्थान:' . self::in('locs.' . $i . '.name', $blank ? '' : ($l['name'] ?? ''), 'cf-locn', ['max' => 30, 'label' => 'Location ' . ($i + 1)]) . '</span>'
-                . self::in('locs.' . $i . '.pax', $blank ? null : ($l['pax'] ?? null), 'cf-big', ['n' => true, 'label' => 'Location ' . ($i + 1) . ' pax']) . '</label>';
+        $h .= self::sec('PASSENGERS BY LOCATION', 'स्थान अनुसार यात्रु') . '<div class="cf-locs">';
+        foreach (($d['locs'] ?? []) as $i => $l) {
+            $h .= '<div class="cf-loc"><b data-t="locs.' . $i . '.name">' . self::e($l['name'] ?? '') . '</b>'
+                . self::in('locs.' . $i . '.pax', $blank ? null : ($l['pax'] ?? null), 'cf-big', ['n' => true, 'out' => true, 'label' => 'Location ' . ($i + 1) . ' pax']) . '</div>';
         }
-        $h .= '<label class="cf-loc tot"><span>TOTAL PAX<small>कुल यात्रु</small></span>' . self::in('loc_total', $blank ? null : ($d['loc_total'] ?? null), 'cf-big', ['n' => true, 'out' => true, 'label' => 'Total pax']) . '</label></div>';
+        $h .= '<div class="cf-loc tot"><b>TOTAL PAX</b>' . self::in('loc_total', $blank ? null : ($d['loc_total'] ?? null), 'cf-big', ['n' => true, 'out' => true, 'label' => 'Total pax']) . '</div></div>';
 
-        $h .= '<div class="cf-sec">HEAD OFFICE / EN-ROUTE EXTRA EXPENSES <em>/ हेड अफिस र बाटोको अतिरिक्त खर्च</em></div>'
-            . '<table class="cf-xt"><thead><tr><th>Expense Type / खर्च प्रकार</th><th>Where / कहाँ</th><th>Paid By / खर्च गर्ने</th><th class="amt">Amount / रकम (₹)</th></tr></thead><tbody>';
+        $h .= self::sec('EXTRA EXPENSES', 'अतिरिक्त खर्च')
+            . '<table class="cf-xt"><thead><tr><th class="xt">Expense / खर्च</th><th>Paid By / खर्च गर्ने</th><th class="amt">Amount / रकम ₹</th></tr></thead><tbody>';
+        $lastUsed = -1;
+        foreach (($d['extra'] ?? []) as $i => $x) {
+            if (($x['type'] ?? '') !== '' || ($x['by'] ?? '') !== '' || ($x['amount'] ?? null) !== null) {
+                $lastUsed = $i;
+            }
+        }
         for ($i = 0; $i < CounterForm::HO_EXP_ROWS; $i++) {
             $x = $d['extra'][$i] ?? [];
-            $h .= '<tr><td>' . self::in('extra.' . $i . '.type', $blank ? '' : ($x['type'] ?? ''), 'cf-cell', ['max' => 40, 'label' => 'Extra expense type'])
-                . '</td><td>' . self::in('extra.' . $i . '.where', $blank ? '' : ($x['where'] ?? ''), 'cf-cell', ['max' => 40, 'label' => 'Where'])
-                . '</td><td>' . self::in('extra.' . $i . '.by', $blank ? '' : ($x['by'] ?? ''), 'cf-cell', ['max' => 40, 'label' => 'Paid by'])
-                . '</td><td class="amt">' . self::in('extra.' . $i . '.amount', $blank ? null : ($x['amount'] ?? null), 'cf-cell', ['n' => true, 'label' => 'Extra amount']) . '</td></tr>';
+            $more = $i >= CounterForm::HO_EXP_SHOW && $i > $lastUsed;
+            $h .= '<tr' . ($more ? ' class="cf-more" hidden' : '') . '><td>' . self::in('extra.' . $i . '.type', $blank ? '' : ($x['type'] ?? ''), 'cf-cell', ['max' => 60, 'label' => 'Extra expense ' . ($i + 1)])
+                . '</td><td>' . self::in('extra.' . $i . '.by', $blank ? '' : ($x['by'] ?? ''), 'cf-cell', ['max' => 40, 'label' => 'Paid by ' . ($i + 1)])
+                . '</td><td class="amt">' . self::in('extra.' . $i . '.amount', $blank ? null : ($x['amount'] ?? null), 'cf-cell', ['n' => true, 'label' => 'Extra amount ' . ($i + 1)]) . '</td></tr>';
         }
-        $h .= '</tbody><tfoot><tr><td colspan="3">TOTAL EXTRA EXPENSES / कुल अतिरिक्त खर्च (₹)</td><td class="amt">'
+        $h .= '</tbody><tfoot><tr><td colspan="2"><button type="button" class="cf-addrow no-print" data-addrow="1">＋ अर्को खर्च · Add line</button>TOTAL / जम्मा ₹</td><td class="amt">'
             . self::in('extra_total', $blank ? null : ($d['extra_total'] ?? null), 'cf-cell', ['n' => true, 'out' => true, 'label' => 'Total extra expenses']) . '</td></tr></tfoot></table>';
 
+        $h .= self::sec('CASH HANDOVER', 'नगद हस्तान्तरण') . self::handover($blank ? [] : $d, false);
+
         $s = $blank ? [] : ($d['sum'] ?? []);
-        $h .= '<div class="cf-sum"><div class="cf-sumh">FINANCIAL SUMMARY / <em>आर्थिक सारांश विवरण</em></div>'
-            . '<div class="cf-sumrow"><label><span>Total Cash / कुल नगद (₹)</span>' . self::in('sum.cash', $s['cash'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label><i class="op">+</i>'
-            . '<label><span>Total Online / कुल अनलाइन (₹)</span>' . self::in('sum.online', $s['online'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label><i class="op">=</i>'
-            . '<label class="coll"><span>TOTAL COLLECTION / कुल संकलन (₹)</span>' . self::in('sum.collection', $s['collection'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label></div>'
-            . '<label class="cf-dot"><span>Total Discount / कुल छुट <small>(Info)</small> (₹):</span><i></i>' . self::in('sum.discount', $s['discount'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label>'
-            . '<label class="cf-dot"><span>Total Expenses / कुल खर्च (₹):</span><i></i>' . self::in('sum.expenses', $s['expenses'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label>'
-            . '<label class="cf-dot"><span>Total Cash Handover / कुल हस्तान्तरण (₹):</span><i></i>' . self::in('sum.handover', $s['handover'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label>'
-            . '<label class="cf-final"><span>FINAL REMAINING BALANCE / अन्तिम बाँकी रकम (₹):</span>' . self::in('sum.remaining', $s['remaining'] ?? null, 'cf-box', ['n' => true, 'out' => true]) . '</label>'
-            . '<div class="cf-formula2">Formula: Remaining Balance (बाँकी रकम) = Total Collection (कुल संकलन) − Total Expenses (कुल खर्च) − Total Handover (हस्तान्तरण)</div></div>';
+        $sb = static fn(string $k, string $label, string $cls = '', string $sub = ''): string
+            => '<label class="cf-sb' . ($cls !== '' ? ' ' . $cls : '') . '"><span>' . $label . '</span>' . ($sub !== '' ? '<small>' . $sub . '</small>' : '')
+               . self::in('sum.' . $k, $s[$k] ?? null, 'cf-v', ['n' => true, 'out' => true, 'label' => strip_tags($label)]) . '</label>';
+        $h .= self::sec('SUMMARY', 'सारांश') . '<div class="cf-sum">'
+            . $sb('cash', 'Total Cash / कुल नगद ₹') . $sb('online', 'Total Online / कुल अनलाइन ₹') . $sb('collection', 'TOTAL COLLECTION / कुल संकलन ₹', 'coll')
+            . $sb('expenses', 'Total Expenses / कुल खर्च ₹', '', '') . $sb('handover', 'Total Handover / कुल हस्तान्तरण ₹')
+            . $sb('remaining', 'BALANCE / बाँकी रकम ₹', 'bal', 'संकलन − खर्च − हस्तान्तरण')
+            . '</div>';
 
         $sg = $blank ? [] : ($d['sign'] ?? []);
         $h .= '<div class="cf-signs">'
-            . '<div class="cf-sign">' . self::in('sign.prepared', $sg['prepared'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Prepared by']) . '<b>Prepared By / तयार पार्ने</b><small>Name, Amount &amp; Signature</small></div>'
-            . '<div class="cf-sign">' . self::in('sign.checked', $sg['checked'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Checked by']) . '<b>Checked By / जाँच गर्ने</b><small>Accounts Signature</small></div>'
-            . '<div class="cf-sign">' . self::in('sign.approved', $sg['approved'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Approved by']) . '<b>Approved By / स्वीकृत गर्ने</b><small>Head Office Signature</small></div>'
+            . '<div class="cf-sign">' . self::in('sign.prepared', $sg['prepared'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Prepared by']) . '<b>Prepared By / तयार पार्ने</b></div>'
+            . '<div class="cf-sign">' . self::in('sign.checked', $sg['checked'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Checked by']) . '<b>Checked By / जाँच गर्ने</b></div>'
+            . '<div class="cf-sign">' . self::in('sign.approved', $sg['approved'] ?? '', 'cf-signin', ['max' => 60, 'label' => 'Approved by']) . '<b>Approved By / स्वीकृत गर्ने</b></div>'
             . '</div>';
-        $h .= '<div class="cf-notice">सूचना: यो आधिकारिक आर्थिक प्रमाण (Evidence) हो; हिसाब नजाँची सही नगर्नुहोस्। यो फारम कतै भेटिएमा कृपया S Hari Global Pvt. Ltd. (' . CounterForm::HO_PHONE . ') मा बुझाइदिनुहोला।</div>';
-        $h .= self::footer() . '</div>';
-        return $h;
+        $h .= '<div class="cf-foot">' . ($demo
+            ? 'नमूना: हरेक counter को फारमबाट row भर्नुहोस् • Total = Cash + Online • Balance = संकलन − खर्च − हस्तान्तरण'
+            : 'यो आधिकारिक आर्थिक प्रमाण हो — हिसाब नजाँची सही नगर्नुहोस्। • S Hari Global Pvt. Ltd. (' . CounterForm::HO_PHONE . ')') . '</div>';
+        return $h . '</div>';
     }
 
     /* =================================================================
@@ -348,166 +356,120 @@ final class CounterFormView
     public static function css(): string
     {
         return <<<'CSS'
-.cf-wrap{--nv:#10285a;--nv2:#183a7a;--or:#f37021;--bl:#eaf1fb;--ln:#c4d2e6;--gr:#1d7f3a;--ink:#13213d;font-family:"Noto Sans Devanagari","Mukta","Noto Sans",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink)}
+.cf-wrap{--nv:#13284f;--or:#f37021;--bl:#2457b3;--soft:#edf2fa;--ln:#a9b8d0;--ink:#1b3f9e;font-family:"Poppins","Noto Sans Devanagari","Mukta",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--nv)}
 .cf-wrap *{box-sizing:border-box}
-.cf-sheet{background:#fff;width:198mm;margin:0 auto 18px;padding:4mm 5mm 3mm;font-size:9pt;line-height:1.2;box-shadow:0 2px 14px rgba(16,40,90,.16);border-radius:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-:where(.cf-sheet) input{font-family:inherit;font-size:inherit;font-weight:600;color:var(--ink);background:transparent;border:0;outline:0;margin:0;min-width:0;width:100%}
+.cf-sheet{position:relative;background:#fff;width:198mm;margin:0 auto 18px;padding:5mm 6mm 4mm;font-size:9pt;line-height:1.2;box-shadow:0 2px 14px rgba(16,40,90,.16);border-radius:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow:hidden}
+:where(.cf-sheet) input{font-family:inherit;font-size:inherit;font-weight:600;color:var(--ink);background:transparent;border:0;outline:0;margin:0;min-width:0;width:100%;position:relative;z-index:1}
 .cf-sheet input:focus{background:#fff8e6;box-shadow:inset 0 0 0 2px #f3a25e}
-.cf-sheet input[data-out]{font-weight:800}
+.cf-sheet input[data-out]{font-weight:700}
 .cf-sheet input[data-auto].man{color:#8a3d00}
+.cf-sheet input[aria-invalid="true"]{background:#fde8e8}
 .cf-sheet input::-webkit-calendar-picker-indicator{opacity:.6}
 .cf-sheet input::placeholder{color:#a9b4c6;font-weight:400}
-.cf-top{display:flex;align-items:center;justify-content:space-between;gap:4mm;margin-bottom:2.2mm}
-.cf-top-c{justify-content:center}
-.cf-brand{display:flex;align-items:center;gap:3mm}
-.cf-brand-c{width:100%;justify-content:center;position:relative}
-.cf-brand-c .cf-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);width:20mm}
-.cf-brand-c .cf-brand-t{text-align:center}
-.cf-logo{width:29mm;height:auto}
-.cf-om{color:var(--or);font-weight:700;font-size:8pt}
-.cf-co{font-weight:900;font-size:17pt;color:var(--nv);letter-spacing:.2px;line-height:1.1}
+.cf-wm{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%) rotate(-38deg);font-size:120pt;font-weight:900;color:rgba(232,60,60,.07);white-space:nowrap;pointer-events:none;z-index:0}
+.cf-brand{position:relative;display:flex;justify-content:center;align-items:center;min-height:22mm;margin-bottom:2.5mm}
+.cf-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);width:33mm;height:auto}
+.cf-brand-t{text-align:center}
+.cf-om{color:var(--or);font-weight:700;font-size:7.6pt}
+.cf-co{font-weight:800;font-size:22pt;color:var(--nv);line-height:1.12;letter-spacing:.2px}
 .cf-co span{color:var(--or)}
-.cf-sub{font-size:8.6pt;color:#344563;line-height:1.35}
-.cf-sub b{color:var(--nv)}.cf-sub .cf-green{color:var(--gr)}
-.cf-sub img{vertical-align:-1px}
-.cf-sep{color:#9aa7bd;margin:0 1mm}
-.cf-cbox{border:2px solid var(--or);border-radius:3mm;padding:2mm 2.5mm;display:grid;gap:1.6mm;min-width:62mm}
-.cf-cbox label{display:grid;grid-template-columns:24mm 1fr;align-items:center;gap:2mm}
-.cf-cbox span{font-weight:900;color:var(--nv);font-size:8.4pt;line-height:1.05}
-.cf-cbox small,.cf-seat small,.cf-fare small,.cf-pr small,.cf-exp th small,.cf-hot th small,.cf-loc small{display:block;color:var(--or);font-weight:800;font-size:7.6pt}
-.cf-box{border:1px solid #9fb2cf!important;border-radius:1.6mm;height:7mm;padding:0 1.6mm!important;text-align:right;font-weight:700}
-.cf-cbox .cf-box{text-align:left}
-.cf-title{background:var(--nv);color:#fff;text-align:center;font-weight:900;font-size:11.5pt;padding:1.6mm 2mm;border-radius:1.5mm;margin:0 0 2mm;border-left:3mm solid var(--or);border-right:3mm solid var(--or)}
-.cf-title i{color:var(--or);font-style:normal;margin:0 1.5mm}
-.cf-buses{display:grid;grid-template-columns:repeat(4,1fr);gap:2mm;margin-bottom:2mm}
-.cf-bus{border:1.2px solid var(--nv);border-radius:1.6mm;overflow:hidden;display:block;text-align:center;cursor:pointer}
-.cf-bus-h{display:flex;align-items:center;gap:1.6mm;background:var(--nv);color:#fff;padding:1.1mm 2mm;position:relative;font-weight:900;font-size:9pt}
-.cf-bus-h:after{content:"";position:absolute;right:0;top:0;border-style:solid;border-width:0 5mm 5mm 0;border-color:transparent var(--or) transparent transparent}
-.cf-bus-h i{font-style:italic}
-.cf-bus-h input{width:3.6mm;height:3.6mm;accent-color:var(--or);flex:0 0 auto;margin:0;background:#fff}
-.cf-bus b{display:block;padding:1mm 0;font-size:9.6pt;color:var(--nv)}
-.cf-info{display:grid;grid-template-columns:1fr 1.05fr 1.3fr;gap:1.4mm 4mm;border:1px solid var(--ln);border-radius:2mm;padding:2mm 3mm;margin-bottom:2mm}
-.cf-info label{display:flex;align-items:flex-end;gap:1.5mm;font-weight:800;color:var(--nv);font-size:8.8pt;white-space:nowrap;position:relative}
-.cf-info label.w3{grid-column:1/-1}
-.cf-line{border-bottom:1px solid #7d8ea9!important;height:5.6mm;padding:0 1mm!important;font-weight:700;flex:1}
-.cf-bs{font-style:normal;font-size:7.6pt;color:var(--or);font-weight:800;position:absolute;right:0;bottom:5.8mm}
-.cf-seats{display:grid;grid-template-columns:repeat(6,1fr);gap:2mm;margin-bottom:2mm}
-.cf-seat{border:1px solid var(--ln);border-radius:1.8mm;overflow:hidden;display:flex;flex-direction:column}
-.cf-seat>span{background:var(--nv);color:#fff;text-align:center;font-weight:900;font-size:8.2pt;padding:1.1mm .5mm;min-height:10mm;display:flex;flex-direction:column;justify-content:center;line-height:1.1}
-.cf-seat>span small{color:#fff}
-.cf-seat.tot{border:1.6px solid var(--or)}
-.cf-seat.tot>span{background:var(--or)}
-.cf-big{height:11mm;text-align:center;font-size:14pt;font-weight:900}
-.cf-fare{display:flex;align-items:flex-end;gap:1.6mm;background:#f3f7fd;border:1px solid var(--ln);border-radius:2mm;padding:1.8mm 2.5mm;margin-bottom:2mm}
-.cf-fare label{flex:1;text-align:center;font-weight:900;color:var(--nv);font-size:8.6pt}
-.cf-fare label span{display:block;margin-bottom:.8mm}
-.cf-fare .cf-box{height:8mm;text-align:center;font-size:10.5pt}
-.cf-fare .op{font-style:normal;color:var(--or);font-weight:900;font-size:14pt;padding-bottom:1mm}
-.cf-fare .net{flex:1.25;background:var(--nv);color:#fff;border-radius:1.6mm;padding:1.2mm}
-.cf-fare .net small{color:#ffb27a}
-.cf-fare .net .cf-box{background:#fff;border:1.6px solid var(--or)!important}
-.cf-two{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin-bottom:2mm}
-.cf-card{border:1px solid var(--ln);border-radius:2mm;overflow:hidden}
-.cf-ch{background:var(--nv);color:#fff;font-weight:900;font-size:9.4pt;padding:1.3mm 2.5mm;border-bottom:2px solid var(--or)}
-.cf-ch i{color:var(--or);font-style:normal}.cf-ch em{font-style:normal}
-.cf-exp table,.cf-xt,.cf-hot{width:100%;border-collapse:collapse}
-.cf-exp th{color:var(--nv);font-weight:900;font-size:8.6pt;border:1px solid var(--ln);padding:.9mm;background:#f3f7fd}
-.cf-exp th small{color:#2563b8}
-.cf-exp{display:flex;flex-direction:column}.cf-exp table{flex:1;height:100%}
-.cf-exp td{border:1px solid var(--ln);height:6.7mm;padding:0}
-.cf-exp td.sn,.cf-exp th.sn{width:9mm;text-align:center;font-weight:800}
-.cf-exp td.amt,.cf-exp th.amt{width:24mm}
-.cf-cell{height:6.5mm;padding:0 1.2mm!important;font-weight:600}
-.cf-cell[data-n]{text-align:right}
-.cf-exp tfoot td{font-weight:900;color:var(--nv);text-align:right;padding:0 2mm;background:#f3f7fd;height:7mm}
-.cf-exp tfoot td.amt{padding:0}
-.cf-pay{padding-bottom:1.4mm}
-.cf-pr{display:grid;grid-template-columns:1fr 30mm;align-items:center;gap:2mm;margin:0 2.5mm;padding:1mm 0;border-bottom:1px dashed #d6dfec;font-weight:900;color:var(--nv);font-size:8.8pt}
-.cf-pr small{color:#22324f!important;font-weight:800}
-.cf-pr.hl{background:#e7efff;border:1px solid #6d93d8;border-radius:1.6mm;padding:1mm 1.6mm;margin:1mm 1.6mm;color:#163f8c}
-.cf-pr.hl small{color:#1d4fae!important}
-.cf-pr.left{background:#fff4ec;border:1.6px solid var(--or);border-radius:1.6mm;padding:1mm 1.6mm;margin:1mm 1.6mm 0}
-.cf-pr.left small{color:var(--or)!important}
-.cf-formula{font-size:7pt;color:#5a6780;text-align:right;margin:.6mm 2.5mm 0;font-style:italic}
-.cf-hint{font-size:11px;color:#8a3d00;margin:1mm 2.5mm 0}
-.cf-hint:empty{display:none}
-.cf-person{padding:0 3mm 2mm}
-.cf-person.blue{border-left:2.2mm solid #2563b8}.cf-person.orange{border-left:2.2mm solid var(--or)}
-.cf-ch2{font-weight:900;color:var(--nv);font-size:9.2pt;padding:1.6mm 0 1mm;border-bottom:1px solid #e1e8f2;margin-bottom:1mm}
-.cf-person.blue .cf-ch2 em{color:#2563b8;font-style:normal}.cf-person.orange .cf-ch2 em{color:var(--or);font-style:normal}
-.cf-person label{display:flex;align-items:flex-end;gap:2mm;font-weight:800;color:var(--nv);font-size:8.6pt;margin-top:1.2mm;white-space:nowrap}
-.cf-sigline{flex:1;border-bottom:1px solid #7d8ea9;height:5.6mm}
-.cf-bottom{display:grid;grid-template-columns:1fr 31mm 31mm;gap:2.5mm;margin-bottom:2mm}
-.cf-rules{padding:0 2.5mm 1.5mm;border-left:2.2mm solid var(--nv)}
-.cf-rules .cf-ch2 em{color:var(--or);font-style:normal}
-.cf-rules ol{margin:.5mm 0 0;padding-left:4.2mm;font-size:8.1pt;line-height:1.34}
-.cf-qrc{border:1.4px solid var(--gr);border-radius:2mm;overflow:hidden;text-align:center;display:flex;flex-direction:column;align-items:center}
-.cf-qrc.of{border-color:var(--nv)}
-.cf-qh{width:100%;background:var(--gr);color:#fff;font-weight:900;font-size:8.6pt;padding:1.1mm 0}
-.cf-qrc.of .cf-qh{background:var(--nv)}
-.cf-qr{width:22mm;height:22mm;margin:1.6mm 0 .6mm}
-.cf-qrc b{font-size:8.4pt;color:var(--nv)}.cf-qrc small{font-size:7.2pt;font-weight:700;color:#425170;margin-bottom:1mm}
-.cf-foot{background:var(--nv);color:#fff;text-align:center;font-weight:800;font-size:8.6pt;padding:1.6mm;border-radius:1.5mm}
-.cf-foot i{color:var(--or);font-style:normal;margin:0 1.6mm}
+.cf-sub{font-size:8.6pt;font-weight:700;color:var(--nv)}
+.cf-sub i{font-style:normal;margin:0 1mm}
+.cf-stamp{position:absolute;right:0;top:-1mm;transform:rotate(8deg);border:2.2px solid #d92b2b;color:#d92b2b;border-radius:2mm;padding:.8mm 2.6mm;text-align:center;line-height:1.05;background:#fff}
+.cf-stamp b{display:block;font-size:12pt;font-weight:900}.cf-stamp small{font-size:8pt;font-weight:800}
+.cf-title{position:relative;background:var(--nv);color:#fff;text-align:center;font-weight:800;font-size:11pt;padding:1.8mm 2mm;border-radius:1.6mm;margin:0 0 2.6mm;border-left:2.6mm solid var(--or)}
+.cf-title i{font-style:normal;margin:0 1mm}.cf-title em{font-style:normal;color:#ff9a52}
+.cf-buses{display:grid;grid-template-columns:repeat(4,1fr);gap:2.4mm;margin-bottom:2mm}
+.cf-bus{display:flex;align-items:center;gap:2mm;border:1px solid var(--ln);border-radius:1.6mm;padding:1.2mm 2.4mm;cursor:pointer;position:relative}
+.cf-bus input{position:absolute;opacity:0;width:1px;height:1px}
+.cf-bus i{flex:0 0 4.2mm;height:4.2mm;border:1.3px solid var(--nv);border-radius:.8mm;position:relative;background:#fff}
+.cf-bus input:checked+i:after{content:"✓";position:absolute;left:50%;top:50%;transform:translate(-50%,-55%);color:var(--ink);font-weight:900;font-size:11pt;line-height:1}
+.cf-bus input:focus-visible+i{outline:2px solid #f3a25e}
+.cf-bus b{font-size:9pt;font-weight:800}
+.cf-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:2mm 2.4mm;margin-bottom:2mm}
+.cf-fld{position:relative;display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:1.6mm;padding:1.2mm 2.4mm .6mm;min-height:12.4mm}
+.cf-fld>span{font-weight:800;font-size:8.4pt}
+.cf-v{height:6.4mm;text-align:center;font-size:10.5pt}
+.cf-bs{position:absolute;right:2mm;top:1.2mm;font-style:normal;font-size:7.2pt;color:var(--or);font-weight:700}
+.cf-sec{display:flex;align-items:baseline;gap:1mm;border-left:1.6mm solid var(--or);border-bottom:1px solid var(--nv);padding:.4mm 0 .6mm 2mm;margin:2.2mm 0 1.8mm;font-size:9.4pt}
+.cf-sec b{font-weight:800}.cf-sec em{font-style:normal;font-weight:800;color:var(--bl)}
+.cf-seats{display:grid;grid-template-columns:repeat(6,1fr);gap:1.8mm}
+.cf-seat{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:1.6mm;padding:1mm 1mm 0;min-height:17mm}
+.cf-seat>span{text-align:center;font-weight:800;font-size:8.4pt;line-height:1.1}
+.cf-seat small,.cf-fb small,.cf-hot th small{display:block;font-weight:500;color:#5a6780;font-size:7.4pt}
+.cf-seat.tot{border-color:var(--or);background:#fff6ee}.cf-seat.tot>span{color:var(--or)}.cf-seat.tot small{color:var(--or)}
+.cf-big{height:8mm;text-align:center;font-size:12.5pt}
+.cf-fare{display:flex;align-items:stretch;gap:1.4mm}
+.cf-fb{flex:1;display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:1.6mm;padding:1.2mm 1mm .4mm;text-align:center;font-weight:800;font-size:8.6pt}
+.cf-fb small{color:var(--nv);font-weight:700;font-size:8.2pt}
+.cf-fb.net{background:var(--soft);border-color:#7d99c9}
+.cf-fare .op{align-self:center;font-style:normal;color:var(--or);font-weight:900;font-size:13pt}
+.cf-two{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
+.cf-two-x .cf-sec{margin-top:2mm}
+.cf-exp,.cf-xt,.cf-hot{width:100%;border-collapse:collapse}
+.cf-exp th{background:var(--nv);color:#fff;font-weight:800;font-size:8.6pt;padding:1.2mm;border:1px solid var(--nv)}
+.cf-exp td{border:1px solid var(--ln);height:7.9mm;padding:0}
+.cf-exp td.sn,.cf-exp th.sn{width:7mm;text-align:center;font-weight:800;background:var(--soft)}.cf-exp th.sn{background:var(--nv)}
+.cf-exp td.amt,.cf-exp th.amt{width:23mm}
+.cf-cell{height:7.6mm;padding:0 1.4mm!important}
+.cf-cell[data-n]{text-align:center}
+.cf-exp tfoot td{font-weight:800;text-align:right;padding:0 2mm;background:var(--soft);height:8mm}
+.cf-exp tfoot td.amt{padding:0;background:#fff}
+.cf-pay{display:flex;flex-direction:column;gap:1.2mm}
+.cf-pr{display:grid;grid-template-columns:1fr 26mm;align-items:stretch;border:1px solid var(--ln);border-radius:1.6mm;min-height:7.9mm;font-weight:800;font-size:8.8pt;overflow:hidden}
+.cf-pr>span{display:flex;align-items:center;padding:0 2mm}
+.cf-pr input{border-left:1px solid var(--ln)!important;height:auto;font-size:10pt}
+.cf-pr.hl{background:var(--soft);border-color:#7d99c9}
+.cf-pr.left{border:1.6px solid var(--or);color:var(--or)}
+.cf-hint{font-size:11px;color:#8a3d00}.cf-hint:empty{display:none}
+.cf-person{border:1px solid var(--ln);border-radius:1.6mm;padding:0 2.4mm 1.6mm;overflow:hidden}
+.cf-ph2{margin:0 -2.4mm 1mm;padding:1.2mm 2.4mm;font-weight:800;font-size:8.8pt}
+.cf-person.blue .cf-ph2{background:var(--soft);border-left:1.2mm solid var(--bl)}.cf-person.blue .cf-ph2 em{color:var(--bl);font-style:normal}
+.cf-person.orange .cf-ph2{background:#fff4ea;border-left:1.2mm solid var(--or)}.cf-person.orange .cf-ph2 em{color:var(--or);font-style:normal}
+.cf-person label{display:flex;align-items:flex-end;gap:1.6mm;font-weight:800;font-size:8.6pt;margin-top:1.4mm;white-space:nowrap}
+.cf-line{border-bottom:1px solid var(--nv)!important;height:5.8mm;padding:0 1mm!important;flex:1}
+.cf-sigline{flex:1;border-bottom:1px solid var(--nv);height:5.8mm}
+.cf-rules{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:.4mm 3mm;margin:2.4mm 0;padding:1.6mm 2.4mm;background:#fff6ee;border:1px solid #f6c9a6;border-left:1.2mm solid var(--or);border-radius:1.6mm;font-size:7.8pt;font-weight:700}
+.cf-howto{display:block}.cf-howto p{margin:0}
+.cf-signs{display:grid;grid-template-columns:repeat(3,1fr);gap:2.4mm;margin:2.4mm 0}
+.cf-signs2{grid-template-columns:1fr 1fr}
+.cf-sign{display:flex;flex-direction:column;justify-content:flex-end;border:1px solid var(--ln);border-radius:1.6mm;padding:1.2mm 2mm 1.4mm;min-height:14mm;text-align:center}
+.cf-signin{height:7mm;text-align:center;font-size:12pt;font-style:italic}
+.cf-sign b{font-size:8.6pt;font-weight:800}
+.cf-foot{text-align:center;font-size:7.6pt;font-weight:700;color:#5a6780;margin-top:2.4mm}
 /* HO report */
-.cf-clist{border:1px solid #f6b98e;background:#fff8f2;border-radius:1.6mm;padding:1mm 2mm;font-size:7.8pt;margin-bottom:1.6mm;text-align:center;white-space:nowrap;overflow:hidden}
-.cf-clist em{color:var(--or);font-style:normal;font-weight:900}.cf-clist i{color:#c3cbd8;font-style:normal}
-.cf-info-ho{grid-template-columns:1fr 1fr 1.2fr 1fr;border-color:#97a8c4}
-.cf-info .cf-route{color:#1d4fae;font-weight:900}
 .cf-tablewrap{width:100%}
-.cf-hot th{background:var(--nv);color:#fff;font-weight:900;font-size:8.6pt;padding:1mm .6mm;border:1px solid #2a4680;text-align:center;line-height:1.1}
-.cf-hot th small{color:#fff;font-weight:700}
-.cf-hot td{border:1px solid var(--ln);height:7.5mm;padding:0}
-.cf-hot td.sn,.cf-hot th.sn{width:9mm;text-align:center;font-weight:900;color:var(--nv)}.cf-hot th.sn{color:#fff}
-.cf-hot th.nm,.cf-hot td.nm{width:43mm;text-align:left}
-.cf-hot td.nm{padding:.4mm 1.2mm;position:relative}
-.cf-nm{font-weight:900;color:var(--nv);font-size:8.6pt;height:3.9mm;line-height:1}
-.cf-ph{font-weight:700;color:#4a5874;font-size:7.8pt;height:3.3mm;line-height:1}
-.cf-nof{position:absolute;right:1mm;top:.6mm;font-size:9px;color:#b42318;font-weight:800}
-.cf-hot td .cf-cell{height:7.3mm}
-.cf-hot tfoot td{background:#e9effa;height:7.4mm}
-.cf-hot tfoot td.tl{background:var(--nv);color:#fff;font-weight:900;text-align:right;padding-right:2mm}
-.cf-sec{background:#eef3fb;border-left:2mm solid var(--or);color:var(--nv);font-weight:900;font-size:9.2pt;padding:1mm 2mm;margin:1.6mm 0 1.2mm;border-radius:0 1.6mm 1.6mm 0}
-.cf-sec em{color:#1d4fae;font-style:normal}
-.cf-locs{display:grid;grid-template-columns:repeat(7,1fr);gap:1.6mm}
-.cf-loc{border:1px solid #97a8c4;border-radius:1.6mm;display:flex;flex-direction:column;overflow:hidden}
-.cf-loc>span{font-weight:900;font-size:7.8pt;color:var(--nv);padding:.8mm 1mm 0}
-.cf-locn{border-bottom:1px dotted #7d8ea9!important;height:4.6mm;font-size:8pt;font-weight:700}
-.cf-loc .cf-big{height:7.6mm;font-size:12pt}
-.cf-loc.tot{border:1.6px solid var(--or);background:#fff6ef}
-.cf-loc.tot>span{color:var(--or);text-align:center;padding-top:1mm}
-.cf-xt th{text-align:left;color:var(--nv);font-weight:900;font-size:8.6pt;background:#eef3fb;border:1px solid var(--ln);padding:1mm 1.5mm}
-.cf-xt th.amt,.cf-xt td.amt{width:36mm;text-align:right}
-.cf-xt td{border:1px solid var(--ln);height:5.4mm;padding:0}
-.cf-xt td .cf-cell{height:5.2mm}
-.cf-xt tfoot td{background:#e9effa;font-weight:900;color:var(--nv);text-align:right;padding:0 2mm;height:6.4mm;border:1.2px solid var(--nv)}
-.cf-xt tfoot td.amt{padding:0;background:#fff}
-.cf-sum{border:1.4px solid var(--nv);border-radius:2mm;padding:1.4mm 2.5mm 1.2mm;margin:1.6mm 0}
-.cf-sumh{font-weight:900;color:var(--nv);font-size:9.4pt;margin-bottom:1.2mm}
-.cf-sumh:before{content:"";display:inline-block;width:2.2mm;height:2.2mm;background:var(--or);border-radius:.5mm;margin-right:1.5mm}
-.cf-sumh em{font-style:normal}
-.cf-sumrow{display:flex;align-items:center;gap:2mm;margin-bottom:1.2mm}
-.cf-sumrow label{flex:1;border:1px solid #97a8c4;border-radius:1.6mm;padding:1mm 1.6mm;font-weight:900;color:var(--nv);font-size:8.6pt}
-.cf-sumrow label span{display:block;margin-bottom:.6mm}.cf-sumrow .cf-box{height:6.4mm}
-.cf-sumrow .coll{flex:1.3;background:var(--nv2);color:#fff;border-color:var(--nv2)}
-.cf-sumrow .coll .cf-box{background:#fff}
-.cf-sumrow .op{font-style:normal;color:var(--or);font-weight:900;font-size:14pt}
-.cf-dot{display:flex;align-items:center;gap:2mm;font-weight:900;color:var(--nv);font-size:8.8pt;margin:.7mm 0}
-.cf-dot>span{white-space:nowrap}.cf-dot small{color:#5a6780}
-.cf-dot>i{flex:1;border-bottom:1px dashed #7d8ea9;height:0;margin-top:2mm}
-.cf-dot .cf-box{width:50mm;flex:0 0 50mm;height:5.4mm}
-.cf-final{display:flex;align-items:center;justify-content:space-between;gap:2mm;background:var(--nv);color:#fff;border-left:2.2mm solid var(--or);border-radius:1.6mm;padding:1.4mm 2.5mm;font-weight:900;font-size:10pt;margin-top:1.2mm}
-.cf-final .cf-box{width:56mm;flex:0 0 56mm;background:#fff;border:1.6px solid var(--or)!important;height:7mm}
-.cf-formula2{font-size:7.6pt;font-style:italic;color:#425170;margin-top:1mm;text-align:center;font-weight:600}
-.cf-signs{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-bottom:1.8mm}
-.cf-sign{border:1px solid var(--ln);border-radius:1.6mm;text-align:center;padding:1mm 2mm 1.2mm;display:flex;flex-direction:column}
-.cf-signin{border-bottom:1px solid #7d8ea9!important;height:5.6mm;text-align:center;font-weight:700}
-.cf-sign b{color:var(--nv);font-size:9pt;margin-top:.8mm}.cf-sign small{color:#5a6780;font-weight:700;font-size:8pt}
-.cf-notice{background:#fff8f2;border-left:2mm solid var(--or);border-radius:0 1.6mm 1.6mm 0;padding:1.3mm 2.5mm;font-size:8.2pt;font-weight:800;color:var(--nv);text-align:center;margin-bottom:1.8mm}
+.cf-hot th{background:var(--nv);color:#fff;font-weight:800;font-size:9pt;padding:1.2mm .6mm;border:1px solid var(--nv);text-align:center;line-height:1.1}
+.cf-hot th small{color:#d6def0}
+.cf-hot td{border:1px solid var(--ln);height:8.6mm;padding:0}
+.cf-hot td.nm,.cf-hot th.nm{width:38mm}
+.cf-hot td.nm{background:var(--soft);position:relative}
+.cf-nm{height:8.4mm;text-align:center;font-weight:800;color:var(--nv)!important;font-size:9.6pt}
+.cf-nof{position:absolute;right:.6mm;top:.3mm;font-size:8px;color:#b42318;font-weight:800;z-index:2}
+.cf-hot td .cf-cell{height:8.4mm;font-size:10pt}
+.cf-hot tfoot td{height:9mm;font-weight:800}
+.cf-hot tfoot td.tl{background:var(--nv);color:#fff;text-align:right;padding-right:2mm;font-size:9.4pt}
+.cf-hot tfoot input{font-weight:800}
+.cf-locs{display:grid;grid-template-columns:repeat(7,1fr);gap:1.8mm}
+.cf-loc{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:1.6mm;padding:1mm .6mm 0;text-align:center;min-height:14mm}
+.cf-loc b{font-size:8.4pt;font-weight:800;min-height:3.6mm}
+.cf-loc.tot{border-color:var(--or);background:#fff6ee}.cf-loc.tot b{color:var(--or)}
+.cf-xt th{text-align:left;font-weight:800;font-size:8.8pt;background:var(--soft);border:1px solid var(--ln);padding:1.4mm 2mm}
+.cf-xt th.xt{width:46%}.cf-xt th.amt,.cf-xt td.amt{width:28%}
+.cf-xt td{border:1px solid var(--ln);height:8mm;padding:0}
+.cf-xt td .cf-cell{height:7.8mm;text-align:left}.cf-xt td.amt .cf-cell{text-align:center}
+.cf-xt tfoot td{border:0;text-align:right;font-weight:800;padding:0 2mm;height:8.4mm}
+.cf-xt tfoot td.amt{border:1.4px solid var(--nv);padding:0}
+.cf-addrow{float:left;border:0;background:#eef3fb;color:var(--nv);font:inherit;font-weight:700;font-size:12px;border-radius:8px;padding:4px 10px;cursor:pointer}
+.cf-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:2mm 2.4mm}
+.cf-sb{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:1.6mm;padding:1.2mm 2.4mm .4mm;min-height:12.4mm;font-weight:800;font-size:8.6pt}
+.cf-sb small{font-weight:600;font-size:7.4pt;color:#5a6780}
+.cf-sb.coll{background:var(--soft);border-color:#7d99c9}
+.cf-sb.bal{border:1.6px solid var(--nv);background:#fff6ee}.cf-sb.bal>span{color:var(--or)}
 /* page chrome (never printed) */
 .cf-bar{max-width:198mm;margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cf-bar .cf-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 16px;border-radius:12px;border:0;font:inherit;font-weight:800;font-size:15px;cursor:pointer;text-decoration:none;background:#e8eef8;color:#10285a}
-.cf-bar .cf-btn.pri{background:#10285a;color:#fff}.cf-bar .cf-btn.or{background:#f37021;color:#fff}.cf-bar .cf-btn.gr{background:#1d7f3a;color:#fff}
+.cf-bar .cf-btn.pri{background:#10285a;color:#fff}.cf-bar .cf-btn.or{background:#f37021;color:#fff}.cf-bar .cf-btn.gr{background:#1d7f3a;color:#fff}.cf-bar .cf-btn.rd{background:#fde8e8;color:#9b1c1c}
 .cf-bar .cf-btn[disabled]{opacity:.55;cursor:default}
 .cf-bar select,.cf-bar input{min-height:46px;border-radius:12px;border:1px solid #c4d2e6;padding:0 10px;font:inherit;font-size:16px;background:#fff;color:#10285a}
 .cf-msg{max-width:198mm;margin:0 auto 10px;padding:10px 14px;border-radius:12px;font-weight:700;font-size:15px}
@@ -517,41 +479,33 @@ final class CounterFormView
 .cf-chip.approved{background:#dcfce7;color:#14532d}.cf-chip.checked{background:#e0ecff;color:#163f8c}.cf-chip.saved,.cf-chip.prepared{background:#fff4e5;color:#8a3d00}
 @media screen and (max-width:820px){
   .cf-sheet{width:auto;padding:12px 10px;font-size:13px;border-radius:12px;margin:0 0 14px}
-  .cf-top{flex-direction:column;align-items:stretch}
-  .cf-brand{gap:10px}.cf-logo{width:84px}.cf-co{font-size:20px}.cf-sub{font-size:12px}.cf-om{font-size:11px}
-  .cf-brand-c .cf-logo{position:static;transform:none;width:64px}.cf-brand-c{flex-direction:column;gap:4px}
-  .cf-cbox{min-width:0}.cf-cbox label{grid-template-columns:96px 1fr}.cf-cbox span{font-size:12px}
-  .cf-cbox small,.cf-seat small,.cf-fare small,.cf-pr small,.cf-exp th small,.cf-hot th small,.cf-loc small{font-size:11px}
-  .cf-box,.cf-line,.cf-cell,.cf-locn,.cf-signin{height:42px;font-size:16px}
-  .cf-big{height:48px;font-size:20px}
-  .cf-title{font-size:15px;padding:8px}
-  .cf-buses{grid-template-columns:1fr 1fr;gap:8px}.cf-bus-h{font-size:12px;padding:8px}.cf-bus-h input{width:20px;height:20px}.cf-bus b{font-size:13px;padding:6px 0}
-  .cf-info,.cf-info-ho{grid-template-columns:1fr;gap:8px;padding:10px}.cf-info label{font-size:13px;flex-wrap:wrap;white-space:normal}
-  .cf-info label>span{flex:0 0 100%}
-  .cf-bs{position:static;font-size:12px}
-  .cf-seats{grid-template-columns:repeat(3,1fr);gap:8px}.cf-seat>span{font-size:11px;min-height:44px}
-  .cf-fare{flex-wrap:wrap;padding:10px}.cf-fare label{flex:1 1 40%;font-size:12px}.cf-fare .op{display:none}.cf-fare .net{flex:1 1 100%}
-  .cf-fare .cf-box{height:44px;font-size:17px}
-  .cf-two,.cf-bottom,.cf-signs{grid-template-columns:1fr}
-  .cf-bottom .cf-qrc{display:none}
-  .cf-ch{font-size:14px;padding:8px 10px}.cf-ch2{font-size:13px}
-  .cf-exp td.amt,.cf-exp th.amt{width:96px}.cf-exp td.sn,.cf-exp th.sn{width:30px}.cf-exp th{font-size:12px}
-  .cf-pr{grid-template-columns:1fr 128px;font-size:13px;margin:0 8px}.cf-pr.hl,.cf-pr.left{margin:6px}
-  .cf-formula{font-size:11px}.cf-person label{font-size:13px;flex-wrap:wrap;white-space:normal}.cf-person label>span:first-child{flex:0 0 100%}
-  .cf-rules ol{font-size:13px}.cf-foot{font-size:12px}
-  .cf-tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.cf-hot{min-width:760px}.cf-hot th{font-size:12px}.cf-nm{font-size:13px;height:22px}.cf-ph{font-size:12px;height:20px}
-  .cf-locs{grid-template-columns:repeat(2,1fr);gap:8px}.cf-loc>span{font-size:12px}
-  .cf-xt th{font-size:11px}.cf-xt td .cf-cell{height:40px}
-  .cf-sumrow{flex-wrap:wrap}.cf-sumrow label{flex:1 1 40%;font-size:12px}.cf-sumrow .coll{flex:1 1 100%}.cf-sumrow .op{display:none}
-  .cf-dot{flex-wrap:wrap;font-size:13px}.cf-dot>i{display:none}.cf-dot .cf-box{flex:1 1 100%;width:auto}
-  .cf-final{flex-wrap:wrap;font-size:14px}.cf-final .cf-box{flex:1 1 100%;width:auto}
-  .cf-clist,.cf-notice,.cf-formula2{font-size:12px}
+  .cf-brand{flex-direction:column;gap:4px;min-height:0}.cf-logo{position:static;transform:none;width:84px}
+  .cf-co{font-size:21px}.cf-sub{font-size:11px}.cf-om{font-size:11px}
+  .cf-stamp{top:0;right:0}.cf-stamp b{font-size:13px}.cf-stamp small{font-size:10px}
+  .cf-title{font-size:14px;padding:8px}
+  .cf-buses{grid-template-columns:1fr 1fr;gap:8px}.cf-bus{padding:10px}.cf-bus i{flex-basis:22px;height:22px}.cf-bus b{font-size:13px}
+  .cf-grid3{grid-template-columns:1fr 1fr;gap:8px}.cf-fld>span{font-size:12px}
+  .cf-v,.cf-line,.cf-cell,.cf-signin,.cf-nm{height:42px;font-size:16px}
+  .cf-big{height:44px;font-size:19px}
+  .cf-seat small,.cf-fb small,.cf-hot th small,.cf-sb small{font-size:11px}
+  .cf-seats{grid-template-columns:repeat(3,1fr);gap:8px}.cf-seat>span{font-size:12px}
+  .cf-sec{font-size:14px}
+  .cf-fare{flex-wrap:wrap;gap:8px}.cf-fb{flex:1 1 40%;font-size:12px}.cf-fare .op{display:none}.cf-fb.net{flex:1 1 100%}
+  .cf-two,.cf-sum{grid-template-columns:1fr}.cf-signs{grid-template-columns:1fr}
+  .cf-exp th{font-size:12px}.cf-exp td.amt,.cf-exp th.amt{width:110px}.cf-exp td.sn,.cf-exp th.sn{width:30px}
+  .cf-pr{grid-template-columns:1fr 130px;font-size:13px;min-height:44px}
+  .cf-person label{font-size:13px;flex-wrap:wrap;white-space:normal}.cf-person label>span:first-child{flex:0 0 100%}
+  .cf-rules{grid-template-columns:1fr;font-size:12px}.cf-foot{font-size:11px}
+  .cf-tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.cf-hot{min-width:720px}.cf-hot th{font-size:12px}
+  .cf-locs{grid-template-columns:repeat(4,1fr);gap:8px}.cf-loc b{font-size:12px}
+  .cf-xt th{font-size:12px}.cf-sb{font-size:12px}.cf-sign b{font-size:12px}
+  .cf-wm{font-size:64px}
   .cf-bar .cf-btn{flex:1 1 calc(50% - 8px);padding:0 10px;font-size:14px}.cf-nav h1{font-size:16px}
 }
 @media print{
   @page{size:A4 portrait;margin:5mm}
   html,body{background:#fff!important;margin:0!important;padding:0!important}
-  .no-print,.cf-bar,.cf-msg,.cf-hint,.cf-nof,.cf-list{display:none!important}
+  .no-print,.cf-bar,.cf-msg,.cf-hint,.cf-nof,.cf-list,.cf-addrow{display:none!important}
   .cf-wrap{padding:0!important}
   .cf-sheet{box-shadow:none;margin:0 auto;page-break-after:always;break-after:page;border-radius:0;padding:0;width:200mm}
   .cf-sheet:last-child{page-break-after:auto;break-after:auto}
@@ -622,7 +576,9 @@ CSS;
       keys.forEach(function(k){ if(anyOf(r[k])) tot[k]=r2(z(tot[k])+r[k]); });
     });
     m.tot=tot;
-    var lt=null;(m.locs||[]).forEach(function(l){if(l&&anyOf(l.pax))lt=r2(z(lt)+l.pax);});m.loc_total=lt;
+    /* cc2: the location boxes mirror the first six rows (CounterForm::hoNormalize) */
+    m.locs=(m.rows||[]).slice(0,6).map(function(r){ return {name:String((r&&r.name)||'').replace(/\s*(Counter|HO)$/i,'').trim(),pax:r&&anyOf(r.pax)?r.pax:null}; });
+    m.loc_total=tot.pax;
     var xt=null;(m.extra||[]).forEach(function(x){if(x&&anyOf(x.amount))xt=r2(z(xt)+x.amount);});m.extra_total=xt;
     var coll=anyOf(tot.cash,tot.online)?r2(z(tot.cash)+z(tot.online)):null;
     var exp=anyOf(tot.expenses,xt)?r2(z(tot.expenses)+z(xt)):null;
@@ -635,6 +591,9 @@ CSS;
     this.m.manual=this.m.manual||[];this.bad={};var self=this;
     sheet.addEventListener('input',function(ev){self.onInput(ev.target);});
     sheet.addEventListener('change',function(ev){ if(ev.target.type==='checkbox'||ev.target.type==='date') self.onInput(ev.target); });
+    sheet.addEventListener('click',function(ev){ var b=ev.target.closest&&ev.target.closest('[data-addrow]'); if(!b) return;
+      var tr=sheet.querySelector('tr.cf-more[hidden]'); if(tr){ tr.hidden=false; var i=tr.querySelector('input'); if(i) i.focus(); }
+      if(!sheet.querySelector('tr.cf-more[hidden]')) b.hidden=true; });
     sheet.addEventListener('blur',function(ev){ if(ev.target.matches&&ev.target.matches('input[data-n]')) self.paint(); },true);
     this.recalc();this.paint();
   }
@@ -695,7 +654,20 @@ CSS;
     for(var h in (headers||{})) o.headers[h]=headers[h];
     return fetch(url,o).then(function(r){return r.json().catch(function(){return {ok:false,error:'सर्भर जवाफ मिलेन · Bad server answer ('+r.status+')'};});});
   }
-  window.CF={Form:Form,num:num,fmt:fmt,uuid:uuid,store:store,msg:msg,api:api,calcCounter:calcCounter,calcHo:calcHo};
+  /* cc2: the sheet as a real A4 PDF file (the server draws it from these figures, totals again) */
+  function pdf(kind,data,btn,M){
+    var old=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.innerHTML='⏳ PDF…';}
+    var done=function(){ if(btn){btn.disabled=false;btn.innerHTML=old;} };
+    return fetch('/api/counter-form.php',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pdf',form:kind,data:data})})
+      .then(function(r){ var ct=r.headers.get('Content-Type')||'';
+        if(!r.ok||ct.indexOf('pdf')<0) return r.json().catch(function(){return {};}).then(function(j){ throw new Error((j&&j.error)||('PDF '+r.status)); });
+        var cd=r.headers.get('Content-Disposition')||'',m=/filename="([^"]+)"/.exec(cd);
+        return r.blob().then(function(b){ var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=m?m[1]:'SHG-form.pdf';
+          document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},30000);
+          done();if(M)msg(M,'✅ PDF डाउनलोड भयो · PDF downloaded ('+a.download+')','ok'); }); })
+      .catch(function(e){ done();if(M)msg(M,'❌ '+(e&&e.message?e.message:'PDF बनेन')+' · 🖨️ प्रिन्ट थिचेर "Save as PDF" पनि गर्न सकिन्छ.','err'); });
+  }
+  window.CF={Form:Form,num:num,fmt:fmt,uuid:uuid,store:store,msg:msg,api:api,pdf:pdf,calcCounter:calcCounter,calcHo:calcHo};
 })();
 JS;
     }
@@ -769,7 +741,7 @@ JS;
   var sv=document.getElementById('cf-save');
   if(sv) sv.addEventListener('click',function(){
     if(!form.valid()){CF.msg(M,'❌ रातो बक्सको अंक मिलेन · A number in a red box looks wrong.','err');return;}
-    if(!(form.m.filled_by||'').trim()){CF.msg(M,'✍️ "Filled by / फारम भर्ने" मा आफ्नो नाम लेख्नुहोस् · Write your name in "Filled by".','err');var f=sheet.querySelector('[data-k="filled_by"]');if(f)f.focus();return;}
+    if(!(form.m.filled_by||'').trim()){CF.msg(M,'✍️ तल "Counter Incharge / काउन्टर इन्चार्ज" बक्समा आफ्नो नाम लेख्नुहोस् · Write your name in the "Counter Incharge" box.','err');var f=sheet.querySelector('[data-k="filled_by"]');if(f)f.focus();return;}
     sv.disabled=true;CF.msg(M,'⏳ सेभ हुँदै · Saving…','info');
     var body={action:'save',data:form.data(),source:source,client_uuid:uuid,schedule_id:C.schedule||0};
     if(cur){body.id=cur.id;body.version=cur.version;if(cur.edit)body.edit=cur.edit;}
@@ -785,6 +757,7 @@ JS;
     }).catch(function(){sv.disabled=false;CF.msg(M,'📶 नेट छैन - फारम यही फोनमा छ, नेट आएपछि फेरि सेभ थिच्नुहोस् · No connection - the form stays on this phone; press Save again when online.','err');});
   });
   var pr=document.getElementById('cf-print');if(pr)pr.addEventListener('click',function(){window.print();});
+  var pd=document.getElementById('cf-pdf');if(pd)pd.addEventListener('click',function(){ if(!form.valid()){CF.msg(M,'❌ रातो बक्सको अंक मिलेन · A number in a red box looks wrong.','err');return;} CF.pdf('counter',form.data(),pd,M); });
   var nw=document.getElementById('cf-new');
   if(nw) nw.addEventListener('click',function(){
     if(!confirm('नयाँ खाली फारम खोल्ने? · Start a new empty form?'))return;

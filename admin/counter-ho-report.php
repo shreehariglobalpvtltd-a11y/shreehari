@@ -56,8 +56,10 @@ echo CounterFormView::pageOpen('HO दैनिक संकलन विवर�
   <button type="button" class="cf-btn" id="ho-check">🔍 जाँचियो · Checked</button>
   <button type="button" class="cf-btn gr" id="ho-approve">🔒 स्वीकृत · Approve</button>
   <?php endif; ?>
-  <button type="button" class="cf-btn gr" onclick="window.print()">🖨️ प्रिन्ट / PDF</button>
+  <button type="button" class="cf-btn gr" id="ho-pdf">⬇ PDF डाउनलोड</button>
+  <button type="button" class="cf-btn" onclick="window.print()">🖨️ प्रिन्ट · Print</button>
   <a class="cf-btn" href="/counter-form.php?form=ho" target="_blank" rel="noopener">⬜ खाली प्रिन्ट · Blank</a>
+  <a class="cf-btn" href="/counter-form.php?demo=1&amp;form=ho" target="_blank" rel="noopener">👀 नमूना · Demo</a>
 </div>
 <div class="cf-msg info no-print" id="ho-info">
   <?= (int) $st['fresh']['forms'] ?> काउन्टर फारम भेटियो · counter forms found for <?= $e($day) ?> <?= $e(CounterForm::bs($day)) ?><?= $bus !== '' ? ' · ' . $e($bus) : '' ?>.
@@ -83,11 +85,12 @@ $js = <<<'JS'
       .catch(function(){CF.msg(M,'📶 नेट छैन · No connection.','err');}); }
   document.getElementById('ho-refill').addEventListener('click',function(){
     var f=JSON.parse(JSON.stringify(st.fresh)),cur=form.data();
-    f.locs=cur.locs&&cur.locs.some(function(l){return l&&(l.name||l.pax);})?cur.locs:f.locs;f.extra=cur.extra;f.sign=cur.sign;
+    f.extra=cur.extra;f.sign=cur.sign;f.given=cur.given;f.received=cur.received;
     ['bus_no','route','driver'].forEach(function(k){ if(cur[k]) f[k]=cur[k]; });
     form.load(f);CF.msg(M,'✅ काउन्टर फारमबाट भरियो - जाँचेर 💾 सेभ गर्नुहोस् · Filled from the counter forms - check, then Save.','ok'); });
   document.getElementById('ho-save').addEventListener('click',function(){ if(!form.valid()){CF.msg(M,'❌ रातो बक्सको अंक मिलेन · A number looks wrong.','err');return;}
     post({action:'ho_save',data:form.data()},'✅ सेभ भयो (तयार) · Saved as prepared.'); });
+  var pd=document.getElementById('ho-pdf');pd.addEventListener('click',function(){ if(!form.valid()){CF.msg(M,'❌ रातो बक्सको अंक मिलेन · A number looks wrong.','err');return;} CF.pdf('ho',form.data(),pd,M); });
   var c=document.getElementById('ho-check');if(c)c.addEventListener('click',function(){ post({action:'ho_check'},'✅ जाँचियो · Marked checked.'); });
   var a=document.getElementById('ho-approve');if(a)a.addEventListener('click',function(){ if(!confirm('स्वीकृत गरेपछि यो दिनका काउन्टर फारम पनि लक हुन्छन्। अगाडि बढ्ने? · Approving also locks the day\'s counter forms. Go on?'))return;
     post({action:'ho_approve'},'🔒 स्वीकृत भयो · Approved.'); });

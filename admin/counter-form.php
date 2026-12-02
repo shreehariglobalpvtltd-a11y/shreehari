@@ -96,9 +96,11 @@ echo CounterFormView::pageOpen('दैनिक काउन्टर हिस�
 <div class="cf-bar no-print">
   <button type="button" class="cf-btn or" id="cf-auto">⚡ सिस्टमबाट भर्ने · Auto-fill</button>
   <button type="button" class="cf-btn pri" id="cf-save">💾 सेभ · Save</button>
-  <button type="button" class="cf-btn gr" id="cf-print">🖨️ प्रिन्ट / PDF</button>
+  <button type="button" class="cf-btn gr" id="cf-pdf">⬇ PDF डाउनलोड</button>
+  <button type="button" class="cf-btn" id="cf-print">🖨️ प्रिन्ट · Print</button>
   <button type="button" class="cf-btn" id="cf-new">📄 नयाँ फारम · New</button>
   <a class="cf-btn" href="/counter-form.php?desk=<?= $e(str_starts_with($desk, 'AG:') ? '' : $desk) ?>" target="_blank" rel="noopener">⬜ खाली प्रिन्ट · Blank</a>
+  <a class="cf-btn" href="/counter-form.php?demo=1" target="_blank" rel="noopener">👀 नमूना · Demo</a>
   <span class="cf-chip" id="cf-status"></span>
 </div>
 <div class="cf-msg info no-print">बस ✓ र मिति छानेर ⚡ थिच्नुहोस् - सिस्टमको बिक्री, खर्च र हस्तान्तरण आउँछ। जाँचेर मिलाउनुहोस्, "फारम भर्ने" मा नाम, अनि 💾 सेभ। · Tick the bus, pick the date, ⚡ auto-fill, correct, Save, Print.</div>

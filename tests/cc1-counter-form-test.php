@@ -230,7 +230,7 @@ try {
         'exp' => [['type' => 'Diesel', 'amount' => '1,000'], ['amount' => '२००']], 'pay' => ['cash' => '15000', 'online' => '4500', 'handover' => '10000'], 'filled_by' => ' Ram ']);
     check('total pax = online + offline (Devanagari digits read)', near($d['seats']['total'], 8) && near($d['fare']['pax'], 8), json_encode($d['seats']));
     check('gross = pax × rate, net = gross − discount', near($d['fare']['gross'], 20000) && near($d['fare']['net'], 19500), json_encode($d['fare']));
-    check('expense total 1,200 → "less expenses"', near($d['exp_total'], 1200) && near($d['pay']['expenses'], 1200) && count($d['exp']) === 7);
+    check('expense total 1,200 → "less expenses"', near($d['exp_total'], 1200) && near($d['pay']['expenses'], 1200) && count($d['exp']) === 6);
     check('cash + online = 19,500; discount carried from the fare row', near($d['pay']['total'], 19500) && near($d['pay']['discount'], 500));
     check('CASH LEFT WITH ME = cash − expenses − handover = 3,800', near($d['pay']['left'], 3800), json_encode($d['pay']));
     check('given / received amount follow the handover; filler name trimmed', near($d['given']['amount'], 10000) && near($d['received']['amount'], 10000) && $d['filled_by'] === 'Ram');
@@ -286,7 +286,7 @@ try {
         && near($x['fare']['discount'], 200) && near($x['fare']['net'], 7300), json_encode($x['fare']));
     check('money: cash 4,800, online 2,500', near($x['pay']['cash'], 4800) && near($x['pay']['online'], 2500), json_encode($x['pay']));
     check('expenses: this run\'s diesel + the desk\'s tea (1,080); handover left for one sheet with a hint', near($x['exp_total'], 1080)
-        && $x['exp'][0]['amount'] === 1000.0 && str_contains($x['exp'][0]['type'], 'Diesel') && $x['pay']['handover'] === null
+        && $x['exp'][0]['amount'] === 1000.0 && str_contains($x['exp'][0]['detail'], 'Diesel') && $x['pay']['handover'] === null
         && str_contains(implode(' ', $af['hints']), '3,000.00'), json_encode([$x['exp'][0], $af['hints']]));
     check('counter facts printed', $x['counter_no'] === 'CCT1' && $x['counter_name'] === 'Cc1 Test One' && $x['counter_mob'] === '+91 91570 01507' && $x['bs'] !== '');
     $af2 = CounterForm::autofill($aA, $TODAY, null, '');
@@ -357,7 +357,7 @@ try {
     check('the office saved 3 forms for an old day', $h1['id'] > 0 && $h2['id'] > 0 && $h3['id'] > 0);
     $ho = CounterForm::hoFromForms(CC_HODAY);
     $r1 = $ho['rows'][0]; $r2 = $ho['rows'][1];
-    check('rows in counter_form_ho_desks order, padded to 7', $r1['desk'] === 'CCT1' && $r2['desk'] === 'CCT2' && count($ho['rows']) === 7 && $r1['phone'] === '(91570 01507)', json_encode($r1));
+    check('rows in counter_form_ho_desks order, padded to 6', $r1['desk'] === 'CCT1' && $r2['desk'] === 'CCT2' && count($ho['rows']) === 6 && $r1['phone'] === '(91570 01507)', json_encode($r1));
     check('CCT1 = both its forms: pax 5, cash 8,000, online 1,700, discount 300, expenses 400, handover 5,000, total 9,700',
         near($r1['pax'], 5) && near($r1['cash'], 8000) && near($r1['online'], 1700) && near($r1['discount'], 300) && near($r1['expenses'], 400)
         && near($r1['handover'], 5000) && near($r1['total'], 9700) && $r1['forms'] === 2, json_encode($r1));
@@ -391,24 +391,26 @@ try {
     /* ================================================================= */
     section('7. the printed sheets');
     $blank = CounterFormView::counterSheet(CounterForm::emptyData('CCT1'), ['blank' => true]);
-    foreach (['DAILY COUNTER ACCOUNT', 'दैनिक काउन्टर हिसाब', 'RESERVED SEAT', 'आरक्षित सिट', 'NET TOTAL FARE', 'कुल खुद भाडा', 'EXPENSES', 'TOTAL EXPENSES / कुल खर्च (₹)',
-              'PAYMENT &amp; CASH ACCOUNT', 'CASH LEFT WITH ME (₹):', 'आफूसँग बाँकी नगद (₹)', 'CASH GIVEN BY', 'पैसा लिने व्यक्ति', 'IMPORTANT RULES &amp; NOTICE',
-              'केरमेट (Overwriting)', 'WHATSAPP', '+91 97264 01507', '+91 91048 01507', 'Safe Journey | Happy Travel | Visit Again', 'Filled by / फारम भर्ने', 'cf-qr'] as $lab) {
+    /* cc2 (2 Dec 2026): the labels of SHariGlobal_Daily_Counter_Account_with_Demo.pdf */
+    foreach (['DAILY COUNTER ACCOUNT', 'दैनिक काउन्टर हिसाब', 'Counter Mob. / फोन नं.', 'Ticket No. / टिकट नं.', 'PASSENGERS', 'यात्रु विवरण', 'Reserved', 'आरक्षित',
+              'TOTAL PAX', 'Fare Rate ₹', 'NET FARE ₹', 'खुद भाडा', 'EXPENSES', 'Expense / खर्च', 'TOTAL / कुल खर्च ₹', 'CASH ACCOUNT', 'नगद हिसाब', 'TOTAL / कुल संकलन ₹',
+              '(−) Handover / हस्तान्तरण ₹', 'CASH LEFT / बाँकी नगद ₹', 'CASH GIVEN BY', 'पैसा लिने', 'केरमेट नगर्नुहोस्', '+91 97264 01507', '+91 91048 01507',
+              'Counter Incharge / काउन्टर इन्चार्जको सही', 'Checked By (HO) / जाँच गर्ने'] as $lab) {
         if (!str_contains($blank, $lab)) { check('counter sheet carries "' . $lab . '"', false); }
     }
     check('counter sheet: every PDF section and label is there', true);
     check('counter sheet: the coaches come from the fleet public codes (the test bus is a tick box)', substr_count($blank, 'data-k="bus"') === count(CounterForm::buses())
         && str_contains($blank, 'data-v="' . CC_BUS . '"') && str_contains($blank, 'CC1 TEST EXPRESS'));
-    check('blank counter sheet: 7 expense rows, no figure in any box, counter facts printed', substr_count($blank, 'data-k="exp.') === 21
+    check('blank counter sheet: 6 expense rows, no figure in any box, counter facts printed', substr_count($blank, 'data-k="exp.') === 12
         && preg_match('/data-n="1"[^>]*value="\d|value="\d[^"]*"[^>]*data-n="1"/', $blank) !== 1 && str_contains($blank, 'value="Cc1 Test One"'));
     $hob = CounterFormView::hoSheet(CounterForm::hoBlank(), ['blank' => true]);
-    foreach (['HEAD OFFICE – DAILY COLLECTION REPORT', 'हेड अफिस – दैनिक संकलन विवरण', 'Counters:', 'LOCATION-WISE PASSENGERS', 'TOTAL PAX', 'HEAD OFFICE / EN-ROUTE EXTRA EXPENSES',
-              'FINANCIAL SUMMARY', 'TOTAL COLLECTION / कुल संकलन (₹)', 'FINAL REMAINING BALANCE', 'Formula: Remaining Balance', 'Prepared By / तयार पार्ने',
-              'Checked By / जाँच गर्ने', 'Approved By / स्वीकृत गर्ने', 'सूचना:'] as $lab) {
+    foreach (['DAILY COLLECTION REPORT', 'दैनिक संकलन विवरण', 'PASSENGERS BY LOCATION', 'स्थान अनुसार यात्रु', 'TOTAL PAX', 'EXTRA EXPENSES', 'अतिरिक्त खर्च',
+              'Paid By / खर्च गर्ने', 'CASH HANDOVER', 'CASH RECEIVED BY', 'SUMMARY', 'TOTAL COLLECTION / कुल संकलन ₹', 'BALANCE / बाँकी रकम ₹', 'संकलन − खर्च − हस्तान्तरण',
+              'Prepared By / तयार पार्ने', 'Checked By / जाँच गर्ने', 'Approved By / स्वीकृत गर्ने'] as $lab) {
         if (!str_contains($hob, $lab)) { check('HO sheet carries "' . $lab . '"', false); }
     }
     check('HO sheet: every PDF section and label is there', true);
-    check('blank HO sheet: counter names printed, 7 rows, no figure', str_contains($hob, 'value="Cc1 Test One"') && substr_count($hob, 'data-k="rows.') >= 7 * 9
+    check('blank HO sheet: counter names printed, 6 rows, no figure', str_contains($hob, 'value="Cc1 Test One"') && substr_count($hob, 'data-k="rows.') >= 6 * 8
         && preg_match('/data-n="1"[^>]*value="\d|value="\d[^"]*"[^>]*data-n="1"/', $hob) !== 1);
     $filled = CounterFormView::hoSheet(CounterForm::hoState(CC_HODAY)['data']);
     check('filled HO sheet shows the figures (Indian grouping)', str_contains($filled, 'value="13,700"') && str_contains($filled, 'value="7,500"'));
@@ -421,7 +423,7 @@ try {
     check('/counter-form.php: blank counter form for anyone (200), no money', $p['http'] === 200 && $p['err'] === '' && str_contains($p['body'], 'DAILY COUNTER ACCOUNT')
         && !str_contains($p['body'], '4,800') && !str_contains($p['body'], 'Asha'), $p['err'] . mb_substr($p['body'], 0, 300));
     $p = page('counter-form.php', ['form' => 'ho']);
-    check('/counter-form.php?form=ho: blank HO report (200)', $p['http'] === 200 && $p['err'] === '' && str_contains($p['body'], 'HEAD OFFICE – DAILY COLLECTION REPORT')
+    check('/counter-form.php?form=ho: blank HO report (200)', $p['http'] === 200 && $p['err'] === '' && str_contains($p['body'], 'DAILY COLLECTION REPORT')
         && !str_contains($p['body'], '13,700'), $p['err']);
     $p = page('counter-form.php', ['k' => $tok]);
     check('an old link: 403 with the "ask the office" note', $p['http'] === 403 && str_contains($p['body'], 'नयाँ लिंक'), (string) $p['http']);

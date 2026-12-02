@@ -80,10 +80,13 @@ final class CounterForm
     public const HO_PHONE = '+91 91048 01507';
     public const WA_PHONE = '+91 97264 01507';
 
-    public const EXP_ROWS    = 7;
-    public const HO_EXP_ROWS = 3;
+    /* cc2 (owner 2 Dec 2026, SHariGlobal_Daily_*_with_Demo.pdf): 6 expense lines, 6 counter rows,
+       6 location boxes (= the rows' pax); the HO extra expenses print 2 lines, up to 4 when used. */
+    public const EXP_ROWS    = 6;
+    public const HO_EXP_ROWS = 4;
+    public const HO_EXP_SHOW = 2;
     public const LOC_BOXES   = 6;
-    public const HO_MIN_ROWS = 7;
+    public const HO_MIN_ROWS = 6;
 
     /** status => [icon, Nepali, English] */
     public const STATUS = [
@@ -277,11 +280,13 @@ final class CounterForm
     /** "AMD Counter" style short name for the HO table. */
     public static function hoName(string $key): string
     {
+        /* cc2: the new sheet prints "AMD", "Mehsana HO", "Surat" ... (no " Counter") */
         if (isset(self::DEFAULT_DESKS[$key])) {
-            return self::DEFAULT_DESKS[$key][0];
+            return (string) preg_replace('/\s*Counter$/i', '', self::DEFAULT_DESKS[$key][0]);
         }
         $n = self::desk($key)['name'];
         $n = trim((string) preg_replace('/\s*[—–-].*$/u', '', $n));
+        $n = trim((string) preg_replace('/\s*Counter$/i', '', $n));
         return $n !== '' ? $n : $key;
     }
 
@@ -624,16 +629,36 @@ final class CounterForm
         }
         $f['net'] = ($f['gross'] !== null || $f['discount'] !== null) ? round(self::z($f['gross']) - self::z($f['discount']), 2) : null;
 
+        /* cc2: the new sheet has ONE "Expense / खर्च" column - an old type + detail pair reads as
+           "type – detail"; used lines move up, and more than 6 fold into the last as "अन्य · Others". */
+        $used = [];
+        $rows = is_array($in['exp'] ?? null) ? array_values($in['exp']) : [];
+        foreach (array_slice($rows, 0, 40) as $r) {
+            if (!is_array($r)) {
+                continue;
+            }
+            $t  = self::txt($r['type'] ?? '', 40);
+            $dt = self::txt($r['detail'] ?? '', 120);
+            $label = $t !== '' && $dt !== '' && $t !== $dt ? $t . ' – ' . $dt : ($t !== '' ? $t : $dt);
+            $a = self::num($r['amount'] ?? null);
+            if ($label !== '' || $a !== null) {
+                $used[] = ['type' => '', 'detail' => mb_substr($label, 0, 120), 'amount' => $a];
+            }
+        }
+        if (count($used) > self::EXP_ROWS) {
+            $rest = array_slice($used, self::EXP_ROWS - 1);
+            $used = array_slice($used, 0, self::EXP_ROWS - 1);
+            $used[] = ['type' => '', 'detail' => 'अन्य · Others (' . count($rest) . ')',
+                'amount' => round(array_sum(array_map(static fn(array $x): float => (float) ($x['amount'] ?? 0), $rest)), 2)];
+        }
         $exp = [];
         $expTot = 0.0;
         $anyExp = false;
-        $rows = is_array($in['exp'] ?? null) ? array_values($in['exp']) : [];
         for ($i = 0; $i < self::EXP_ROWS; $i++) {
-            $r = is_array($rows[$i] ?? null) ? $rows[$i] : [];
-            $a = self::num($r['amount'] ?? null);
-            $exp[] = ['type' => self::txt($r['type'] ?? '', 40), 'detail' => self::txt($r['detail'] ?? '', 80), 'amount' => $a];
-            if ($a !== null) {
-                $expTot += $a;
+            $r = $used[$i] ?? ['type' => '', 'detail' => '', 'amount' => null];
+            $exp[] = $r;
+            if ($r['amount'] !== null) {
+                $expTot += $r['amount'];
                 $anyExp = true;
             }
         }
@@ -687,6 +712,7 @@ final class CounterForm
             'given'       => $gv,
             'received'    => $rv,
             'filled_by'   => self::txt($in['filled_by'] ?? '', 80),
+            'checked_by'  => self::txt($in['checked_by'] ?? '', 60),
             'note'        => self::txt($in['note'] ?? '', 200),
             'manual'      => $keepMan,
         ];
@@ -1231,24 +1257,32 @@ final class CounterForm
             $rows[] = ['desk' => '', 'name' => '', 'phone' => '', 'forms' => 0, 'pax' => null, 'cash' => null, 'online' => null,
                 'discount' => null, 'expenses' => null, 'handover' => null, 'total' => null];
         }
+        /* cc2: "PASSENGERS BY LOCATION" = the first six counter rows' pax; TOTAL PAX = the table's pax */
         $locs = [];
-        $locTot = null;
-        $inLocs = is_array($in['locs'] ?? null) ? array_values($in['locs']) : [];
-        for ($i = 0; $i < self::LOC_BOXES; $i++) {
-            $l = is_array($inLocs[$i] ?? null) ? $inLocs[$i] : [];
-            $p = self::num($l['pax'] ?? null, (float) self::MAX_PAX);
-            $locs[] = ['name' => self::txt($l['name'] ?? '', 30), 'pax' => $p];
-            $locTot = $add($locTot, $p);
+        foreach (array_slice($rows, 0, self::LOC_BOXES) as $r) {
+            $locs[] = ['name' => self::locName($r['name']), 'pax' => $r['pax']];
         }
+        $locTot = $tot['pax'];
         $extra = [];
         $extraTot = null;
         $inEx = is_array($in['extra'] ?? null) ? array_values($in['extra']) : [];
         for ($i = 0; $i < self::HO_EXP_ROWS; $i++) {
             $e = is_array($inEx[$i] ?? null) ? $inEx[$i] : [];
             $a = self::num($e['amount'] ?? null);
-            $extra[] = ['type' => self::txt($e['type'] ?? '', 40), 'where' => self::txt($e['where'] ?? '', 40), 'by' => self::txt($e['by'] ?? '', 40), 'amount' => $a];
+            $t = self::txt($e['type'] ?? '', 60);
+            $w = self::txt($e['where'] ?? '', 40);
+            if ($w !== '' && $t !== '' && !str_contains($t, $w)) {
+                $t = mb_substr($t . ' (' . $w . ')', 0, 60);   // the old "Where" column folds into the label
+            } elseif ($t === '') {
+                $t = $w;
+            }
+            $extra[] = ['type' => $t, 'where' => '', 'by' => self::txt($e['by'] ?? '', 40), 'amount' => $a];
             $extraTot = $add($extraTot, $a);
         }
+        $person = static function (mixed $p): array {
+            $p = is_array($p) ? $p : [];
+            return ['name' => self::txt($p['name'] ?? '', 80), 'amount' => self::num($p['amount'] ?? null)];
+        };
         $coll = ($tot['cash'] !== null || $tot['online'] !== null) ? round(self::z($tot['cash']) + self::z($tot['online']), 2) : null;
         $expAll = ($tot['expenses'] !== null || $extraTot !== null) ? round(self::z($tot['expenses']) + self::z($extraTot), 2) : null;
         $remain = ($coll !== null || $expAll !== null || $tot['handover'] !== null)
@@ -1262,8 +1296,57 @@ final class CounterForm
                 'expenses' => $expAll, 'handover' => $tot['handover'], 'remaining' => $remain],
             'sign' => ['prepared' => self::txt($sig['prepared'] ?? '', 60), 'prepared_amount' => self::num($sig['prepared_amount'] ?? null),
                 'checked' => self::txt($sig['checked'] ?? '', 60), 'approved' => self::txt($sig['approved'] ?? '', 60)],
+            'given' => $person($in['given'] ?? null), 'received' => $person($in['received'] ?? null),
             'forms' => max(0, (int) ($in['forms'] ?? 0)),
         ];
+    }
+
+    /** "Mehsana HO" -> "Mehsana" for the location boxes. */
+    public static function locName(string $name): string
+    {
+        return trim((string) preg_replace('/\s*(Counter|HO)$/i', '', trim($name)));
+    }
+
+    /* =================================================================
+     *  cc2: the owner's DEMO sheets ("नमूना - यसरी भर्नुहोस्"), the figures of his PDFs
+     * ================================================================= */
+
+    /** @return array<string,mixed> */
+    public static function demoCounter(): array
+    {
+        $bus = self::buses()[0]['code'] ?? 'JAE-01';
+        return self::normalize([
+            'bus' => $bus, 'date' => '2026-12-02', 'counter_no' => 'AMD', 'counter_name' => 'AMD Counter', 'counter_mob' => '91570 01507',
+            'bus_no' => 'GJ 02 XX 1234', 'driver' => 'राम बहादुर', 'chalani_no' => '1021 – 1052',
+            'seats' => ['reserved' => 4, 'online' => 10, 'offline' => 18, 'sleeper' => 20, 'seater' => 12],
+            'fare' => ['rate' => 3500, 'discount' => 2000],
+            'exp' => [['detail' => 'चिया / नास्ता', 'amount' => 300], ['detail' => 'Auto भाडा', 'amount' => 200],
+                ['detail' => 'टिकट Print', 'amount' => 150], ['detail' => 'Mobile Recharge', 'amount' => 250]],
+            'pay' => ['cash' => 70000, 'online' => 40000, 'handover' => 65000],
+            'given' => ['name' => 'सुरेश थापा (AMD)'], 'received' => ['name' => 'दिलिप सुनार (HO)'],
+            'filled_by' => 'S.Thapa', 'checked_by' => 'Dileep',
+        ]);
+    }
+
+    /** @return array<string,mixed> */
+    public static function demoHo(): array
+    {
+        $fig = [
+            'AMD' => [32, 70000, 40000, 900, 65000], 'MSA' => [8, 18000, 10000, 300, null], 'SRT' => [6, 12000, 9000, 200, 10000],
+            'RJT' => [4, 9000, 5000, null, 8000], 'BRD' => [5, 10500, 7000, 150, 9000], 'EMB' => [3, 7000, 3500, 100, 6000],
+        ];
+        $rows = [];
+        foreach ($fig as $k => [$pax, $cash, $online, $exp, $ho]) {
+            $rows[] = ['desk' => $k, 'name' => self::hoName($k), 'forms' => 1, 'pax' => $pax, 'cash' => $cash, 'online' => $online,
+                'expenses' => $exp, 'handover' => $ho];
+        }
+        return self::hoNormalize([
+            'date' => '2026-12-02', 'bus_no' => 'GJ 02 XX 1234', 'driver' => 'राम बहादुर', 'rows' => $rows,
+            'extra' => [['type' => 'Toll Tax (बाटोमा)', 'by' => 'राम बहादुर (Driver)', 'amount' => 1200],
+                ['type' => 'Staff खाना', 'by' => 'Head Office', 'amount' => 800]],
+            'given' => ['name' => 'सुरेश थापा (AMD)', 'amount' => 65000], 'received' => ['name' => 'दिलिप सुनार (HO)', 'amount' => 65000],
+            'sign' => ['prepared' => 'Dileep', 'checked' => 'Accounts', 'approved' => 'Sher B.'],
+        ]);
     }
 
     /**
