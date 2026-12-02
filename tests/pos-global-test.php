@@ -202,6 +202,10 @@ try {
     $licFiltered = Pos::licenceList(['status' => 'revoked']);
     check('licenceList filter by status works', is_array($licFiltered));
 
+} catch (Throwable $e) {
+    $FAIL++;
+    echo "\n  \033[31mFATAL\033[0m  " . get_class($e) . ": " . $e->getMessage() . "\n";
+    echo "    at " . $e->getFile() . ":" . $e->getLine() . "\n";
 } finally {
     // Cleanup
     foreach ($cleanup as $cid) {
