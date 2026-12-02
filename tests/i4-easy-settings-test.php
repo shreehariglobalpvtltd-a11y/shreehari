@@ -124,10 +124,11 @@ try {
     check(count($want) . ' new settings are on the card', $missing === [], implode(', ', $missing));
     $gOk = true;
     foreach (['💬 ह्वाट्सएप · WhatsApp', '🎫 टिकट · Ticket', '🇳🇵 नेपाल / काउन्टर · Nepal / Desk', '🤝 एजेन्ट · Agents', '🪪 कार्ड · Cards', '🔐 लगइन · Login',
-              '🧠 एआई · AI', '💳 भुक्तानी / खोज · Payments / Search', '🧾 चलानी / रिपोर्ट · Chalani / Reports'] as $g) {
+              '🧠 एआई · AI', '💳 भुक्तानी / खोज · Payments / Search', '🧾 चलानी / रिपोर्ट · Chalani / Reports',
+              '🧩 नयाँ API / सजिलो · API v2 / Sajilo'] as $g) {   // av1 (2 Dec 2026): the tenth group
         if (!str_contains($h, '<summary>' . Security::e($g))) { $gOk = false; check("group $g is shown", false); }
     }
-    check('the nine groups are shown, titles Nepali · English', $gOk && substr_count($h, '<details class="esn-g">') === 9);
+    check('the ten groups are shown, titles Nepali · English', $gOk && substr_count($h, '<details class="esn-g">') === 10);
     // every label on the card: "<Nepali> · <English>" (a Devanagari letter before the " · ")
     preg_match_all('/<form method="post" class="num" data-esn="([a-z0-9_]+)">.*?<span>(.*?)<\/span>/s', $h, $lm, PREG_SET_ORDER);
     $noNe = [];

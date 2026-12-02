@@ -144,7 +144,7 @@ $ES_NEW = [
         'ap_card_harfbuzz'        => ['🔠 HarfBuzz (नेपाली अक्षर) · HarfBuzz text shaping', 'bool', 'Shape Devanagari properly where the server has HarfBuzz. off = the old byte-identical cards.', ['def' => true]],
     ],
     // 2 Dec 2026 (av1, Session A Part 1): the new API and app screens. All OFF = old behaviour everywhere.
-    '🧩 API v2 + सजिलो' => [
+    '🧩 API v2 / Sajilo' => [
         'api_v2_on'      => ['🧩 नयाँ API v2 · New API v2 (/api/v2)', 'bool', 'The versioned JSON API for the website and the apps. OFF = every /api/v2 address answers "switched off"; the old /api pages are not touched.', ['def' => false]],
         'api_v2_auth_on' => ['🔑 API v2 लगइन र एप टोकन · API v2 sign-in + app tokens', 'bool', 'Sign in through /api/v2/auth (WhatsApp code, PIN on a trusted phone), app tokens, my devices, .in -> .network hand-off. Needs api_v2_on.', ['def' => false]],
         'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
@@ -227,7 +227,8 @@ $ES_NEW_GROUP = ['💬 WhatsApp' => 'whatsapp', '🎫 Ticket' => 'tickets', '�
 /* the fold-out titles as the owner reads them (Nepali · English); the keys above stay the ids */
 $ES_NEW_TITLE = ['💬 WhatsApp' => '💬 ह्वाट्सएप · WhatsApp', '🎫 Ticket' => '🎫 टिकट · Ticket', '🇳🇵 Nepal / Desk' => '🇳🇵 नेपाल / काउन्टर · Nepal / Desk',
                  '🤝 Agents' => '🤝 एजेन्ट · Agents', '🪪 Cards' => '🪪 कार्ड · Cards', '🔐 Login' => '🔐 लगइन · Login', '🧠 AI' => '🧠 एआई · AI',
-                 '💳 Payments / Search' => '💳 भुक्तानी / खोज · Payments / Search', '🧾 Chalani / Reports' => '🧾 चलानी / रिपोर्ट · Chalani / Reports'];
+                 '💳 Payments / Search' => '💳 भुक्तानी / खोज · Payments / Search', '🧾 Chalani / Reports' => '🧾 चलानी / रिपोर्ट · Chalani / Reports',
+                 '🧩 API v2 / Sajilo' => '🧩 नयाँ API / सजिलो · API v2 / Sajilo'];   // av1 (2 Dec 2026)
 $esNewFlat = [];
 foreach ($ES_NEW as $g => $rows) {
     foreach ($rows as $k => $def) { $esNewFlat[$k] = $def + [4 => $g]; }
