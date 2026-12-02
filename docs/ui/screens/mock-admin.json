@@ -1,0 +1,156 @@
+{
+ "v": 1,
+ "sj_role": "admin",
+ "role": "superadmin",
+ "name": "Office Admin",
+ "code": null,
+ "npr_per_inr": 1.6,
+ "today": {
+  "date": "2026-12-03",
+  "numbers": {
+   "sales": {
+    "value": 240000,
+    "yesterday": 214000
+   },
+   "tickets": {
+    "value": 146,
+    "yesterday": 137
+   },
+   "buses_running": {
+    "value": 1,
+    "yesterday": null
+   },
+   "active_agents": {
+    "value": 38,
+    "yesterday": null
+   }
+  },
+  "todo": [
+   {
+    "key": "payouts",
+    "n": 4,
+    "href": "/admin/agent-payouts.php"
+   },
+   {
+    "key": "deposits",
+    "n": 2,
+    "href": "/admin/agent-deposits.php"
+   },
+   {
+    "key": "kyc",
+    "n": 0,
+    "href": "/admin/team.php?tab=agents&kyc=submitted"
+   },
+   {
+    "key": "payments",
+    "n": 3,
+    "href": "/admin/bookings.php?status=pending"
+   },
+   {
+    "key": "late_buses",
+    "n": 1,
+    "href": "/admin/bus-control.php"
+   },
+   {
+    "key": "health",
+    "n": 2,
+    "critical": 0,
+    "href": "/admin/health.php"
+   }
+  ]
+ },
+ "csrf": "demo",
+ "more": [
+  {
+   "group": "टिकट काट्ने · Book ticket",
+   "label": "टिकट काट्ने · SmartBook",
+   "href": "/admin/quick-ticket.php",
+   "icon": "ticket-alt"
+  },
+  {
+   "group": "टिकट काट्ने · Book ticket",
+   "label": "नेपाल काउन्टर · Nepal counter",
+   "href": "/admin/nepal-counter.php",
+   "icon": "globe"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "टिकट रजिस्टर · Tickets register",
+   "href": "/admin/bookings.php",
+   "icon": "ticket"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "यात्रु अनुरोध · Date / seat requests",
+   "href": "/admin/ticket-requests.php",
+   "icon": "clipboard"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "स्क्यान · Scan",
+   "href": "/admin/scan.php",
+   "icon": "camera"
+  },
+  {
+   "group": "बस र चलानी · Buses & Chalani",
+   "label": "Bus Control",
+   "href": "/admin/bus-control.php",
+   "icon": "bus"
+  },
+  {
+   "group": "बस र चलानी · Buses & Chalani",
+   "label": "चलानी · Manifest",
+   "href": "/admin/manifest.php",
+   "icon": "doc"
+  },
+  {
+   "group": "मान्छे · People",
+   "label": "एजेन्ट र स्टाफ · Agents & staff",
+   "href": "/admin/team.php",
+   "icon": "users"
+  },
+  {
+   "group": "मान्छे · People",
+   "label": "ग्राहक · Customers",
+   "href": "/admin/customers.php",
+   "icon": "user-solo"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "भुक्तानी जाँच · Verify payments",
+   "href": "/admin/payments.php",
+   "icon": "card"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "एजेन्टको हिसाब · Settlements",
+   "href": "/admin/settlements.php",
+   "icon": "wallet"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "नगद र सिफ्ट · Shift",
+   "href": "/admin/shift.php",
+   "icon": "clock"
+  },
+  {
+   "group": "रिपोर्ट · Reports",
+   "label": "टिकट Statement · Ticket statement",
+   "href": "/admin/ticket-statement.php",
+   "icon": "chart-up"
+  },
+  {
+   "group": "सेटिङ · Settings",
+   "label": "सजिलो सेटिङ · Easy settings",
+   "href": "/admin/easy-settings.php",
+   "icon": "cog"
+  },
+  {
+   "group": "सेटिङ · Settings",
+   "label": "System health",
+   "href": "/admin/health.php",
+   "icon": "shield"
+  }
+ ],
+ "mock": true
+}

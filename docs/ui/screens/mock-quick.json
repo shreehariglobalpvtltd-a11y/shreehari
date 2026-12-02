@@ -1,0 +1,508 @@
+{
+ "v": 1,
+ "sj_role": "quick",
+ "role": "agent",
+ "name": "Ram Travels",
+ "code": "SHG-0042",
+ "npr_per_inr": 1.6,
+ "wallet": {
+  "commission": 1200,
+  "cash": 4400,
+  "net": 3200
+ },
+ "today": {
+  "commission": 450,
+  "tickets": 3,
+  "seats": 4,
+  "sales": 8800
+ },
+ "buses": [
+  {
+   "schedule_id": 74629,
+   "route_id": 2,
+   "from": "Surat",
+   "to": "Rupaidiha",
+   "dep_time": "13:00:00",
+   "delay_minutes": 0,
+   "total_seats": 36,
+   "bus_no": "GJ-02-T-5580",
+   "seats_left": 14
+  },
+  {
+   "schedule_id": 74630,
+   "route_id": 7,
+   "from": "Rupaidiha",
+   "to": "Surat",
+   "dep_time": "18:00:00",
+   "delay_minutes": 25,
+   "total_seats": 36,
+   "bus_no": "GJ-02-T-5580",
+   "seats_left": 6
+  }
+ ],
+ "csrf": "demo",
+ "more": [
+  {
+   "group": "टिकट काट्ने · Book ticket",
+   "label": "टिकट काट्ने · SmartBook",
+   "href": "/admin/quick-ticket.php",
+   "icon": "ticket-alt"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "टिकट रजिस्टर · Tickets register",
+   "href": "/admin/bookings.php",
+   "icon": "ticket"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "स्क्यान · Scan",
+   "href": "/admin/scan.php",
+   "icon": "camera"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "कागजी टिकट · Paper tickets",
+   "href": "/admin/agent-offline.php",
+   "icon": "doc"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "एजेन्टको हिसाब · Settlements",
+   "href": "/admin/settlements.php",
+   "icon": "wallet"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "मेरो Statement · My statement",
+   "href": "/admin/agent-statement.php",
+   "icon": "ledger"
+  },
+  {
+   "group": "मान्छे · People",
+   "label": "मेरो ID · My ID",
+   "href": "/me/",
+   "icon": "id-card"
+  }
+ ],
+ "mock": true,
+ "quick": {
+  "routes": [
+   {
+    "direction": "toNepal",
+    "from": "Surat",
+    "to": "Rupaidiha"
+   },
+   {
+    "direction": "toIndia",
+    "from": "Rupaidiha",
+    "to": "Surat",
+    "boarding": [
+     {
+      "code": "RPD",
+      "name": "Rupaidiha",
+      "time": "18:00"
+     }
+    ],
+    "bus": {
+     "name": "S Hari Global · GJ-02-T-5580",
+     "dep": "18:00",
+     "type_ne": "AC Sleeper",
+     "type_en": "AC Sleeper"
+    },
+    "seats": [
+     {
+      "no": "L5",
+      "state": "booked"
+     },
+     {
+      "no": "L6",
+      "state": "booked"
+     },
+     null,
+     {
+      "no": "L1",
+      "state": "free",
+      "ladies": true,
+      "price": 1800
+     },
+     {
+      "no": "L2",
+      "state": "free",
+      "ladies": true,
+      "price": 1800
+     },
+     {
+      "no": "L3",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L4",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L11",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L12",
+      "state": "free",
+      "price": 1800
+     },
+     null,
+     {
+      "no": "L7",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L8",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L9",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L10",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L17",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L18",
+      "state": "free",
+      "price": 1800
+     },
+     null,
+     {
+      "no": "L13",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L14",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L15",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "L16",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U5",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U6",
+      "state": "free",
+      "price": 1800
+     },
+     null,
+     {
+      "no": "U1",
+      "state": "booked"
+     },
+     {
+      "no": "U2",
+      "state": "booked"
+     },
+     {
+      "no": "U3",
+      "state": "booked"
+     },
+     {
+      "no": "U4",
+      "state": "booked"
+     },
+     {
+      "no": "U11",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U12",
+      "state": "free",
+      "price": 1800
+     },
+     null,
+     {
+      "no": "U7",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U8",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U9",
+      "state": "booked"
+     },
+     {
+      "no": "U10",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U17",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U18",
+      "state": "free",
+      "price": 1800
+     },
+     null,
+     {
+      "no": "U13",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U14",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U15",
+      "state": "free",
+      "price": 1800
+     },
+     {
+      "no": "U16",
+      "state": "free",
+      "price": 1800
+     }
+    ]
+   }
+  ],
+  "bus": {
+   "name": "S Hari Global · GJ-02-T-5580",
+   "dep": "13:00",
+   "type_ne": "AC Sleeper",
+   "type_en": "AC Sleeper"
+  },
+  "boarding": [
+   {
+    "code": "SRT",
+    "name": "Surat",
+    "time": "13:00"
+   },
+   {
+    "code": "BRC",
+    "name": "Vadodara",
+    "time": "15:30"
+   },
+   {
+    "code": "NCH",
+    "name": "Nana Chiloda",
+    "time": "18:00"
+   }
+  ],
+  "seats": [
+   {
+    "no": "L5",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L6",
+    "state": "free",
+    "price": 2000
+   },
+   null,
+   {
+    "no": "L1",
+    "state": "free",
+    "ladies": true,
+    "price": 2000
+   },
+   {
+    "no": "L2",
+    "state": "free",
+    "ladies": true,
+    "price": 2000
+   },
+   {
+    "no": "L3",
+    "state": "booked"
+   },
+   {
+    "no": "L4",
+    "state": "booked"
+   },
+   {
+    "no": "L11",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L12",
+    "state": "free",
+    "price": 2000
+   },
+   null,
+   {
+    "no": "L7",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L8",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L9",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L10",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L17",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L18",
+    "state": "free",
+    "price": 2000
+   },
+   null,
+   {
+    "no": "L13",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L14",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L15",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "L16",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U5",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U6",
+    "state": "free",
+    "price": 2000
+   },
+   null,
+   {
+    "no": "U1",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U2",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U3",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U4",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U11",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U12",
+    "state": "booked"
+   },
+   null,
+   {
+    "no": "U7",
+    "state": "booked"
+   },
+   {
+    "no": "U8",
+    "state": "booked"
+   },
+   {
+    "no": "U9",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U10",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U17",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U18",
+    "state": "free",
+    "price": 2000
+   },
+   null,
+   {
+    "no": "U13",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U14",
+    "state": "free",
+    "price": 2000
+   },
+   {
+    "no": "U15",
+    "state": "booked"
+   },
+   {
+    "no": "U16",
+    "state": "free",
+    "price": 2000
+   }
+  ],
+  "cols": 7,
+  "api": "/api/quick-ticket.php"
+ }
+}

@@ -223,6 +223,148 @@ def main(argv):
     if worst:
         print('closest to its limit: %s on %s (%s) = %.2f:1, needs %.1f:1  [%s on %s]'
               % (worst[1], worst[2], worst[3], worst[4], worst[5], worst[6], worst[7]))
+    rc = 1 if (fails or problems) else 0
+    if not args:                       # default run also checks the sajilo homes
+        rc = max(rc, sajilo_check(here, light, dark, quiet))
+    return rc
+
+
+# ---- sajilo homes (2 Dec 2026): assets/css/sajilo.css --------------------------
+# The --sj-* tokens sit on .sj and fall back fx1-tokens -> ds.css -> hex, so every
+# pair is checked on four pages: admin light/dark (fx1-tokens.css) and SPA
+# light/dark (ds.css only). "driver" pairs are checked with the always-dark
+# .sj--dark block on top of each of the four. Same "pair:" syntax as above.
+SJ_PAIRS = """
+pair: --sj-ink on --sj-bg
+pair: --sj-ink on --sj-surface
+pair: --sj-ink on --sj-surface-2
+pair: --sj-muted on --sj-bg
+pair: --sj-muted on --sj-surface
+pair: --sj-muted on --sj-surface-2
+pair: --sj-primary on --sj-bg
+pair: --sj-primary on --sj-surface
+pair: --sj-on-primary on --sj-primary
+pair: --sj-on-accent on --sj-accent
+pair: --sj-on-success on --sj-success
+pair: --sj-on-violet on --sj-violet
+pair: --sj-on-danger on --sj-danger
+pair: --sj-on-navy on --sj-navy
+pair: --sj-on-navy on --sj-royal
+pair: --sj-success on --sj-surface
+pair: --sj-accent-text on --sj-surface
+pair: --sj-surface on --sj-ink
+pair: --sj-booked-ink on --sj-booked
+pair: --sj-ladies-ink on --sj-ladies
+pair: --sj-ladies-line on --sj-surface @3
+pair: --sj-line-ctl on --sj-surface @3
+pair: --sj-focus on --sj-surface @3
+pair: --sj-ink on --sj-bg driver
+pair: --sj-ink on --sj-surface driver
+pair: --sj-ink on --sj-surface-2 driver
+pair: --sj-muted on --sj-bg driver
+pair: --sj-muted on --sj-surface driver
+pair: --sj-success on --sj-surface driver
+pair: --sj-accent-text on --sj-surface driver
+pair: --sj-on-success on --sj-success driver
+pair: --sj-on-accent on --sj-accent driver
+pair: --sj-on-primary on --sj-primary driver
+pair: --sj-on-danger on --sj-danger driver
+pair: --sj-danger on --sj-bg @3 driver
+pair: --sj-on-navy on --sj-navy driver
+pair: --sj-on-navy on --sj-royal driver
+pair: --sj-line-ctl on --sj-surface @3 driver
+"""
+SJ_PAIR = re.compile(r'pair:\s*(--[\w-]+)\s+on\s+(--[\w-]+)(?:\s+@\s*([\d.]+))?(\s+driver)?')
+SJ_BASE, SJ_DARK, SJ_DRIVER = '.sj', ':root[data-theme="dark"] .sj', ':root .sj.sj--dark.sj--dark'
+
+
+def split_top(sel):
+    """split a selector list on top-level commas only (keeps :where(a,b) whole)"""
+    out, depth, cur = [], 0, ''
+    for ch in sel:
+        depth += (ch == '(') - (ch == ')')
+        if ch == ',' and depth == 0:
+            out.append(cur); cur = ''
+        else:
+            cur += ch
+    return out + [cur]
+
+
+def sajilo_check(here, fx_light, fx_dark, quiet):
+    css_dir = os.path.join(here, '..', 'assets', 'css')
+    try:
+        with open(os.path.join(css_dir, 'sajilo.css'), 'r', encoding='utf-8') as fh:
+            sj = re.sub(r'/\*.*?\*/', '', fh.read(), flags=re.S)
+        with open(os.path.join(css_dir, 'ds.css'), 'r', encoding='utf-8') as fh:
+            ds = re.sub(r'/\*.*?\*/', '', fh.read(), flags=re.S)
+    except OSError as e:
+        print('sajilo: cannot read css: %s' % e)
+        return 2
+    toks, problems = {SJ_BASE: {}, SJ_DARK: {}, SJ_DRIVER: {}}, []
+    try:
+        for media, selector, body in blocks(sj):
+            sel = selector.strip()
+            if not media and sel in toks:
+                toks[sel].update((k, v.strip()) for k, v in DECL.findall(body))
+            if '@keyframes' in media:
+                continue
+            for part in (p.strip() for p in split_top(sel)):   # .sj root or a .sj-* class only
+                if not re.match(r'^(:root(\[[^\]]+\])*\s+)?\.sj([\s.:>\[-]|$)', part):
+                    problems.append('selector outside .sj: %s' % part)
+                # the ratios above only hold if component colours win the cascade: a bare
+                # element under .sj (.sj button = 0,1,1) beats .sj-cta/.sj-tile/.sj-sos (0,1,0)
+                bare = re.sub(r':where\([^)]*\)', '', part)
+                if re.match(r'^(:root\S*\s+)?\.sj(\.sj--[\w-]+)*\s+(button|input|select|textarea|a)(?![\w-])', bare) \
+                        and re.search(r'(^|;)\s*(color|background)\s*:', body):
+                    problems.append('element selector out-weighs component colours (use :where()): %s' % part)
+    except ValueError as e:
+        print('sajilo: CSS parse error: %s' % e)
+        return 2
+    m_l = re.search(r':root,:root\[data-theme="light"\]\{([^}]*)\}', ds)
+    m_d = re.search(r'(?m)^:root\[data-theme="dark"\]\{([^}]*)\}', ds)
+    if not (m_l and m_d):
+        print('sajilo: ds.css :root blocks not found')
+        return 2
+    ds_light = dict((k, v.strip()) for k, v in DECL.findall(m_l.group(1)))
+    ds_dark = dict(ds_light, **dict((k, v.strip()) for k, v in DECL.findall(m_d.group(1))))
+    if '--sj-violet' not in toks[SJ_BASE] or '--sj-violet' not in toks[SJ_DARK]:
+        problems.append('--sj-violet needs a light (.sj) and a dark value')
+    pages = (('adm-l', fx_light, False), ('adm-d', dict(fx_light, **fx_dark), True),
+             ('spa-l', ds_light, False), ('spa-d', ds_dark, True))
+    rows, fails = [], 0
+    for m in SJ_PAIR.finditer(SJ_PAIRS):
+        fg, bg, need, drv = m.group(1), m.group(2), float(m.group(3) or 4.5), bool(m.group(4))
+        cells, bad = [], False
+        for pname, base, is_dark in pages:
+            table = dict(base)
+            table.update(toks[SJ_BASE])
+            if is_dark:
+                table.update(toks[SJ_DARK])
+            if drv:
+                table.update(toks[SJ_DRIVER])
+            try:
+                cf, cb = parse_color(resolve(fg, table)), parse_color(resolve(bg, table))
+            except KeyError as e:
+                cf = cb = None
+                problems.append('%s on %s (%s): %s' % (fg, bg, pname, e))
+            if cf is None or cb is None:
+                cells.append('  ERR'); bad = True
+                continue
+            r = ratio(cf, cb)
+            cells.append('%5.2f%s' % (r, '' if r + 1e-9 >= need else '!'))
+            bad = bad or r + 1e-9 < need
+        fails += 1 if bad else 0
+        rows.append((fg, bg + (' [driver]' if drv else ''), need, cells, bad))
+    print('')
+    print('sajilo contrast check: assets/css/sajilo.css (admin = fx1-tokens.css, spa = ds.css)')
+    print('%-18s  %-26s  %4s  %6s  %6s  %6s  %6s  %s' % ('foreground', 'background', 'min', 'adm-l', 'adm-d', 'spa-l', 'spa-d', 'result'))
+    for fg, bg, need, cells, bad in rows:
+        if quiet and not bad:
+            continue
+        print('%-18s  %-26s  %4.1f  %6s  %6s  %6s  %6s  %s' % ((fg, bg, need) + tuple(cells) + ('FAIL' if bad else 'ok',)))
+    for p in problems:
+        print('PROBLEM: ' + p)
+    print('%d sajilo pairs x 4 pages checked, %d failing pair(s), %d other problem(s)' % (len(rows), fails, len(problems)))
     return 1 if (fails or problems) else 0
 
 

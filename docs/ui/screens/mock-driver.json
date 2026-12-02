@@ -1,0 +1,38 @@
+{
+ "v": 1,
+ "sj_role": "driver",
+ "role": "driver",
+ "gps_age_s": 12,
+ "stops": [
+  {
+   "name": "Surat",
+   "done": true
+  },
+  {
+   "name": "Vadodara",
+   "done": true
+  },
+  {
+   "name": "Nana Chiloda",
+   "done": false
+  },
+  {
+   "name": "Rupaidiha",
+   "done": false
+  }
+ ],
+ "progress": 0.5,
+ "trip": {
+  "trip_id": 812,
+  "schedule_id": 74629,
+  "route_id": 2,
+  "started_at": "2026-12-03 13:04:00",
+  "last_ping_at": "2026-12-03 16:10:48"
+ },
+ "next_stop": "Nana Chiloda",
+ "eta_min": 80,
+ "maps_url": "https://www.google.com/maps/dir/?api=1&destination=Nana+Chiloda",
+ "csrf": "demo",
+ "more": [],
+ "mock": true
+}
