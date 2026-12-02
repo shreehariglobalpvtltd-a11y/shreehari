@@ -139,7 +139,7 @@ final class Pos
 
         $w = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
-        $total = (int) Database::fetchColumn(
+        $total = (int) Database::scalar(
             "SELECT COUNT(*) FROM pos_terminals t $w",
             $params
         );
