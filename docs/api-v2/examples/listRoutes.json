@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "routes": [
+      {
+        "id": 2,
+        "code": "r2",
+        "from": "Surat",
+        "to": "Rupaidiha",
+        "dep_time": "13:00:00",
+        "arr_time": "00:39:00",
+        "duration": "",
+        "day_offset": 2,
+        "coach_type": "sleeper",
+        "distance_km": 1375,
+        "direction": "toNepal",
+        "fare_default": 2000,
+        "boarding": [
+          {
+            "name": "Surat",
+            "time": "13:00:00",
+            "fare": 2200
+          }
+        ],
+        "drop": [
+          {
+            "name": "Nepalgunj",
+            "time": null,
+            "order": 1
+          }
+        ]
+      }
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}

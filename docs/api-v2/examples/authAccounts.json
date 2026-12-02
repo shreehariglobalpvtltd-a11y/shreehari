@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "data": {
+    "accounts": [
+      {
+        "id": 41,
+        "name": "Ram Bahadur",
+        "role": "agent",
+        "current": true
+      },
+      {
+        "id": 42,
+        "name": "Ram Bahadur",
+        "role": "counter",
+        "current": false
+      }
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}

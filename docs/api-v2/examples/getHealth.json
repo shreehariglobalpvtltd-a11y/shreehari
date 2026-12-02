@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "data": {
+    "status": "ok",
+    "db": true,
+    "db_ms": 1,
+    "sw": "shg-v345",
+    "api": "v2",
+    "door": "customer",
+    "switches": [
+      "api_v2_on"
+    ],
+    "time": "2026-12-02T21:30:00+05:30"
+  },
+  "req_id": "0123456789abcdef"
+}

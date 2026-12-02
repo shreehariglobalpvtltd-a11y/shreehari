@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "data": {
+    "verified": true,
+    "needs_otp": false,
+    "tab": "upcoming",
+    "bookings": [
+      {
+        "pnr": "SHG12345",
+        "ticketNumber": "T-1001",
+        "status": "confirmed",
+        "total": 2200,
+        "currency": "INR",
+        "seats": [
+          "L1"
+        ],
+        "legs": [],
+        "passengers": [],
+        "payment": {},
+        "ticketUrl": "/t/SHG12345",
+        "trackUrl": "/track/SHG12345"
+      }
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}

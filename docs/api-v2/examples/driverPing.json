@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "data": {
+    "ack": 12,
+    "stored": 12,
+    "moved": true,
+    "pingSec": 15,
+    "alerts": [],
+    "net": {}
+  },
+  "req_id": "0123456789abcdef"
+}

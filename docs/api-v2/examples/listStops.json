@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "route_id": 2,
+    "boarding": [
+      {
+        "name": "Surat",
+        "time": "13:00:00",
+        "order": 1,
+        "fare": 2200
+      }
+    ],
+    "drop": [
+      {
+        "name": "Nepalgunj",
+        "time": null,
+        "order": 1
+      }
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}

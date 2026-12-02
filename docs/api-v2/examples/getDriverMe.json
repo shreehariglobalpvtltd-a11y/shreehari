@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "data": {
+    "driver": {
+      "name": "Hari",
+      "phone": "9800000000",
+      "role": "driver"
+    },
+    "trip": null,
+    "trips": [],
+    "pingSec": 15,
+    "crew": {},
+    "alerts": []
+  },
+  "req_id": "0123456789abcdef"
+}

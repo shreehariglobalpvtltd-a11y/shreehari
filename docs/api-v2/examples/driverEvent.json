@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "data": {
+    "event": 101,
+    "repeat": false,
+    "alert": null
+  },
+  "req_id": "0123456789abcdef"
+}

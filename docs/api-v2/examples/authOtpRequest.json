@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "data": {
+    "sent": true,
+    "channel": "aisensy",
+    "resend_in": 60
+  },
+  "req_id": "0123456789abcdef"
+}

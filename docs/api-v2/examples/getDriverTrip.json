@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "data": {
+    "now": 1764690000,
+    "startedTs": 1764680000,
+    "nav": {
+      "stops": [],
+      "passedIdx": 0,
+      "next": "Barauda",
+      "mapsUrl": ""
+    },
+    "manifest": [],
+    "rest": {},
+    "recent": []
+  },
+  "req_id": "0123456789abcdef"
+}

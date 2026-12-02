@@ -1,0 +1,52 @@
+# API v2 error codes
+
+Every failure is `{"ok":false,"error":{"code","msg_ne","msg_en","fields?"},"req_id"}` with the HTTP status below.
+`code` is the stable key an app switches on; the messages may change wording. `req_id` is also the `X-Request-Id`
+header and is written to `logs/api.log` — quote it when reporting a problem.
+Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-test.php keeps this table in step).
+
+| code | HTTP | Nepali | English |
+|---|---|---|---|
+| `API_OFF` | 404 | यो सेवा अहिले बन्द छ। | This API is switched off. |
+| `NOT_FOUND` | 404 | भेटिएन। | Not found. |
+| `METHOD_NOT_ALLOWED` | 405 | यो तरिका मिलेन। | Method not allowed. |
+| `BAD_REQUEST` | 400 | अनुरोध मिलेन। | Bad request. |
+| `VALIDATION` | 422 | रातो देखिएका ठाउँ जाँच्नुहोस्। | Please check the highlighted fields. |
+| `AUTH_REQUIRED` | 401 | पहिले लगइन गर्नुहोस्। | Please sign in first. |
+| `TOKEN_INVALID` | 401 | लगइन पुरानो भयो, फेरि लगइन गर्नुहोस्। | Sign-in token is not valid. Sign in again. |
+| `TOKEN_EXPIRED` | 401 | लगइन समय सकियो, नवीकरण गर्नुहोस्। | Access token expired. Refresh it. |
+| `REFRESH_REUSED` | 401 | सुरक्षाका लागि यो फोनको लगइन बन्द गरियो। | An old refresh token was reused; this sign-in was ended for safety. |
+| `DEVICE_REVOKED` | 401 | यो फोन हटाइएको छ, फेरि लगइन गर्नुहोस्। | This device was removed. Sign in again. |
+| `CSRF` | 419 | पृष्ठ पुरानो भयो, रिफ्रेस गर्नुहोस्। | Security token expired. Refresh and try again. |
+| `FORBIDDEN` | 403 | यो काम गर्ने अनुमति छैन। | You do not have permission to do that. |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | पहिले अस्थायी पासवर्ड बदल्नुहोस्। | Change your temporary password first. |
+| `ROLE_NOT_ALLOWED` | 403 | यो भूमिकाले एपबाट लगइन गर्न मिल्दैन। | This role cannot sign in with an app token yet. |
+| `ACCOUNT_INACTIVE` | 403 | खाता बन्द छ, कार्यालयसँग सम्पर्क गर्नुहोस्। | This account is not active. Contact the office. |
+| `RATE_LIMITED` | 429 | धेरै पटक भयो, केही बेरपछि फेरि गर्नुहोस्। | Too many requests. Try again shortly. |
+| `OTP_INVALID` | 422 | कोड मिलेन। | That code is not right. |
+| `OTP_EXPIRED` | 422 | कोडको समय सकियो, नयाँ माग्नुहोस्। | That code expired. Ask for a new one. |
+| `OTP_UNAVAILABLE` | 503 | अहिले कोड पठाउन सकिएन। | A code cannot be sent right now. |
+| `PICK_REQUIRED` | 409 | कुन खाता खोल्ने हो, छान्नुहोस्। | This number has several accounts: pick one. |
+| `PIN_INVALID` | 422 | PIN मिलेन। | That PIN is not right. |
+| `PIN_LOCKED` | 429 | धेरै गलत PIN, केही बेर पर्खनुहोस्। | Too many wrong PINs. Wait a while. |
+| `DEVICE_NOT_TRUSTED` | 403 | यो फोन अझै विश्वसनीय छैन, कोडबाट लगइन गर्नुहोस्। | This device is not trusted yet. Sign in with a code. |
+| `SEAT_TAKEN` | 409 | यो सिट अरूले लिइसके। | That seat was just taken. |
+| `IDEMPOTENCY_KEY_REQUIRED` | 400 | Idempotency-Key चाहिन्छ। | This request needs an Idempotency-Key header. |
+| `IDEMPOTENCY_MISMATCH` | 409 | एउटै key अर्को अनुरोधमा प्रयोग भयो। | This Idempotency-Key was used with a different body. |
+| `IDEMPOTENCY_IN_PROGRESS` | 409 | यो अनुरोध चलिरहेको छ। | This request is still being processed. |
+| `HANDOFF_INVALID` | 401 | यो लिंक पुरानो वा प्रयोग भइसकेको छ। | This hand-off link is used or expired. |
+| `DRIVER_OFF` | 503 | ड्राइभर एप कार्यालयले बन्द गरेको छ। | The driver app is switched off by the office. |
+| `CONFLICT` | 409 | यो अहिले मिलेन (अर्को फोन / अवस्था)। | Conflict with the current state. |
+| `TOO_LARGE` | 413 | धेरै ठूलो भयो। | That is too large to send. |
+| `UNSUPPORTED_ENCODING` | 415 | यो ढाँचा मिलेन। | Send this without gzip. |
+| `UNAVAILABLE` | 503 | सेवा अहिले उपलब्ध छैन। | Service unavailable. |
+| `INTERNAL` | 500 | हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्। | Something went wrong at our end. Please try again. |
+
+## Notes for app builders
+
+- `TOKEN_EXPIRED` on a normal call: call `POST /auth/refresh` once, then repeat the call. `TOKEN_EXPIRED` from `/auth/refresh` itself = sign in again.
+- `REFRESH_REUSED`, `DEVICE_REVOKED`, `ACCOUNT_INACTIVE` (401): drop both tokens and show the sign-in screen.
+- `RATE_LIMITED` (429) carries `Retry-After` (seconds).
+- `IDEMPOTENCY_*`: money / booking POSTs (Part 2) need an `Idempotency-Key` header. Retry with the SAME key and SAME body after a network error: you get the stored answer, never a second booking.
+- `/driver/*` failures keep the old driver-app message text in `msg_ne` / `msg_en` (the v1 text, already bilingual) and map the status: 409 `CONFLICT` (trip is with another phone / ended), 503 `DRIVER_OFF`.
+- `CSRF` (419): only for cookie sessions (web). Send the page's `SHG_BOOT.csrf` as `X-CSRF-Token` on every write.

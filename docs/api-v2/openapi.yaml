@@ -1,0 +1,3967 @@
+# S Hari Global API v2 contract (Session A, av1, 2 Dec 2026). Guard: tests/av1-contract-test.php
+openapi: "3.1.0"
+info:
+  title: S Hari Global API v2
+  version: 1.0.0-av1
+  description: "One versioned JSON API for shreehariglobal.in (customers), shreehariglobal.network (staff) and the Android apps. Envelope: success {ok:true,data,meta?,req_id}; failure {ok:false,error:{code,msg_ne,msg_en,fields?},req_id} with the HTTP status. Every path answers 404 API_OFF while the setting api_v2_on is off. Pretty path /api/v2/<route>; fallback /api/v2/index.php?r=/<route>. Operations with x-status: draft are the Part 2 contract (not routed yet). Owner: Session A. Roles map: docs/api-v2/ROLES.md; errors: docs/api-v2/ERRORS.md."
+servers:
+  - url: "https://www.shreehariglobal.in/api/v2"
+    description: customer door (S Hari Travel)
+  - url: "https://shreehariglobal.network/api/v2"
+    description: staff door (S Hari Manage)
+  - url: "http://localhost:9011/api/v2"
+    description: Session A dev server
+tags:
+  - name: core
+    description: Part 1 (routed)
+  - name: part-2
+    description: Part 2 draft - contract only
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: "Liveness: DB ping, release marker, switches on"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: सेवा ठीक छ (db ✓)
+      x-rate: 60 / 60 s
+      security:
+        - {}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Health"
+              example:
+                ok: true
+                data:
+                  status: ok
+                  db: true
+                  db_ms: 1
+                  sw: shg-v345
+                  api: v2
+                  door: customer
+                  switches:
+                    - api_v2_on
+                  time: "2026-12-02T21:30:00+05:30"
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /routes:
+    get:
+      operationId: listRoutes
+      summary: Active routes with boarding / drop stops
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "सुरत → रुपैडिहा, दिनहुँ १३:००"
+      x-rate: 120 / 60 s
+      security:
+        - {}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          routes:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Route"
+              example:
+                ok: true
+                data:
+                  routes:
+                    - id: 2
+                      code: r2
+                      from: Surat
+                      to: Rupaidiha
+                      dep_time: "13:00:00"
+                      arr_time: "00:39:00"
+                      duration: ""
+                      day_offset: 2
+                      coach_type: sleeper
+                      distance_km: 1375
+                      direction: toNepal
+                      fare_default: 2000
+                      boarding:
+                        - name: Surat
+                          time: "13:00:00"
+                          fare: 2200
+                      drop:
+                        - name: Nepalgunj
+                          time: null
+                          order: 1
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /stops:
+    get:
+      operationId: listStops
+      summary: "Boarding / drop places (all, or one route)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "नाना चिलोडा, अहमदाबाद …"
+      x-rate: 120 / 60 s
+      security:
+        - {}
+      parameters:
+        - name: route
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: {}
+              example:
+                ok: true
+                data:
+                  route_id: 2
+                  boarding:
+                    - name: Surat
+                      time: "13:00:00"
+                      order: 1
+                      fare: 2200
+                  drop:
+                    - name: Nepalgunj
+                      time: null
+                      order: 1
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /schedules:
+    get:
+      operationId: listSchedules
+      summary: Departures of one date (never creates a schedule)
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "आज १ बस, ३२ सिट खाली"
+      x-rate: 120 / 60 s
+      security:
+        - {}
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "YYYY-MM-DD, default today"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          date:
+                            type: string
+                            format: date
+                          schedules:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Schedule"
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  schedules:
+                    - schedule_id: 74629
+                      route_id: 2
+                      route_code: r2
+                      slot: 1
+                      from: Surat
+                      to: Rupaidiha
+                      date: 2026-12-03
+                      dep_time: "13:00:00"
+                      arr_time: "00:39:00"
+                      coach_type: sleeper
+                      status: scheduled
+                      delay_minutes: 0
+                      delay_note: ""
+                      fare_override: null
+                      bus_name: S Hari AC Sleeper
+                      bus_number: GJ 05 AB 1234
+                      seats_left: 32
+                      sellable: true
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /seats:
+    get:
+      operationId: getSeats
+      summary: Seat map of one departure (same data as /api/seats.php)
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "L1, L2 खाली · U5 बुक भइसक्यो"
+      x-rate: 300 / 60 s
+      security:
+        - {}
+      parameters:
+        - name: schedule_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: route_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum:
+              - sharing
+              - private
+            default: sharing
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SeatMap"
+              example:
+                ok: true
+                data:
+                  ver: a1b2c3
+                  routeId: 2
+                  routeCode: ""
+                  date: 2026-12-03
+                  scheduleId: 74629
+                  allSeats:
+                    - L1
+                    - L2
+                    - U1
+                  booked:
+                    - U1
+                  locked: []
+                  blocked: []
+                  staff: []
+                  emergency: []
+                  crossMode: []
+                  available:
+                    - L1
+                    - L2
+                  female:
+                    - L1
+                  units: {}
+                  availableCount: 2
+                  layout: {}
+                  holdMinutes: 10
+                  extra: null
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /fares:
+    get:
+      operationId: listFares
+      summary: "Fare board by boarding / drop (Fare::board)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "सुरत → नेपाल ₹२,२००"
+      x-rate: 120 / 60 s
+      security:
+        - {}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/FareBoard"
+              example:
+                ok: true
+                data:
+                  go:
+                    - name: Surat
+                      time: "13:00"
+                      fare: 2200
+                      own: true
+                      routeId: 2
+                  back: []
+                  range:
+                    go:
+                      min: 2000
+                      max: 2200
+                  defaults:
+                    toNepal: 2000
+                    toIndia: 2000
+                  private:
+                    single: 0
+                    double: 0
+                  nepal:
+                    - Rupaidiha
+                    - Nepalgunj
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me:
+    get:
+      operationId: getMe
+      summary: Who am I (role + perms)
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+        - driver
+      x-auth: any
+      x-example-ne: "तपाईं: एजेन्ट (agent)"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Subject"
+              example:
+                ok: true
+                data:
+                  kind: staff
+                  id: 41
+                  role: agent
+                  name: Ram Bahadur
+                  perms:
+                    - bookings.view
+                  carrier: bearer
+                  door: staff
+                  must_change_pw: false
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me/bookings:
+    get:
+      operationId: listMyBookings
+      summary: "My tickets, newest first (keyset paging)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+      x-auth: customer
+      x-example-ne: "मेरो टिकट: SHG12345 (पक्का)"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: tab
+          in: query
+          schema:
+            type: string
+            enum:
+              - all
+              - upcoming
+              - completed
+              - cancelled
+            default: all
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          verified:
+                            type: boolean
+                          needs_otp:
+                            type: boolean
+                          tab:
+                            type: string
+                          bookings:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BookingCard"
+              example:
+                ok: true
+                data:
+                  verified: true
+                  needs_otp: false
+                  tab: upcoming
+                  bookings:
+                    - pnr: SHG12345
+                      ticketNumber: T-1001
+                      status: confirmed
+                      total: 2200
+                      currency: INR
+                      seats:
+                        - L1
+                      legs: []
+                      passengers: []
+                      payment: {}
+                      ticketUrl: /t/SHG12345
+                      trackUrl: /track/SHG12345
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me/devices:
+    get:
+      operationId: listMyDevices
+      summary: My trusted phones / browsers
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: यो फोन + अर्को १ फोन
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          devices:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Device"
+                          trust_days:
+                            type: integer
+              example:
+                ok: true
+                data:
+                  devices:
+                    - id: 12
+                      label: Chrome on Android
+                      app: manage
+                      last_seen_at: "2026-12-02 21:00:00"
+                      created_at: "2026-12-01 10:00:00"
+                      expires: 2027-01-31
+                      this_device: true
+                  trust_days: 60
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/me/devices/{id}":
+    delete:
+      operationId: removeMyDevice
+      summary: Remove a device (its app tokens end at once)
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: फोन हटाइयो
+      x-rate: 20 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          removed:
+                            type: boolean
+                          tokens_ended:
+                            type: integer
+              example:
+                ok: true
+                data:
+                  removed: true
+                  tokens_ended: 1
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/otp/request:
+    post:
+      operationId: authOtpRequest
+      summary: Send a WhatsApp login code (customer or staff door)
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: WhatsApp मा ६ अंकको कोड पठाइयो
+      x-rate: 10 / 600 s
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mobile:
+                  type: string
+                  example: "9812345678"
+                country:
+                  type: string
+                  enum:
+                    - "91"
+                    - "977"
+                door:
+                  type: string
+                  enum:
+                    - customer
+                    - staff
+                mode:
+                  type: string
+                  enum:
+                    - token
+                    - cookie
+                  default: token
+              required:
+                - mobile
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/OtpSent"
+              example:
+                ok: true
+                data:
+                  sent: true
+                  channel: aisensy
+                  resend_in: 60
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/otp/verify:
+    post:
+      operationId: authOtpVerify
+      summary: "Check the code -> tokens (or accounts[] + pick_token)"
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: लगइन भयो
+      x-rate: 20 / 600 s
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    mobile:
+                      type: string
+                      example: "9812345678"
+                    country:
+                      type: string
+                      enum:
+                        - "91"
+                        - "977"
+                    door:
+                      type: string
+                      enum:
+                        - customer
+                        - staff
+                    mode:
+                      type: string
+                      enum:
+                        - token
+                        - cookie
+                      default: token
+                  required:
+                    - mobile
+                - type: object
+                  properties:
+                    code:
+                      type: string
+                      pattern: "^\\d{6}$"
+                    name:
+                      type: string
+                  required:
+                    - code
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SignIn"
+              example:
+                ok: true
+                data:
+                  signed_in: true
+                  mode: token
+                  tokens:
+                    access_token: "000000000000000000000000000000000000000000000000"
+                    refresh_token: "111111111111111111111111111111111111111111111111"
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_expires_in: 5184000
+                  subject:
+                    kind: staff
+                    id: 41
+                    role: agent
+                    name: Ram Bahadur
+                    perms:
+                      - bookings.view
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/pick:
+    post:
+      operationId: authPick
+      summary: "One mobile, several IDs: open the picked one"
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: ID छानियो
+      x-rate: 20 / 600 s
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pick_token:
+                  type: string
+                account_id:
+                  type: integer
+                mode:
+                  type: string
+                  enum:
+                    - token
+                    - cookie
+              required:
+                - account_id
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SignIn"
+              example:
+                ok: true
+                data:
+                  signed_in: true
+                  mode: token
+                  tokens:
+                    access_token: "222222222222222222222222222222222222222222222222"
+                    refresh_token: "333333333333333333333333333333333333333333333333"
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_expires_in: 5184000
+                  subject:
+                    kind: staff
+                    id: 42
+                    role: counter
+                    name: Sita
+                    perms: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/pin:
+    post:
+      operationId: authPin
+      summary: "Staff: PIN / pattern on a phone that proved the number before"
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - agent
+        - counter
+        - scanner
+        - otp-door roles
+      x-auth: public
+      x-example-ne: "PIN मिल्यो, खुल्यो"
+      x-rate: 20 / 600 s
+      security:
+        - {}
+      parameters:
+        - name: X-SHG-Device
+          in: header
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{16,64}$"
+          description: Native app install id (the device a token is bound to).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    mobile:
+                      type: string
+                      example: "9812345678"
+                    country:
+                      type: string
+                      enum:
+                        - "91"
+                        - "977"
+                    door:
+                      type: string
+                      enum:
+                        - customer
+                        - staff
+                    mode:
+                      type: string
+                      enum:
+                        - token
+                        - cookie
+                      default: token
+                  required:
+                    - mobile
+                - type: object
+                  properties:
+                    kind:
+                      type: string
+                      enum:
+                        - pin
+                        - pattern
+                    value:
+                      type: string
+                  required:
+                    - value
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SignIn"
+              example:
+                ok: true
+                data:
+                  signed_in: true
+                  mode: token
+                  tokens:
+                    access_token: "444444444444444444444444444444444444444444444444"
+                    refresh_token: "555555555555555555555555555555555555555555555555"
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_expires_in: 5184000
+                  subject:
+                    kind: staff
+                    id: 41
+                    role: agent
+                    name: Ram Bahadur
+                    perms: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/refresh:
+    post:
+      operationId: authRefresh
+      summary: Rotate the token pair (old refresh valid 60 s; older = revoked)
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: public
+      x-example-ne: लगइन नवीकरण भयो
+      x-rate: 30 / 600 s
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+              required:
+                - refresh_token
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          tokens:
+                            $ref: "#/components/schemas/Tokens"
+              example:
+                ok: true
+                data:
+                  tokens:
+                    access_token: "666666666666666666666666666666666666666666666666"
+                    refresh_token: "777777777777777777777777777777777777777777777777"
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_expires_in: 5180000
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/logout:
+    post:
+      operationId: authLogout
+      summary: "Sign out (bearer: this token ends)"
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: लगआउट भयो
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          signed_out:
+                            type: boolean
+              example:
+                ok: true
+                data:
+                  signed_out: true
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/accounts:
+    get:
+      operationId: authAccounts
+      summary: Other IDs on my own WhatsApp number (switch account)
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - staff
+      x-auth: staff
+      x-example-ne: यही नम्बरमा २ ID
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          accounts:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/AccountChoice"
+              example:
+                ok: true
+                data:
+                  accounts:
+                    - id: 41
+                      name: Ram Bahadur
+                      role: agent
+                      current: true
+                    - id: 42
+                      name: Ram Bahadur
+                      role: counter
+                      current: false
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/handoff:
+    post:
+      operationId: authHandoffCreate
+      summary: ".in \"Agent panel\" -> one-time link to .network (60 s, once)"
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - staff
+      x-auth: staff
+      x-example-ne: .network खोल्ने लिंक तयार
+      x-rate: 10 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          url:
+                            type: string
+                          expires_in:
+                            type: integer
+              example:
+                ok: true
+                data:
+                  url: "https://shreehariglobal.network/api/v2/auth/handoff/0123456789abcdef0123456789abcdef"
+                  expires_in: 60
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/auth/handoff/{code}":
+    get:
+      operationId: authHandoffRedeem
+      summary: "Open on .network: signs in, 302 to /admin/home.php"
+      tags:
+        - core
+      x-switch: api_v2_auth_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: स्टाफ ढोका खुल्यो
+      x-rate: 10 / 600 s
+      security:
+        - {}
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: {}
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "302":
+          description: "Signed in on the staff door; Location: /admin/home.php"
+  /home:
+    get:
+      operationId: getHome
+      summary: "My home, by role (customer / agent / counter / office / driver)"
+      tags:
+        - core
+      x-switch: api_v2_home_on
+      x-roles:
+        - customer
+        - agent
+        - counter
+        - office
+        - driver
+      x-auth: any
+      x-example-ne: आजको कमिसन ₹४५० · आज ३ टिकट
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        anyOf:
+                          - $ref: "#/components/schemas/HomeCustomer"
+                          - $ref: "#/components/schemas/HomeAgent"
+                          - $ref: "#/components/schemas/HomeCounter"
+                          - $ref: "#/components/schemas/HomeOffice"
+                          - $ref: "#/components/schemas/HomeDriver"
+              example:
+                ok: true
+                data:
+                  role: agent
+                  name: Ram Bahadur
+                  wallet:
+                    commission: 1200
+                    cash: 4400
+                    net: 3200
+                  today:
+                    commission: 450
+                    tickets: 3
+                    seats: 4
+                    sales: 8800
+                  buses:
+                    - schedule_id: 74629
+                      route_id: 2
+                      from: Surat
+                      to: Rupaidiha
+                      dep_time: "13:00:00"
+                      delay_minutes: 0
+                      seats_left: 32
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/today:
+    get:
+      operationId: getAdminToday
+      summary: "Office: 4 numbers vs yesterday + to-do"
+      tags:
+        - core
+      x-switch: api_v2_home_on
+      x-roles:
+        - office (dashboard.view)
+      x-auth: staff
+      x-example-ne: "आज बिक्री ₹४४,००० (हिजो ₹३८,०००)"
+      x-perm: dashboard.view
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "YYYY-MM-DD, default today"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AdminToday"
+              example:
+                ok: true
+                data:
+                  date: 2026-12-02
+                  numbers:
+                    sales:
+                      value: 44000
+                      yesterday: 38000
+                    tickets:
+                      value: 20
+                      yesterday: 17
+                    buses_running:
+                      value: 2
+                      yesterday: null
+                    active_agents:
+                      value: 8
+                      yesterday: null
+                  todo:
+                    - key: payouts
+                      n: 1
+                      href: /admin/agent-payouts.php
+                    - key: kyc
+                      n: 6
+                      href: "/admin/team.php?tab=agents&kyc=submitted"
+                    - key: late_buses
+                      n: 0
+                      href: /admin/bus-control.php
+                    - key: health
+                      n: 0
+                      critical: 0
+                      href: /admin/health.php
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /driver/me:
+    get:
+      operationId: getDriverMe
+      summary: "Driver: me, running trip, choosable trips (= api/driver.php action=me)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - driver
+        - co-driver
+        - conductor
+        - host
+      x-auth: driver
+      x-example-ne: "यात्रा चलिरहेको: सुरत → रुपैडिहा"
+      x-rate: 60 / 60 s
+      security:
+        - driverToken: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DriverMe"
+              example:
+                ok: true
+                data:
+                  driver:
+                    name: Hari
+                    phone: "9800000000"
+                    role: driver
+                  trip: null
+                  trips: []
+                  pingSec: 15
+                  crew: {}
+                  alerts: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /driver/trip:
+    get:
+      operationId: getDriverTrip
+      summary: "Driver: stops, manifest, rest of THIS phone's trip (= action=trip)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - driver
+      x-auth: driver
+      x-example-ne: "अर्को स्टप: बडौदा"
+      x-rate: 60 / 600 s
+      security:
+        - driverToken: []
+      parameters:
+        - name: tripId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: {}
+              example:
+                ok: true
+                data:
+                  now: 1764690000
+                  startedTs: 1764680000
+                  nav:
+                    stops: []
+                    passedIdx: 0
+                    next: Barauda
+                    mapsUrl: ""
+                  manifest: []
+                  rest: {}
+                  recent: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /driver/ping:
+    post:
+      operationId: driverPing
+      summary: "Driver: GPS points (= action=ping)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - driver
+      x-auth: driver
+      x-example-ne: १२ पोइन्ट सुरक्षित
+      x-rate: 40 / 60 s
+      security:
+        - driverToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tripId:
+                  type: integer
+                points:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      seq:
+                        type: integer
+                      t:
+                        type: integer
+                      lat:
+                        type: number
+                      lng:
+                        type: number
+                battery:
+                  type: integer
+              required:
+                - tripId
+                - points
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: {}
+              example:
+                ok: true
+                data:
+                  ack: 12
+                  stored: 12
+                  moved: true
+                  pingSec: 15
+                  alerts: []
+                  net: {}
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "413":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "415":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /driver/event:
+    post:
+      operationId: driverEvent
+      summary: "Driver: trip event (stop reached, delay, SOS …) (= action=event)"
+      tags:
+        - core
+      x-switch: api_v2_on
+      x-roles:
+        - driver
+      x-auth: driver
+      x-example-ne: स्टप पुग्यो दर्ता भयो
+      x-rate: 60 / 600 s
+      security:
+        - driverToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tripId:
+                  type: integer
+                kind:
+                  type: string
+                stop:
+                  type: string
+                minutes:
+                  type: integer
+                note:
+                  type: string
+                lat:
+                  type: number
+                lng:
+                  type: number
+              required:
+                - tripId
+                - kind
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: {}
+              example:
+                ok: true
+                data:
+                  event: 101
+                  repeat: false
+                  alert: null
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /search:
+    get:
+      operationId: searchTrips
+      summary: "Search buses from -> to on a date (Part 2)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "सुरत → नेपालगञ्ज, ३ डिसेम्बर"
+      x-status: draft
+      x-part: 2
+      security:
+        - {}
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          results:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Schedule"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /holds:
+    post:
+      operationId: createHold
+      summary: "Hold seats (Seats::lock with the caller lock token; TTL from the server)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - public
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: "L1, L2 १० मिनेटका लागि होल्ड"
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                schedule_id:
+                  type: integer
+                seats:
+                  type: array
+                  items:
+                    type: string
+                mode:
+                  type: string
+                  enum:
+                    - sharing
+                    - private
+              required:
+                - schedule_id
+                - seats
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          hold_id:
+                            type: string
+                          locked:
+                            type: array
+                            items:
+                              type: string
+                          failed:
+                            type: array
+                            items:
+                              type: string
+                          expires_at:
+                            type: string
+                          expires_in:
+                            type: integer
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/holds/{schedule_id}":
+    delete:
+      operationId: releaseHold
+      summary: "Release my held seats (Seats::release)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - public
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: होल्ड छोडियो
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: schedule_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          released:
+                            type: integer
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /bookings:
+    post:
+      operationId: createBooking
+      summary: "Book held seats (BookingService::create)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: "PNR SHG12345 बन्यो, भुक्तानी बाँकी"
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                schedule_id:
+                  type: integer
+                seats:
+                  type: array
+                  items:
+                    type: string
+                passengers:
+                  type: array
+                  items: {}
+                boarding:
+                  type: string
+                drop:
+                  type: string
+                contact: {}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          pnr:
+                            type: string
+                          status:
+                            type: string
+                          total:
+                            type: number
+                          currency:
+                            type: string
+                          pay: {}
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/bookings/{pnr}":
+    get:
+      operationId: getBooking
+      summary: One booking (owner or staff)
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: "SHG12345: पक्का"
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BookingCard"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/payments/{pnr}/fonepay-qr":
+    post:
+      operationId: payFonepayQr
+      summary: "Nepal: Fonepay QR (the only Nepal method)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: Fonepay QR स्क्यान गर्नुहोस्
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          qr:
+                            type: string
+                          amount_npr:
+                            type: number
+                          expires_at:
+                            type: string
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/payments/{pnr}/upi-utr":
+    post:
+      operationId: payUpiUtr
+      summary: "India: UPI / eazypay QR + UTR claim (office verifies)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: "UTR पठाइयो, कार्यालयले जाँच्छ"
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                utr:
+                  type: string
+                  pattern: "^\\d{12}$"
+                proof:
+                  type: string
+              required:
+                - utr
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          status:
+                            type: string
+                            enum:
+                              - submitted
+                              - duplicate
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/payments/{pnr}/icici":
+    post:
+      operationId: payIcici
+      summary: ICICI gateway - UAT only until the owner adds production keys
+      tags:
+        - part-2
+      x-switch: payment_gateway
+      x-roles:
+        - customer
+      x-auth: any
+      x-example-ne: ICICI (परीक्षण मात्र)
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          redirect_url:
+                            type: string
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/payments/{pnr}/cod":
+    post:
+      operationId: payCod
+      summary: Pay at boarding (cash) where allowed
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: बसमा तिर्ने
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          status:
+                            type: string
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/tickets/{pnr}":
+    get:
+      operationId: getTicket
+      summary: "Ticket file: ?format=pdf|png (Nepali labels, Roman names)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: टिकट PDF
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - pdf
+              - png
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: {}
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/bookings/{pnr}/cancel-request":
+    post:
+      operationId: requestCancel
+      summary: Ask to cancel - the owner settles by hand (never automatic)
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: "रद्द गर्ने अनुरोध पठाइयो, कार्यालयले हेर्छ"
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          request_id:
+                            type: integer
+                          status:
+                            const: requested
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/bookings/{pnr}/refund-request":
+    post:
+      operationId: requestRefund
+      summary: Ask for a refund - the owner settles by hand (never automatic)
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: फिर्ता अनुरोध पठाइयो
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                account:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          request_id:
+                            type: integer
+                          status:
+                            const: requested
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  "/track/{pnr}":
+    get:
+      operationId: trackBooking
+      summary: "Where is my bus (live, ETA to my stop)"
+      tags:
+        - part-2
+      x-switch: api_v2_on
+      x-roles:
+        - customer
+        - staff
+      x-auth: any
+      x-example-ne: "बस बडौदा नजिक, तपाईंको स्टप ४० मिनेटमा"
+      x-status: draft
+      x-part: 2
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: pnr
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          bus: {}
+                          eta_min:
+                            type:
+                              - integer
+                              - "null"
+                          next_stop:
+                            type:
+                              - string
+                              - "null"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+components:
+  securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: SHGSESSID
+      description: The existing PHP session (web + TWA). Writes also send X-CSRF-Token (SHG_BOOT.csrf).
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque 48-hex
+      description: api_tokens access token (60 min). Native apps also send X-SHG-Device.
+    driverToken:
+      type: apiKey
+      in: header
+      name: X-Driver-Token
+      description: "The driver app token (driver_devices), unchanged from api/driver.php."
+  schemas:
+    Meta:
+      type: object
+      properties:
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: base64url of the last id; null = no more pages
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          description: "Stable key, see docs/api-v2/ERRORS.md"
+        msg_ne:
+          type: string
+        msg_en:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+        - code
+        - msg_ne
+        - msg_en
+    Envelope:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        data: {}
+        meta:
+          $ref: "#/components/schemas/Meta"
+        req_id:
+          type: string
+          pattern: "^[a-f0-9]{16}$"
+      required:
+        - ok
+        - req_id
+    ErrorEnvelope:
+      type: object
+      properties:
+        ok:
+          const: false
+        error:
+          $ref: "#/components/schemas/Error"
+        req_id:
+          type: string
+      required:
+        - ok
+        - error
+        - req_id
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+        db:
+          type: boolean
+        db_ms:
+          type: integer
+        sw:
+          type: string
+        api:
+          type: string
+        door:
+          type: string
+          enum:
+            - customer
+            - staff
+        switches:
+          type: array
+          items:
+            type: string
+        time:
+          type: string
+          format: date-time
+    Stop:
+      type: object
+      properties:
+        name:
+          type: string
+        time:
+          type:
+            - string
+            - "null"
+        fare:
+          type:
+            - number
+            - "null"
+        order:
+          type: integer
+    Route:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        dep_time:
+          type: string
+        arr_time:
+          type:
+            - string
+            - "null"
+        duration:
+          type: string
+        day_offset:
+          type: integer
+        coach_type:
+          type: string
+        distance_km:
+          type:
+            - number
+            - "null"
+        direction:
+          type: string
+          enum:
+            - toNepal
+            - toIndia
+        fare_default:
+          type: number
+        boarding:
+          type: array
+          items:
+            $ref: "#/components/schemas/Stop"
+        drop:
+          type: array
+          items:
+            $ref: "#/components/schemas/Stop"
+    Schedule:
+      type: object
+      properties:
+        schedule_id:
+          type:
+            - integer
+            - "null"
+        route_id:
+          type: integer
+        route_code:
+          type: string
+        slot:
+          type: integer
+        from:
+          type: string
+        to:
+          type: string
+        date:
+          type: string
+          format: date
+        dep_time:
+          type: string
+        arr_time:
+          type:
+            - string
+            - "null"
+        coach_type:
+          type: string
+        status:
+          type: string
+        delay_minutes:
+          type: integer
+        delay_note:
+          type: string
+        fare_override:
+          type:
+            - number
+            - "null"
+        bus_name:
+          type: string
+        bus_number:
+          type: string
+        seats_left:
+          type:
+            - integer
+            - "null"
+        sellable:
+          type: boolean
+    SeatMap:
+      type: object
+      properties:
+        ver:
+          type: string
+        routeId:
+          type: integer
+        routeCode:
+          type: string
+        date:
+          type: string
+          format: date
+        scheduleId:
+          type: integer
+        allSeats:
+          type: array
+          items:
+            type: string
+        booked:
+          type: array
+          items:
+            type: string
+        locked:
+          type: array
+          items:
+            type: string
+        blocked:
+          type: array
+          items:
+            type: string
+        staff:
+          type: array
+          items:
+            type: string
+        emergency:
+          type: array
+          items:
+            type: string
+        crossMode:
+          type: array
+          items:
+            type: string
+        available:
+          type: array
+          items:
+            type: string
+        female:
+          type: array
+          items:
+            type: string
+        units: {}
+        availableCount:
+          type: integer
+        layout: {}
+        holdMinutes:
+          type: integer
+        extra: {}
+      description: Same object as /api/seats.php data (camelCase kept on purpose so the seat map JS is reused).
+    FareBoard:
+      type: object
+      properties:
+        go:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              time:
+                type:
+                  - string
+                  - "null"
+              fare:
+                type: number
+              own:
+                type: boolean
+              routeId:
+                type: integer
+        back:
+          type: array
+          items: {}
+        range: {}
+        defaults: {}
+        private: {}
+        nepal:
+          type: array
+          items:
+            type: string
+      description: "Fare::board()"
+    Subject:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - customer
+            - staff
+            - driver
+        id:
+          type: integer
+        role:
+          type: string
+        name:
+          type: string
+        perms:
+          type: array
+          items:
+            type: string
+        carrier:
+          type: string
+          enum:
+            - cookie
+            - bearer
+            - driver
+        door:
+          type: string
+          enum:
+            - customer
+            - staff
+        profile: {}
+        must_change_pw:
+          type: boolean
+    Tokens:
+      type: object
+      properties:
+        access_token:
+          type: string
+          pattern: "^[a-f0-9]{48}$"
+        refresh_token:
+          type: string
+          pattern: "^[a-f0-9]{48}$"
+        token_type:
+          const: Bearer
+        expires_in:
+          type: integer
+        refresh_expires_in:
+          type: integer
+    SignIn:
+      type: object
+      properties:
+        signed_in:
+          type: boolean
+        mode:
+          type: string
+          enum:
+            - token
+            - cookie
+        tokens:
+          $ref: "#/components/schemas/Tokens"
+        subject:
+          type: object
+          properties:
+            kind:
+              type: string
+            id:
+              type: integer
+            role:
+              type: string
+            name:
+              type: string
+            perms:
+              type: array
+              items:
+                type: string
+        needs_name:
+          type: boolean
+        pick_token:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountChoice"
+        devices_hold:
+          type: boolean
+    AccountChoice:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        role:
+          type: string
+        current:
+          type: boolean
+    OtpSent:
+      type: object
+      properties:
+        sent:
+          type: boolean
+        channel:
+          type: string
+        resend_in:
+          type: integer
+        debug_code:
+          type: string
+          description: Only APP_DEBUG + an otp_test_phones number (local tests).
+    Device:
+      type: object
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+        app:
+          type: string
+        last_seen_at:
+          type: string
+        created_at:
+          type: string
+        expires:
+          type: string
+        this_device:
+          type: boolean
+    BookingCard:
+      type: object
+      properties:
+        pnr:
+          type: string
+        ticketNumber:
+          type: string
+        status:
+          type: string
+        total:
+          type: number
+        currency:
+          type: string
+        seats:
+          type: array
+          items:
+            type: string
+        legs:
+          type: array
+          items: {}
+        passengers:
+          type: array
+          items: {}
+        payment: {}
+        ticketUrl:
+          type: string
+        trackUrl:
+          type: string
+      description: shg_customer_payload() - the same card api/my-bookings.php returns
+    HomeCustomer:
+      type: object
+      properties:
+        role:
+          const: customer
+        next_departure:
+          type:
+            - object
+            - "null"
+          properties:
+            pnr:
+              type: string
+            date:
+              type: string
+            time:
+              type: string
+            at:
+              type: string
+        my_tickets:
+          type: array
+          items:
+            type: object
+            properties:
+              pnr:
+                type: string
+              status:
+                type: string
+              departs:
+                type:
+                  - string
+                  - "null"
+        offers:
+          type: array
+          items: {}
+    BusToday:
+      type: object
+      properties:
+        schedule_id:
+          type: integer
+        route_id:
+          type: integer
+        from:
+          type: string
+        to:
+          type: string
+        dep_time:
+          type: string
+        delay_minutes:
+          type: integer
+        seats_left:
+          type:
+            - integer
+            - "null"
+    HomeAgent:
+      type: object
+      properties:
+        role:
+          const: agent
+        name:
+          type: string
+        wallet:
+          type:
+            - object
+            - "null"
+          properties:
+            commission:
+              type: number
+            cash:
+              type: number
+            net:
+              type: number
+              description: "+ agent owes company, - company owes agent"
+        today:
+          type: object
+          properties:
+            commission:
+              type:
+                - number
+                - "null"
+            tickets:
+              type:
+                - integer
+                - "null"
+            seats:
+              type:
+                - integer
+                - "null"
+            sales:
+              type:
+                - number
+                - "null"
+        buses:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusToday"
+    HomeCounter:
+      type: object
+      properties:
+        role:
+          const: counter
+        name:
+          type: string
+        drawer:
+          type:
+            - object
+            - "null"
+        today:
+          type: object
+          properties:
+            tickets:
+              type:
+                - integer
+                - "null"
+            cash:
+              type:
+                - number
+                - "null"
+            upi:
+              type:
+                - number
+                - "null"
+        buses:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusToday"
+    HomeDriver:
+      type: object
+      properties:
+        role:
+          const: driver
+        trip:
+          type:
+            - object
+            - "null"
+        next_stop:
+          type:
+            - string
+            - "null"
+        eta_min:
+          type:
+            - integer
+            - "null"
+        maps_url:
+          type: string
+    Num:
+      type: object
+      properties:
+        value:
+          type:
+            - number
+            - "null"
+        yesterday:
+          type:
+            - number
+            - "null"
+    AdminToday:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        numbers:
+          type: object
+          properties:
+            sales:
+              $ref: "#/components/schemas/Num"
+            tickets:
+              $ref: "#/components/schemas/Num"
+            buses_running:
+              $ref: "#/components/schemas/Num"
+            active_agents:
+              $ref: "#/components/schemas/Num"
+        todo:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                enum:
+                  - payouts
+                  - deposits
+                  - kyc
+                  - payments
+                  - late_buses
+                  - health
+              n:
+                type:
+                  - integer
+                  - "null"
+              href:
+                type: string
+              critical:
+                type:
+                  - integer
+                  - "null"
+    HomeOffice:
+      type: object
+      properties:
+        role:
+          type: string
+        name:
+          type: string
+        today:
+          $ref: "#/components/schemas/AdminToday"
+    DriverMe:
+      type: object
+      properties:
+        driver:
+          type: object
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+            role:
+              type: string
+        trip:
+          type:
+            - object
+            - "null"
+        trips:
+          type: array
+          items: {}
+        pingSec:
+          type: integer
+        crew: {}
+        alerts:
+          type: array
+          items: {}
+      description: "api/driver.php action=me data, unchanged"

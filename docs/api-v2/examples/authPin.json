@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "signed_in": true,
+    "mode": "token",
+    "tokens": {
+      "access_token": "444444444444444444444444444444444444444444444444",
+      "refresh_token": "555555555555555555555555555555555555555555555555",
+      "token_type": "Bearer",
+      "expires_in": 3600,
+      "refresh_expires_in": 5184000
+    },
+    "subject": {
+      "kind": "staff",
+      "id": 41,
+      "role": "agent",
+      "name": "Ram Bahadur",
+      "perms": []
+    }
+  },
+  "req_id": "0123456789abcdef"
+}

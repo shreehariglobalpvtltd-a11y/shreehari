@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "data": {
+    "url": "https://shreehariglobal.network/api/v2/auth/handoff/0123456789abcdef0123456789abcdef",
+    "expires_in": 60
+  },
+  "req_id": "0123456789abcdef"
+}

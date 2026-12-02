@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "data": {
+    "kind": "staff",
+    "id": 41,
+    "role": "agent",
+    "name": "Ram Bahadur",
+    "perms": [
+      "bookings.view"
+    ],
+    "carrier": "bearer",
+    "door": "staff",
+    "must_change_pw": false
+  },
+  "req_id": "0123456789abcdef"
+}

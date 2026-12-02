@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "data": {
+    "go": [
+      {
+        "name": "Surat",
+        "time": "13:00",
+        "fare": 2200,
+        "own": true,
+        "routeId": 2
+      }
+    ],
+    "back": [],
+    "range": {
+      "go": {
+        "min": 2000,
+        "max": 2200
+      }
+    },
+    "defaults": {
+      "toNepal": 2000,
+      "toIndia": 2000
+    },
+    "private": {
+      "single": 0,
+      "double": 0
+    },
+    "nepal": [
+      "Rupaidiha",
+      "Nepalgunj"
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}

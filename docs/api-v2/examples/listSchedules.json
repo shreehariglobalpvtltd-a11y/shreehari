@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "data": {
+    "date": "2026-12-03",
+    "schedules": [
+      {
+        "schedule_id": 74629,
+        "route_id": 2,
+        "route_code": "r2",
+        "slot": 1,
+        "from": "Surat",
+        "to": "Rupaidiha",
+        "date": "2026-12-03",
+        "dep_time": "13:00:00",
+        "arr_time": "00:39:00",
+        "coach_type": "sleeper",
+        "status": "scheduled",
+        "delay_minutes": 0,
+        "delay_note": "",
+        "fare_override": null,
+        "bus_name": "S Hari AC Sleeper",
+        "bus_number": "GJ 05 AB 1234",
+        "seats_left": 32,
+        "sellable": true
+      }
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}

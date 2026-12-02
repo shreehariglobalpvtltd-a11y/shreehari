@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "ver": "a1b2c3",
+    "routeId": 2,
+    "routeCode": "",
+    "date": "2026-12-03",
+    "scheduleId": 74629,
+    "allSeats": [
+      "L1",
+      "L2",
+      "U1"
+    ],
+    "booked": [
+      "U1"
+    ],
+    "locked": [],
+    "blocked": [],
+    "staff": [],
+    "emergency": [],
+    "crossMode": [],
+    "available": [
+      "L1",
+      "L2"
+    ],
+    "female": [
+      "L1"
+    ],
+    "units": {},
+    "availableCount": 2,
+    "layout": {},
+    "holdMinutes": 10,
+    "extra": null
+  },
+  "req_id": "0123456789abcdef"
+}

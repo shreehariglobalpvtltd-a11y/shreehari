@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "signed_in": true,
+    "mode": "token",
+    "tokens": {
+      "access_token": "222222222222222222222222222222222222222222222222",
+      "refresh_token": "333333333333333333333333333333333333333333333333",
+      "token_type": "Bearer",
+      "expires_in": 3600,
+      "refresh_expires_in": 5184000
+    },
+    "subject": {
+      "kind": "staff",
+      "id": 42,
+      "role": "counter",
+      "name": "Sita",
+      "perms": []
+    }
+  },
+  "req_id": "0123456789abcdef"
+}

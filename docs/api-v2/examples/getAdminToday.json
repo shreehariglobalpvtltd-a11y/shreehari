@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "data": {
+    "date": "2026-12-02",
+    "numbers": {
+      "sales": {
+        "value": 44000,
+        "yesterday": 38000
+      },
+      "tickets": {
+        "value": 20,
+        "yesterday": 17
+      },
+      "buses_running": {
+        "value": 2,
+        "yesterday": null
+      },
+      "active_agents": {
+        "value": 8,
+        "yesterday": null
+      }
+    },
+    "todo": [
+      {
+        "key": "payouts",
+        "n": 1,
+        "href": "/admin/agent-payouts.php"
+      },
+      {
+        "key": "kyc",
+        "n": 6,
+        "href": "/admin/team.php?tab=agents&kyc=submitted"
+      },
+      {
+        "key": "late_buses",
+        "n": 0,
+        "href": "/admin/bus-control.php"
+      },
+      {
+        "key": "health",
+        "n": 0,
+        "critical": 0,
+        "href": "/admin/health.php"
+      }
+    ]
+  },
+  "req_id": "0123456789abcdef"
+}
