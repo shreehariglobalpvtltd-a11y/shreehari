@@ -785,7 +785,12 @@ function ppShowStatus(type) {
    published office number in CONFIG. Re-rendered on language change so the
    label follows the rest of the UI. */
 function renderAiWhatsApp() {
-  var num = String((S().adminWhatsApp || CONFIG.adminWhatsApp || '')).replace(/[^0-9]/g, '');
+  /* sj0 (2 Dec 2026, owner): HELP goes to the Director's WhatsApp (site fact
+     ceo.wa = Settings::nepalTeam() 'ceo'); the booking bot number stays on the
+     booking links only. The Settings / CONFIG number is the fallback. */
+  var ceoWa = '';
+  try { ceoWa = String((typeof fact === 'function' && fact('ceo.wa', '')) || '').replace(/[^0-9]/g, ''); } catch (e) { ceoWa = ''; }
+  var num = ceoWa || String((S().adminWhatsApp || CONFIG.adminWhatsApp || '')).replace(/[^0-9]/g, '');
   /* Floating green WA FAB (bottom-right) — same source of truth as the AI
      panel's escape hatch, kept in sync here so operator changes to Settings
      propagate to both surfaces. Falls back to hidden if the operator has

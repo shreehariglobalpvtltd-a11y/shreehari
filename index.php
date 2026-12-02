@@ -834,6 +834,13 @@ try {
     $html = (string) (preg_replace('/\{\{f:[A-Za-z0-9_.:\-]{1,80}\}\}/', '', $html) ?? $html);
     Logger::error('SiteFacts token pass failed: ' . $shgErr->getMessage());
 }
+/* sj0 (2 Dec 2026): an empty phone fact (e.g. nepal_phone holding two numbers ->
+   dialDigits() = '') printed a dead `tel:+` link. Drop the href so the number stays
+   readable text and data-fact-tel can still fill it in the page; when every fact is
+   set this matches nothing and the page is unchanged. */
+if (strpos($html, '"tel:') !== false) {
+    $html = (string) (preg_replace('~\shref="tel:\+?"~', '', $html) ?? $html);
+}
 
 /* The share / search descriptions from the same facts (9 Oct 2026): the
    pickups the bus really serves and the fare FROM the board - the old copy
@@ -865,6 +872,35 @@ if ($F !== null) {
     $html = $shgMeta($html, 'property', 'og:description', $shgShare);
     $html = $shgMeta($html, 'name', 'twitter:description', $shgShare);
     $html = $shgMeta($html, 'name', 'description', $shgDesc);
+
+    /* sj0 (2 Dec 2026): the two brochure sentences that listed the pickups by hand
+       (<!--pk:list--> / <!--pk:times--> in the template) now print the same board the
+       picker sells, so the hub is written ONE way (Boarding::stopDisplay) and a stop
+       switched OFF in Admin -> Routes disappears here too. No board = the packaged text. */
+    $shgPk = [];
+    foreach ((array) $F['fares']['go'] as $shgRow) {
+        $shgT = (string) (Boarding::stopDisplay((string) $shgRow['name'])['name'] ?? '');
+        if ($shgT === '' || isset($shgPk[$shgT])) {
+            continue;
+        }
+        $shgHm = (string) ($shgRow['time'] ?? '');
+        $shgAt = '';
+        if (preg_match('/^(\d{1,2}):(\d{2})/', $shgHm, $shgM)) {
+            $shgH = (int) $shgM[1];
+            $shgAt = (($shgH % 12) ?: 12) . ((int) $shgM[2] > 0 ? ':' . $shgM[2] : '') . ($shgH >= 12 ? ' PM' : ' AM');
+        }
+        $shgPk[$shgT] = $shgAt;
+    }
+    if ($shgPk !== []) {
+        $shgEsc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $shgNames = array_map($shgEsc, array_keys($shgPk));
+        $shgTimes = [];
+        foreach ($shgPk as $shgT => $shgAt) {
+            $shgTimes[] = $shgEsc($shgT) . ($shgAt !== '' ? ' (' . $shgAt . ')' : '');
+        }
+        $html = (string) (preg_replace_callback('~<!--pk:list-->.*?<!--/pk:list-->~s', static fn(): string => implode(', ', $shgNames), $html, 1) ?? $html);
+        $html = (string) (preg_replace_callback('~<!--pk:times-->.*?<!--/pk:times-->~s', static fn(): string => implode(', ', $shgTimes), $html, 1) ?? $html);
+    }
 }
 
 /* SmartBook v5 D1 / D13 (15 Oct 2026): agent-only markup (the "Agent? Enter

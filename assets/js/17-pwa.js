@@ -826,7 +826,9 @@
   if (!(on === true || on === 1 || on === '1')) return;
   fab.hidden = false;
   var waFab = document.getElementById('waFab'); if (waFab) waFab.hidden = true;
-  var phone = String(contact.phone || '').trim(), wa = String(contact.wa || '').replace(/\D/g, '');
+  /* sj0 (2 Dec 2026): the WhatsApp help row goes to the Director (fact ceo.wa) first. */
+  var ceoWa = ''; try { ceoWa = String((typeof fact === 'function' && fact('ceo.wa', '')) || ''); } catch (e) { ceoWa = ''; }
+  var phone = String(contact.phone || '').trim(), wa = String(ceoWa || contact.wa || '').replace(/\D/g, '');
   try { if (typeof t === 'function') fab.setAttribute('aria-label', t('ctFabLbl')); } catch (e) {}
   var callA = document.getElementById('ctCall'), waA = document.getElementById('ctWa');
   if (callA) { if (phone) callA.href = 'tel:' + phone.replace(/[^0-9+]/g, ''); else callA.hidden = true; }
