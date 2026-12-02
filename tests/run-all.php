@@ -332,6 +332,8 @@ const CORE_SUITES = [
     'fx5-push-host-test.php'          => 'push only to real browser push services (no SSRF through any subscribe door)',
     'av1-contract-test.php'           => 'API v2: every route in api/v2/routes.php is an operation in docs/api-v2/openapi.yaml and back (Part 2 drafts excepted), handlers exist, every thrown error code is in ApiV2::ERRORS + ERRORS.md, examples are envelopes (av1, 2 Dec)',
     'av1-sajilo-host-test.php'        => 'Sajilo host: OFF / ?classic=1 print nothing (home, agent-home, smartbook byte-identical), ON = #sjHome + B assets + SJ_HOME == /api/v2/home data + csrf/more, no company figure for an agent (av1 k)',
+    'av1-send-kill-test.php'          => 'staging kill switch SHG_SEND_DISABLED: absent = senders reach their HTTP layer as before; defined (child process) = every Meta / AiSensy / SMS sender holds with a skipped row, no HTTP call (av1 g)',
+    'av1-contacts-test.php'           => 'Nepal contacts: firstDial on "a / b", nepal.tel never empty with 1 or 2 numbers, no dead tel:+, office row from nepal_phone, no old 986-6201375 in code (av1 j)',
 ];
 
 /**
@@ -397,6 +399,7 @@ const HTTP_SUITES = [
     'i2-desk-ui-test.php'         => 'desk UI glue across units (19 Nov integrator i2)',
     // av1 (2 Dec 2026): needs the dev server at APP_URL (Session A: shg-a :9011)
     'av1-api-v2-test.php'         => 'API v2 Part 1: OFF = 404 API_OFF, envelopes, /seats == api/seats.php, sign-in (token + cookie, pick, PIN, refresh rotation + reuse revoke, removed device = 401, temp password), role home without company figures, /driver/me == action=me',
+    'av1-two-doors-test.php'      => '.in <-> .network: noindex only on the staff host, door health check never leaves APP_URL off live, one-time handoff 302 + single use + expiry (av1 i)',
 ];
 
 /* ---------------------------------------------------------------------
