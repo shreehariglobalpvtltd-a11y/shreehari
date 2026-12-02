@@ -783,12 +783,18 @@ final class WaRoute
     public static function nepalRefusal(string $to, string $template, string $purpose = ''): string
     {
         try {
-            if (!Settings::getBool('wa_np_saver_on', true)) {
+            // wa_saver_all_on (2 Dec 2026, owner: "customer ko lagi pani ticket sending ko lagi matra"): same rule for every country
+            $all = Settings::getBool('wa_saver_all_on', false);
+            if (!$all && !Settings::getBool('wa_np_saver_on', true)) {
                 return '';
             }
             require_once __DIR__ . '/msgledger.php';
             $intl = self::intl($to);
-            if ($intl === '' || MsgLedger::countryOf($intl) !== 'NP') {
+            if ($intl === '') {
+                return '';
+            }
+            $isNp = MsgLedger::countryOf($intl) === 'NP';
+            if (!$all && !$isNp) {
                 return '';
             }
             $p = strtolower(trim($purpose));
@@ -820,8 +826,11 @@ final class WaRoute
             if ($role !== 'customer') {
                 return '';
             }
-            return 'Nepal saver: ' . ($marketing ? 'no marketing template' : 'no paid ' . ($p !== '' ? $p : $t))
-                 . ' to a Nepal number - free 24 h window only (wa_np_saver_on)';
+            $what = $marketing ? 'no marketing template' : 'no paid ' . ($p !== '' ? $p : $t);
+            if ($isNp && Settings::getBool('wa_np_saver_on', true)) {
+                return 'Nepal saver: ' . $what . ' to a Nepal number - free 24 h window only (wa_np_saver_on)';
+            }
+            return 'Customer saver: ' . $what . ' to a customer - free 24 h window only (wa_saver_all_on)';
         } catch (Throwable $e) {
             return '';
         }

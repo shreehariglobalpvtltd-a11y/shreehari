@@ -35,6 +35,7 @@ final class WaAiDash
         'google_review_url'     => ['🔗 Google review link', 'Shown to happy customers (4–5 ⭐). Empty = no link.', 'text', ''],
         'aisensy_tpl_review'    => ['📄 Review template (AiSensy)', 'Approved UTILITY template name for a closed window. Empty = free only.', 'text', ''],
         'wa_np_saver_on'        => ['🇳🇵 नेपाल नम्बरमा सस्तो · Nepal saver', 'A Nepal customer gets a PAID message only for the ticket, cancel / refund and a login code. Reminders, trip updates, review and offers go only free (24 h window). Staff and agents are never held back.', 'bool', true],
+        'wa_saver_all_on'       => ['🎫 सबै ग्राहकलाई टिकट मात्र पैसा · Ticket-only paid (all customers)', 'Same rule for EVERY customer (India too): paid message only for the ticket, cancel / refund / payment and a login code. Reminders, trip updates, review and offers go only free (24 h window). Staff and agents are never held back.', 'bool', false],
         'wa_pay_nudge_on'       => ['⏳ भुक्तानी सम्झाउने · Payment due reminder', 'Half way through an unpaid hold: seat held till HH:MM + pay link. Free window only.', 'bool', false],
         'wa_pay_nudge_after_min'=> ['⏳ कति मिनेटपछि · Remind after (min)', '2–20', 'int', 6, 2, 20],
         'reminder_24h_enabled'  => ['📅 अघिल्लो दिन · Day-before reminder', 'The 24 h reminder (the 12 h and 2 h reminders already run).', 'bool', false],

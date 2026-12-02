@@ -340,6 +340,7 @@ check('E8 the Meta webhook lets a review tap through the ticket-queue flush; AiS
 /* ---------------- F Nepal saver (1 Dec 2026) ---------------- */
 require_once INCLUDE_PATH . '/waroute.php';
 setKeep('wa_np_saver_on', null);
+setKeep('wa_saver_all_on', null);
 WaRoute::$npRoleOf = static fn (string $i): string => 'customer';
 $NP = '9779812345678';
 $IN = '919000017811';
@@ -360,6 +361,22 @@ check('F8 a bare 10-digit 98… number with the India default is treated as Indi
 setKeep('wa_np_saver_on', '0', 'bool');
 check('F9 switch OFF = everything as before', WaRoute::nepalRefusal($NP, 'shg_departure_reminder', 'reminder_12h') === '');
 setKeep('wa_np_saver_on', '1', 'bool');
+// wasave1 (2 Dec 2026): wa_saver_all_on = the same ticket-only rule for every customer
+setKeep('wa_saver_all_on', '1', 'bool');
+check('F9a all-saver ON: an India customer gets no PAID reminder', str_starts_with(WaRoute::nepalRefusal($IN, 'shg_departure_reminder', 'reminder_12h'), 'Customer saver'));
+check('F9b all-saver ON: India ticket / cancel / refund / login code still go', WaRoute::nepalRefusal($IN, 'shg_ticket_image', 'ticket') === ''
+    && WaRoute::nepalRefusal($IN, 'shg_booking_cancelled', 'booking_cancelled') === '' && WaRoute::nepalRefusal($IN, 'shg_message', 'refund') === ''
+    && WaRoute::nepalRefusal($IN, 'shg_login_otp', 'otp') === '');
+check('F9c all-saver ON: India marketing / trip update held, Nepal keeps its own text', WaRoute::nepalRefusal($IN, 'shg_offer_dashain') !== ''
+    && WaRoute::nepalRefusal($IN, 'shg_trip_update') !== '' && str_starts_with(WaRoute::nepalRefusal($NP, 'shg_trip_update'), 'Nepal saver'));
+WaRoute::$npRoleOf = static fn (string $i): string => 'staff';
+check('F9d all-saver ON: an India STAFF / agent number is never held back', WaRoute::nepalRefusal($IN, 'shg_trip_update', 'departed') === '');
+WaRoute::$npRoleOf = static fn (string $i): string => 'customer';
+setKeep('wa_np_saver_on', '0', 'bool');
+check('F9e all-saver ON + Nepal saver OFF: Nepal customer still held (all covers it)', str_starts_with(WaRoute::nepalRefusal($NP, 'shg_trip_update'), 'Customer saver'));
+setKeep('wa_np_saver_on', '1', 'bool');
+setKeep('wa_saver_all_on', '0', 'bool');
+check('F9f all-saver OFF: India as before (never held)', WaRoute::nepalRefusal($IN, 'shg_departure_reminder', 'reminder_12h') === '');
 // metaTemplate: the Nepal reminder never reaches the transport
 setKeep('wa_meta_templates_on', '1', 'bool');
 setKeep('wa_paid_daily_limit', '', 'string');
