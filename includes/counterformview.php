@@ -171,7 +171,7 @@ final class CounterFormView
 
         $h .= self::sec('PASSENGERS', 'यात्रु विवरण');
         $seats = [['reserved', 'Reserved', 'आरक्षित'], ['online', 'Online', 'अनलाइन'], ['offline', 'Offline', 'अफलाइन'],
-            ['sleeper', 'Sleeper', 'स्लीपर'], ['seater', 'Seater', 'सिटर'], ['total', 'TOTAL PAX', 'कुल यात्रु']];
+            ['total', 'TOTAL PAX', 'कुल यात्रु']];
         $h .= '<div class="cf-seats">';
         foreach ($seats as [$k, $en, $ne]) {
             $h .= '<label class="cf-seat' . ($k === 'total' ? ' tot' : '') . '"><span>' . $en . '<small>' . $ne . '</small></span>'
@@ -393,7 +393,7 @@ final class CounterFormView
 .cf-bs{position:absolute;right:2mm;top:1.2mm;font-style:normal;font-size:7.2pt;color:var(--or);font-weight:700}
 .cf-sec{display:flex;align-items:baseline;gap:1mm;border-left:1.6mm solid var(--or);border-bottom:1px solid var(--nv);padding:.4mm 0 .6mm 2mm;margin:2.2mm 0 1.8mm;font-size:9.4pt}
 .cf-sec b{font-weight:800}.cf-sec em{font-style:normal;font-weight:800;color:var(--bl)}
-.cf-seats{display:grid;grid-template-columns:repeat(6,1fr);gap:1.8mm}
+.cf-seats{display:grid;grid-template-columns:repeat(4,1fr);gap:2.4mm}
 .cf-seat{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:1.6mm;padding:1mm 1mm 0;min-height:17mm}
 .cf-seat>span{text-align:center;font-weight:800;font-size:8.4pt;line-height:1.1}
 .cf-seat small,.cf-fb small,.cf-hot th small{display:block;font-weight:500;color:#5a6780;font-size:7.4pt}
@@ -488,7 +488,7 @@ final class CounterFormView
   .cf-v,.cf-line,.cf-cell,.cf-signin,.cf-nm{height:42px;font-size:16px}
   .cf-big{height:44px;font-size:19px}
   .cf-seat small,.cf-fb small,.cf-hot th small,.cf-sb small{font-size:11px}
-  .cf-seats{grid-template-columns:repeat(3,1fr);gap:8px}.cf-seat>span{font-size:12px}
+  .cf-seats{grid-template-columns:repeat(2,1fr);gap:8px}.cf-seat>span{font-size:12px}
   .cf-sec{font-size:14px}
   .cf-fare{flex-wrap:wrap;gap:8px}.cf-fb{flex:1 1 40%;font-size:12px}.cf-fare .op{display:none}.cf-fb.net{flex:1 1 100%}
   .cf-two,.cf-sum{grid-template-columns:1fr}.cf-signs{grid-template-columns:1fr}
@@ -553,7 +553,7 @@ CSS;
   function calcCounter(m){
     var s=m.seats=m.seats||{},f=m.fare=m.fare||{},p=m.pay=m.pay||{};
     m.given=m.given||{};m.received=m.received||{};
-    var auto=anyOf(s.sleeper,s.seater)?z(s.sleeper)+z(s.seater):(anyOf(s.online,s.offline)?z(s.online)+z(s.offline):null);
+    var auto=anyOf(s.reserved,s.online,s.offline)?z(s.reserved)+z(s.online)+z(s.offline):null;s.sleeper=null;s.seater=null;
     if(!isMan(m,'seats.total')||s.total==null) s.total=auto;
     if(!isMan(m,'fare.pax')||f.pax==null) f.pax=s.total;
     if(!isMan(m,'fare.gross')||f.gross==null){ if(f.pax!=null&&f.rate!=null) f.gross=r2(f.pax*f.rate); }

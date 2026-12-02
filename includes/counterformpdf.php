@@ -359,11 +359,11 @@ final class CounterFormPdf
         $y += 88;
 
         $y = $this->sec($M, $y, $W, 'PASSENGERS', 'यात्रु विवरण');
-        $sw = ($W - 5 * 6) / 6;
+        $sw = ($W - 3 * 8) / 4;
         $seats = [['reserved', 'Reserved', 'आरक्षित'], ['online', 'Online', 'अनलाइन'], ['offline', 'Offline', 'अफलाइन'],
-            ['sleeper', 'Sleeper', 'स्लीपर'], ['seater', 'Seater', 'सिटर'], ['total', 'TOTAL PAX', 'कुल यात्रु']];
+            ['total', 'TOTAL PAX', 'कुल यात्रु']];
         foreach ($seats as $i => [$k, $en, $ne]) {
-            $x = $M + $i * ($sw + 6);
+            $x = $M + $i * ($sw + 8);
             $tot = $k === 'total';
             $this->box($x, $y, $sw, 50, $tot ? self::OR : self::LN, $tot ? self::PEACH : null);
             $this->t($x, $y + 4, $en, 8.6, true, $tot ? self::OR : self::NV, 'c', $x + $sw);

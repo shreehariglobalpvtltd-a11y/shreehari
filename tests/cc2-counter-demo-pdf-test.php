@@ -30,7 +30,7 @@ $pages = static fn(string $pdf): int => preg_match_all('#/Type\s*/Page(?!s)#', $
 
 echo "-- 1. the counter demo = the owner's figures --\n";
 $c = CounterForm::demoCounter();
-check('pax 4/10/18/20/12, TOTAL PAX = sleeper + seater = 32', $near($c['seats']['total'], 32) && $near($c['fare']['pax'], 32), json_encode($c['seats']));
+check('pax 4 / 10 / 18, TOTAL PAX = reserved + online + offline = 32', $near($c['seats']['total'], 32) && $near($c['fare']['pax'], 32), json_encode($c['seats']));
 check('32 × 3,500 = 1,12,000 − 2,000 = NET 1,10,000', $near($c['fare']['gross'], 112000) && $near($c['fare']['net'], 110000), json_encode($c['fare']));
 check('expenses 300 + 200 + 150 + 250 = 900', $near($c['exp_total'], 900) && $near($c['pay']['expenses'], 900));
 check('cash 70,000 + online 40,000 = 1,10,000 (= net fare)', $near($c['pay']['total'], 110000));
@@ -102,7 +102,7 @@ if (@fsockopen((string) parse_url($base, PHP_URL_HOST), (int) (parse_url($base, 
     check('GET ?action=pdf&form=ho&demo=1 → a one-page PDF', str_starts_with($o, '%PDF-') && $pages($o) === 1, mb_substr($o, 0, 200));
     $o = $http($base . '/api/counter-form.php?action=pdf&form=counter&blank=1');
     check('GET blank counter → a one-page PDF', str_starts_with($o, '%PDF-') && $pages($o) === 1, mb_substr($o, 0, 200));
-    $o = $http($base . '/api/counter-form.php', ['action' => 'pdf', 'form' => 'counter', 'data' => ['fare' => ['rate' => 100], 'seats' => ['sleeper' => 3], 'pay' => ['cash' => 999, 'left' => 1]]]);
+    $o = $http($base . '/api/counter-form.php', ['action' => 'pdf', 'form' => 'counter', 'data' => ['fare' => ['rate' => 100], 'seats' => ['offline' => 3], 'pay' => ['cash' => 999, 'left' => 1]]]);
     check('POST typed figures → a PDF (totals made again on the server)', str_starts_with($o, '%PDF-') && $pages($o) === 1, mb_substr($o, 0, 200));
 }
 

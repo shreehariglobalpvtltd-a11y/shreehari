@@ -610,9 +610,12 @@ final class CounterForm
         foreach (['reserved', 'online', 'offline', 'sleeper', 'seater', 'total'] as $k) {
             $s[$k] = self::num($g($seats, $k), self::MAX_PAX);
         }
-        $autoTotal = ($s['sleeper'] !== null || $s['seater'] !== null)
-            ? self::z($s['sleeper']) + self::z($s['seater'])
-            : (($s['online'] !== null || $s['offline'] !== null) ? self::z($s['online']) + self::z($s['offline']) : null);
+        /* cc2b (owner 2 Dec 2026, latest sheet): no Sleeper / Seater boxes any more -
+           TOTAL PAX = Reserved + Online + Offline (the demo: 4 + 10 + 18 = 32) */
+        $autoTotal = ($s['reserved'] !== null || $s['online'] !== null || $s['offline'] !== null)
+            ? self::z($s['reserved']) + self::z($s['online']) + self::z($s['offline']) : null;
+        $s['sleeper'] = null;
+        $s['seater']  = null;
         if (!$isMan('seats.total') || $s['total'] === null) {
             $s['total'] = $autoTotal;
         }
@@ -785,10 +788,8 @@ final class CounterForm
                 } catch (Throwable $e) {
                     $in['chalani_no'] = '';
                 }
-                $coach = (string) ($sched['coach_type_override'] ?? '') !== '' ? (string) $sched['coach_type_override'] : (string) ($sched['route_coach'] ?? 'sleeper');
                 $t = self::busSales($sid, $key);
-                $in['seats'] = ['online' => $t['online'], 'offline' => $t['offline'],
-                    $coach === 'seater' ? 'seater' : 'sleeper' => $t['pax']];
+                $in['seats'] = ['online' => $t['online'], 'offline' => $t['offline']];   // cc2b: online + offline = the run's pax
                 $in['fare']  = ['rate' => $t['rate'], 'gross' => $t['gross'], 'discount' => $t['discount']];
                 if ($t['gross'] !== null && $t['rate'] !== null && abs($t['gross'] - $t['pax'] * $t['rate']) > 0.009) {
                     $in['manual'][] = 'fare.gross';   // mixed fares: keep the real gross, not pax x one rate
@@ -1318,7 +1319,7 @@ final class CounterForm
         return self::normalize([
             'bus' => $bus, 'date' => '2026-12-02', 'counter_no' => 'AMD', 'counter_name' => 'AMD Counter', 'counter_mob' => '91570 01507',
             'bus_no' => 'GJ 02 XX 1234', 'driver' => 'राम बहादुर', 'chalani_no' => '1021 – 1052',
-            'seats' => ['reserved' => 4, 'online' => 10, 'offline' => 18, 'sleeper' => 20, 'seater' => 12],
+            'seats' => ['reserved' => 4, 'online' => 10, 'offline' => 18],
             'fare' => ['rate' => 3500, 'discount' => 2000],
             'exp' => [['detail' => 'चिया / नास्ता', 'amount' => 300], ['detail' => 'Auto भाडा', 'amount' => 200],
                 ['detail' => 'टिकट Print', 'amount' => 150], ['detail' => 'Mobile Recharge', 'amount' => 250]],

@@ -234,8 +234,8 @@ try {
     check('cash + online = 19,500; discount carried from the fare row', near($d['pay']['total'], 19500) && near($d['pay']['discount'], 500));
     check('CASH LEFT WITH ME = cash − expenses − handover = 3,800', near($d['pay']['left'], 3800), json_encode($d['pay']));
     check('given / received amount follow the handover; filler name trimmed', near($d['given']['amount'], 10000) && near($d['received']['amount'], 10000) && $d['filled_by'] === 'Ram');
-    $d2 = CounterForm::normalize(['seats' => ['sleeper' => 4, 'seater' => 2, 'online' => 9], 'fare' => ['pax' => 7, 'rate' => 100, 'gross' => 650], 'manual' => ['fare.pax', 'fare.gross']]);
-    check('sleeper + seater wins over online / offline; a typed-over pax / gross stays', near($d2['seats']['total'], 6) && near($d2['fare']['pax'], 7) && near($d2['fare']['gross'], 650)
+    $d2 = CounterForm::normalize(['seats' => ['sleeper' => 4, 'seater' => 2, 'online' => 9, 'reserved' => 1], 'fare' => ['pax' => 7, 'rate' => 100, 'gross' => 650], 'manual' => ['fare.pax', 'fare.gross']]);
+    check('cc2b: total = reserved + online + offline (old sleeper / seater dropped); a typed-over pax / gross stays', near($d2['seats']['total'], 10) && $d2['seats']['sleeper'] === null && near($d2['fare']['pax'], 7) && near($d2['fare']['gross'], 650)
         && $d2['manual'] === ['fare.pax', 'fare.gross'], json_encode($d2['fare']));
     $d3 = CounterForm::normalize(['pay' => ['cash' => 100, 'handover' => 300]]);
     check('cash left may go negative (more handed over than taken: shows SHORT)', near($d3['pay']['left'], -200));
@@ -280,7 +280,7 @@ try {
     $x = $af['data'];
     check('bus run found: route, driver, bus no., chalani no.', $af['schedule'] === $sid && $x['route'] === 'Ccpur → Ccnagar' && $x['driver'] === 'Driver Dhan'
         && $x['bus_no'] === 'GJ-CC1-0909' && str_starts_with($x['chalani_no'], 'CH-') && $x['bus'] === CC_BUS, json_encode([$x['route'], $x['driver'], $x['chalani_no']]));
-    check('seats: online 1, offline 2, sleeper 3, total 3', near($x['seats']['online'], 1) && near($x['seats']['offline'], 2) && near($x['seats']['sleeper'], 3)
+    check('seats: online 1, offline 2, total 3 (no sleeper / seater)', near($x['seats']['online'], 1) && near($x['seats']['offline'], 2) && $x['seats']['sleeper'] === null
         && near($x['seats']['total'], 3), json_encode($x['seats']));
     check('fare: rate 2,500, gross 7,500, discount 200, net 7,300', near($x['fare']['rate'], 2500) && near($x['fare']['gross'], 7500)
         && near($x['fare']['discount'], 200) && near($x['fare']['net'], 7300), json_encode($x['fare']));
