@@ -143,8 +143,15 @@ $ES_NEW = [
         'ap_card_prerender_print' => ['🖨 A4 sheet पनि · Pre-render the A4 print sheets', 'bool', 'Also render the A4 ID / visiting-card sheets ahead.', ['def' => true]],
         'ap_card_harfbuzz'        => ['🔠 HarfBuzz (नेपाली अक्षर) · HarfBuzz text shaping', 'bool', 'Shape Devanagari properly where the server has HarfBuzz. off = the old byte-identical cards.', ['def' => true]],
     ],
+    // 2 Dec 2026 (av1, Session A Part 1): the new API and app screens. All OFF = old behaviour everywhere.
+    '🧩 API v2 + सजिलो' => [
+        'api_v2_on'      => ['🧩 नयाँ API v2 · New API v2 (/api/v2)', 'bool', 'The versioned JSON API for the website and the apps. OFF = every /api/v2 address answers "switched off"; the old /api pages are not touched.', ['def' => false]],
+        'api_v2_auth_on' => ['🔑 API v2 लगइन र एप टोकन · API v2 sign-in + app tokens', 'bool', 'Sign in through /api/v2/auth (WhatsApp code, PIN on a trusted phone), app tokens, my devices, .in -> .network hand-off. Needs api_v2_on.', ['def' => false]],
+        'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
+        'sajilo_ui_on'   => ['✨ सजिलो स्टाफ गृह · Sajilo staff home screens', 'bool', 'The simple agent / counter / admin / driver home screens. OFF = the pages exactly as before.', ['def' => false]],
+    ],
     '🔐 Login' => [
-        'login_mobile_first_on'       => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],
+        'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],
         'login_phone_id_on'           => ['📱 फोन चिन्ने · Phone-ID sign-in', 'bool', 'A known phone is recognised at the login door.', ['def' => true]],
         'login_remember_days'         => ['🗓 Field staff signed in (दिन) · Field roles stay signed in', 'int', 'Days an agent / counter / scanner … stays signed in on their own phone. 0 = off. Capped at login_remember_max_days (90 unless raised).', ['def' => 90, 'min' => 0, 'max' => 730, 'unit' => 'days']],
         'login_remember_office_hours' => ['🏢 Office signed in (घण्टा) · Office roles stay signed in', 'int', 'A fixed cap from sign-in for every other role; the idle timeout still applies.', ['def' => 24, 'min' => 0, 'max' => 720, 'unit' => 'h']],

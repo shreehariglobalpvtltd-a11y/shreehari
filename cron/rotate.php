@@ -177,7 +177,18 @@ try {
     $agentLocation = ['on' => true, 'error' => $e->getMessage()];
 }
 
+// av1 (2 Dec 2026): API v2 Idempotency-Key answers older than 48 h, burnt account picks.
+$apiIdemPurged = 0;
+try {
+    require_once INCLUDE_PATH . '/apiv2.php';
+    $apiIdemPurged = ApiV2::pruneIdempotency(48);
+    Database::run("DELETE FROM kv_store WHERE kscope = 'v2_pick' AND updated_at < :t", ['t' => date('Y-m-d H:i:s', time() - 3600)]);
+} catch (Throwable $e) {
+    // tables not there yet
+}
+
 cron_done([
+    'apiIdemPurged'    => $apiIdemPurged,
     'retention'        => $retention,
     'gpsRetention'     => $gpsRetention,
     'bookedGeo'        => $bookedGeo,

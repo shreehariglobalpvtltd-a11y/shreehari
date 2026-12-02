@@ -330,6 +330,7 @@ const CORE_SUITES = [
     'fx5-ticket-test.php'             => 'ticket: BALANCE DUE state + PDF due box, reporting time, seat wrap, extras in sale currency, BS date on web',
     'fx5-clientpdf-test.php'          => 'browser fallback ticket = server ticket: one flag by direction, BS date, Nepali + English COD band',
     'fx5-push-host-test.php'          => 'push only to real browser push services (no SSRF through any subscribe door)',
+    'av1-contract-test.php'           => 'API v2: every route in api/v2/routes.php is an operation in docs/api-v2/openapi.yaml and back (Part 2 drafts excepted), handlers exist, every thrown error code is in ApiV2::ERRORS + ERRORS.md, examples are envelopes (av1, 2 Dec)',
 ];
 
 /**
@@ -393,6 +394,8 @@ const HTTP_SUITES = [
     'u10-day-close-test.php'      => 'counter day close: one close per desk per day, frozen totals, office only',
     // i2 calls /api/track.php and /api/search.php over curl with no "server down -> skip" probe.
     'i2-desk-ui-test.php'         => 'desk UI glue across units (19 Nov integrator i2)',
+    // av1 (2 Dec 2026): needs the dev server at APP_URL (Session A: shg-a :9011)
+    'av1-api-v2-test.php'         => 'API v2 Part 1: OFF = 404 API_OFF, envelopes, /seats == api/seats.php, sign-in (token + cookie, pick, PIN, refresh rotation + reuse revoke, removed device = 401, temp password), role home without company figures, /driver/me == action=me',
 ];
 
 /* ---------------------------------------------------------------------

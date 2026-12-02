@@ -16,6 +16,12 @@
 
 declare(strict_types=1);
 
+/* 2 Dec 2026 (av1): /api/v2/* reaches the v2 front controller with no nginx change (api_v2_on OFF = 404 API_OFF). */
+if (str_starts_with((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/api/v2')) {
+    require __DIR__ . '/api/v2/index.php';
+    exit;
+}
+
 define('SHG_APP', true);
 require_once __DIR__ . '/includes/bootstrap.php';
 
