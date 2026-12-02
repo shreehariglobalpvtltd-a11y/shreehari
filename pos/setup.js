@@ -77,6 +77,7 @@ const Setup = (() => {
     terminalCode = document.getElementById('termCode').value.trim().toUpperCase();
     const name = document.getElementById('termName').value.trim();
     const location = document.getElementById('termLocation').value.trim();
+    const user = document.getElementById('adminUser').value.trim();
     const pass = document.getElementById('adminPass').value;
 
     if (!terminalCode || !name) {
@@ -92,6 +93,7 @@ const Setup = (() => {
         terminal_code: terminalCode,
         terminal_name: name,
         location: location,
+        admin_user: user,
         admin_pass: pass
       });
       if (r.ok) {
