@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="64" fill="#1a1a2e"/>
+  <rect x="80" y="80" width="352" height="352" rx="32" fill="#0f3460"/>
+  <text x="256" y="300" text-anchor="middle" font-family="sans-serif" font-size="160" font-weight="bold" fill="#e94560">POS</text>
+  <text x="256" y="380" text-anchor="middle" font-family="sans-serif" font-size="48" fill="#a0a0b0">SHG</text>
+</svg>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#e94560">
+  <title>SHG POS Terminal</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>SHG POS</h1>
+    <span id="statusBadge" class="status-badge setup">
+      <span class="dot"></span> Loading...
+    </span>
+  </header>
+
+  <!-- Setup required screen -->
+  <div id="setupNeeded" class="container hidden">
+    <div class="card" style="text-align:center; padding:40px 20px;">
+      <h2 style="font-size:1.3rem; margin-bottom:8px;">Terminal Not Configured</h2>
+      <p style="color:var(--text-muted); margin-bottom:20px;">
+        This device needs to be registered as a POS terminal before use.
+      </p>
+      <a href="setup.html" class="btn btn-primary btn-block">Run Setup Wizard</a>
+    </div>
+  </div>
+
+  <!-- Main POS screen -->
+  <div id="mainApp" class="container hidden">
+    <!-- Terminal info -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong id="termCode">—</strong>
+          <span style="color:var(--text-muted); margin-left:8px;" id="termName"></span>
+        </div>
+        <div style="font-size:0.8rem; color:var(--text-muted);">
+          Licence: <span id="licStatus">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab active" data-tab="dashboard">Dashboard</button>
+      <button class="tab" data-tab="heartbeat">Heartbeat</button>
+      <button class="tab" data-tab="packaging">Packaging</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </div>
+
+    <!-- Dashboard tab -->
+    <div id="tab-dashboard">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="value" id="statOnline">—</div>
+          <div class="label">Online</div>
+        </div>
+        <div class="stat-card">
+          <div class="value" id="statHeartbeat">—</div>
+          <div class="label">Last Beat</div>
+        </div>
+        <div class="stat-card">
+          <div class="value" id="statLicence">—</div>
+          <div class="label">Licence</div>
+        </div>
+        <div class="stat-card">
+          <div class="value" id="statPackaging">—</div>
+          <div class="label">Pkg Check</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h2>Quick Actions</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="POS.sendHeartbeat()">Send Heartbeat</button>
+          <button class="btn btn-outline" onclick="POS.runPackagingCheck()">Run Pkg Check</button>
+          <button class="btn btn-outline" onclick="POS.refreshStatus()">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Heartbeat tab -->
+    <div id="tab-heartbeat" class="hidden">
+      <div class="card">
+        <h2>Heartbeat Status</h2>
+        <div id="heartbeatInfo">
+          <p>Interval: <strong id="hbInterval">—</strong>s</p>
+          <p>Last sent: <strong id="hbLast">—</strong></p>
+          <p>Next ping: <strong id="hbNext">—</strong></p>
+          <p>Auto-heartbeat: <strong id="hbAuto">OFF</strong></p>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:8px;">
+          <button class="btn btn-primary" onclick="POS.sendHeartbeat()">Send Now</button>
+          <button class="btn btn-outline" id="toggleAutoHb" onclick="POS.toggleAutoHeartbeat()">Start Auto</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Heartbeat Log</h2>
+        <div id="hbLog" class="log-box">
+          <div class="log-line info">No heartbeats sent yet.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Packaging tab -->
+    <div id="tab-packaging" class="hidden">
+      <div class="card">
+        <h2>Packaging Check</h2>
+        <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:12px;">
+          Verifies licence, heartbeat, settings, and connectivity.
+        </p>
+        <button class="btn btn-primary" onclick="POS.runPackagingCheck()">Run Check</button>
+        <div id="pkgResult" style="margin-top:16px;"></div>
+      </div>
+    </div>
+
+    <!-- Settings tab -->
+    <div id="tab-settings" class="hidden">
+      <div class="card">
+        <h2>Terminal Settings</h2>
+        <div class="form-group">
+          <label>Server URL</label>
+          <input type="text" id="cfgServer" placeholder="https://www.shreehariglobal.in">
+        </div>
+        <div class="form-group">
+          <label>Terminal Code</label>
+          <input type="text" id="cfgCode" readonly>
+        </div>
+        <div class="form-group">
+          <label>Licence Key</label>
+          <input type="text" id="cfgLicence" readonly>
+        </div>
+        <button class="btn btn-primary" onclick="POS.saveSettings()">Save</button>
+        <button class="btn btn-outline" style="margin-left:8px;" onclick="POS.resetTerminal()">Reset Terminal</button>
+      </div>
+      <div class="card">
+        <h2>App Info</h2>
+        <table>
+          <tr><td>Version</td><td id="appVersion">1.0.0</td></tr>
+          <tr><td>PWA</td><td id="appPwa">—</td></tr>
+          <tr><td>Device</td><td id="appDevice">—</td></tr>
+          <tr><td>Platform</td><td id="appPlatform">—</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Install App</h2>
+        <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:12px;">
+          Install this POS terminal as a standalone app on your device.
+        </p>
+        <button class="btn btn-success btn-block" id="installBtn" disabled>Install POS App</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

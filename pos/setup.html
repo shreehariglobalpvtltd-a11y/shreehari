@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#e94560">
+  <title>SHG POS — Setup</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>POS Terminal Setup</h1>
+    <span class="status-badge setup"><span class="dot"></span> Setup</span>
+  </header>
+
+  <div class="container">
+    <!-- Step 1: Server -->
+    <div id="step1" class="card">
+      <h2>Step 1 — Connect to Server</h2>
+      <div class="form-group">
+        <label>Server URL</label>
+        <input type="url" id="serverUrl" value="https://www.shreehariglobal.in" placeholder="https://...">
+      </div>
+      <button class="btn btn-primary btn-block" onclick="Setup.testConnection()">Test Connection</button>
+      <div id="step1Result" style="margin-top:12px;"></div>
+    </div>
+
+    <!-- Step 2: Register terminal -->
+    <div id="step2" class="card hidden">
+      <h2>Step 2 — Register Terminal</h2>
+      <div class="form-group">
+        <label>Terminal Code (unique ID)</label>
+        <input type="text" id="termCode" placeholder="POS-001" style="text-transform:uppercase;">
+      </div>
+      <div class="form-group">
+        <label>Terminal Name</label>
+        <input type="text" id="termName" placeholder="Counter 1 — Ahmedabad Office">
+      </div>
+      <div class="form-group">
+        <label>Location</label>
+        <input type="text" id="termLocation" placeholder="Ahmedabad Bus Station">
+      </div>
+      <div class="form-group">
+        <label>Admin Password</label>
+        <input type="password" id="adminPass" placeholder="Admin password to authorize registration">
+      </div>
+      <button class="btn btn-primary btn-block" onclick="Setup.registerTerminal()">Register Terminal</button>
+      <div id="step2Result" style="margin-top:12px;"></div>
+    </div>
+
+    <!-- Step 3: Licence -->
+    <div id="step3" class="card hidden">
+      <h2>Step 3 — Install Licence</h2>
+      <div class="form-group">
+        <label>Licence Key</label>
+        <input type="text" id="licenceKey" placeholder="SHG-POS-XXXX...">
+      </div>
+      <button class="btn btn-primary btn-block" onclick="Setup.installLicence()">Install Licence</button>
+      <div id="step3Result" style="margin-top:12px;"></div>
+    </div>
+
+    <!-- Step 4: Device check -->
+    <div id="step4" class="card hidden">
+      <h2>Step 4 — Device Check</h2>
+      <div class="steps" id="deviceChecks"></div>
+      <button class="btn btn-primary btn-block" onclick="Setup.runDeviceChecks()">Run All Checks</button>
+    </div>
+
+    <!-- Step 5: Packaging check -->
+    <div id="step5" class="card hidden">
+      <h2>Step 5 — Packaging Check</h2>
+      <div id="pkgCheckResult"></div>
+      <button class="btn btn-primary btn-block" onclick="Setup.runPackagingCheck()">Run Packaging Check</button>
+    </div>
+
+    <!-- Step 6: Done -->
+    <div id="step6" class="card hidden" style="text-align:center; padding:40px 20px;">
+      <div style="font-size:3rem; margin-bottom:12px;">&#10003;</div>
+      <h2 style="font-size:1.3rem; color:var(--success);">Setup Complete!</h2>
+      <p style="color:var(--text-muted); margin:12px 0;">
+        Terminal <strong id="doneCode">—</strong> is ready to use.
+      </p>
+      <a href="index.html" class="btn btn-success btn-block" style="margin-top:16px;">Open POS Terminal</a>
+      <button class="btn btn-outline btn-block" style="margin-top:8px;" id="installPwaBtn" disabled>
+        Install as App
+      </button>
+    </div>
+
+    <!-- Log -->
+    <div class="card" style="margin-top:24px;">
+      <h2>Setup Log</h2>
+      <div id="setupLog" class="log-box">
+        <div class="log-line info">Ready to begin setup...</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="setup.js"></script>
+</body>
+</html>
