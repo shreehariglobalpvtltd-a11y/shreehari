@@ -1973,7 +1973,7 @@ final class Auth
        the code to it. */
 
     /** The full WhatsApp number the door is about: $intl when it is this mobile's (+91/+977), else from what was typed (+977… → Nepal, otherwise India). */
-    private static function doorIntl(string $mobile, string $intl = ''): string
+    public static function doorIntl(string $mobile, string $intl = ''): string
     {
         $p10  = substr(normalisePhone($mobile), -10);
         $intl = preg_replace('/\D/', '', $intl) ?? '';
@@ -1994,7 +1994,7 @@ final class Auth
     }
 
     /** The otp_codes key of a WhatsApp login code. India keeps its bare 10 digits (codes in flight survive the deploy); any other country carries its code, so the keys never meet. */
-    private static function agentOtpKey(string $intl): string
+    public static function agentOtpKey(string $intl): string
     {
         return 'agent:' . ((strlen($intl) === 12 && str_starts_with($intl, '91')) ? substr($intl, 2) : $intl);
     }
