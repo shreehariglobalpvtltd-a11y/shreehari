@@ -226,6 +226,7 @@ function admin_nav(): array
         ['href' => 'friend-refs.php',  'icon' => 'users',     'label' => '🤝 साथी ल्याउनुहोस् · Refer a friend', 'perm' => 'payments.view', 'section' => $S5],
         ['href' => 'festivals.php',    'icon' => 'clock',     'label' => '🪔 चाडपर्व पात्रो · Festival calendar', 'perm' => 'customers.view', 'section' => $S5],
         ...(Auth::isSuperadmin() ? [['href' => 'voice-reminders.php', 'icon' => 'msg', 'label' => '🔊 बोल्ने सहायक · Voice reminders', 'perm' => 'dashboard.view', 'section' => $S5]] : []),
+        ...(Auth::isSuperadmin() ? [['href' => 'viasocket.php', 'icon' => 'shield', 'label' => '🔗 viaSocket · अरू app जोड्ने', 'perm' => 'dashboard.view', 'section' => $S5]] : []),   // 2 Dec 2026 (vs1): app events -> the owner's viaSocket flow
         ['href' => 'wa-ai-agent.php',  'icon' => 'star',      'label' => '🤖 WhatsApp AI एजेन्ट · WhatsApp AI Agent', 'perm' => 'dashboard.view', 'section' => $S5],   // 1 Dec 2026 (waai1): the owner's one page - chats, bookings, cost, learning, switches
         ['href' => 'ai-brain.php',     'icon' => 'star',      'label' => 'One AI (WhatsApp brain)', 'perm' => 'dashboard.view',  'section' => $S5],
         ['href' => 'ai-hub.php',       'icon' => 'star',      'label' => '🛰 एआई कमाण्ड सेन्टर · AI Command Center', 'perm' => 'dashboard.view', 'section' => $S5],   // 19 Nov 2026: one live picture - channels, S Hari AI, Claude / Gemini / Local AI, outcomes
