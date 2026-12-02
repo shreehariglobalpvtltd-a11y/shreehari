@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ne" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S Hari Global — सजिलो App Mockup (Agent · Admin · Driver)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- Style plan: shipped-app look. Brand = deep blue #1747a6 + saffron #f28c18, green for money/ok, red only for SOS.
+     Every screen = 360px phone. Rule: max 4 big buttons per home, 44px+ touch targets, one primary action per screen,
+     Nepali labels first, English tech words kept. Light/dark via data-theme. All numbers are SAMPLE data. -->
+<style>
+:root{--bg:#eef2f8;--card:#fff;--ink:#141b2d;--sub:#5b6478;--line:#e2e7f0;--blue:#1747a6;--blue2:#2f6be0;--saf:#f28c18;--grn:#12945a;--red:#d93636;--chip:#f3f6fb}
+[data-theme=dark]{--bg:#0e131d;--card:#171f2e;--ink:#eef2fa;--sub:#9aa6bd;--line:#26314a;--chip:#1e2840}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Poppins,"Noto Sans Devanagari",system-ui,sans-serif}
+header{max-width:1520px;margin:0 auto;padding:22px 18px 6px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:20px;margin:0}header p{margin:4px 0 0;color:var(--sub);font-size:13px}
+.tog{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:10px 16px;font:inherit;font-size:13px;cursor:pointer;min-height:44px}
+.rules{max-width:1520px;margin:8px auto 0;padding:0 18px;display:flex;flex-wrap:wrap;gap:8px}
+.rules span{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--sub)}
+.wrap{max-width:1520px;margin:0 auto;padding:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:22px;justify-items:center}
+.lbl{font-size:13px;font-weight:600;color:var(--sub);margin:0 0 8px;text-align:center}
+.phone{width:360px;max-width:100%;min-height:720px;background:var(--card);border-radius:34px;border:8px solid #10151f;box-shadow:0 14px 40px rgba(20,30,60,.18);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.top{background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;padding:18px 18px 22px}
+.top small{opacity:.85;font-size:12px}.top h2{margin:2px 0 0;font-size:19px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.av{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.22);display:grid;place-items:center;font-weight:700}
+.bal{margin-top:14px;background:rgba(255,255,255,.14);border-radius:16px;padding:12px 14px}
+.bal b{font-size:22px}.bal small{display:block}
+.body{padding:16px;flex:1;display:flex;flex-direction:column;gap:12px}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.big{border:none;border-radius:20px;padding:18px 12px;min-height:108px;font:inherit;font-weight:600;font-size:15px;color:#fff;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left;cursor:pointer}
+.big i{font-style:normal;font-size:26px}.big small{font-weight:400;font-size:11px;opacity:.9}
+.b1{background:linear-gradient(135deg,#f28c18,#f5a742)}.b2{background:linear-gradient(135deg,#1747a6,#2f6be0)}
+.b3{background:linear-gradient(135deg,#12945a,#25b673)}.b4{background:linear-gradient(135deg,#7a3fd1,#9b67e6)}
+.card{background:var(--chip);border-radius:16px;padding:12px 14px}
+.card h4{margin:0 0 8px;font-size:13px;color:var(--sub);font-weight:600}
+.li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.li:first-of-type{border-top:none}
+.tag{font-size:11px;padding:3px 8px;border-radius:999px;background:#e6f6ee;color:var(--grn);font-weight:600}
+.tag.o{background:#fdf0e1;color:#b86206}.tag.r{background:#fde8e8;color:var(--red)}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--card)}
+.nav div{min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;color:var(--sub);gap:2px}
+.nav div.on{color:var(--blue);font-weight:600}.nav i{font-style:normal;font-size:18px}
+.steps{display:flex;gap:6px}.steps div{flex:1;height:6px;border-radius:9px;background:var(--line)}.steps .d{background:var(--saf)}
+.fld{border:1.5px solid var(--line);border-radius:14px;padding:10px 14px;min-height:52px;display:flex;flex-direction:column;justify-content:center;background:var(--card)}
+.fld small{color:var(--sub);font-size:11px}.fld b{font-size:15px}
+.swap{display:flex;gap:8px;align-items:center}.swap .fld{flex:1}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chips span{padding:9px 14px;border-radius:999px;background:var(--chip);font-size:13px;min-height:40px;display:flex;align-items:center}
+.chips .on{background:var(--blue);color:#fff}
+.seats{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.seats div{height:38px;border-radius:9px;border:1.5px solid var(--line);display:grid;place-items:center;font-size:11px}
+.seats .x{background:var(--line);color:var(--sub)}.seats .s{background:var(--saf);border-color:var(--saf);color:#fff;font-weight:600}.seats .g{visibility:hidden}
+.cta{margin-top:auto;border:none;border-radius:16px;min-height:56px;font:inherit;font-weight:600;font-size:16px;background:var(--saf);color:#fff;cursor:pointer}
+.cta.b{background:var(--blue)}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi div{background:var(--chip);border-radius:16px;padding:12px}
+.kpi small{color:var(--sub);font-size:11px;display:block}.kpi b{font-size:20px}.kpi em{font-style:normal;font-size:11px;color:var(--grn)}
+.todo{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.todo:first-of-type{border-top:none}.todo .n{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-weight:700;color:#fff;background:var(--saf);flex:none}
+.todo .go{margin-left:auto;color:var(--blue);font-weight:600;min-width:44px;text-align:right}
+.drv{background:#0f1a2e;color:#fff}
+.drv .body{gap:14px}
+.map{height:170px;border-radius:18px;background:linear-gradient(160deg,#1d3557 0%,#264b7a 60%,#1d3557 100%);position:relative;overflow:hidden}
+.map svg{position:absolute;inset:0}
+.ring{width:190px;height:190px;border-radius:50%;margin:4px auto 0;display:grid;place-items:center;background:radial-gradient(circle,#18b06a 0 58%,rgba(24,176,106,.25) 59% 100%);font-size:22px;font-weight:700;text-align:center;line-height:1.25;cursor:pointer}
+.ring small{display:block;font-size:12px;font-weight:400;opacity:.9}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.quick div{background:#1b2a45;border-radius:14px;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;gap:3px}
+.quick i{font-style:normal;font-size:20px}
+.sos{border:none;border-radius:18px;min-height:60px;background:var(--red);color:#fff;font:inherit;font-weight:700;font-size:18px;letter-spacing:.5px}
+.note{max-width:1520px;margin:0 auto;padding:4px 18px 30px;color:var(--sub);font-size:12px}
+@media(max-width:400px){.wrap{padding:10px}.phone{border-width:0;border-radius:0;box-shadow:none}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>S Hari Global — सजिलो App Mockup</h1>
+  <p>Agent · Admin · Driver: एउटै app, role अनुसार फरक home। सबै अंक <b>नमुना (sample)</b> हुन्।</p></div>
+  <button class="tog" onclick="var d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark'">🌓 Light / Dark</button>
+</header>
+<div class="rules"><span>Home मा ४ ठूला button मात्र</span><span>Ticket = ३ step</span><span>Touch target ४४px+</span><span>एउटा screen = एउटा मुख्य काम</span><span>नेपाली पहिले, tech शब्द English</span><span>Offline मा पनि खुल्ने</span></div>
+
+<div class="wrap">
+<!-- 1 Agent home -->
+<div><p class="lbl">१. Agent Home</p><div class="phone">
+  <div class="top"><div class="row"><div><small>नमस्ते 🙏</small><h2>Ram Travels</h2><small>SHG-0042 · Agent</small></div><div class="av">RT</div></div>
+  <div class="bal row"><div><small>Wallet ब्यालेन्स</small><b>रु 18,450</b></div><div style="text-align:right"><small>आजको commission</small><b>रु 1,240</b></div></div></div>
+  <div class="body">
+    <div class="grid4">
+      <button class="big b1"><i>🎫</i>नयाँ टिकट<small>३ step मा बुक</small></button>
+      <button class="big b2"><i>📋</i>मेरा टिकट<small>आज 12 वटा</small></button>
+      <button class="big b3"><i>💰</i>पैसा / Wallet<small>Top-up · Payout</small></button>
+      <button class="big b4"><i>📷</i>स्क्यान<small>QR टिकट जाँच</small></button>
+    </div>
+    <div class="card"><h4>आजका बस</h4>
+      <div class="li"><span>Kathmandu → Ahmedabad<br><small style="color:var(--sub)">4:30 PM · 9 सिट खाली</small></span><span class="tag">खुला</span></div>
+      <div class="li"><span>Butwal → Rajkot<br><small style="color:var(--sub)">6:00 PM · 2 सिट खाली</small></span><span class="tag o">भरिँदै</span></div>
+    </div>
+  </div>
+  <div class="nav"><div class="on"><i>🏠</i>Home</div><div><i>🎫</i>टिकट</div><div><i>💰</i>Wallet</div><div><i>☰</i>थप</div></div>
+</div></div>
+
+<!-- 2 Quick ticket -->
+<div><p class="lbl">२. Quick Ticket (step २ of ३)</p><div class="phone">
+  <div class="top"><div class="row"><div><small>← पछाडि</small><h2>सिट छान्नुहोस्</h2></div><div class="av">2/3</div></div></div>
+  <div class="body">
+    <div class="steps"><div class="d"></div><div class="d"></div><div></div></div>
+    <div class="swap"><div class="fld"><small>कहाँबाट</small><b>Kathmandu</b></div><span>⇄</span><div class="fld"><small>कहाँसम्म</small><b>Ahmedabad</b></div></div>
+    <div class="chips"><span class="on">आज</span><span>भोलि</span><span>📅 मिति</span></div>
+    <div class="card"><h4>Shree Hari Deluxe · 4:30 PM · AC Sleeper</h4>
+      <div class="seats">
+        <div>A1</div><div class="x">A2</div><div class="g"></div><div>A3</div><div>A4</div>
+        <div class="s">B1</div><div class="s">B2</div><div class="g"></div><div class="x">B3</div><div>B4</div>
+        <div>C1</div><div>C2</div><div class="g"></div><div>C3</div><div class="x">C4</div>
+        <div class="x">D1</div><div>D2</div><div class="g"></div><div>D3</div><div>D4</div>
+      </div>
+      <div class="chips" style="margin-top:10px;font-size:11px"><span>⬜ खाली</span><span style="background:var(--saf);color:#fff">छानिएको</span><span style="background:var(--line)">बुक भइसक्यो</span></div>
+    </div>
+    <div class="fld"><small>यात्रुको मोबाइल (WhatsApp मा टिकट जान्छ)</small><b>98XX-XXXXXX</b></div>
+    <button class="cta">अगाडि बढ्नुहोस् · २ सिट · रु 9,000</button>
+  </div>
+</div></div>
+
+<!-- 3 Admin home -->
+<div><p class="lbl">३. Admin / Staff Home</p><div class="phone">
+  <div class="top"><div class="row"><div><small>बुधबार, २ डिसेम्बर</small><h2>आज</h2></div><div class="av">SA</div></div></div>
+  <div class="body">
+    <div class="kpi">
+      <div><small>बिक्री</small><b>रु 2.4L</b><em>▲ 12% हिजोभन्दा</em></div>
+      <div><small>टिकट</small><b>146</b><em>▲ 9</em></div>
+      <div><small>चलिरहेका बस</small><b>11 / 13</b><em>२ ढिला</em></div>
+      <div><small>Agent active</small><b>38</b><em>५ नयाँ</em></div>
+    </div>
+    <div class="card"><h4>तपाईंले गर्नुपर्ने (३)</h4>
+      <div class="todo"><span class="n">1</span><span>Agent payout स्वीकृत<br><small style="color:var(--sub)">४ वटा · रु 31,200</small></span><span class="go">हेर्ने ›</span></div>
+      <div class="todo"><span class="n" style="background:var(--blue)">2</span><span>नयाँ Agent KYC जाँच<br><small style="color:var(--sub)">२ वटा</small></span><span class="go">हेर्ने ›</span></div>
+      <div class="todo"><span class="n" style="background:var(--red)">3</span><span>बस BA 2 KHA 4521 ढिला<br><small style="color:var(--sub)">४० मिनेट · Driver लाई कल</small></span><span class="go">हेर्ने ›</span></div>
+    </div>
+    <div class="card"><h4>छिटो खोज</h4><div class="fld" style="min-height:46px"><small>🔍 टिकट नं, मोबाइल वा Agent ID</small></div></div>
+  </div>
+  <div class="nav"><div class="on"><i>📊</i>आज</div><div><i>🚌</i>बस</div><div><i>👥</i>Agent</div><div><i>☰</i>थप</div></div>
+</div></div>
+
+<!-- 4 Driver -->
+<div><p class="lbl">४. Driver (Live Fleet)</p><div class="phone drv">
+  <div class="top" style="background:linear-gradient(135deg,#0f1a2e,#1d3557)"><div class="row"><div><small>BA 2 KHA 4521 · Driver: Hari B.</small><h2>Kathmandu → Ahmedabad</h2></div><div class="av">🚌</div></div></div>
+  <div class="body">
+    <div class="map"><svg viewBox="0 0 320 170" preserveAspectRatio="none"><path d="M20 140 C90 120 110 60 170 70 S260 40 300 25" stroke="#f28c18" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="2 10"/><path d="M20 140 C90 120 110 60 150 68" stroke="#f28c18" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="150" cy="68" r="9" fill="#fff"/><circle cx="150" cy="68" r="5" fill="#1747a6"/><circle cx="300" cy="25" r="6" fill="#18b06a"/></svg>
+      <span style="position:absolute;left:12px;bottom:10px;font-size:12px;background:rgba(0,0,0,.35);padding:4px 10px;border-radius:999px">GPS ✓ · 62 km/h · अर्को: Butwal 1h 20m</span></div>
+    <div class="ring">यात्रा चलिरहेको<small>थिचेर रोक्नुहोस्</small></div>
+    <div class="quick"><div><i>🛞</i>पंक्चर</div><div><i>🔧</i>बिग्रियो</div><div><i>👮</i>Police</div><div><i>🍛</i>खाना</div></div>
+    <button class="sos">🆘 SOS — तुरुन्त मद्दत</button>
+  </div>
+</div></div>
+</div>
+<p class="note">यो design मात्र हो (mockup): कुनै button ले केही पठाउँदैन। Session B ले यही रूप (layout) र नियम app मा बनाउँछ। Claude Design वा Figma मा अझ सुन्दर बनाउन यही page लाई आधार बनाउन सकिन्छ।</p>
+</body>
+</html>
