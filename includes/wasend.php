@@ -136,6 +136,15 @@ final class WaSend
 
     private static bool $ready = false;
 
+    /** av1 (3 Dec 2026): what a row held by the staging / test kill switch says. */
+    public const SEND_DISABLED_WHY = 'SHG_SEND_DISABLED: sending is switched off on this server (staging / test) - not sent';
+
+    /** config.php define('SHG_SEND_DISABLED', true) = no Graph call from here (staging / tests). Absent = as before. */
+    private static function sendKilled(): bool
+    {
+        return defined('SHG_SEND_DISABLED') && SHG_SEND_DISABLED === true;
+    }
+
     /* =================================================================
      *  Configuration (yes / no only — a secret is never returned)
      * ================================================================= */
@@ -933,6 +942,28 @@ final class WaSend
         if (!$claimed) {
             return ['state' => (string) $row['state'], 'wamid' => (string) ($row['wamid'] ?? ''), 'error' => (string) ($row['error'] ?? ''), 'how' => 'not queued'];
         }
+        /* av1: the staging / test kill switch - the row is closed (cancelled, Retry still there), one
+           'skipped' message_logs row says why, and Meta is never called. */
+        if (self::sendKilled()) {
+            self::set($id, ['state' => 'cancelled', 'error' => self::SEND_DISABLED_WHY]);
+            if (in_array((string) $row['purpose'], self::SECRET, true)) {
+                self::scrub($id);
+            }
+            try {
+                if (!class_exists('Notify')) {
+                    require_once __DIR__ . '/notify.php';
+                }
+                Notify::logOutbound((string) $row['to_number'], self::maskSecrets((string) ($row['body'] ?? '')), 'skipped', [
+                    'provider'  => 'cloud_api',
+                    'bookingId' => $row['booking_id'] !== null ? (int) $row['booking_id'] : null,
+                    'purpose'   => (string) $row['purpose'],
+                    'error'     => mb_substr(self::SEND_DISABLED_WHY . ' (outbox #' . $id . ')', 0, 250),
+                ]);
+            } catch (Throwable $e) {
+                // a log row never breaks a send
+            }
+            return ['state' => 'cancelled', 'wamid' => '', 'error' => self::SEND_DISABLED_WHY, 'how' => 'send disabled'];
+        }
         // Accepted once already (a retry pressed on a row Meta did take): never twice.
         if ((string) ($row['wamid'] ?? '') !== '') {
             $st = self::ledgerState((string) $row['wamid']);
@@ -1227,6 +1258,9 @@ final class WaSend
      */
     private static function graph(string $to, array $payload): array
     {
+        if (self::sendKilled()) {   // av1: never reaches Meta on staging / tests
+            return ['success' => false, 'message_id' => '', 'error' => self::SEND_DISABLED_WHY, 'http' => 0, 'code' => 0];
+        }
         $c = self::creds();
         $url = rtrim($c['base'], '/') . '/' . rawurlencode($c['phone_id']) . '/messages';
         $body = ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $to] + $payload;
@@ -1287,7 +1321,7 @@ final class WaSend
     public static function typing(string $wamid): bool
     {
         $wamid = trim($wamid);
-        if ($wamid === '' || strlen($wamid) > 256) {
+        if ($wamid === '' || strlen($wamid) > 256 || self::sendKilled()) {   // av1: no Graph call on staging / tests
             return false;
         }
         try {

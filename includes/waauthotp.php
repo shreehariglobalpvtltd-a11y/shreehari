@@ -44,6 +44,15 @@ final class WaAuthOtp
 
     private function __construct() {}
 
+    /** av1 (3 Dec 2026): what a code held by the staging / test kill switch says. */
+    public const SEND_DISABLED_WHY = 'SHG_SEND_DISABLED: sending is switched off on this server (staging / test) - not sent';
+
+    /** config.php define('SHG_SEND_DISABLED', true) = no Graph call from here. Absent = as before. */
+    private static function sendKilled(): bool
+    {
+        return defined('SHG_SEND_DISABLED') && SHG_SEND_DISABLED === true;
+    }
+
     private static function creds(): array
     {
         if (!defined('META_ACCESS_TOKEN') && defined('ROOT_PATH') && is_file(ROOT_PATH . '/whatsapp/config.php')) {
@@ -73,6 +82,9 @@ final class WaAuthOtp
     /** @return array{http: int, json: array<string, mixed>} */
     private static function graph(string $method, string $path, ?array $body = null): array
     {
+        if (self::sendKilled()) {   // av1: never reaches Meta on staging / tests
+            return ['http' => 0, 'json' => ['error' => ['message' => self::SEND_DISABLED_WHY]]];
+        }
         if (self::$graphHook !== null) {
             return (self::$graphHook)($method, $path, $body);
         }
@@ -233,6 +245,11 @@ final class WaAuthOtp
         $code = preg_replace('/\D/', '', $code) ?? '';
         if (strlen($to) < 11 || $code === '' || strlen($code) > 15) {
             return ['success' => false, 'message_id' => '', 'error' => 'bad number or code'];
+        }
+        if (self::sendKilled()) {   // av1: held like "template not approved" - the caller goes on, nothing is called
+            Logger::info('WhatsApp login code on the auth template: held (SHG_SEND_DISABLED)',
+                ['to' => function_exists('maskPhone') ? maskPhone($to) : substr($to, -4)], 'otp');
+            return ['success' => false, 'message_id' => '', 'error' => self::SEND_DISABLED_WHY];
         }
         if (!self::ready()) {
             return ['success' => false, 'message_id' => '', 'error' => 'template not approved'];

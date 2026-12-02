@@ -64,6 +64,15 @@ final class AiSensyAPI
     /** @var array<string,string>|null parsed ROOT/.env, read once per request */
     private static ?array $dotenv = null;
 
+    /** av1 (3 Dec 2026): what a send held by the staging / test kill switch says. */
+    public const SEND_DISABLED_WHY = 'SHG_SEND_DISABLED: sending is switched off on this server (staging / test) - not sent';
+
+    /** config.php define('SHG_SEND_DISABLED', true) = AiSensy is never called (staging / tests). Absent = as before. */
+    private static function sendKilled(): bool
+    {
+        return defined('SHG_SEND_DISABLED') && SHG_SEND_DISABLED === true;
+    }
+
     /* -----------------------------------------------------------------
      *  Config
      * ----------------------------------------------------------------- */
@@ -404,6 +413,12 @@ final class AiSensyAPI
     /** 30 Nov 2026 (otp1): the HTTP part of post(), with no sender gates (a login code uses it directly). */
     private static function postNow(string $to, string $label, string $key, array $body, array $out): array
     {
+        // av1: the staging / test kill switch - a SKIP line + 'skipped' ledger row, AiSensy is never called.
+        if (self::sendKilled()) {
+            $out['error'] = self::SEND_DISABLED_WHY;
+            self::log('SKIP', $to, $label, $out);
+            return $out;
+        }
         if (str_starts_with($key, 'eyJ')) {
             return self::postCampaign($to, $label, $key, $body, $out);
         }
@@ -1401,6 +1416,9 @@ final class AiSensyAPI
 
     private static function request(string $method, string $url, string $key, ?array $body): array
     {
+        if (self::sendKilled()) {   // av1: no call to AiSensy at all (sends, reads, template create) on staging / tests
+            return ['http' => 0, 'raw' => '', 'json' => null, 'curl' => self::SEND_DISABLED_WHY];
+        }
         if (self::$httpHook !== null) {
             return (self::$httpHook)($method, $url, $key, $body);
         }

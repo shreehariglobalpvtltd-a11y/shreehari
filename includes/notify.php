@@ -66,6 +66,19 @@ final class Notify
         return self::$journal;
     }
 
+    /** Why a send was held by the staging / test kill switch (av1): the row's error text. */
+    public const SEND_DISABLED_WHY = 'SHG_SEND_DISABLED: sending is switched off on this server (staging / test) - not sent';
+
+    /**
+     * 3 Dec 2026 (av1, staging): config.php may define('SHG_SEND_DISABLED', true) - then no
+     * WhatsApp / SMS provider is called from here; the send is held as one 'skipped' row.
+     * Absent (live) = false = every path exactly as before.
+     */
+    private static function sendKilled(): bool
+    {
+        return defined('SHG_SEND_DISABLED') && SHG_SEND_DISABLED === true;
+    }
+
     /**
      * The international digits (no "+") a booking's contact number resolves
      * to for WhatsApp — the same resolution every send uses, so a screen can
@@ -412,6 +425,16 @@ final class Notify
             self::logMessage('whatsapp', (string) $phone, $message, 'skipped', [
                 'provider' => $driver, 'bookingId' => $bookingId,
                 'error'    => 'no usable phone number on the booking',
+            ] + $meta);
+            return false;
+        }
+
+        // av1: the staging / test kill switch - held like the daily cap below, never a provider call.
+        // click_to_chat makes no HTTP call (it only builds a wa.me link), so it keeps working on staging.
+        if (self::sendKilled() && $driver !== 'click_to_chat') {
+            self::$journal[] = ['to' => $number, 'ok' => false, 'link' => null, 'driver' => $driver, 'reason' => 'send_disabled'];
+            self::logMessage('whatsapp', $number, $message, 'skipped', [
+                'provider' => $driver, 'bookingId' => $bookingId, 'error' => self::SEND_DISABLED_WHY,
             ] + $meta);
             return false;
         }
@@ -953,6 +976,14 @@ final class Notify
         }
         $msg = '✅ ' . Settings::getString('company_name', APP_NAME)
              . ' WhatsApp परीक्षण। यो सन्देश देखिएमा, तपाईंको स्वचालित टिकट अलर्ट चलिरहेको छ। 🎫';
+
+        // av1: staging / test kill switch - the test is held, no provider is called.
+        if (self::sendKilled()) {
+            self::logMessage('whatsapp', $number, $msg, 'skipped', [
+                'provider' => $driver, 'purpose' => 'test', 'error' => self::SEND_DISABLED_WHY,
+            ]);
+            return ['ok' => false, 'stage' => 'config', 'detail' => self::SEND_DISABLED_WHY . '.'];
+        }
 
         if ($driver === 'twilio') {
             $sid   = Settings::getString('twilio_account_sid', '');
@@ -1524,6 +1555,10 @@ final class Notify
 
     private static function whatsappTwilio(string $toDigits, string $message, ?string $mediaUrl, string $sid, string $token, string $from, array $templateVars = [], ?string &$providerRef = null, ?string $contentSidOverride = null): bool
     {
+        if (self::sendKilled()) {   // av1: never reaches Twilio on staging / tests
+            self::$lastProviderError = self::SEND_DISABLED_WHY;
+            return false;
+        }
         // Accept the "From" as "whatsapp:+1415...", "+1415..." or "1415...".
         $from = trim($from);
         if (!str_starts_with($from, 'whatsapp:')) {
@@ -1626,6 +1661,10 @@ final class Notify
      */
     private static function whatsappCloudApi(string $number, string $message, string $token, string $phoneId, ?string $mediaUrl = null, array $templateVars = [], string $mediaType = '', ?string &$providerRef = null, string $templateName = '', string $templateLang = 'en', bool $skipTemplate = false): bool
     {
+        if (self::sendKilled()) {   // av1: never reaches Meta on staging / tests
+            self::$lastProviderError = self::SEND_DISABLED_WHY;
+            return false;
+        }
         // 18 Sep 2026: the HTTP call (Graph API version, retry-once, per-day
         // log, message id) lives in whatsapp/api.php — one path for every
         // Meta send. This method only chooses the payload.
@@ -1822,6 +1861,10 @@ final class Notify
      */
     private static function whatsappGupshup(string $number, string $message, ?string $mediaUrl = null, array $templateVars = [], string $mediaType = '', ?string &$providerRef = null, string $templateName = ''): bool
     {
+        if (self::sendKilled()) {   // av1: never reaches Gupshup on staging / tests
+            self::$lastProviderError = self::SEND_DISABLED_WHY;
+            return false;
+        }
         require_once ROOT_PATH . '/whatsapp/gupshup.php';
 
         // Header image: explicit media wins, else template var 7 (same
@@ -2064,6 +2107,14 @@ final class Notify
             return false;
         }
 
+        // av1: staging / test kill switch - held as one 'skipped' row, no SMS provider is called.
+        if (self::sendKilled()) {
+            self::logMessage('sms', $number, $message, 'skipped', [
+                'provider' => 'none', 'error' => self::SEND_DISABLED_WHY, 'bookingId' => $bookingId,
+            ]);
+            return false;
+        }
+
         // One character outside GSM 03.38 (₹, →, ·, ⇄, en-dash) flips the whole
         // SMS to UCS-2 — 70 chars/segment instead of 160, so a one-part message
         // silently becomes three and costs 3×. Fold those few symbols to ASCII
@@ -2106,6 +2157,12 @@ final class Notify
         $msg = '✅ ' . Settings::getString('company_name', APP_NAME)
              . ' SMS test. If you can read this, your automatic ticket SMS is working.';
 
+        // av1: staging / test kill switch.
+        if (self::sendKilled()) {
+            self::logMessage('sms', $number, $msg, 'skipped', ['provider' => 'none', 'error' => self::SEND_DISABLED_WHY]);
+            return ['ok' => false, 'stage' => 'config', 'detail' => self::SEND_DISABLED_WHY . '.'];
+        }
+
         self::$smsForce = true;
         try {
             $res = self::smsSend($number, $msg);
@@ -2143,6 +2200,9 @@ final class Notify
      */
     private static function brevoSms(string $key, string $toDigits, string $message): array
     {
+        if (self::sendKilled()) {   // av1
+            return ['ok' => false, 'status' => 0, 'sid' => '', 'code' => 0, 'provider' => 'brevo', 'error' => self::SEND_DISABLED_WHY];
+        }
         $sender = preg_replace('/[^A-Za-z0-9]/', '', Settings::getString('sms_sender', 'SHGLOBAL')) ?: 'SHGLOBAL';
         $ch = curl_init('https://api.brevo.com/v3/transactionalSMS/sms');
         curl_setopt_array($ch, [
@@ -2180,6 +2240,9 @@ final class Notify
 
     private static function smsSend(string $toDigits, string $message): array
     {
+        if (self::sendKilled()) {   // av1: no SMS provider (Brevo / Twilio) is called on staging / tests
+            return ['ok' => false, 'status' => 0, 'sid' => '', 'code' => 0, 'provider' => 'none', 'error' => self::SEND_DISABLED_WHY];
+        }
         $brevo = self::brevoKey();
         if ($brevo !== '' && Settings::getString('sms_driver', 'brevo') !== 'twilio') {
             /* 5 Oct 2026: an ACCOUNT-level Brevo refusal (no SMS add-on / no
@@ -3411,6 +3474,9 @@ final class Notify
     public static function payCtaSend(array $booking, string $phone, ?string $hint, string $text, ?string $payImg, float $total, string $btnLabel = ''): bool
     {
         try {
+            if (self::sendKilled()) {   // av1: staging / test kill switch - bookingPlaced() then falls back to whatsapp(), which logs 'skipped'
+                return false;
+            }
             $pnr = (string) ($booking['pnr'] ?? '');
             if (!Settings::getBool('wa_pay_cta_on', true) || $pnr === '' || $total <= 0 || trim($text) === '' || mb_strlen($text) > 1024) {
                 return false;
