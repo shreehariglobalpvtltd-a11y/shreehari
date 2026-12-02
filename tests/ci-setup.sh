@@ -96,6 +96,12 @@ for f in database/upgrade-2026-09-fares.php database/upgrade-2026-09-private-pri
   php "$f" > /dev/null 2>&1 && printf "   ok   %s\n" "$f" || { printf "   FAIL %s\n" "$f"; fails=$((fails+1)); }
 done
 
+echo "== upgrades (2026-12) =="
+for f in database/upgrade-2026-12-*.php; do
+  [ -f "$f" ] || continue
+  php "$f" > /dev/null 2>&1 && printf "   ok   %s\n" "$f" || { printf "   FAIL %s\n" "$f"; fails=$((fails+1)); }
+done
+
 echo "== fixtures =="
 php tests/ci-fixtures.php
 
