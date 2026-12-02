@@ -42,7 +42,7 @@ final class Pos
             throw new InvalidArgumentException('Terminal code and name are required.');
         }
 
-        Database::execute(
+        Database::query(
             "INSERT INTO pos_terminals (terminal_code, terminal_name, location, agent_id, admin_id)
              VALUES (:code, :name, :loc, :agent, :admin)",
             [
@@ -81,7 +81,7 @@ final class Pos
 
         if ($sets === []) return;
 
-        Database::execute(
+        Database::query(
             "UPDATE pos_terminals SET " . implode(', ', $sets) . " WHERE id = :id",
             $params
         );
@@ -180,14 +180,14 @@ final class Pos
 
         $now = date('Y-m-d H:i:s');
 
-        Database::execute(
+        Database::query(
             "UPDATE pos_terminals
              SET last_heartbeat = :now, heartbeat_ip = :ip, heartbeat_ua = :ua, is_online = 1
              WHERE id = :id",
             ['now' => $now, 'ip' => $ip, 'ua' => $ua, 'id' => $t['id']]
         );
 
-        Database::execute(
+        Database::query(
             "INSERT INTO pos_heartbeat_log (terminal_id, beat_at, ip, status, app_version, meta)
              VALUES (:tid, :at, :ip, 'online', :ver, :meta)",
             [
@@ -219,7 +219,7 @@ final class Pos
     {
         $timeout = Settings::getInt('pos_heartbeat_timeout', 120);
 
-        $st = Database::execute(
+        $st = Database::query(
             "UPDATE pos_terminals
              SET is_online = 0
              WHERE is_online = 1
@@ -254,7 +254,7 @@ final class Pos
         $key = 'SHG-POS-' . strtoupper(bin2hex(random_bytes(12)));
         $days = Settings::getInt('pos_licence_days', 365);
 
-        Database::execute(
+        Database::query(
             "INSERT INTO pos_licences (licence_key, issued_by, note, expires_at)
              VALUES (:key, :by, :note, DATE_ADD(NOW(), INTERVAL :days DAY))",
             ['key' => $key, 'by' => $issuedBy, 'note' => $note, 'days' => $days]
@@ -289,14 +289,14 @@ final class Pos
 
         $now = date('Y-m-d H:i:s');
 
-        Database::execute(
+        Database::query(
             "UPDATE pos_licences
              SET terminal_id = :tid, status = 'active', installed_at = :now
              WHERE id = :id",
             ['tid' => $t['id'], 'now' => $now, 'id' => $lic['id']]
         );
 
-        Database::execute(
+        Database::query(
             "UPDATE pos_terminals SET licence_id = :lid WHERE id = :tid",
             ['lid' => $lic['id'], 'tid' => $t['id']]
         );
@@ -314,13 +314,13 @@ final class Pos
             return ['ok' => false, 'message' => 'Licence not found.'];
         }
 
-        Database::execute(
+        Database::query(
             "UPDATE pos_licences SET status = 'revoked', revoked_at = NOW(), revoked_by = :by WHERE id = :id",
             ['by' => $revokedBy, 'id' => $licenceId]
         );
 
         if ($lic['terminal_id']) {
-            Database::execute(
+            Database::query(
                 "UPDATE pos_terminals SET licence_id = NULL WHERE id = :tid",
                 ['tid' => $lic['terminal_id']]
             );
@@ -334,7 +334,7 @@ final class Pos
      */
     public static function expireLicences(): int
     {
-        $st = Database::execute(
+        $st = Database::query(
             "UPDATE pos_licences
              SET status = 'expired'
              WHERE status = 'active' AND expires_at < NOW()"
@@ -343,7 +343,7 @@ final class Pos
         $count = $st->rowCount();
 
         if ($count > 0) {
-            Database::execute(
+            Database::query(
                 "UPDATE pos_terminals t
                  INNER JOIN pos_licences l ON l.id = t.licence_id AND l.status = 'expired'
                  SET t.licence_id = NULL"
@@ -437,7 +437,7 @@ final class Pos
 
         $ok = $errors === [];
 
-        Database::execute(
+        Database::query(
             "UPDATE pos_terminals
              SET packaging_ok = :ok, packaging_checked_at = NOW(),
                  packaging_errors = :errs
