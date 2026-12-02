@@ -2,7 +2,7 @@
 openapi: "3.1.0"
 info:
   title: S Hari Global API v2
-  version: 1.0.0-av1
+  version: 1.1.0-av1
   description: "One versioned JSON API for shreehariglobal.in (customers), shreehariglobal.network (staff) and the Android apps. Envelope: success {ok:true,data,meta?,req_id}; failure {ok:false,error:{code,msg_ne,msg_en,fields?},req_id} with the HTTP status. Every path answers 404 API_OFF while the setting api_v2_on is off. Pretty path /api/v2/<route>; fallback /api/v2/index.php?r=/<route>. Operations with x-status: draft are the Part 2 contract (not routed yet). Owner: Session A. Roles map: docs/api-v2/ROLES.md; errors: docs/api-v2/ERRORS.md."
 servers:
   - url: "https://www.shreehariglobal.in/api/v2"
@@ -1693,6 +1693,8 @@ paths:
                 data:
                   role: agent
                   name: Ram Bahadur
+                  code: SHG-0042
+                  npr_per_inr: 1.6
                   wallet:
                     commission: 1200
                     cash: 4400
@@ -1710,6 +1712,8 @@ paths:
                       dep_time: "13:00:00"
                       delay_minutes: 0
                       seats_left: 32
+                      total_seats: 36
+                      bus_no: GJ-02-T-5580
                 req_id: 0123456789abcdef
         "401":
           description: Failure envelope
@@ -3787,6 +3791,12 @@ components:
           type:
             - integer
             - "null"
+        total_seats:
+          type:
+            - integer
+            - "null"
+        bus_no:
+          type: string
     HomeAgent:
       type: object
       properties:
@@ -3794,6 +3804,14 @@ components:
           const: agent
         name:
           type: string
+        code:
+          type:
+            - string
+            - "null"
+        npr_per_inr:
+          type:
+            - number
+            - "null"
         wallet:
           type:
             - object
@@ -3836,6 +3854,14 @@ components:
           const: counter
         name:
           type: string
+        code:
+          type:
+            - string
+            - "null"
+        npr_per_inr:
+          type:
+            - number
+            - "null"
         drawer:
           type:
             - object
@@ -3878,6 +3904,23 @@ components:
             - "null"
         maps_url:
           type: string
+        gps_age_s:
+          type:
+            - integer
+            - "null"
+        progress:
+          type:
+            - number
+            - "null"
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              done:
+                type: boolean
     Num:
       type: object
       properties:
@@ -3937,6 +3980,14 @@ components:
           type: string
         name:
           type: string
+        code:
+          type:
+            - string
+            - "null"
+        npr_per_inr:
+          type:
+            - number
+            - "null"
         today:
           $ref: "#/components/schemas/AdminToday"
     DriverMe:

@@ -623,6 +623,7 @@ admin_header('Management', 'home.php');
 :root[data-theme="dark"] .mg-inst-go{background:#2F6FD0}
 @media (prefers-reduced-motion:reduce){.mg-inst-go:active{transform:none}}
 </style>
+<?php $sjRole = (string) ($admin['role'] ?? '') === 'agent' ? 'agent' : 'admin'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo home, prints nothing while sajilo_ui_on is off */ ?>
 <div class="mg">
   <?php if ($flash !== null): ?><div class="mg-flash <?= $e($flash[0]) ?>" role="status"><?= $e($flash[1]) ?></div><?php endif; ?>
 

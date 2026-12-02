@@ -271,6 +271,7 @@ html.sb-one-form #smartBook #sbQMode{display:none}
 .sbx-lang button{min-width:48px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#e0e8f2);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .sbx-lang button.on{background:#1a44c8;border-color:#1a44c8;color:#fff}
 </style>
+<?php $sjRole = 'quick'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo quick ticket, prints nothing while sajilo_ui_on is off */ ?>
 <div class="sbx-top">
   <span class="sbx-badge">⚡ SmartBook · <?= $e($label) ?></span>
   <?php if ($wallet !== null): ?>

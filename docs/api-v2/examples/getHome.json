@@ -3,6 +3,8 @@
   "data": {
     "role": "agent",
     "name": "Ram Bahadur",
+    "code": "SHG-0042",
+    "npr_per_inr": 1.6,
     "wallet": {
       "commission": 1200,
       "cash": 4400,
@@ -22,7 +24,9 @@
         "to": "Rupaidiha",
         "dep_time": "13:00:00",
         "delay_minutes": 0,
-        "seats_left": 32
+        "seats_left": 32,
+        "total_seats": 36,
+        "bus_no": "GJ-02-T-5580"
       }
     ]
   },

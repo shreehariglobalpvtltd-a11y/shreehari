@@ -82,7 +82,7 @@ function csrfOf(string $jarName, string $url): string {
     return '';
 }
 
-$KEYS = ['api_v2_on', 'api_v2_auth_on', 'api_v2_home_on', 'otp_test_phones', 'quick_unlock_on', 'driver_app_on'];
+$KEYS = ['api_v2_on', 'api_v2_auth_on', 'api_v2_home_on', 'otp_test_phones', 'quick_unlock_on', 'driver_app_on', 'sajilo_ui_on'];
 $saved = [];
 foreach ($KEYS as $k) { $saved[$k] = Database::fetch('SELECT svalue, stype FROM settings WHERE skey = :k', ['k' => $k]); }
 
@@ -370,6 +370,13 @@ try {
     unset($a['nowMs'], $b['nowMs']);
     check('v1 action=me still answers the old envelope', $c1 === 200 && ($j1['ok'] ?? null) === true && !isset($j1['req_id']), json_encode($j1));
     check('/driver/me data == action=me data, in the v2 envelope', $c2 === 200 && $a === $b && isset($j2['req_id']), json_encode($j2));
+    setS('sajilo_ui_on', false);
+    [, , $j] = http('GET', $BASE . '/api/driver.php?action=me', null, ['X-Driver-Token: ' . $dt]);
+    check('sajilo OFF: action=me has no crew.sajiloUi key (old answer)', !array_key_exists('sajiloUi', $j['data']['crew'] ?? []));
+    setS('sajilo_ui_on', true);
+    [, , $j] = http('GET', $BASE . '/api/driver.php?action=me', null, ['X-Driver-Token: ' . $dt]);
+    check('sajilo ON: action=me crew.sajiloUi = true', ($j['data']['crew']['sajiloUi'] ?? null) === true, json_encode($j['data']['crew'] ?? null));
+    setS('sajilo_ui_on', false);
     [$c, , $j] = v2('GET', '/driver/me', null, ['Authorization: Bearer ' . $dt]);
     check('the driver token also works as a Bearer on driver routes', $c === 200 && ($j['data']['driver']['name'] ?? '') === 'Av1 Driver', json_encode($j));
     [$c, , $j] = v2('GET', '/driver/trip?tripId=999999999', null, ['X-Driver-Token: ' . $dt]);

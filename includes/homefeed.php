@@ -52,7 +52,13 @@ final class HomeFeed
             return ['role' => 'driver'] + self::driver(ApiV2::$driver ?? []);
         }
         $role = (string) $s['role'];
-        $out = ['role' => $role, 'name' => (string) $s['name']];
+        $out = ['role' => $role, 'name' => (string) $s['name'],
+            'code' => self::safe(static function () use ($s): ?string {
+                require_once __DIR__ . '/agentwallet.php';
+                $c = AgentWallet::agentCodeLabel((int) $s['id']);
+                return $c !== '' ? $c : null;
+            }),
+            'npr_per_inr' => self::safe(static fn(): float => Settings::getFloat('npr_per_inr', defined('NPR_PER_INR') ? (float) NPR_PER_INR : 1.6))];
         if ($role === 'agent') {
             return $out + self::agent((int) $s['id']);
         }
@@ -165,7 +171,16 @@ final class HomeFeed
                 }
             }
         }
+        $stops = [];
+        $passed = (int) ($nav['passedIdx'] ?? -1);
+        foreach ((array) ($nav['stops'] ?? []) as $i => $st) {
+            $stops[] = ['name' => (string) ($st['name'] ?? ''), 'done' => $i <= $passed];
+        }
+        $age = $trip['last_ping_at'] !== null ? max(0, time() - (int) strtotime((string) $trip['last_ping_at'])) : null;
         return [
+            'gps_age_s' => $age,
+            'stops' => $stops,
+            'progress' => $stops !== [] ? round(max(0, $passed + 1) / count($stops), 3) : null,
             'trip' => ['trip_id' => (int) $trip['id'], 'schedule_id' => $trip['schedule_id'] !== null ? (int) $trip['schedule_id'] : null,
                 'route_id' => (int) $trip['route_id'], 'started_at' => $trip['started_at'], 'last_ping_at' => $trip['last_ping_at']],
             'next_stop' => $next,
@@ -178,8 +193,10 @@ final class HomeFeed
     public static function busesToday(): array
     {
         $rows = self::safe(static fn(): array => Database::fetchAll(
-            "SELECT s.id, s.route_id, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.delay_minutes
+            "SELECT s.id, s.route_id, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.delay_minutes,
+                    s.total_seats, b.bus_number
                FROM schedules s JOIN routes r ON r.id = s.route_id
+               LEFT JOIN buses b ON b.id = COALESCE(s.bus_id, r.bus_id)
               WHERE s.travel_date = :d AND r.is_active = 1 AND s.is_blocked = 0 AND s.status <> 'cancelled'
               ORDER BY dep_time, s.id",
             ['d' => todayISO()]
@@ -188,6 +205,7 @@ final class HomeFeed
         foreach ($rows as $r) {
             $out[] = ['schedule_id' => (int) $r['id'], 'route_id' => (int) $r['route_id'], 'from' => (string) $r['from_city'],
                 'to' => (string) $r['to_city'], 'dep_time' => $r['dep_time'], 'delay_minutes' => (int) ($r['delay_minutes'] ?? 0),
+                'total_seats' => $r['total_seats'] !== null ? (int) $r['total_seats'] : null, 'bus_no' => (string) ($r['bus_number'] ?? ''),
                 'seats_left' => self::safe(static fn(): int => (int) (Seats::availabilityForSchedule((int) $r['id'])['availableCount'] ?? 0))];
         }
         return $out;

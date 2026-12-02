@@ -274,6 +274,9 @@ try {
         $duty = CrewDuty::window($busId, (int) $driver['driverId']);
         $crew += ['dutyFrom' => $duty['from'], 'dutyTo' => $duty['to'], 'dutyState' => $duty['state'], 'crewSos' => true];
         $crew += $netCfg();   // wc1: netBackoff, parkSec, gzipIn, batterySave
+        if (Settings::getBool('sajilo_ui_on', false)) {   // av1 k: the web driver page shows the Sajilo screen (key absent while off)
+            $crew['sajiloUi'] = true;
+        }
         Response::success([
             'driver'  => ['name' => $driver['name'], 'phone' => $driver['phone'], 'role' => $driver['role']],
             'trip'    => $trip,
