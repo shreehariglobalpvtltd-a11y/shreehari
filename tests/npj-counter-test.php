@@ -129,7 +129,9 @@ check('table ready', CompanyLocations::ensure());
 $all = CompanyLocations::all();
 check('seeded six places', count($all) >= 6, (string) count($all));
 $npj = array_values(array_filter($all, static fn(array $p): bool => $p['town'] === 'Nepalgunj'));
-check('Nepalgunj office filled from the owner', isset($npj[0]) && str_contains($npj[0]['address'], 'Puspalal') && str_contains($npj[0]['phone'], '9866201375'));
+// av1 (2 Dec 2026): the seed types no number - an empty table's row takes nepal_phone; a phone, when there, dials
+check('Nepalgunj office filled from the owner', isset($npj[0]) && str_contains($npj[0]['address'], 'Puspalal')
+    && (trim((string) $npj[0]['phone']) === '' || CounterDesk::firstDial((string) $npj[0]['phone'], 'NP') !== ''), (string) ($npj[0]['phone'] ?? ''));
 check('lat,lng becomes a maps link', CompanyLocations::cleanMap('28.071306, 81.632472') === 'https://www.google.com/maps?q=28.071306,81.632472');
 check('maps.app.goo.gl link kept', CompanyLocations::cleanMap('https://maps.app.goo.gl/abc123') === 'https://maps.app.goo.gl/abc123');
 $bad = false;

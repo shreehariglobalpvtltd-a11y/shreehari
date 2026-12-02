@@ -274,6 +274,8 @@ $boot['npr'] = Settings::getFloat('npr_per_inr', defined('NPR_PER_INR') ? (float
 $boot['npOffice'] = [
     'place' => trim((string) preg_replace('/,?\s*Nepalgunj$/i', '', Settings::nepalOfficePlace())) ?: Settings::nepalOfficePlace(),
     'phone' => trim(Settings::getString('nepal_phone', '')),
+    // 2 Dec 2026 (av1): the dialable digits of the FIRST number ("+977 97.. / 98.." -> 97797..), '' when none
+    'tel'   => CounterDesk::firstDial(Settings::getString('nepal_phone', ''), 'NP'),
 ];
 /* 9 Oct 2026 - SITE FACTS: the one facts object (company, CEO, offices,
    phones, the fare board) every surface of the page reads - window.FACTS in

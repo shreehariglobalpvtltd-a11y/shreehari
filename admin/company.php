@@ -70,7 +70,7 @@ $NPTEAM = [
     'np_parking_phone' => ['Parking in-charge, Rupaidiha — phone', '+977 98… / +91 … (hidden until filled)', 40, false],
     // 7 Oct 2026: the Nepalgunj office line + two more Nepal numbers
     'np_office_name'   => ['Nepal office, Nepalgunj — name', 'Lok Bahadur Sunar', 80, false],
-    'np_office_phone'  => ['Nepal office, Nepalgunj — phone', '+977 986-6201375 (used until you type one)', 40, false],
+    'np_office_phone'  => ['Nepal office, Nepalgunj — phone', '+977 98XXXXXXXX (blank = the first Nepal "Office phone (+977)" above)', 40, false],
     'np_extra1_name'   => ['Extra Nepal number 1 — name / label', 'Nepal Office', 80, false],
     'np_extra1_phone'  => ['Extra Nepal number 1 — phone', '+977 98… (hidden until filled)', 40, false],
     'np_extra2_name'   => ['Extra Nepal number 2 — name / label', 'Nepal Office', 80, false],

@@ -290,13 +290,26 @@ final class SiteFacts
             }
         }
         $npPhone = $g('nepal_phone', (string) ($npOffice['phone'] ?? ''));
+        /* 2 Dec 2026 (av1 contacts): no Nepal line in Settings -> the
+           Nepalgunj row the office keeps on Admin -> Locations (no number is
+           typed into the code). The tel is the FIRST number that dials, so
+           "+977 97.. / 98.." (owner-setup invites two) never ships "tel:+". */
+        if ($npPhone === '' && is_file(INCLUDE_PATH . '/companylocations.php')) {
+            try {
+                require_once INCLUDE_PATH . '/companylocations.php';
+                $npRow   = CompanyLocations::publicPlaceForTown('Nepalgunj', 'phone');
+                $npPhone = trim((string) ($npRow['phone'] ?? ''));
+            } catch (Throwable $e) {
+                $npPhone = '';
+            }
+        }
         $nepal = [
             'company'   => $g('nepal_company'),
             'companyNe' => $g('nepal_company_ne'),
             'office'    => Settings::nepalOfficePlace(),
             'officeNe'  => $g('nepal_office_ne'),
             'phone'     => $npPhone,
-            'tel'       => CounterDesk::dialDigits($npPhone, 'NP'),
+            'tel'       => CounterDesk::firstDial($npPhone, 'NP'),
             'team'      => array_values(array_map(static fn(array $p): array => [
                 'key' => (string) $p['key'], 'role' => (string) $p['role'], 'roleNe' => (string) $p['roleNe'],
                 'name' => (string) $p['name'], 'phone' => (string) $p['phone'], 'tel' => (string) $p['tel'],
@@ -961,7 +974,11 @@ final class SiteFacts
             return $html;
         }
         $html = strtr($html, self::tokens());
-        return (string) (preg_replace('/\{\{f:[A-Za-z0-9_.:\-]{1,80}\}\}/', '', $html) ?? $html);
+        /* 2 Dec 2026 (av1): a phone fact with no number left 'href="tel:+"' (a
+           dead Call link) - the link loses its href instead; 02-config.js
+           hydrateFacts() puts it back once a number is set. */
+        $html = (string) (preg_replace('/\{\{f:[A-Za-z0-9_.:\-]{1,80}\}\}/', '', $html) ?? $html);
+        return str_replace([' href="tel:+"', ' href="tel:"'], '', $html);
     }
 
     /**

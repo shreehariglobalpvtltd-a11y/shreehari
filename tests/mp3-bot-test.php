@@ -81,7 +81,9 @@ $OVR = ['whatsapp_driver' => 'click_to_chat', 'wa_cloud_fallback_on' => '0', 'ai
     'wa_answer_first_on' => '1', 'wa_directory_on' => '1', 'wa_lookup_on' => '1', 'wa_pnr_last4_on' => '1', 'wa_auto_sender_guard_on' => '1',
     'wa_dir_ceo_public_on' => '1', 'wa_draft_only_bookings_on' => '1', 'ap_wa_answer_first_on' => '1', 'ap_wa_cloud_fallback_on' => '1',
     'ap_wa_honest_fallback_on' => '1', 'ap_wa_edit_yield_on' => '1', 'wa_ticket_text_fix_on' => '1', 'ai_answer_asked_rule_on' => '1',
-    'ai_kb_on' => '0', 'wa_login_on' => '0'];
+    'ai_kb_on' => '0', 'wa_login_on' => '0',
+    // av1 (2 Dec 2026): the Nepal office line is a TEST number set here - never the code's old default
+    'nepal_phone' => '+977 9800093301', 'np_office_phone' => '', 'np_office_name' => ''];
 function applyOverrides(): void {
     global $OVR;
     Settings::get('company_name');
@@ -106,6 +108,11 @@ const C2  = '9812393302';     // passenger 2 (booking B2)
 const STR = '9812393309';     // a stranger
 $CUST = array_map(static fn(int $i): string => '98123933' . str_pad((string) $i, 2, '0', STR_PAD_LEFT), range(10, 60));
 const DESK = 'ZMP3';
+/* av1 (2 Dec 2026): the Nepalgunj number the answers must carry - the test's own nepal_phone above, or the
+   Nepalgunj row this DB keeps on Admin -> Locations (both data, never a number from the code) */
+$npjRow = array_values(array_filter(CompanyLocations::all(), static fn(array $p): bool => $p['town'] === 'Nepalgunj'))[0] ?? null;
+$npjAlt = $npjRow !== null ? CounterDesk::firstDial((string) $npjRow['phone'], 'NP') : '';
+define('NPJ_RE', '9800093301|98000 93301|98000-93301' . ($npjAlt !== '' ? '|' . preg_quote(substr($npjAlt, 3), '/') . '|' . preg_quote(substr($npjAlt, 3, 3) . '-' . substr($npjAlt, 6), '/') . '|' . preg_quote(substr($npjAlt, 3, 5) . ' ' . substr($npjAlt, 8), '/') : ''));
 
 $cleanup = static function () use ($CUST): void {
     $phones = array_merge([C1, C2, STR, OWN, AG1, AG2, '0000000000'], $CUST);
@@ -234,7 +241,7 @@ $ci = 0;
 $next = static function () use (&$ci, $CUST): string { return $CUST[$ci++]; };
 $draftsOf = static fn(string $p): int => (int) Database::scalar('SELECT COUNT(*) FROM brain_drafts WHERE phone LIKE :p', ['p' => '%' . $p], 0);
 $samples = [
-    ['Nepalgunj office ko number?', '/9866201375|986-6201375/', 'directory'],
+    ['Nepalgunj office ko number?', '/' . NPJ_RE . '/', 'directory'],
     ['Ahmedabad pickup kaha?', '/chiloda|ahmedabad/i', 'directory'],
     ['CEO ko number', '/' . preg_quote((string) $ceo['name'], '/') . '/', 'directory'],
     ['office kaha cha', '/📍|🏢/u', 'directory'],
@@ -360,7 +367,7 @@ check('E office "K xa halkhbr" -> today\'s report, not the menu', !$isMenu(txt($
 $r = wa(OWN, 'Dalbir ka xan');
 check('E office "Dalbir ka xan" -> that person in the team directory', str_contains(txt($r), 'MP3 Dalbir Agentone') && !$isMenu(txt($r)), txt($r));
 $r = wa(OWN, 'Nepalgunj office ko number?');
-check('E office "Nepalgunj office ko number?" -> the directory', str_contains(txt($r), '9866201375') || str_contains(txt($r), '986-6201375'), txt($r));
+check('E office "Nepalgunj office ko number?" -> the directory', preg_match('/' . NPJ_RE . '/', txt($r)) === 1, txt($r));
 $r = wa(AG1, 'luggage kati kg samma lana milcha?');
 check('E agent "luggage kati kg samma?" -> the luggage rule', str_contains(txt($r), '🧳'), txt($r));
 $r = wa(AG1, 'aaj mausam kasto cha hola?');
@@ -403,7 +410,7 @@ check('H the desk\'s read-only hand-off: no sale / change / money tool', !array_
 $t = AiTools::run('name_search', ['name' => 'Ramesh'], $cust);
 check('H name_search from a customer is refused by the gate', !$t['ok']);
 $t = AiTools::run('directory_lookup', ['query' => 'Nepalgunj office'], $cust);
-check('H directory_lookup returns the live number', $t['ok'] && (str_contains((string) $t['data']['text'], '9866201375') || str_contains((string) $t['data']['text'], '986-6201375')), json_encode($t['data'] ?? [], JSON_UNESCAPED_UNICODE));
+check('H directory_lookup returns the live number', $t['ok'] && preg_match('/' . NPJ_RE . '/', (string) $t['data']['text']) === 1, json_encode($t['data'] ?? [], JSON_UNESCAPED_UNICODE));
 $t = AiTools::run('pnr_lookup', ['pnr' => $B1['pnr']], $cust);
 check('H pnr_lookup for a stranger: status + the digits question, no passenger', $t['ok'] && $t['data']['access'] === 'challenge' && !str_contains((string) $t['data']['text'], 'Ramesh'));
 WaLookup::clearChallenge(STR);
@@ -499,7 +506,7 @@ $r = WaDirectory::lookup('Vadodara me pickup point kahan hai?', 'customer', 'hi'
 check('J "Vadodara me pickup point kahan hai?" — the Barauda / Baroda stop or counter, not "no details"', $r !== null && $r['hits'] > 0 && !str_contains($r['text'], 'नहीं है'), (string) ($r['text'] ?? 'null'));
 foreach (['Rupaidiha office ko number', 'रुपैडिहा अफिसको नम्बर के हो?', 'Kohalpur office ko number', 'Where is the Rupaidiha parking?'] as $q) {
     $r = WaDirectory::lookup($q, 'customer', WaAnswer::lang($q));
-    check('J "' . $q . '" — the Nepalgunj office for the Nepal side', $r !== null && (str_contains($r['text'], '9866201375') || str_contains($r['text'], '986-6201375')), (string) ($r['text'] ?? 'null'));
+    check('J "' . $q . '" — the Nepalgunj office for the Nepal side', $r !== null && preg_match('/' . NPJ_RE . '/', $r['text']) === 1, (string) ($r['text'] ?? 'null'));
 }
 $r = WaDirectory::lookup('Rupaidiha border kaha?', 'staff', 'rn');
 check('J staff "Rupaidiha border kaha?" — the border place is Rupaidiha\'s (its own town column)', $r !== null && $r['hits'] > 0 && preg_match('/border/i', $r['text']) === 1 && !str_contains($r['text'], 'bibaran hamisanga rakhiyeko chhaina'), (string) ($r['text'] ?? 'null'));

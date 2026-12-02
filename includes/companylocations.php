@@ -57,7 +57,7 @@ final class CompanyLocations
         ['Rupaidiha / Nepalgunj border — parking', 'रुपैडिहा / नेपालगञ्ज बोर्डर — पार्किङ', 'border', 'Rupaidiha', '', '', '', ''],
         ['Nepalgunj Office — Puspalal Chowk', 'नेपालगञ्ज कार्यालय — पुष्पलाल चोक', 'office', 'Nepalgunj',
             'Puspalal Chowk-2, Nepalgunj Sub-Metropolitan City, Banke, Nepal', 'https://www.google.com/maps?q=28.071306,81.632472',
-            '+977 9866201375 / 9825788450', 'Lok B. Sunar · Ripesh Magar'],
+            '', 'Lok B. Sunar · Ripesh Magar'],   // phone: Company details -> nepal_phone at seed time (2 Dec 2026, av1)
     ];
 
     public const MAX_PHOTOS = 3;
@@ -94,10 +94,17 @@ final class CompanyLocations
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
             if ((int) Database::scalar('SELECT COUNT(*) FROM company_locations', [], 0) === 0) {
+                /* 2 Dec 2026 (av1 contacts): no Nepal number typed into the code - an empty
+                   table's Nepalgunj row takes the office's Company details -> nepal_phone. */
+                $npSeed = mb_substr(trim(Settings::getString('nepal_phone', '')), 0, 60);
+                $npWa   = class_exists('CounterDesk') ? CounterDesk::firstDial($npSeed, 'NP') : '';
                 foreach (self::SEED as $i => [$en, $ne, $kind, $town, $addr, $map, $phone, $person]) {
+                    if ($town === 'Nepalgunj' && $phone === '') {
+                        $phone = $npSeed;
+                    }
                     Database::insert('company_locations', ['name' => $en, 'name_ne' => $ne, 'kind' => $kind, 'town' => $town,
                         'address' => $addr ?: null, 'map_url' => $map ?: null, 'phone' => $phone ?: null, 'contact_person' => $person ?: null,
-                        'whatsapp' => $town === 'Nepalgunj' ? '9779866201375' : null,
+                        'whatsapp' => $town === 'Nepalgunj' && $npWa !== '' ? $npWa : null,
                         'show_public' => ($addr !== '' || $map !== '') ? 1 : 0, 'sort_order' => ($i + 1) * 10, 'created_at' => date('Y-m-d H:i:s')]);
                 }
             }

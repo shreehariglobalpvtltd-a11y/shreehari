@@ -808,9 +808,19 @@ final class Settings
            one CEO row the whole website reads (SiteFacts) - so the home card,
            the CEO block and the facts can never spell him two ways. */
         $ceoName = trim(self::getString('company_ceo', ''));
+        /* 2 Dec 2026 (av1 contacts): the office row with no np_office_phone
+           uses the FIRST number of Company details -> Nepal phone (nepal_phone)
+           - no number is typed into the code; both blank = the row is hidden. */
+        $npMain = '';
+        foreach (preg_split('#\s*(?:/|,|;|\bor\b|\x{00B7})\s*#u', $g('nepal_phone')) ?: [] as $npPart) {   // same split as CounterDesk::firstDial
+            if (CounterDesk::dialDigits(trim((string) $npPart), 'NP') !== '') {
+                $npMain = trim((string) $npPart);
+                break;
+            }
+        }
         $rows = [
             ['ceo',     'CEO',                           'प्रमुख कार्यकारी',     $ceoName !== '' ? $ceoName : 'Sher Bahadur Bishwokarma', '+91 97264 01507'],
-            ['office',  'Nepal Office · Nepalgunj',      'नेपाल कार्यालय · नेपालगन्ज', 'Lok Bahadur Sunar',  '+977 986-6201375'],
+            ['office',  'Nepal Office · Nepalgunj',      'नेपाल कार्यालय · नेपालगन्ज', 'Lok Bahadur Sunar',  $npMain],
             ['ops',     'Operations · Nepalgunj',        'सञ्चालन · नेपालगन्ज',  'Lokesh Mama',              ''],
             ['parking', 'Parking in-charge · Rupaidiha', 'पार्किङ · रुपैडिहा',   'Vishal Bhai',              ''],
             ['extra1',  'Nepal Office',                  'नेपाल कार्यालय',        'Nepal Office',             ''],
