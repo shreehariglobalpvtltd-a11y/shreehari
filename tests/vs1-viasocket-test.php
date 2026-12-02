@@ -183,6 +183,14 @@ if ($bk === null) {
     check('C ... names / phone with viasocket_pii_on = 1', ($b['passengers'] ?? []) === ['ZZTEST vs1 Ram'] && str_contains((string) ($b['phone'] ?? ''), VS1_PHONE), json_encode($b, JSON_UNESCAPED_UNICODE));
     check('C ... status pending, due now, no tries', ($q[0]['status'] ?? '') === 'pending' && (int) ($q[0]['tries'] ?? -1) === 0);
 
+    Database::update('bookings', ['status' => 'confirmed'], 'id = :i', ['i' => (int) $bk['id']]);
+    EventBus::emit('booking.approved', ['booking' => $bk, 'via' => 'admin']);
+    $pt = json_decode((string) ($last()['payload'] ?? '{}'), true) ?: [];
+    check('C a confirmed ticket carries its keyed PDF + picture links and a ready message with the PNR',
+        str_contains((string) ($pt['booking']['ticket_pdf'] ?? ''), 'download-ticket.php?pnr=' . urlencode((string) $bk['pnr']) . '&k=')
+        && str_contains((string) ($pt['booking']['ticket_image'] ?? ''), 'img=1') && str_contains((string) ($pt['booking']['message'] ?? ''), (string) $bk['pnr']),
+        json_encode($pt['booking'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    check('C a pending booking has no ticket link', !isset($p['booking']['ticket_pdf']));
     setKeep('viasocket_pii_on', false, 'bool');
     EventBus::emit('booking.approved', ['booking' => $bk, 'via' => 'admin']);
     $p2 = json_decode((string) ($last()['payload'] ?? '{}'), true) ?: [];

@@ -271,10 +271,31 @@ final class ViaSocket
                 // the light part is still worth sending
             }
         }
+        /* vs1b (owner "customer ko lagi ticket sending ko lagi matra"): a confirmed ticket carries its own keyed
+           links (PDF + phone picture) and a ready message, so the viaSocket flow can send it to the customer. */
+        if ($part['pnr'] !== '' && in_array($part['status'], ['confirmed', 'completed'], true)) {
+            try {
+                if (!class_exists('Ticket') && is_file(__DIR__ . '/ticket.php')) {
+                    require_once __DIR__ . '/ticket.php';
+                }
+                if (class_exists('Ticket')) {
+                    $part['ticket_pdf']   = Ticket::downloadUrl($part['pnr']);
+                    $part['ticket_image'] = Ticket::imageUrl($part['pnr']);
+                    $part['message'] = '🎫 ' . Settings::getString('company_name', 'S Hari Global') . ' — टिकट पक्का भयो · Ticket confirmed'
+                        . "\nPNR: " . $part['pnr']
+                        . (isset($part['from']) ? "\n" . $part['from'] . ' → ' . $part['to'] . ' · ' . $part['travel_date'] . ($part['departs'] !== '' ? ' ' . substr((string) $part['departs'], 0, 5) : '') : '')
+                        . (!empty($part['seats']) ? "\nSeat: " . implode(', ', (array) $part['seats']) : '')
+                        . "\nटिकट · Ticket: " . $part['ticket_pdf'];
+                }
+            } catch (Throwable $e) {
+                // the ticket links are extra; the event still goes
+            }
+        }
         if ($pii) {
             $cc = preg_replace('/\D/', '', (string) ($row['contact_country_code'] ?? ''));
             $ph = preg_replace('/\D/', '', (string) ($row['contact_phone'] ?? ''));
             $part['phone'] = $ph !== '' ? ($cc !== '' ? '+' . $cc . ' ' : '') . $ph : '';
+            $part['whatsapp'] = $ph !== '' && $cc !== '' ? $cc . $ph : '';   // digits for a WhatsApp / SMS step ('' = country not saved)
             $part['email'] = (string) ($row['contact_email'] ?? '');
         }
         return $part;
