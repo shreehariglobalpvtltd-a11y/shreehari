@@ -60,7 +60,9 @@
 
 declare(strict_types=1);
 
-define('SHG_APP', true);
+if (!defined('SHG_APP')) {   // av1: api/v2/h/driver.php runs this file in-process
+    define('SHG_APP', true);
+}
 /* 2 Dec 2026 (wc1 SRV-1): the phones keep no cookie, so every ping / busping / me opened a new
    PHP session file. This only ASKS for no session: bootstrap.php honours it only while the
    setting api_stateless_on is on (off = a session as before). The driver is known by the
