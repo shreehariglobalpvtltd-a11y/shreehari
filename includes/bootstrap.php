@@ -275,6 +275,7 @@ if (PHP_SAPI !== 'cli') {
        bata matra chalos, .in bata customer portal hos"): a staff / agent
        page opened on the customer domain moves to the .network door. */
     require_once INCLUDE_PATH . '/opshub.php';
+    OpsHub::sendStaffNoindex();   // 2 Dec 2026 (av1 i): the staff door is never indexed (nginx sends it too)
     OpsHub::enforceStaffDoor();
     OpsHub::enforceStaffRoot();   // 12 Nov 2026: "/" on the staff door = the lock screen
 }

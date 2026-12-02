@@ -855,4 +855,178 @@ final class OpsHub
         header('Location: /admin/login.php', true, 302);
         exit;
     }
+
+    /* =================================================================
+     *  6. Two doors (2 Dec 2026, av1 item i) — see docs/api-v2/TWO-DOORS.md
+     *     noindex on the staff door + a cheap hourly "is each door up" check
+     * ================================================================= */
+
+    /** Should a response on this host carry X-Robots-Tag: noindex, nofollow? The staff door only. */
+    public static function wantsNoindex(?string $host = null): bool
+    {
+        try {
+            return self::onStaffHost($host);
+        } catch (Throwable $e) {
+            return false;   // settings unreadable: change nothing
+        }
+    }
+
+    /**
+     * Called from bootstrap section 6 for every web request. Belt and braces:
+     * live nginx already sends the header on .network. No-op on the customer
+     * host, in the CLI, after output, or when a page already set its own
+     * X-Robots-Tag.
+     */
+    public static function sendStaffNoindex(): void
+    {
+        if (PHP_SAPI === 'cli' || headers_sent() || !self::wantsNoindex()) {
+            return;
+        }
+        foreach (headers_list() as $h) {
+            if (stripos($h, 'x-robots-tag:') === 0) {
+                return;
+            }
+        }
+        header('X-Robots-Tag: noindex, nofollow');
+    }
+
+    public const DOOR_TIMEOUT = 10;
+
+    /**
+     * The two URLs the hourly door check opens. Live (APP_ENV production on
+     * the real customer host): the customer home page and the staff door's
+     * login page. Anywhere else both point at APP_URL, so a test or a dev box
+     * never calls the internet.
+     *
+     * @return array{in:string, network:string}
+     */
+    public static function doorUrls(): array
+    {
+        $app  = rtrim((string) APP_URL, '/');
+        $live = defined('APP_ENV') && APP_ENV === 'production'
+            && self::isLiveCustomerHost((string) parse_url($app, PHP_URL_HOST));
+        $staff = $live ? rtrim(self::staffBase(), '/') : $app;
+        return ['in' => $app . '/', 'network' => $staff . '/admin/login.php'];
+    }
+
+    /**
+     * One GET, no redirects followed (a 3xx is an answer, so it counts as up).
+     * Observe only; never throws.
+     *
+     * @return array{url:string, status:int, ms:int, ok:bool, error:string}
+     */
+    public static function checkDoor(string $url, int $timeout = self::DOOR_TIMEOUT): array
+    {
+        $t0 = microtime(true);
+        $status = 0;
+        $error = '';
+        try {
+            $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+            $local = $host === 'localhost' || $host === '127.0.0.1' || $host === '[::1]' || str_ends_with($host, '.localhost');
+            if (function_exists('curl_init')) {
+                $ch = curl_init($url);
+                $opt = [
+                    CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_HEADER => false,
+                    CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => $timeout,
+                    CURLOPT_USERAGENT => 'SHG-door-check/1', CURLOPT_HTTPHEADER => ['Accept: text/html'],
+                ];
+                if ($local) {
+                    $opt[CURLOPT_NOPROXY] = '*';
+                }
+                curl_setopt_array($ch, $opt);
+                curl_exec($ch);
+                $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                if ($status === 0) {
+                    $error = substr(curl_error($ch), 0, 120);
+                }
+                curl_close($ch);
+            } else {
+                $ctx = stream_context_create(['http' => [
+                    'method' => 'GET', 'timeout' => $timeout, 'follow_location' => 0, 'max_redirects' => 1,
+                    'ignore_errors' => true, 'header' => "User-Agent: SHG-door-check/1\r\nAccept: text/html\r\n",
+                ]]);
+                $http_response_header = [];
+                @file_get_contents($url, false, $ctx, 0, 65536);
+                if (isset($http_response_header[0]) && preg_match('~^HTTP/\S+\s+(\d{3})~', (string) $http_response_header[0], $m)) {
+                    $status = (int) $m[1];
+                } else {
+                    $error = 'no answer';
+                }
+            }
+        } catch (Throwable $e) {
+            $error = substr($e->getMessage(), 0, 120);
+        }
+        return [
+            'url' => $url, 'status' => $status, 'ms' => (int) round((microtime(true) - $t0) * 1000),
+            'ok' => $status >= 200 && $status < 400, 'error' => $error,
+        ];
+    }
+
+    /**
+     * Both doors. $urls lets a test point the check anywhere.
+     *
+     * @param array<string,string>|null $urls
+     * @return array<string, array{url:string, status:int, ms:int, ok:bool, error:string}>
+     */
+    public static function checkDoors(?array $urls = null): array
+    {
+        $out = [];
+        foreach ($urls ?? self::doorUrls() as $door => $url) {
+            $out[(string) $door] = self::checkDoor((string) $url);
+        }
+        return $out;
+    }
+
+    /**
+     * The compact form stored in the heartbeat's own cron_runs.last_result
+     * (500 chars max): {"in":[status,ms],"network":[status,ms]}.
+     *
+     * @param array<string, array{status:int, ms:int}> $doors
+     * @return array<string, array{0:int,1:int}>
+     */
+    public static function doorsForBeat(array $doors): array
+    {
+        $out = [];
+        foreach ($doors as $door => $r) {
+            $out[(string) $door] = [(int) ($r['status'] ?? 0), (int) ($r['ms'] ?? 0)];
+        }
+        return $out;
+    }
+
+    /**
+     * What admin/health.php shows: each door's last status / time, read back
+     * from the health-heartbeat.php row of Health::heartbeats(). No new table.
+     *
+     * @param list<array<string,mixed>> $beats
+     * @return list<array{door:string, label:string, url:string, status:?int, ms:?int, ok:?bool, at:?string, age_min:?int}>
+     */
+    public static function doorStatus(array $beats): array
+    {
+        $row = null;
+        foreach ($beats as $b) {
+            if ((string) ($b['job'] ?? '') === 'health-heartbeat.php') {
+                $row = $b;
+            }
+        }
+        $stored = [];
+        if ($row !== null) {
+            $j = json_decode((string) ($row['last_result'] ?? ''), true);
+            $stored = is_array($j) && is_array($j['doors'] ?? null) ? $j['doors'] : [];
+        }
+        $labels = ['in' => 'Customer site (S Hari Travel)', 'network' => 'Staff site (S Hari Manage)'];
+        $out = [];
+        foreach (self::doorUrls() as $door => $url) {
+            $s = $stored[$door] ?? null;
+            $has = is_array($s) && isset($s[0]);
+            $code = $has ? (int) $s[0] : null;
+            $out[] = [
+                'door' => $door, 'label' => $labels[$door] ?? $door, 'url' => $url,
+                'status' => $code, 'ms' => $has ? (int) ($s[1] ?? 0) : null,
+                'ok' => $has ? ($code >= 200 && $code < 400) : null,
+                'at' => $has ? (string) ($row['last_run_at'] ?? '') : null,
+                'age_min' => $has && isset($row['age_min']) ? (int) $row['age_min'] : null,
+            ];
+        }
+        return $out;
+    }
 }

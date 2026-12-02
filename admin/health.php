@@ -82,6 +82,10 @@ if ($ids !== []) {
     }
 }
 
+/* 2 Dec 2026 (av1 item i): both doors' last answer, from the hourly heartbeat's own row. */
+require_once INCLUDE_PATH . '/opshub.php';
+$doors = OpsHub::doorStatus($beats);
+
 $lastAudit = null;
 foreach ($beats as $b) {
     if ((string) $b['job'] === 'data-audit.php') { $lastAudit = $b; }
@@ -187,6 +191,26 @@ admin_header('System Health', 'health');
     <?php endforeach; ?>
   </div>
 <?php endif; ?>
+
+<div class="panel">
+  <h2>Two doors</h2>
+  <p class="muted" style="font-size:12.5px;margin:0 0 8px">Checked every hour by the heartbeat job: one visit to each site, no messages sent.</p>
+  <div class="dt-wrap">
+    <table class="dt card-table">
+      <thead><tr><th>Site</th><th>Last answer</th><th data-type="num">Took</th><th>Checked</th></tr></thead>
+      <tbody>
+      <?php foreach ($doors as $d): $tone = $d['ok'] === null ? 'var(--soft)' : ($d['ok'] ? 'var(--ok-bg)' : 'var(--bad-bg)'); $ink = $d['ok'] === null ? 'var(--mut)' : ($d['ok'] ? 'var(--ok)' : 'var(--bad)'); ?>
+        <tr>
+          <td data-label="Site"><?= Security::e($d['label']) ?><br><span class="muted" style="font-size:12px;overflow-wrap:anywhere"><?= Security::e($d['url']) ?></span></td>
+          <td data-label="Last answer"><span class="pill" style="background:<?= $tone ?>;color:<?= $ink ?>"><?= $d['status'] === null ? 'not checked yet' : ($d['status'] > 0 ? 'HTTP ' . (int) $d['status'] : 'no answer') ?></span></td>
+          <td data-label="Took" data-sort="<?= (int) ($d['ms'] ?? 0) ?>"><?= $d['ms'] === null ? '—' : number_format((int) $d['ms']) . ' ms' ?></td>
+          <td data-label="Checked" data-sort="<?= Security::e((string) ($d['at'] ?? '')) ?>"><?= Security::e(hl_ago($d['age_min'])) ?></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
 
 <div class="panel">
   <h2>Scheduled jobs</h2>

@@ -187,9 +187,52 @@ if ($navUrl !== '') {
     }
 }
 
+/* 2 Dec 2026 (av1 item i): are both doors answering? One GET each (10 s,
+   no redirects followed - a 3xx is an answer): the customer home page and the
+   staff door's login page. Off the live box both URLs are APP_URL, so a dev
+   run never calls the internet. Observe only: an incident card, nothing sent.
+   The result rides in this job's own cron_runs row, which admin/health.php
+   reads back for the "Two doors" card. Kill switch: setting door_check_on = 0. */
+require_once INCLUDE_PATH . '/opshub.php';
+$doors = [];
+if (Settings::getBool('door_check_on', true)) {
+    $prevDoors = [];
+    foreach (OpsHub::doorStatus(array_values($beats)) as $d) {
+        $prevDoors[$d['door']] = $d['ok'];
+    }
+    $doorNames = ['in' => 'customer site (.in)', 'network' => 'staff site (.network)'];
+    foreach (OpsHub::checkDoors() as $door => $r) {
+        $doors[$door] = $r;
+        $key = 'door.down.' . $door;
+        if ($r['ok']) {
+            Health::resolve($key);
+            continue;
+        }
+        $again = ($prevDoors[$door] ?? null) === false;   // down on the last check too
+        $name  = $doorNames[$door] ?? $door;
+        Health::open(
+            'door_down',
+            $key,
+            $again ? Health::CRITICAL : Health::WARN,
+            'The ' . $name . ' is not answering',
+            $r['url'] . ' answered ' . ($r['status'] > 0 ? 'HTTP ' . $r['status'] : 'nothing (' . ($r['error'] !== '' ? $r['error'] : 'no connection') . ')')
+                . ' after ' . $r['ms'] . ' ms.' . ($again ? ' It was also down on the check before this one.' : ' One more failed check makes this critical.'),
+            "1. Open the address in a phone browser.\n"
+                . "2. On the VPS: systemctl status nginx php8.3-fpm\n"
+                . "3. Check the disk is not full: df -h\n"
+                . "4. Check the certificate: curl -sI " . $r['url'],
+        );
+    }
+} else {
+    // switched off: an incident left open by an earlier failed check must not stay open for ever
+    Health::resolve('door.down.in');
+    Health::resolve('door.down.network');
+}
+
 cron_done([
     'checked' => count(EXPECTED),
     'healthy' => $healthy,
     'late'    => $late,
     'never'   => $never,
+    'doors'   => OpsHub::doorsForBeat($doors),
 ]);
