@@ -106,7 +106,7 @@ final class RoleMenu
                 'ai'       => ['AI', 'AI', ['wa-ai-agent.php', 'ai-center.php', 'ai-hub.php', 'ai-brain.php', 'ai-activity.php', 'ai-local.php', 'ai-copilot.php', 'travel-places.php']],
                 'look'     => ['रङ र थिम', 'Look', ['themes.php']],
                 'alerts'   => ['घण्टी र सूचना', 'Ring & alerts', ['alert-settings.php']],
-                'system'   => ['सिस्टम', 'System', ['activity-log.php', 'backup.php', 'health.php']],
+                'system'   => ['सिस्टम', 'System', ['activity-log.php', 'backup.php', 'health.php', 'viasocket.php']],
             ]],
         ];
     }
@@ -165,7 +165,7 @@ final class RoleMenu
             'wa-ai-agent.php' => ['WhatsApp AI एजेन्ट', 'WhatsApp AI agent'], 'ai-center.php' => ['AI कन्ट्रोल', 'AI control'], 'ai-hub.php' => ['AI कमाण्ड सेन्टर', 'AI command center'], 'ai-brain.php' => ['WhatsApp AI दिमाग', 'One AI (WhatsApp brain)'],
             'ai-activity.php' => ['AI गतिविधि', 'AI activity'], 'ai-local.php' => ['AI (VPS)', 'AI (VPS)'], 'ai-copilot.php' => ['AI सहायक', 'AI assistant'], 'travel-places.php' => ['AI यात्रा सहायता', 'AI travel help'],
             'themes.php' => ['रङ र थिम', 'Colours & themes'],
-            'activity-log.php' => ['गतिविधि र सुरक्षा', 'Activity & audit'], 'backup.php' => ['ब्याकअप', 'Backups'], 'health.php' => ['सिस्टम स्वास्थ्य', 'System health'],
+            'activity-log.php' => ['गतिविधि र सुरक्षा', 'Activity & audit'], 'backup.php' => ['ब्याकअप', 'Backups'], 'health.php' => ['सिस्टम स्वास्थ्य', 'System health'], 'viasocket.php' => ['viaSocket (अरू app जोड्ने)', 'viaSocket (connect apps)'],
         ];
     }
 

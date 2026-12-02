@@ -76,6 +76,21 @@ final class EventBus
         }
 
         self::journal($event, $data, $errors === [] ? 'ok' : 'fail', implode(' | ', $errors));
+
+        /* vs1 (2 Dec 2026, owner "viasocket ... sab ko lagi jodeu app ma"): the same event, as one outbox row
+           for the owner's viaSocket flow (cron/viasocket.php sends it). Off = one cached settings read. */
+        if (!str_starts_with($event, 'test.')) {
+            try {
+                if (!class_exists('ViaSocket') && is_file(__DIR__ . '/viasocket.php')) {
+                    require_once __DIR__ . '/viasocket.php';
+                }
+                if (class_exists('ViaSocket')) {
+                    ViaSocket::queue($event, $data);
+                }
+            } catch (Throwable $ignored) {
+                // never a broken booking because of an automation
+            }
+        }
     }
 
     /**
