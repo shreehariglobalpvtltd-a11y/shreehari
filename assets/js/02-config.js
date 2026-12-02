@@ -470,26 +470,54 @@ function fareRangeText(dir) {
   var r = fareRangeJS(dir);
   return r.min === r.max ? factMoney(r.min) : factMoney(r.min) + '–' + factMoney(r.max);
 }
-/* The values i18n strings may carry as {placeholders} (tf(key, factVars())). */
+/* The values i18n strings may carry as {placeholders} (tf(key, factVars())).
+   sj0 (2 Dec 2026): ONE getter per key, each in its own try. Before, all values
+   were built eagerly in one object, so a single throw (the fare range asked for
+   before the catalogue / sharingDir() exists, a missing CONFIG block) left EVERY
+   placeholder raw - customers saw "₹1 = NPR {npr}". A failing key now falls back
+   to a safe value and the others still fill. */
+function factNpr() {
+  var n = Number(fact('npr', 0)) || Number(CONFIG && CONFIG.nprPerInr) || 1.6;
+  return n.toFixed(2);
+}
+var FACT_VAR_GET = {
+  npr: factNpr,
+  goMin: function () { return factMoney(fareRangeJS('go').min); },
+  goMax: function () { return factMoney(fareRangeJS('go').max); },
+  goRange: function () { return fareRangeText('go'); },
+  backMin: function () { return factMoney(fareRangeJS('back').min); },
+  backMax: function () { return factMoney(fareRangeJS('back').max); },
+  backRange: function () { return fareRangeText('back'); },
+  privSingle: function () { var p = (CONFIG.cabinPricing && CONFIG.cabinPricing.private) || {}; return factMoney(fact('fares.private.single', p.single_1pax ? p.single_1pax.offline : 0)); },
+  privDouble: function () { var p = (CONFIG.cabinPricing && CONFIG.cabinPricing.private) || {}; return factMoney(fact('fares.private.double', p.double_2pax ? p.double_2pax.offline : 0)); },
+  agentDirect: function () { return factMoney(fact('agent.direct', 0)); },
+  agentJoint: function () { return factMoney(fact('agent.joint', 0)); },
+  company: function () { return String(fact('brand.name', CONFIG.company.name)); },
+  ceo: function () { return String(fact('ceo.name', CONFIG.company.ceo)); },
+  cin: function () { return String(fact('brand.cin', CONFIG.company.cin)); },
+  headPhone: function () { return String(fact('head.phone', CONFIG.phone)); },
+  /* D8 + D9 (15 Oct 2026): the one policy sentence (server-built per
+     language from refund_slabs) and the one corridor distance. */
+  policy: function () { return factPolicyLine(); },
+  refundDays: function () { return factRefundDays(); },
+  km: function () { return String(fact('route.kmText', '1,375')); }
+};
+/* What a key shows when its getter throws: never the raw {name}. */
+var FACT_VAR_SAFE = { npr: '1.60', refundDays: '5–7', km: '1,375' };
+function factVar(k) {
+  try {
+    var v = FACT_VAR_GET[k] ? FACT_VAR_GET[k]() : '';
+    if (v === undefined || v === null || v === 'undefined' || v === 'NaN') throw new Error('empty');
+    return String(v);
+  } catch (e) {
+    if (k === 'npr') { try { return factNpr(); } catch (e2) {} }
+    return Object.prototype.hasOwnProperty.call(FACT_VAR_SAFE, k) ? FACT_VAR_SAFE[k] : '';
+  }
+}
 function factVars() {
-  var go = fareRangeJS('go'), back = fareRangeJS('back');
-  var priv = (CONFIG.cabinPricing && CONFIG.cabinPricing.private) || {};
-  return {
-    npr: Number(fact('npr', CONFIG.nprPerInr) || 0).toFixed(2),
-    goMin: factMoney(go.min), goMax: factMoney(go.max), goRange: fareRangeText('go'),
-    backMin: factMoney(back.min), backMax: factMoney(back.max), backRange: fareRangeText('back'),
-    privSingle: factMoney(fact('fares.private.single', priv.single_1pax ? priv.single_1pax.offline : 0)),
-    privDouble: factMoney(fact('fares.private.double', priv.double_2pax ? priv.double_2pax.offline : 0)),
-    agentDirect: factMoney(fact('agent.direct', 0)), agentJoint: factMoney(fact('agent.joint', 0)),
-    company: String(fact('brand.name', CONFIG.company.name)), ceo: String(fact('ceo.name', CONFIG.company.ceo)),
-    cin: String(fact('brand.cin', CONFIG.company.cin)),
-    headPhone: String(fact('head.phone', CONFIG.phone)),
-    /* D8 + D9 (15 Oct 2026): the one policy sentence (server-built per
-       language from refund_slabs) and the one corridor distance. */
-    policy: factPolicyLine(),
-    refundDays: factRefundDays(),
-    km: String(fact('route.kmText', '1,375'))
-  };
+  var out = {};
+  Object.keys(FACT_VAR_GET).forEach(function (k) { out[k] = factVar(k); });
+  return out;
 }
 function factLang() { return (typeof LANG === 'string' && LANG) ? LANG : 'en'; }
 /* D9: the one corridor distance (1375) - per-stop km from the timetable only
@@ -520,9 +548,9 @@ function refundPolicyFallback() {
 var FACT_VAR_RE = /\{(npr|goMin|goMax|goRange|backMin|backMax|backRange|privSingle|privDouble|agentDirect|agentJoint|company|ceo|cin|headPhone|policy|refundDays|km)\}/g;
 function fillFactVars(h) {
   if (typeof h !== 'string' || h.indexOf('{') < 0) return h;
-  var V = null;
+  var V = {};
   return h.replace(FACT_VAR_RE, function (m, k) {
-    V = V || factVars();
+    if (!(k in V)) V[k] = factVar(k);
     return String(V[k]).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   });
 }
@@ -556,10 +584,12 @@ function hydrateFacts(root) {
     /* i18n strings that carry a fact as {placeholder} (nprNote …): fill the
        known names only, after applyStaticLang() wrote them. */
     r.querySelectorAll('[data-i18n]').forEach(function (el) {
-      var h = el.innerHTML;
-      if (h.indexOf('{') < 0) return;
-      var n = fillFactVars(h);
-      if (n !== h) el.innerHTML = n;
+      try {
+        var h = el.innerHTML;
+        if (h.indexOf('{') < 0) return;
+        var n = fillFactVars(h);
+        if (n !== h) el.innerHTML = n;
+      } catch (e) { /* sj0: one node never stops the rest */ }
     });
   } catch (e) { /* hydration is cosmetic — never break the page */ }
 }

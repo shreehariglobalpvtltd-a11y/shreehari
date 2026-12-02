@@ -1185,7 +1185,9 @@ function defaultContactNumbers() {
       { label: 'Rajkot Office',    num: '+91 94268 27507', wa: false, show: true },
       { label: 'CEO · Director',   num: '+91 97264 01507', wa: true,  show: true },
       { label: '24×7 Support',     num: '+91 91734 01507', wa: true,  show: true },
-      { label: 'Lok Bahadur Sunar · Nepalgunj', num: '+977 986-6201375', wa: false, show: true }
+      /* sj0 (2 Dec 2026, owner-confirmed numbers): labelled by place, not by a person. */
+      { label: 'Nepalgunj Counter', num: '+977 971-7980844', wa: false, show: true },
+      { label: 'Nepal Office',      num: '+977 982-5788450', wa: false, show: true }
     );
   }
   while (list.length > NUM_SLOTS) list.pop();
