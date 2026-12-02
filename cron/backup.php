@@ -14,7 +14,8 @@ $stamp = date('Ymd_His');
 $file  = BACKUP_PATH . '/backup_' . $stamp . '.sql.gz';
 
 ensureDir(BACKUP_PATH);
-$gz = gzopen($file, 'wb9');
+$part = $file . '.part';   // bk1 (2 Dec 2026): renamed only when complete, so the 02:40 Drive copy never takes a half-written dump
+$gz = gzopen($part, 'wb9');
 if ($gz === false) {
     http_response_code(500);
     exit('Could not open backup file for writing.');
@@ -59,6 +60,14 @@ foreach ($tables as $row) {
 
 $w("SET FOREIGN_KEY_CHECKS=1;\n");
 gzclose($gz);
+if (!rename($part, $file)) {
+    @unlink($part);
+    cron_done(['error' => 'could not rename the finished dump'], false);
+    exit(1);
+}
+foreach (glob(BACKUP_PATH . '/backup_*.sql.gz.part') ?: [] as $stale) {
+    if (filemtime($stale) < time() - 6 * 3600) { @unlink($stale); }   // left behind by a killed run
+}
 
 // Retention: keep the newest $keep dumps.
 $all = glob(BACKUP_PATH . '/backup_*.sql.gz') ?: [];

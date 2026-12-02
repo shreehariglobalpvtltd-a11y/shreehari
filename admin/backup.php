@@ -14,6 +14,7 @@
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/gdrive.php';
+require_once INCLUDE_PATH . '/backupjob.php';
 $admin = admin_boot('dashboard.view');
 $me    = (int) $admin['id'];
 $super = Auth::isSuperadmin();
@@ -100,18 +101,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $json(['ok' => false, 'error' => 'Session expired — reload the page.'], 419);
         }
         $flash = ['bad', 'Session expired — please try again.'];
-    } elseif ($act === 'run') {
-        $r = GDrive::backupNow('manual', $me);
-        if ($ajax) {
-            $json($r + ['sizeKB' => isset($r['size']) ? (int) round($r['size'] / 1024) : 0]);
+    } elseif ($act === 'run' || $act === 'local') {
+        /* bk1 (2 Dec 2026): a dump takes 10+ minutes - it runs in the background
+           (includes/backupjob.php); this page answers at once and never holds the session. */
+        if ($act === 'run' && !GDrive::connected()) {
+            $r = ['ok' => false, 'error' => 'Google Drive is not connected yet.'];
+        } else {
+            $r = BackupJob::start($act, $me);
         }
-        $flash = $r['ok'] ? ['ok', 'Saved to Google Drive: ' . $r['file'] . ' (' . number_format(($r['size'] ?? 0) / 1024) . ' KB' . (!empty($r['encrypted']) ? ', encrypted' : '') . ').']
-                          : ['bad', 'Not saved: ' . $r['error']];
-    } elseif ($act === 'local') {
-        $r = DbDump::run('manual', $me);
-        Logger::audit('backup.local', 'backup', $r['file'] ?? '', null, ['ok' => $r['ok']], 'by admin #' . $me);
-        $flash = $r['ok'] ? ['ok', 'Local backup made: ' . $r['file'] . ' (' . number_format($r['size'] / 1024) . ' KB, ' . $r['tables'] . ' tables, ' . number_format($r['rows']) . ' rows).']
-                          : ['bad', 'Backup failed: ' . ($r['error'] ?? '')];
+        if ($ajax) {
+            $json($r + ['started' => $r['ok']]);
+        }
+        $flash = $r['ok'] ? ['ok', 'सुरु भयो · Started in the background. A full backup takes about 10–15 minutes — reload this page later to see it.']
+                          : ['bad', (string) ($r['error'] ?? 'Could not start.')];
     } elseif ($act === 'auto_on' || $act === 'auto_off') {
         Settings::set('gdrive_auto', $act === 'auto_on' ? '1' : '0', 'bool', 'backup');
         Logger::audit('backup.gdrive_auto', 'settings', 'gdrive_auto', null, ['on' => $act === 'auto_on'], 'by admin #' . $me);
@@ -181,6 +183,13 @@ admin_header('Backups & Google Drive', 'backup');
   <div class="kpi tone-teal"><span class="ki"><svg class="a-ic"><use href="#a-doc"/></svg></span><div class="kt"><div class="kk">On this server</div><div class="kv"><?= count($local) ?> copies</div><div class="ks"><?= $local !== [] ? 'newest ' . $e(date('d M H:i', $local[0]['mtime'])) : 'none yet' ?></div></div></div>
 </div>
 <?php if (Settings::getString('gdrive_last_error', '') !== ''): ?><p class="bk-note bk-bad">Last problem: <?= $e(Settings::getString('gdrive_last_error', '')) ?></p><?php endif; ?>
+<?php $job = BackupJob::state(); if ($job['state'] !== ''): ?>
+  <p class="bk-note <?= $job['state'] === 'failed' ? 'bk-bad' : ($job['state'] === 'done' ? 'bk-ok' : '') ?>" id="bkJob">
+    <?php if ($job['state'] === 'running' || $job['state'] === 'starting'): ?>⏳ <?= $job['action'] === 'run' ? 'Drive backup' : 'Server backup' ?> running since <?= $e(date('H:i', strtotime($job['started']) ?: time())) ?> — takes about 10–15 minutes. Reload later.
+    <?php elseif ($job['state'] === 'done'): ?>✔ <?= $e($job['msg']) ?> (<?= $e(date('d M H:i', strtotime($job['finished']) ?: time())) ?>)
+    <?php else: ?>✖ <?= $e($job['msg'] !== '' ? $job['msg'] : 'The last backup job did not finish.') ?><?php endif; ?>
+  </p>
+<?php endif; ?>
 
 <div class="panel">
   <h2>☁️ Back up now</h2>

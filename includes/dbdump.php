@@ -30,7 +30,8 @@ final class DbDump
         @set_time_limit(300);
         ensureDir(BACKUP_PATH);
         $file = BACKUP_PATH . '/backup_' . date('Ymd_His') . '.sql.gz';
-        $gz   = @gzopen($file, 'wb9');
+        $part = $file . '.part';   // bk1: written under .part, renamed only when complete - a cut dump is never "the newest backup"
+        $gz   = @gzopen($part, 'wb9');
         if ($gz === false) {
             return ['ok' => false, 'file' => '', 'path' => '', 'size' => 0, 'tables' => 0, 'rows' => 0, 'error' => 'cannot write to the backup folder'];
         }
@@ -64,11 +65,15 @@ final class DbDump
             gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n");
         } catch (Throwable $e) {
             gzclose($gz);
-            @unlink($file);
+            @unlink($part);
             Logger::exception($e, 'backup');
             return ['ok' => false, 'file' => '', 'path' => '', 'size' => 0, 'tables' => 0, 'rows' => 0, 'error' => 'dump failed: ' . $e->getMessage()];
         }
         gzclose($gz);
+        if (!@rename($part, $file)) {
+            @unlink($part);
+            return ['ok' => false, 'file' => '', 'path' => '', 'size' => 0, 'tables' => 0, 'rows' => 0, 'error' => 'cannot finish the backup file'];
+        }
         $size = (int) (@filesize($file) ?: 0);
 
         $keep = max(3, Settings::getInt('backup_keep', 14));
