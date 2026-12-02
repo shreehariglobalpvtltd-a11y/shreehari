@@ -51,6 +51,10 @@ final class AiSensyAPI
 {
     public const API_BASE           = 'https://apis.aisensy.com/project-apis/v1/project/';
     public const DEFAULT_PROJECT_ID = '6ac0f921f6a7bf2dfb5d9594';
+    /* aiscamp1 (2 Dec 2026): the BASIC plan's key is a JWT that only the Campaign API accepts
+       (the Project API answers 401 "Invalid API Key!"); it sends by API-campaign name, not template. */
+    public const CAMPAIGN_URL       = 'https://backend.aisensy.com/campaign/t1/api/v2';
+    public const DEFAULT_CAMPAIGNS  = ['shg_ticket_image' => 'shg_ticket'];
 
     public const TPL_TICKET   = 'shg_ticket_confirmed';
     public const TPL_TICKET_IMAGE = 'shg_ticket_image';   // same 6 vars + ticket PNG header
@@ -104,6 +108,28 @@ final class AiSensyAPI
             }
         }
         return self::config('AISENSY_API_KEY', 'aisensy_api_key');
+    }
+
+    /** The key is an AiSensy campaign JWT (BASIC plan), not a Project API password. */
+    public static function campaignKey(): bool
+    {
+        return str_starts_with(self::apiKey(), 'eyJ');
+    }
+
+    /** API-campaign name for a template (setting aisensy_campaigns JSON {template: campaign}); '' = none. */
+    public static function campaignFor(string $templateName): string
+    {
+        $map = self::DEFAULT_CAMPAIGNS;
+        if (class_exists('Settings')) {
+            try {
+                $s = json_decode(Settings::getString('aisensy_campaigns', ''), true);
+                if (is_array($s)) {
+                    $map = array_merge($map, array_map('strval', $s));
+                }
+            } catch (Throwable $ignored) {
+            }
+        }
+        return trim((string) ($map[$templateName] ?? ''));
     }
 
     public static function projectId(): string
@@ -378,6 +404,9 @@ final class AiSensyAPI
     /** 30 Nov 2026 (otp1): the HTTP part of post(), with no sender gates (a login code uses it directly). */
     private static function postNow(string $to, string $label, string $key, array $body, array $out): array
     {
+        if (str_starts_with($key, 'eyJ')) {
+            return self::postCampaign($to, $label, $key, $body, $out);
+        }
         $url = self::API_BASE . self::projectId() . '/messages';
         for ($attempt = 1; $attempt <= 2; $attempt++) {
             $r = self::request('POST', $url, $key, $body);
@@ -398,6 +427,72 @@ final class AiSensyAPI
             $out['error'] = $r['curl'] !== ''
                 ? 'network: ' . $r['curl']
                 : (string) ($j['message'] ?? ($j['error']['message'] ?? ('HTTP ' . $r['http'])));
+            if (!($r['http'] === 0 || $r['http'] >= 500) || $attempt === 2) {
+                break;
+            }
+            usleep(400000);
+        }
+        self::log('FAIL', $to, $label, $out);
+        self::ledger($to, $label, $body, $out, '');
+        return $out;
+    }
+
+    /**
+     * aiscamp1: one template through the Campaign API (campaign JWT key). Only templates that have an
+     * API campaign in aisensy_campaigns go; anything else fails at once so the caller's next route runs.
+     */
+    private static function postCampaign(string $to, string $label, string $key, array $body, array $out): array
+    {
+        $tpl = (string) ($body['template']['name'] ?? '');
+        $campaign = ($body['type'] ?? '') === 'template' ? self::campaignFor($tpl) : '';
+        if ($campaign === '') {
+            $out['error'] = ($body['type'] ?? '') === 'template'
+                ? 'no AiSensy API campaign for template ' . $tpl . ' (setting aisensy_campaigns)'
+                : 'AiSensy campaign key sends templates only';
+            self::log('SKIP', $to, $label, $out);
+            return $out;
+        }
+        $params = [];
+        $media  = null;
+        foreach ((array) ($body['template']['components'] ?? []) as $c) {
+            if (($c['type'] ?? '') === 'body') {
+                foreach ((array) ($c['parameters'] ?? []) as $p) {
+                    $params[] = (string) ($p['text'] ?? '');
+                }
+            } elseif (($c['type'] ?? '') === 'header') {
+                $link = (string) ($c['parameters'][0]['image']['link'] ?? '');
+                if ($link !== '') {
+                    $media = ['url' => $link, 'filename' => 'ticket.png'];
+                }
+            }
+        }
+        $payload = [
+            'apiKey'         => $key,
+            'campaignName'   => $campaign,
+            'destination'    => $to,
+            'userName'       => mb_substr($params[0] ?? 'Customer', 0, 60),
+            'templateParams' => $params,
+            'source'         => 'shg-site',
+        ];
+        if ($media !== null) {
+            $payload['media'] = $media;
+        }
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            $r = self::request('POST', self::CAMPAIGN_URL, '', $payload);
+            $out['http']     = $r['http'];
+            $out['response'] = $r['json'] ?? $r['raw'];
+            $out['error']    = '';
+            $j = is_array($r['json']) ? $r['json'] : [];
+            if ($r['http'] >= 200 && $r['http'] < 300 && !str_starts_with((string) ($j['name'] ?? ''), 'ERR')) {
+                $out['success']    = true;
+                $out['message_id'] = (string) ($j['submitted_message_id'] ?? ($j['messageId'] ?? ($j['id'] ?? '')));
+                self::log('SENT', $to, $label, $out);
+                self::ledger($to, $label, $body, $out, '');
+                return $out;
+            }
+            $out['error'] = $r['curl'] !== ''
+                ? 'network: ' . $r['curl']
+                : (string) ($j['errorMessage'] ?? ($j['message'] ?? ('HTTP ' . $r['http'])));
             if (!($r['http'] === 0 || $r['http'] >= 500) || $attempt === 2) {
                 break;
             }
@@ -466,6 +561,18 @@ final class AiSensyAPI
         $key = self::apiKey();
         if ($key === '') {
             return ['http' => 0, 'error' => 'AISENSY_API_KEY not configured'];
+        }
+        if (str_starts_with($key, 'eyJ')) {
+            /* aiscamp1: a campaign key has no project endpoint. Ask the Campaign API with a number that
+               cannot exist ("000"): "Invalid Number" means the key passed; a bad key answers 401. Never sends. */
+            $r = self::request('POST', self::CAMPAIGN_URL, '', ['apiKey' => $key, 'campaignName' => self::campaignFor(self::TPL_TICKET_IMAGE) ?: 'shg_probe',
+                'destination' => '000', 'userName' => 'probe', 'templateParams' => []]);
+            $j = is_array($r['json']) ? $r['json'] : [];
+            $txt = strtolower((string) ($j['errorMessage'] ?? ($j['message'] ?? '')));
+            if ($r['http'] === 400 && str_contains($txt, 'invalid number')) {
+                return ['http' => 200, 'error' => '', 'response' => ['message' => 'AiSensy campaign key accepted (BASIC plan, Campaign API)']];
+            }
+            return ['http' => $r['http'], 'error' => $r['curl'], 'response' => $r['json'] ?? $r['raw']];
         }
         $r = self::request('GET', self::API_BASE . self::projectId(), $key, null);
         return ['http' => $r['http'], 'error' => $r['curl'], 'response' => $r['json'] ?? $r['raw']];
@@ -1289,21 +1396,27 @@ final class AiSensyAPI
     }
 
     /** @return array{http:int, raw:string, json:mixed, curl:string} */
+    /** Tests replace the HTTP call: fn(string $method, string $url, string $key, ?array $body): array{http,raw,json,curl} */
+    public static $httpHook = null;
+
     private static function request(string $method, string $url, string $key, ?array $body): array
     {
+        if (self::$httpHook !== null) {
+            return (self::$httpHook)($method, $url, $key, $body);
+        }
         if (!function_exists('curl_init')) {
             return ['http' => 0, 'raw' => '', 'json' => null, 'curl' => 'php-curl missing'];
         }
         $ch = curl_init($url);
+        $headers = ['Accept: application/json', 'Content-Type: application/json'];
+        if ($key !== '') {
+            $headers[] = 'X-AiSensy-Project-API-Pwd: ' . $key;
+        }
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT        => 12,
-            CURLOPT_HTTPHEADER     => [
-                'X-AiSensy-Project-API-Pwd: ' . $key,
-                'Accept: application/json',
-                'Content-Type: application/json',
-            ],
+            CURLOPT_HTTPHEADER     => $headers,
         ];
         if ($method === 'POST') {
             $opts[CURLOPT_POST]       = true;

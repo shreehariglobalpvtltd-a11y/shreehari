@@ -207,6 +207,14 @@ final class AiSensyAuto
                     require_once ROOT_PATH . '/whatsapp/aisensy.php';
                 }
                 $list = AiSensyAPI::templates();
+                if (AiSensyAPI::campaignKey()) {
+                    // aiscamp1: a campaign key cannot list templates; a template with an API campaign is sendable
+                    foreach (['shg_ticket_image', 'shg_ticket_confirmed'] as $n) {
+                        if (AiSensyAPI::campaignFor($n) !== '') {
+                            $list[] = ['name' => $n, 'status' => 'APPROVED'];
+                        }
+                    }
+                }
             }
             $want = array_unique([
                 Settings::getString('aisensy_tpl_ticket_image', '') ?: 'shg_ticket_image',
