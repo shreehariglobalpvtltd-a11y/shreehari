@@ -74,7 +74,7 @@ Every response on the staff host carries `X-Robots-Tag: noindex, nofollow`.
 - `OpsHub::checkDoor(url)`: one GET, 10 s timeout, no redirects followed. Any 2xx or 3xx counts as up; it records the status and the time in ms.
 - A door that is down opens a health incident `door_down` / `door.down.in` or `door.down.network` through `Health::open` (the same path as every other heartbeat card). It is a warning the first time and critical when the check before it also failed. It clears itself (`Health::resolve`) on the next good check. No WhatsApp, SMS or AiSensy message is sent.
 - The result is stored in the heartbeat's own `cron_runs.last_result` as `"doors":{"in":[status,ms],"network":[status,ms]}`, so no new table is needed. `admin/health.php` shows the **Two doors** card from `OpsHub::doorStatus(Health::heartbeats())`.
-- Kill switch: setting `door_check_on = 0`.
+- Switch: setting `door_check_on` (default OFF on production; turn it on in Easy Settings / settings after the first manual heartbeat shows both doors 200/302).
 
 ## What is NOT done
 

@@ -1,5 +1,5 @@
 -- ROLLBACK: DROP TABLE IF EXISTS api_handoffs; DROP TABLE IF EXISTS api_idempotency; DROP TABLE IF EXISTS api_tokens;
---           DELETE FROM settings WHERE skey IN ('api_v2_on','api_v2_auth_on','api_v2_home_on','sajilo_ui_on');
+--           DELETE FROM settings WHERE skey IN ('api_v2_on','api_v2_auth_on','api_v2_home_on','sajilo_ui_on','door_check_on');
 --           (all four switches default 0 = nothing reads the tables; dropping them changes no old page)
 -- =====================================================================
 -- 2 Dec 2026 (av1, Session A Part 1): one versioned JSON API at /api/v2 for
@@ -83,4 +83,5 @@ INSERT IGNORE INTO settings (skey, svalue, stype, sgroup, label, is_public) VALU
   ('api_v2_on',      '0', 'bool', 'general', 'नयाँ API v2 (/api/v2) · New versioned JSON API for the website and the apps', 0),
   ('api_v2_auth_on', '0', 'bool', 'security', 'API v2 लगइन · Sign-in, app tokens and device list through /api/v2/auth', 0),
   ('api_v2_home_on', '0', 'bool', 'general', 'API v2 गृह पृष्ठ · Role home (/api/v2/home) and today numbers (/api/v2/admin/today)', 0),
-  ('sajilo_ui_on',   '0', 'bool', 'general', 'सजिलो स्टाफ गृह · Sajilo staff home screens (agent / counter / admin / driver)', 0);
+  ('sajilo_ui_on',   '0', 'bool', 'general', 'सजिलो स्टाफ गृह · Sajilo staff home screens (agent / counter / admin / driver)', 0),
+  ('door_check_on',  '0', 'bool', 'general', 'दुवै ढोका जाँच · Hourly check that .in and .network answer (Health card)', 0);

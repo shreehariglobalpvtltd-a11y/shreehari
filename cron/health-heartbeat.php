@@ -192,10 +192,10 @@ if ($navUrl !== '') {
    staff door's login page. Off the live box both URLs are APP_URL, so a dev
    run never calls the internet. Observe only: an incident card, nothing sent.
    The result rides in this job's own cron_runs row, which admin/health.php
-   reads back for the "Two doors" card. Kill switch: setting door_check_on = 0. */
+   reads back for the "Two doors" card. Switch: setting door_check_on (default OFF - av1 rule: a new feature starts off). */
 require_once INCLUDE_PATH . '/opshub.php';
 $doors = [];
-if (Settings::getBool('door_check_on', true)) {
+if (Settings::getBool('door_check_on', false)) {
     $prevDoors = [];
     foreach (OpsHub::doorStatus(array_values($beats)) as $d) {
         $prevDoors[$d['door']] = $d['ok'];

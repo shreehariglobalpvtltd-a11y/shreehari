@@ -149,6 +149,7 @@ $ES_NEW = [
         'api_v2_auth_on' => ['🔑 API v2 लगइन र एप टोकन · API v2 sign-in + app tokens', 'bool', 'Sign in through /api/v2/auth (WhatsApp code, PIN on a trusted phone), app tokens, my devices, .in -> .network hand-off. Needs api_v2_on.', ['def' => false]],
         'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
         'sajilo_ui_on'   => ['✨ सजिलो स्टाफ गृह · Sajilo staff home screens', 'bool', 'The simple agent / counter / admin / driver home screens. OFF = the pages exactly as before.', ['def' => false]],
+        'door_check_on'  => ['🚪 दुवै ढोका जाँच · Check both doors (.in / .network)', 'bool', 'The heartbeat opens the customer site and the staff login every run and shows a card on the Health page; a door that does not answer opens a health incident (no WhatsApp).', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],
