@@ -331,6 +331,7 @@ const CORE_SUITES = [
     'fx5-clientpdf-test.php'          => 'browser fallback ticket = server ticket: one flag by direction, BS date, Nepali + English COD band',
     'fx5-push-host-test.php'          => 'push only to real browser push services (no SSRF through any subscribe door)',
     'av1-contract-test.php'           => 'API v2: every route in api/v2/routes.php is an operation in docs/api-v2/openapi.yaml and back (Part 2 drafts excepted), handlers exist, every thrown error code is in ApiV2::ERRORS + ERRORS.md, examples are envelopes (av1, 2 Dec)',
+    'av1-sajilo-host-test.php'        => 'Sajilo host: OFF / ?classic=1 print nothing (home, agent-home, smartbook byte-identical), ON = #sjHome + B assets + SJ_HOME == /api/v2/home data + csrf/more, no company figure for an agent (av1 k)',
 ];
 
 /**
