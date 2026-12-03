@@ -8620,6 +8620,9 @@ window.SHGNAV_X = {
   at: at, nearest: nearest, prepRoute: prepRoute,
   recompute: function () { if (S.level === 'dir') { S.cur = null; computeRoutes(); } },
   selectAlt: selectAlt,
+  /* map4 (3 Dec 2026): assets/nav/nav-g4.js - pins, our stops, the driving notification, map ahead */
+  back: back, navCfg: navCfg,
+  g4: { lon2x: lon2x, lat2y: lat2y, inCoverage: inCoverage, ownTileUrl: ownTileUrl },
   /* Phase 5: a day of a pilgrimage plan - up to 3 stops on the way, then the night's place */
   goStops: function (stops, dest, opt) {
     opt = opt || {}; voUnlock(); startGeo();
@@ -8648,5 +8651,6 @@ boot();
 <script src="/assets/nav/nav-live.js?v=20261115a" defer></script>
 <script src="/assets/nav/nav-more.js?v=20261022e" defer></script>
 <script src="/assets/nav/nav-yatra.js?v=20261022a" defer></script>
+<script src="/assets/nav/nav-g4.js?v=20261203a" defer></script>
 </body>
 </html>

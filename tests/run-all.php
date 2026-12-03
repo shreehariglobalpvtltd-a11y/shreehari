@@ -117,6 +117,7 @@ const CORE_SUITES = [
     'map2-wave2-test.php'          => 'Map Wave 2: track map halts + border on the road, my own stop, me -> pickup on our engine (walk / road / far / weak / down), push channel trk:<hash> with coach-only frames, satellite on its one allow-listed line',
     'map3-road-line-test.php'      => 'Map Wave 3 (#26): the road line kept up to date on our own engine - stale reasons, leg router, nightly shadow/write with checks, rollback copy, lock, identical line keeps its version',
     'map3-geo-test.php'            => 'Map Wave 3: GPS stop / departed / border / arrived LOG-ONLY (jitter, weak fix, gap pass, depot, idempotent, nothing else written), actual times on the rail, why-late chip, parked coach not near, page alarms follow the GPS',
+    'map4-g4-test.php'             => 'map4 SHARI NAV Google-grade pass: colour place pins by kind, our pickup / drop pins (customer stops of running routes only), driving notification + Stop, map ahead small and in coverage, navigator opens offline',
     'wx1-c1-test.php'              => 'office cards: in-charge name/phone/photo, WhatsApp on every card, real map pin first; home pickup map links',
     'agent-isolation-test.php'     => 'an agent never reads another agent’s book',
     'agent-controls-test.php'      => 'agent limits hold under pressure',

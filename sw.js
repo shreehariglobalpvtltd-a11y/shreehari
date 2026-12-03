@@ -16,7 +16,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v349';   // sj2: Sajilo for named staff only (sajilo_ui_users), quick ticket hides the old phone book bar
+var VERSION = 'shg-v350';   // map4: SHARI NAV opens offline (NAVPAGE_CACHE) + the driving notification tap (nav:1)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -77,6 +77,10 @@ var TICKET_CACHE = 'shg-tickets-v1';
    Should the owner switch satellite off for good, move the name v1 -> v2
    here: activate() then deletes the copies phones still hold. */
 var PLACES_CACHE = 'shg-places-v1';
+/* map4 (3 Dec 2026): the last good /navigate.html, so SHARI NAV opens with no signal (its tiles
+   and voice already live in its own caches). One entry; not tied to VERSION, so a deploy keeps it. */
+var NAVPAGE_CACHE = 'shg-navpage-v1';
+var NAVPAGE_WAIT_MS = 2500;  // a slow network after this long: open the kept copy, refresh it behind
 var PLACE_PIC = /^\/uploads\/locations\/(sat|area|route|approach)-[0-9a-f]{16}\.jpg$/;
 var TICKET_WAIT_MS = 4000;   // how long a fresh ticket may take before the saved copy answers
 var MAX_TICKETS = 10;
@@ -230,6 +234,7 @@ self.addEventListener('activate', function (event) {
         // TICKET_CACHE is spared on purpose — see its declaration above.
         if (k === TICKET_CACHE) return null;
         if (k === PLACES_CACHE) return null;   // our places' map pictures, same reason
+        if (k === NAVPAGE_CACHE) return null;  // map4: the navigator's offline page
         if (k === ASSET_CACHE) return null;    // speed1: the code cache survives a deploy (pruned below)
         // staff door: the code caches it held under the customer names before 13 Nov 2026
         if (STAFF_DOOR && /^shg-(shell|tiles|assets)-/.test(k)) return caches.delete(k);
@@ -641,6 +646,38 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  /* map4 (3 Dec 2026, owner: "offline ni chalos"): SHARI NAV itself opens with no signal.
+     /navigate.html (any ?to=... query) is network-first; each good answer is kept under the one
+     key '/navigate.html'. No network, an error, or silence past NAVPAGE_WAIT_MS on a kept copy =
+     the kept copy opens and the fetch keeps going to refresh it. A first visit still waits. */
+  if (url.origin === self.location.origin && url.pathname === '/navigate.html' && req.method === 'GET') {
+    event.respondWith((async function () {
+      var cache = null, hit = null;
+      try { cache = await caches.open(NAVPAGE_CACHE); hit = await cache.match('/navigate.html'); } catch (e) {}
+      var net = fetch(req).then(function (res) {
+        var html = res && /text\/html/i.test((res.headers && res.headers.get('content-type')) || '');
+        if (cache && res && res.status === 200 && res.type === 'basic' && html) {
+          try { event.waitUntil(cache.put('/navigate.html', res.clone()).catch(function () {})); } catch (e) {}
+        }
+        return res;
+      });
+      if (!hit) {
+        try { return await net; }
+        catch (e0) { var off = await offlinePage(); if (off) return off; return netError(); }
+      }
+      var timer;
+      var slow = new Promise(function (resolve) { timer = setTimeout(function () { resolve('slow'); }, NAVPAGE_WAIT_MS); });
+      var won = await Promise.race([net.then(function (r) { return r; }, function () { return 'error'; }), slow]);
+      clearTimeout(timer);
+      if (won === 'slow' || won === 'error' || !won || won.status >= 500) {
+        try { event.waitUntil(net.catch(function () {})); } catch (e) {}
+        return hit;
+      }
+      return won;
+    })());
+    return;
+  }
+
   // Same-origin document / SPA navigation → network-first, cache fallback.
   if (req.mode === 'navigate' ||
       (url.origin === self.location.origin && req.destination === 'document')) {
@@ -908,6 +945,23 @@ self.addEventListener('notificationclick', function (event) {
   /* journey1 (owner 30 Nov): the big "हेर्नुहोस् · Open" button of a journey notice is a tap -
      it falls through to the same path below (focus the app on the track page, or open it). */
   if (event.action === 'open') { /* same as a plain tap */ }
+  /* map4 (3 Dec 2026): the navigator's driving notification (assets/nav/nav-g4.js, tag shg-nav).
+     "Stop" tells the navigator window to end the drive; a tap brings that window back (never
+     another window of the site), or opens the navigator when none is open. */
+  if (nd.nav === 1) {
+    event.waitUntil((async function () {
+      try {
+        var nw = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }), mine = null;
+        for (var n = 0; n < nw.length; n++) {
+          try { if (new URL(nw[n].url).pathname === '/navigate.html') { mine = nw[n]; break; } } catch (e) {}
+        }
+        if (event.action === 'navstop') { if (mine) { try { mine.postMessage({ type: 'shg-nav-stop' }); } catch (e) {} } return; }
+        if (mine && 'focus' in mine) { await mine.focus(); return; }
+        if (self.clients.openWindow) { await self.clients.openWindow('/navigate.html'); }
+      } catch (e) {}
+    })());
+    return;
+  }
   /* ops3: the alarm's "📍 नक्सा · Map" button opens the pickup pin in Google Maps */
   if (event.action === 'map' && typeof nd.mapUrl === 'string' && /^https:\/\/www\.google\.com\/maps\//.test(nd.mapUrl)) {
     event.waitUntil((async function () { try { if (self.clients.openWindow) { await self.clients.openWindow(nd.mapUrl); } } catch (e) {} })());
