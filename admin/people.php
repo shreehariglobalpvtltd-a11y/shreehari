@@ -143,8 +143,11 @@ $actions = static function (array $r) use ($e, $csrf, $isSuper, $desks, $tab, $a
     $h    = '<div class="pp-acts"><a class="btn soft" href="/admin/team-member.php?id=' . $id . '">Edit</a>';
     // 12 Nov 2026 (owner: "ID card, visiting card 2-2 type, WhatsApp sita merge"): print either design, or chat, from the row.
     if (in_array((string) $r['role'], ['agent', 'counter'], true) || (string) $r['role'] !== 'superadmin') {
-        $h .= '<a class="btn ghost" target="_blank" rel="noopener" href="/admin/team-print.php?ids%5B%5D=' . $id . '&amp;tpl=wave" title="ID + visiting card — Wave design, print ready">🪪 Card A</a>'
-            . '<a class="btn ghost" target="_blank" rel="noopener" href="/admin/team-print.php?ids%5B%5D=' . $id . '&amp;tpl=minimal" title="ID + visiting card — Minimal design, print ready">🪪 Card B</a>';
+        // 3 Dec 2026 (mc1, owner: too many card choices): ONE button, no design picked here, so the
+        // member's own design is used (their role design when ap_card_role_auto is ON).
+        $h .= '<a class="btn ghost" target="_blank" rel="noopener" href="/admin/team-print.php?ids%5B%5D=' . $id . '" title="ID + visiting card, print ready" style="min-height:44px;display:inline-flex;align-items:center;gap:4px">'
+            . '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M15 10h3M15 14h3"/></svg>'
+            . 'कार्ड · Cards</a>';
     }
     $waNo = preg_replace('/\D+/', '', (string) ($r['phone'] ?? '')) ?? '';
     if (strlen($waNo) === 10) {

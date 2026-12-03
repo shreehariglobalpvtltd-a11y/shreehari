@@ -63,8 +63,9 @@ try {
     check('clean(): unknown keys fall back, numbers are clamped, text is plain and short',
         $c['tpl'] === 'trust' && $c['pal'] === 'brand' && $c['bg'] === 'plain' && $c['zoom'] === 2.5 && $c['fx'] === 0.0 && $c['fy'] === 0.3
         && $c['role'] === 'Senior Agent' && mb_strlen($c['tag']) === 60);
-    check('auto(): a person agent gets the S Hari card, an agency the corporate one, Nepal its own colours',
-        ApTpl::auto($base)['tpl'] === 'trust' && ApTpl::auto(['isOrg' => true] + $base)['tpl'] === 'corp'
+    // 3 Dec 2026 (mc1): five role designs — an agency is still an agent (the S Hari card)
+    check('auto(): a person agent gets the S Hari card, an agency too (mc1 role design), Nepal its own colours',
+        ApTpl::auto($base)['tpl'] === 'trust' && ApTpl::auto(['isOrg' => true] + $base)['tpl'] === 'trust'
         && ApTpl::auto(['countryCode' => '977'] + $base)['pal'] === 'nepal');
 
     echo "\n  Every template x side\n";

@@ -3237,7 +3237,9 @@ final class ApCard
             . '@media print{body{background:#fff}.bar{display:none}.sheet{margin:0;box-shadow:none}}</style></head><body>'
             . '<div class="bar">' . count($members) . ' × ' . htmlspecialchars($title, ENT_QUOTES)
             . ' <select aria-label="Design" onchange="var u=new URL(location.href);u.searchParams.set(\'tpl\',this.value);location.href=u.toString()">'
-            . '<option value="">Office default design (' . htmlspecialchars($defName[$dflt] ?? $dflt, ENT_QUOTES) . ')</option>'
+            // 3 Dec 2026 (mc1): with ap_card_role_auto ON, '' draws each member's role design (ApTpl::ROLE_DESIGNS)
+            . '<option value="">' . (ApTpl::roleAuto() ? 'भूमिकाअनुसार ५ डिजाइन · By role (5 designs)'
+                : 'Office default design (' . htmlspecialchars($defName[$dflt] ?? $dflt, ENT_QUOTES) . ')') . '</option>'
             . implode('', array_map(static fn(string $k, string $l): string => '<option value="' . $k . '"' . ($k === $tpl ? ' selected' : '') . '>' . htmlspecialchars($l, ENT_QUOTES) . '</option>', array_keys($designs), $designs))
             . '</select> <button onclick="window.print()">🖨 Print</button></div>'
             . implode('', $pages) . '</body></html>';
@@ -3502,7 +3504,7 @@ final class ApCard
                     . self::sceneHash(self::scene($m, 'id-front', 'royal'), $pxPerUnit) . '|'
                     . self::sceneHash(self::scene($m, 'vc-back', 'royal'), $pxPerUnit) . '|'
                     . self::idStyle('') . '|' . self::vcStyle('') . '|' . (Settings::getBool('ap_card_prerender_print', true) ? 'p' : '')
-                    . '|' . serialize(ApTpl::designFor($id))), 0, 24);
+                    . '|' . serialize(ApTpl::designFor($id)) . '|' . (ApTpl::roleAuto() ? 'r' : '')), 0, 24);
             } catch (Throwable $e) {
                 $key = '';
             }

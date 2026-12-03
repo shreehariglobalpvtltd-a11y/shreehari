@@ -389,15 +389,22 @@ endif; ?>
         <a href="<?= $e($cards['id-back']) ?>" target="_blank"><img alt="ID back" src="<?= $e($cards['id-back']) ?>"></a></div>
       <p class="ph-sub">Issued <?= $e($m['cardIssued'] !== '' ? formatDate(substr($m['cardIssued'], 0, 10), 'j M Y') : '—') ?> · valid till <?= $e($m['validUntil'] !== '' ? formatDate($m['validUntil'], 'j M Y') : '—') ?></p>
       <div class="mm-acts" aria-label="Card design">
+        <?php if (ApTpl::roleAuto()):
+            // 3 Dec 2026 (mc1, ap_card_role_auto ON): no old design chips — one line, the member's own design
+            $roleName = ApTpl::label((ApTpl::designFor($id) ?? ApTpl::auto($m))['tpl']); ?>
+        <span class="ph-sub" style="margin:0;font-weight:700">भूमिका डिजाइन:</span>
+        <?php if ($canManage || Auth::isSuperadmin()): ?><a class="btn sm ghost" style="min-height:44px" href="/admin/agent-cards.php?id=<?= (int) $id ?>"><?= $e($roleName) ?></a><?php else: ?><span class="ph-sub" style="margin:0"><?= $e($roleName) ?></span><?php endif; ?>
+        <?php else: ?>
         <span class="ph-sub" style="margin:0;font-weight:700">डिजाइन · Design:</span>
-        <?php if ($canManage || Auth::isSuperadmin()): ?><a class="btn sm ghost" href="/admin/agent-cards.php?id=<?= (int) $id ?>">🎨 कार्ड स्टुडियो · Card Studio (6 designs)</a><?php endif; ?>
+        <?php if ($canManage || Auth::isSuperadmin()): ?><a class="btn sm ghost" href="/admin/agent-cards.php?id=<?= (int) $id ?>">🎨 कार्ड स्टुडियो · Card Studio (5 designs)</a><?php endif; ?>
         <?php foreach ($designChips as $dv => $dl): ?>
           <a class="btn sm <?= $dv === $design ? '' : 'ghost' ?>" href="/admin/team-member.php?id=<?= $id ?><?= $dv !== '' ? '&amp;design=' . $e($dv) : '' ?>"<?= $dv === $design ? ' aria-current="true"' : '' ?>><?= $e($dl) ?></a>
         <?php endforeach; ?>
+        <?php endif; ?>
       </div>
       <div class="mm-acts">
         <a class="btn ghost sm" href="<?= $e($sheetId) ?>" target="_blank" rel="noopener">🖨 A4 ID cards · ID कार्ड A4</a>
-        <a class="btn ghost sm" href="/admin/team-print.php?ids[]=<?= $id ?>&amp;what=all" target="_blank" rel="noopener" title="अफिसको डिजाइनमा · Prints in the office default design">🖨 Print</a>
+        <a class="btn ghost sm" href="/admin/team-print.php?ids[]=<?= $id ?>&amp;what=all" target="_blank" rel="noopener" title="<?= ApTpl::roleAuto() ? 'भूमिकाको डिजाइनमा · Prints in the role design' : 'अफिसको डिजाइनमा · Prints in the office default design' ?>">🖨 Print</a>
         <a class="btn ghost sm" href="<?= $e($cardPdf) ?>" target="_blank" rel="noopener">⬇ PDF</a>
         <a class="btn ghost sm" href="/id.php?c=<?= $e(rawurlencode($m['cardToken'])) ?>" target="_blank" rel="noopener">Verify page</a>
         <?php if ($canOwn): ?>

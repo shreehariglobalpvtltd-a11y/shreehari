@@ -22,6 +22,13 @@
  * member's card draws everywhere afterwards (/me/, WhatsApp, print), until the
  * office presses "Office default".
  *
+ * 3 Dec 2026 (mc1, owner: the choices were confusing): FIVE designs, one per
+ * role (ApTpl::ROLE_DESIGNS) — Director / Admin, Office & counter staff, Agent,
+ * Driver & crew, Nepal desk / customer care. The member's own role design is
+ * ticked when nothing is saved; colours and background sit in one closed
+ * "Change colours (optional)" box. An older saved template still draws (and
+ * is said to be the old design, with no tile ticked).
+ *
  * Needs: AgentPro::officeAllowed (superadmin, manager or staff.manage). A
  * super-admin's card only by a super-admin; nobody's own card except a super-admin's.
  */
@@ -169,7 +176,9 @@ if ($allowed && Security::isPost()) {
             $nm = AgentPro::member($aid) ?? [];
             $design = ApTpl::auto($nm);
             if ($in['tpl'] !== '') {
-                $design = ApTpl::clean(['tpl' => $in['tpl']]);
+                // a tapped role tile: that role design (Nepal's colours for a +977 member, as auto() does)
+                $rk = ApTpl::roleKeyOf($in['tpl']);
+                $design = $rk !== '' ? ApTpl::roleDesign($rk, $nm) : ApTpl::clean(['tpl' => $in['tpl']]);
             }
             if ($ready) {
                 ApTpl::save($aid, $design, $me);
@@ -177,7 +186,7 @@ if ($allowed && Security::isPost()) {
             AgentPro::warmCards($aid);
             Logger::audit('agent.quick_add', 'admin', (string) $aid, null, ['name' => $in['name'], 'role' => $in['role'], 'via' => 'card-studio'], 'Card Studio quick add by admin #' . $me);
             $_SESSION['shg_aid1_flash'] = ['ok', '✅ कार्ड तयार · Cards ready — ' . ($nm['name'] ?? $in['name']) . ' · ' . (($nm['idNo'] ?? '') ?: 'code pending')
-                . ' · ' . ApTpl::TEMPLATES[$design['tpl']][0] . ($in['tpl'] === '' ? ' (auto)' : '') . '.' . $note];
+                . ' · ' . ApTpl::label($design['tpl']) . ($in['tpl'] === '' ? ' (auto)' : '') . '.' . $note];
             Response::redirect('/admin/agent-cards.php?id=' . $aid, 303);
         }
 
@@ -191,7 +200,7 @@ if ($allowed && Security::isPost()) {
             case 'save':
                 $d = ApTpl::save($id, $_POST, $me);
                 AgentPro::warmCards($id);
-                $msg = '✓ बचत भयो · Saved — ' . ApTpl::TEMPLATES[$d['tpl']][0] . ' · ' . ApTpl::PALETTES[$d['pal']] . '.';
+                $msg = '✓ बचत भयो · Saved — ' . ApTpl::label($d['tpl']) . ' · ' . ApTpl::PALETTES[$d['pal']] . '.';
                 if ($ajax) {
                     $json(true, $msg);
                 }
@@ -200,7 +209,9 @@ if ($allowed && Security::isPost()) {
             case 'reset':
                 ApTpl::clear($id, $me);
                 AgentPro::warmCards($id);
-                $_SESSION['shg_aid1_flash'] = ['ok', 'अफिसको पुरानै डिजाइन · Back to the office default design.'];
+                $_SESSION['shg_aid1_flash'] = ['ok', ApTpl::roleAuto()
+                    ? 'भूमिकाको डिजाइन · Back to the role design (' . ApTpl::label(ApTpl::auto($m)['tpl']) . ').'
+                    : 'अफिसको पुरानै डिजाइन · Back to the office default design.'];
                 break;
             case 'photo':
                 if (empty($_FILES['photo']) || (int) ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
@@ -250,9 +261,16 @@ $auto   = $m !== null ? ApTpl::auto($m) : ApTpl::clean([]);
 $design = $saved ?? $auto;
 $jsFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
 $swatch = static fn(string $k): string => 'linear-gradient(135deg,' . ApTpl::pal($k)['dark'] . ' 0 55%,' . ApTpl::pal($k)['accent'] . ' 55% 100%)';
-$tplDefaults = [];
-foreach (ApTpl::TEMPLATES as $k => $t) {
-    $tplDefaults[$k] = $t[2];
+/* 3 Dec 2026 (mc1): the five role tiles — each role design as this member would get it (Nepal's colours for +977) */
+$roleTiles = [];
+foreach (ApTpl::ROLE_DESIGNS as $rk => $rd) {
+    $roleTiles[$rk] = ApTpl::roleDesign($rk, $m ?? []);
+}
+$myRole    = $m !== null ? ApTpl::roleGroup($m) : '';
+$oldDesign = ApTpl::roleKeyOf($design['tpl']) === '';          // a saved template that is none of the five
+$tileNames = [];
+foreach (ApTpl::ROLE_DESIGNS as $rd) {
+    $tileNames[$rd['tpl']] = $rd['ne'] . ' · ' . $rd['en'];
 }
 
 admin_header('Card Studio', 'agent-cards');
@@ -275,7 +293,13 @@ admin_header('Card Studio', 'agent-cards');
 .cs-chip input:checked+span{border-color:var(--blue);box-shadow:0 0 0 3px rgba(46,95,168,.16)}
 .cs-chip input:focus-visible+span{outline:2px solid var(--orange);outline-offset:2px}
 .cs-sw{width:22px;height:22px;border-radius:6px;border:1px solid rgba(0,0,0,.14);flex:none}
-.cs-tpls{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.cs-tpls{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.cs-tpl i{display:block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--blue)}
+.cs-more{margin-top:14px;border-top:1px solid var(--line)}
+.cs-more>summary{cursor:pointer;font-size:14px;font-weight:700;padding:12px 4px;min-height:44px;box-sizing:border-box}
+.cs-more>summary:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.cs-more h3{margin:8px 0;font-size:12.5px;color:var(--mut)}
+.cs-old{font-size:12.5px;font-weight:700;color:#b45309;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 10px;margin:0 0 10px}
 .cs-tpl{position:relative;display:block;text-align:center}
 .cs-tpl input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1}
 .cs-tpl img{display:block;width:100%;aspect-ratio:540/856;border-radius:9px;border:2px solid var(--line);background:#e9edf5}
@@ -310,7 +334,7 @@ admin_header('Card Studio', 'agent-cards');
 @media (prefers-reduced-motion:reduce){.cs-face img{transition:none}}
 </style>
 <div class="cs-wrap">
-<p class="cs-lead">फोटो र नाम हाल्नुहोस् — ID कार्ड र भिजिटिङ कार्ड आफैं बन्छ। · Add a photo and a name: the ID card and the visiting card are made for you, in six designs.</p>
+<p class="cs-lead">फोटो र नाम हाल्नुहोस् — ID कार्ड र भिजिटिङ कार्ड भूमिका अनुसार ५ डिजाइनमा आफैं बन्छ। · Add a photo and a name: the ID card and the visiting card are made for you, in five designs, one per role.</p>
 
 <?php if ($flash !== null): ?><div class="flash <?= $e($flash[0]) ?>"><?= $e($flash[1]) ?></div><?php endif; ?>
 <?php if ($error !== ''): ?>
@@ -375,22 +399,22 @@ admin_header('Card Studio', 'agent-cards');
     </div>
 
     <div class="cs-box">
-      <h2>६ डिजाइन · Six designs <small style="font-weight:600;color:var(--mut)">— नाम लेख्दै जाँदा यहाँ देखिन्छ · your name shows here as you type</small></h2>
+      <h2>५ डिजाइन · Five designs <small style="font-weight:600;color:var(--mut)">— एउटा भूमिका, एउटा डिजाइन; नाम लेख्दै जाँदा यहाँ देखिन्छ · one per role, your name shows here as you type</small></h2>
       <div class="cs-tpls" id="csDemo">
-        <?php foreach (ApTpl::TEMPLATES as $k => $t): ?>
-          <label class="cs-tpl"><input type="radio" name="demoTpl" value="<?= $e($k) ?>" form="csNone">
-            <img data-tpl="<?= $e($k) ?>" alt="<?= $e($t[0]) ?> — <?= $e($t[3]) ?>" width="270" height="428" loading="lazy"
-                 src="/admin/agent-cards.php?img=id-front&amp;th=1&amp;tpl=<?= $e($k) ?>&amp;name=<?= rawurlencode($in['name']) ?>">
-            <b><?= $e($t[1]) ?> · <?= $e($t[0]) ?></b><small><?= $e(ApTpl::PALETTES[$t[2]]) ?></small></label>
+        <?php foreach (ApTpl::ROLE_DESIGNS as $rk => $rd): $td = $roleTiles[$rk]; ?>
+          <label class="cs-tpl"><input type="radio" name="demoTpl" value="<?= $e($td['tpl']) ?>" form="csNone">
+            <img data-tpl="<?= $e($td['tpl']) ?>" data-pal="<?= $e($td['pal']) ?>" data-bg="<?= $e($td['bg']) ?>" alt="<?= $e($rd['ne'] . ' · ' . $rd['en']) ?>" width="270" height="428" loading="lazy"
+                 src="/admin/agent-cards.php?<?= $e(http_build_query(['img' => 'id-front', 'th' => 1, 'tpl' => $td['tpl'], 'pal' => $in['pcc'] === 'NP' ? 'nepal' : $td['pal'], 'bg' => $td['bg'], 'name' => $in['name']])) ?>">
+            <b><?= $e($rd['ne']) ?></b><small><?= $e($rd['en']) ?></small></label>
         <?php endforeach; ?>
       </div>
-      <p class="cs-hint">एउटा छान्नुभयो भने त्यही बन्छ; नछाने सिस्टम आफैंले मिल्दो छान्छ। · Tap one to use it; leave them and the system picks the fitting one. Colours, background and photo fit come on the next screen.</p>
+      <p class="cs-hint">एउटा छान्नुभयो भने त्यही बन्छ; नछाने सिस्टमले भूमिका हेरेर आफैं छान्छ। · Tap one to use it; leave them and the system picks the design of the member's role. Photo fit (and colours, if you want) come on the next screen.</p>
     </div>
   </div>
   <script>
   (function () {
     var all = <?= json_encode($roster, $jsFlags) ?>;
-    var names = <?= json_encode(array_map(static fn(array $t): string => $t[0], ApTpl::TEMPLATES), $jsFlags) ?>;
+    var names = <?= json_encode($tileNames, $jsFlags) ?>;
     var find = document.getElementById('csFind'), list = document.getElementById('csList');
     function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
     function show() {
@@ -408,7 +432,11 @@ admin_header('Card Studio', 'agent-cards');
     var form = document.getElementById('csNew'), timer = null;
     function demo() {
       var p = new URLSearchParams({ img: 'id-front', th: '1', name: form.elements.name.value, phone: form.elements.phone.value, pcc: form.elements.pcc.value });
-      document.querySelectorAll('#csDemo img').forEach(function (im) { p.set('tpl', im.dataset.tpl); im.src = '/admin/agent-cards.php?' + p.toString(); });
+      document.querySelectorAll('#csDemo img').forEach(function (im) {
+        // a +977 member gets Nepal's colours on any of the five (as the saved card will)
+        p.set('tpl', im.dataset.tpl); p.set('pal', form.elements.pcc.value === 'NP' ? 'nepal' : im.dataset.pal); p.set('bg', im.dataset.bg);
+        im.src = '/admin/agent-cards.php?' + p.toString();
+      });
     }
     ['name', 'phone'].forEach(function (k) { form.elements[k].addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(demo, 500); }); });
     form.querySelectorAll('input[name=pcc]').forEach(function (r) { r.addEventListener('change', demo); });
@@ -447,39 +475,45 @@ admin_header('Card Studio', 'agent-cards');
 
       <form class="cs-box" method="post" id="csForm">
         <?= Security::csrfField() ?><input type="hidden" name="action" value="save">
-        <h2><span class="cs-step">1</span> डिजाइन · Design</h2>
+        <h2><span class="cs-step">1</span> डिजाइन · Design <small style="font-weight:600;color:var(--mut)">— भूमिका अनुसार ५ · five, one per role</small></h2>
+        <?php if ($oldDesign): ?>
+        <p class="cs-old" id="csOld">पुरानो डिजाइन · Old design (<?= $e(ApTpl::label($design['tpl'])) ?>) — बदल्न तलबाट एउटा छान्नुहोस् · tap one below to change it.</p>
+        <?php endif; ?>
         <div class="cs-tpls" style="grid-template-columns:repeat(3,1fr)">
-          <?php foreach (ApTpl::TEMPLATES as $k => $tp): ?>
-            <label class="cs-tpl"><input type="radio" name="tpl" value="<?= $e($k) ?>" <?= $design['tpl'] === $k ? 'checked' : '' ?>>
-              <img alt="<?= $e($tp[0]) ?> — <?= $e($tp[3]) ?>" width="270" height="428" loading="lazy"
-                   src="/admin/agent-cards.php?<?= $q(['img' => 'id-front', 'th' => 1, 'id' => $id, 'tpl' => $k, 'zoom' => $design['zoom'], 'fx' => $design['fx'], 'fy' => $design['fy'], 't' => $t]) ?>">
-              <b><?= $e($tp[1]) ?></b><small><?= $e($tp[0]) ?></small></label>
+          <?php if ($oldDesign): ?><input type="radio" name="tpl" value="<?= $e($design['tpl']) ?>" checked hidden><?php endif; ?>
+          <?php foreach (ApTpl::ROLE_DESIGNS as $rk => $rd): $td = $roleTiles[$rk]; ?>
+            <label class="cs-tpl"><input type="radio" name="tpl" value="<?= $e($td['tpl']) ?>" data-pal="<?= $e($td['pal']) ?>" data-bg="<?= $e($td['bg']) ?>" <?= !$oldDesign && $design['tpl'] === $td['tpl'] ? 'checked' : '' ?>>
+              <img alt="<?= $e($rd['ne'] . ' · ' . $rd['en']) ?>" width="270" height="428" loading="lazy"
+                   src="/admin/agent-cards.php?<?= $q(['img' => 'id-front', 'th' => 1, 'id' => $id, 'tpl' => $td['tpl'], 'pal' => $td['pal'], 'bg' => $td['bg'], 'zoom' => $design['zoom'], 'fx' => $design['fx'], 'fy' => $design['fy'], 't' => $t]) ?>">
+              <b><?= $e($rd['ne']) ?></b><small><?= $e($rd['en']) ?></small><?php if ($rk === $myRole): ?><i>आफ्नो भूमिका · Own role</i><?php endif; ?></label>
           <?php endforeach; ?>
         </div>
         <div class="cs-acts" style="margin:12px 0 4px"><button class="btn ghost sm" type="button" id="csAuto">🪄 आफैं छान · Pick for me</button></div>
 
-        <h2 style="margin-top:16px"><span class="cs-step">2</span> रङ · Colours</h2>
-        <div class="cs-row">
-          <?php foreach (ApTpl::PALETTES as $k => $pl): ?>
-            <label class="cs-chip"><input type="radio" name="pal" value="<?= $e($k) ?>" <?= $design['pal'] === $k ? 'checked' : '' ?>>
-              <span><i class="cs-sw" style="background:<?= $e($swatch($k)) ?>"></i><?= $e($pl) ?></span></label>
-          <?php endforeach; ?>
-        </div>
+        <details class="cs-more">
+          <summary>रङ बदल्ने (ऐच्छिक) · Change colours (optional)</summary>
+          <h3>रङ · Colours</h3>
+          <div class="cs-row">
+            <?php foreach (ApTpl::PALETTES as $k => $pl): ?>
+              <label class="cs-chip"><input type="radio" name="pal" value="<?= $e($k) ?>" <?= $design['pal'] === $k ? 'checked' : '' ?>>
+                <span><i class="cs-sw" style="background:<?= $e($swatch($k)) ?>"></i><?= $e($pl) ?></span></label>
+            <?php endforeach; ?>
+          </div>
+          <h3>पृष्ठभूमि · Background</h3>
+          <div class="cs-row">
+            <?php foreach (ApTpl::BACKGROUNDS as $k => $bl): ?>
+              <label class="cs-chip"><input type="radio" name="bg" value="<?= $e($k) ?>" <?= $design['bg'] === $k ? 'checked' : '' ?>><span><?= $e($bl) ?></span></label>
+            <?php endforeach; ?>
+          </div>
+        </details>
 
-        <h2 style="margin-top:16px"><span class="cs-step">3</span> पृष्ठभूमि · Background</h2>
-        <div class="cs-row">
-          <?php foreach (ApTpl::BACKGROUNDS as $k => $bl): ?>
-            <label class="cs-chip"><input type="radio" name="bg" value="<?= $e($k) ?>" <?= $design['bg'] === $k ? 'checked' : '' ?>><span><?= $e($bl) ?></span></label>
-          <?php endforeach; ?>
-        </div>
-
-        <h2 style="margin-top:16px"><span class="cs-step">4</span> फोटो मिलाउने · Photo fit</h2>
+        <h2 style="margin-top:16px"><span class="cs-step">2</span> फोटो मिलाउने · Photo fit</h2>
         <label class="cs-range">ठूलो · Zoom <input type="range" name="zoom" min="1" max="2.5" step="0.05" value="<?= $e($design['zoom']) ?>"></label>
         <label class="cs-range">दायाँ-बायाँ · Left–right <input type="range" name="fx" min="0" max="1" step="0.02" value="<?= $e($design['fx']) ?>"></label>
         <label class="cs-range">माथि-तल · Up–down <input type="range" name="fy" min="0" max="1" step="0.02" value="<?= $e($design['fy']) ?>"></label>
         <div class="cs-acts"><button class="btn ghost sm" type="button" id="csFit">↺ फोटो पहिलेजस्तै · Reset photo fit</button></div>
 
-        <h2 style="margin-top:16px"><span class="cs-step">5</span> अक्षर · Text</h2>
+        <h2 style="margin-top:16px"><span class="cs-step">3</span> अक्षर · Text</h2>
         <label class="cs-f"><span>नाम मुनिको लाइन · Line under the name (खाली = आफैं · empty = automatic)</span>
           <input type="text" name="role" maxlength="40" value="<?= $e($design['role']) ?>" placeholder="<?= $e(ApCard::classLine($m)) ?>"></label>
         <label class="cs-f"><span>ट्याग लाइन · Tag line (भिजिटिङ कार्ड · visiting card)</span>
@@ -495,9 +529,10 @@ admin_header('Card Studio', 'agent-cards');
         <?php endif; ?>
       </form>
       <?php if ($mayEdit && $saved !== null): ?>
-      <form method="post" class="cs-acts" onsubmit="return confirm('अफिसको पुरानै डिजाइनमा फर्काउने? · Go back to the office default design?')">
+      <?php $toRole = ApTpl::roleAuto(); ?>
+      <form method="post" class="cs-acts" onsubmit="return confirm('<?= $toRole ? 'भूमिकाको डिजाइनमा फर्काउने? · Go back to the role design?' : 'अफिसको पुरानै डिजाइनमा फर्काउने? · Go back to the office default design?' ?>')">
         <?= Security::csrfField() ?><input type="hidden" name="action" value="reset">
-        <button class="btn ghost sm danger" type="submit">↩ अफिसको डिजाइन · Office default</button>
+        <button class="btn ghost sm danger" type="submit"><?= $toRole ? '↩ भूमिकाको डिजाइन · Role design' : '↩ अफिसको डिजाइन · Office default' ?></button>
       </form>
       <?php endif; ?>
     </div>
@@ -541,7 +576,7 @@ admin_header('Card Studio', 'agent-cards');
   <script>
   (function () {
     var f = document.getElementById('csForm'), id = <?= $id ?>, mayEdit = <?= $mayEdit ? 'true' : 'false' ?>;
-    var auto = <?= json_encode($auto, $jsFlags) ?>, defaults = <?= json_encode($tplDefaults, $jsFlags) ?>;
+    var auto = <?= json_encode($auto, $jsFlags) ?>, old = document.getElementById('csOld');
     var state = document.getElementById('csState'), dirty = <?= $saved === null ? 'true' : 'false' ?>, timer = null;
     var keys = ['tpl', 'pal', 'bg', 'zoom', 'fx', 'fy', 'role', 'tag'];
     function params(extra) {
@@ -586,13 +621,17 @@ admin_header('Card Studio', 'agent-cards');
     }
     f.querySelectorAll('input[type=radio]').forEach(function (r) {
       r.addEventListener('change', function () {
-        if (r.name === 'tpl' && defaults[r.value]) { f.elements.pal.value = defaults[r.value]; }   // a template brings its own colours
+        if (r.name === 'tpl' && r.dataset.pal) {           // a role design brings its own colours and background
+          f.elements.pal.value = r.dataset.pal; f.elements.bg.value = r.dataset.bg || 'plain';
+          if (old) { old.hidden = true; }
+        }
         changed(true);
       });
     });
     f.querySelectorAll('input[type=range],input[type=text]').forEach(function (i) { i.addEventListener('input', function () { changed(false); }); });
     document.getElementById('csAuto').addEventListener('click', function () {
       ['tpl', 'pal', 'bg'].forEach(function (k) { f.elements[k].value = auto[k]; });
+      if (old) { old.hidden = true; }
       changed(true);
     });
     document.getElementById('csFit').addEventListener('click', function () {

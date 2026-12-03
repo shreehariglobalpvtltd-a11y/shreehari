@@ -671,6 +671,28 @@ body.lock .lk-otp .btn{width:100%}
 body.lock .lk-otp .btn.alt{background:rgba(255,255,255,.07);color:#E8F0FB;border:1px solid #2B3F63}
 body.lock .lk-forgot{margin:0}
 body.lock .lk-forgot button{background:none;border:0;padding:4px 10px;min-height:48px;color:#9ABFFF;font:inherit;font-weight:600;font-size:13px;cursor:pointer;text-align:center}
+/* 3 Dec 2026 (mc1): the lock screen's other ways in, behind ONE 48px outline button (details.lk-more);
+   opened, a list of stacked 48px rows. The help links after it stay hidden on the lock screen, as before. */
+.lk-more{margin:16px auto 0;max-width:320px}
+.lk-more summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:99px;border:1.5px solid var(--royal);color:var(--royal);font-size:14px;font-weight:700;line-height:1.2;text-align:center;list-style:none;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.lk-more summary::-webkit-details-marker{display:none}
+.lk-more summary svg{flex:0 0 auto}
+.lk-more .links{margin-top:10px;gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.lk-more .links>*{width:100%;margin:0}
+.lk-more .links>*+*{border-top:1px solid var(--line)}
+.lk-more .links a,.lk-more .links .lk-forgot button{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:10px 14px;line-height:1.3;text-align:center}
+body.lock .lk-more~.links{display:none}
+body.lock .lk-more summary{border-color:rgba(154,191,255,.55);color:#E8F0FB;background:rgba(255,255,255,.05)}
+body.lock .lk-more summary svg{color:#9ABFFF}
+body.lock .lk-more[open] summary{background:rgba(255,255,255,.1)}
+@media (hover:hover){body.lock .lk-more summary:hover{background:rgba(255,255,255,.1)}}
+body.lock .lk-more summary:focus-visible{outline-color:#F07C1F}
+body.lock .lk-more .links{background:rgba(255,255,255,.06);border-color:#2B3F63}
+body.lock .lk-more .links>*+*{border-top-color:#2B3F63}
+body.lock .lk-more .links a,body.lock .lk-more .lk-forgot button{font-size:14px}
+body.lock .lk-more .links a[href*="forget"]{font-size:13.5px}
+.lk-more .links a:focus-visible,.lk-more .links button:focus-visible{outline-offset:-4px}
+@media (max-height:700px){body.lock .lk-more{margin-top:8px}}
 body.lock .lk-pw{display:grid;gap:10px;margin-top:14px}
 body.lock .lk-pw[hidden]{display:none}
 body.lock .lk-pw label{color:#9FB2D0;font-size:13px}
@@ -826,6 +848,10 @@ body.lock .cl-alt-b.wa{background:rgba(37,211,102,.22);border-color:rgba(37,211,
 :root.lt-gold .cl-alt-b.wa{background:rgba(37,211,102,.16);border-color:rgba(37,211,102,.5)}
 :root.lt-gold .cl-len button.on{color:#10182B}
 :root.lt-gold body.lock .links a,:root.lt-gold body.lock .who a,:root.lt-gold body.lock .who-card a,:root.lt-gold body.lock .cl-forgot button,:root.lt-gold body.lock .lk-forgot button{color:#E2B650}
+:root.lt-gold body.lock .lk-more summary{border-color:rgba(226,182,80,.75);color:#E2B650}
+:root.lt-gold body.lock .lk-more summary svg{color:#E2B650}
+:root.lt-gold body.lock .lk-more .links,:root.lt-gold body.lock .lk-more .links>*+*{border-color:rgba(255,255,255,.14)}
+:root.lt-gold body.lock .lk-more summary:focus-visible{outline-color:#E2B650}
 :root.lt-gold body .dv-row{border-color:var(--line)}
 :root.lt-gold body .dv-row:has(input:checked){border-color:#E2B650;background:rgba(226,182,80,.08)}
 :root.lt-gold body .dv-row input{accent-color:#E2B650}
@@ -877,6 +903,13 @@ body.px .or{color:#8B8E99}body.px .or::before,body.px .or::after{border-top-colo
 body.px .ceo{background:#141418;border-color:#2C2D33}body.px .ceo span{color:var(--mut)}body.px .ceo img{border-color:#A8C7FA}
 body.px .msg.bad{background:#3B1A1E;color:#FFB4BC}body.px .msg.ok{background:#12301F;color:#9CE8B5}body.px .msg.warn{background:#33280F;color:#FFD48A}
 body.px.lock .links a,body.px.lock .who a,body.px.lock .who-card a,body.px.lock .cl-forgot button,body.px.lock .lk-forgot button{color:#A8C7FA}
+body.px.lock .lk-more summary{background:#1B1B20;border-color:#2C2D33;color:#E6E8EF}
+body.px.lock .lk-more[open] summary{background:#24242B}
+body.px.lock .lk-more summary svg{color:#A8C7FA}
+body.px.lock .lk-more summary:focus-visible{outline-color:#A8C7FA}
+body.px.lock .lk-more .links{background:#141418;border-color:#2C2D33}
+body.px.lock .lk-more .links>*+*{border-top-color:#2C2D33}
+body.px .lk-more .links a,body.px .lk-more .lk-forgot button{font-size:15px}
 body.px .qk .lk-keys button{background:#1B1B20;color:#fff;border:0;box-shadow:none;width:76px;height:76px;font-weight:300;font-size:28px}
 body.px .qk .lk-keys button:active{background:#3A3F52}
 body.px .qk .lk-keys button.s{background:transparent;color:#A8C7FA;font-size:15px;font-weight:600}
@@ -1229,7 +1262,9 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
     </form>
     <?php endif; ?>
     <?php if ($remembered['pin']): ?>
-    <form method="post" action="/admin/login.php" data-qk-form="pin"<?= $remembered['pattern'] ? ' hidden' : '' ?>>
+    <?php /* 3 Dec 2026 (mc1, owner: a 4-digit PIN showed 6 boxes, 2 stayed empty): the PIN's own length,
+             like the code door's $pinForm - 4 or 6 boxes that open by themselves; 0 = not known (keypad JS below). */ ?>
+    <form method="post" action="/admin/login.php" data-qk-form="pin" data-len="<?= (int) QuickUnlock::pinLen((int) $remembered['id']) ?>"<?= $remembered['pattern'] ? ' hidden' : '' ?>>
       <?= $hid() ?><input type="hidden" name="mode" value="quick_dev"><input type="hidden" name="qk_kind" value="pin">
       <label for="qkpin">PIN</label>
       <input id="qkpin" class="qk-pin" name="qk_val" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" autocomplete="off" required<?= $remembered['pattern'] ? '' : ' autofocus' ?>>
@@ -1258,7 +1293,11 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
     </form>
     <?php endif; ?>
   </div>
-  <div class="links">
+  <?php /* 3 Dec 2026 (mc1, owner screenshot: four recovery links under the keypad cluttered the phone): the other
+           ways in sit behind ONE outline button that opens a list. Each item is unchanged inside (same markup, links,
+           conditions, CSRF); the <details> prints only when at least one item does. The help links after this
+           (.links) stay hidden on the lock screen, as they were (CSS body.lock .lk-more~.links). */
+  ob_start(); ?>
     <?php if ($lkQuick && $lkOtp): /* forgot PIN: WhatsApp opens the door, then straight to "set a new PIN" */ ?>
     <form method="post" action="/admin/login.php" class="lk-forgot"><?= Security::csrfField() ?><input type="hidden" name="next" value="quick-unlock.php">
       <input type="hidden" name="mode" value="<?= $lkHi ? 'lock_hi' : 'lock_code' ?>">
@@ -1267,7 +1306,12 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
     <?php if ($lkQuick && QuickUnlock::secQuestion((int) $remembered['id']) !== ''): ?><a href="/admin/recover.php">🛡️ सुरक्षा प्रश्नले नयाँ PIN · New PIN by security question</a><?php endif; ?>
     <a href="<?= $h($odUrl(['step' => 'start'])) ?>&amp;other=1">🔑 पासवर्ड / अर्को खाता · Password or another account</a>
     <a href="/admin/login.php?forget=1&amp;other=1" style="color:#8A1F1F;font-weight:600">तपाईं होइन? यो फोनबाट हटाउने · Not you? Forget this phone</a>
-  </div>
+  <?php $lkMore = trim((string) ob_get_clean()); if ($lkMore !== ''): ?>
+  <details class="lk-more">
+    <summary><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3.5M16.5 7l2.5 2.5M14 9.5l2 2"/></svg><?= !empty($lkQuick) ? 'PIN बिर्सनुभयो? · अर्को तरिका' : 'अर्को तरिका · Other ways' ?></summary>
+    <div class="links"><?= $lkMore ?></div>
+  </details>
+  <?php endif; ?>
 
   <?php elseif ($step === 'start'): ?>
   <form method="post" action="/admin/login.php" autocomplete="on">
@@ -1512,12 +1556,14 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   document.querySelectorAll('form[data-qk-form="pin"]').forEach(function(f){
     var inp=f.querySelector('input[name="qk_val"]'),dots=f.querySelector('.lk-dots'),keys=f.querySelector('.lk-keys'),busy=false;
     if(!inp||!dots||!keys)return;
-    var len=parseInt(f.getAttribute('data-len')||'0',10)||0;   // 4 or 6: that many boxes, opens by itself when full (0 = older PIN: 6 boxes + OK)
+    var len=parseInt(f.getAttribute('data-len')||'0',10)||0;   // 4 or 6: that many boxes, opens by itself when full (0 = length not known: a box per digit, at least 4, + OK; opens by itself at 6)
     inp.type='hidden';inp.removeAttribute('required');var lab=f.querySelector('label');if(lab)lab.hidden=true;
     var old=f.querySelector('button.btn');if(old)old.hidden=true;dots.hidden=false;keys.hidden=false;
     var okb=keys.querySelector('[data-k="ok"]');
-    function max(){return len||6;}
-    function draw(){var h='';for(var i=0;i<max();i++)h+='<i'+(i<inp.value.length?' class="on"':'')+(!len&&i>3&&inp.value.length<=i?' style="opacity:.35"':'')+'></i>';dots.innerHTML=h;if(okb)okb.style.visibility=len?'hidden':'';}
+    function max(){return len||6;}   // the most digits taken (a PIN is 4 to 6)
+    /* 3 Dec 2026 (mc1, owner: a 4-digit PIN saw 6 boxes): an unknown length draws a box per digit typed, never fewer
+       than 4 and no dimmed spare boxes; the OK key stays for it. A known length draws exactly that many. */
+    function draw(){var n=inp.value.length,h='',b=len||Math.max(4,n);for(var i=0;i<b;i++)h+='<i'+(i<n?' class="on"':'')+'></i>';dots.innerHTML=h;if(okb)okb.style.visibility=len?'hidden':'';}
     function send(){if(busy||inp.value.length<(len||4))return;busy=true;dots.classList.add('done');setTimeout(function(){f.submit();},len?180:0);}
     function press(k){if(busy||locked)return;var ua=navigator.userActivation;if(navigator.vibrate&&(!ua||ua.hasBeenActive)){try{navigator.vibrate(6)}catch(e){}}if(k==='x')inp.value=inp.value.slice(0,-1);else if(k==='ok'){send();return;}
       else if(inp.value.length<max())inp.value+=k;draw();if(inp.value.length===max())send();}

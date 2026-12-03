@@ -401,6 +401,10 @@ const HTTP_SUITES = [
     'av1-api-v2-test.php'         => 'API v2 Part 1: OFF = 404 API_OFF, envelopes, /seats == api/seats.php, sign-in (token + cookie, pick, PIN, refresh rotation + reuse revoke, removed device = 401, temp password), role home without company figures, /driver/me == action=me',
     'av1-two-doors-test.php'      => '.in <-> .network: noindex only on the staff host, door health check never leaves APP_URL off live, one-time handoff 302 + single use + expiry (av1 i)',
     'vt1-verify-call-test.php'    => 'verify-ticket Call link dials the FIRST number of a "a / b" phone line (Nepal sale), text shows both, India one-number link unchanged (vt1)',
+    'mc1-lock-test.php'           => 'lock screen: PIN dots = the stored PIN length (4 / 6), unknown length grows from 4 + OK, other ways behind one button (mc1)',
+    'mc1-home-test.php'           => 'staff home launcher: SVG icons, 3 big columns on phones, 14px floor kept, dock 4 items (mc1)',
+    'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
+    'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
 ];
 
 /* ---------------------------------------------------------------------

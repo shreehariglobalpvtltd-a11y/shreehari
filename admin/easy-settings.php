@@ -138,6 +138,8 @@ $ES_NEW = [
         'ap_card_bilingual'       => ['🔤 नेपाली · English labels', 'bool', 'Card labels in Nepali and English.', ['def' => true]],
         'ap_card_signature_np'    => ['✍️ नेपाल कार्डको हस्ताक्षर नाम · Nepal card signature line', 'text', 'The name under the signature on Nepal cards. Blank = the default.', ['def' => '', 'max' => 40]],
         'ap_card_classic'         => ['↩️ पुरानो card · Classic (13 Nov) cards', 'bool', 'Roll back: every card prints the old portrait design.', ['def' => false]],
+        // 3 Dec 2026 (mc1): the five role designs (ApTpl::ROLE_DESIGNS) as the default
+        'ap_card_role_auto'       => ['५ भूमिका कार्ड डिजाइन आफैं · Role card designs (5)', 'bool', 'A member with no saved Card Studio design prints in their role design: Director / Admin, Office & counter staff, Agent, Driver & crew, Nepal desk / customer care. A saved Studio design still wins; Classic cards above wins over this. OFF = the office default design as before.', ['def' => false]],
         'ap_card_cache'           => ['⚡ कार्ड छिटो खोल्ने (cache) · Card cache', 'bool', 'Keep rendered cards so they open fast.', ['def' => true]],
         'ap_card_prerender'       => ['⚡ Card आफैं बनाउने · Pre-render cards', 'bool', 'Render all designs in the background when an agent gets an ID.', ['def' => true]],
         'ap_card_prerender_print' => ['🖨 A4 sheet पनि · Pre-render the A4 print sheets', 'bool', 'Also render the A4 ID / visiting-card sheets ahead.', ['def' => true]],

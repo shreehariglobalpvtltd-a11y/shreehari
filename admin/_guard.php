@@ -90,6 +90,7 @@ function admin_nav(): array
         ['href' => 'people.php',       'icon' => 'users',     'label' => 'Agents & Staff · एजेन्ट र स्टाफ', 'perm' => 'staff.manage', 'section' => $S1],   // 29 Oct 2026 (management upgrade 4.1); 6 Nov 2026: the one people page
         ['href' => 'agent-quick.php',  'icon' => 'plus',      'label' => '⚡ Quick Agent + ID Card', 'perm' => 'staff.manage', 'section' => $S1],   // 29 Oct 2026: the office fills the agent form
         ['href' => 'agent-cards.php',  'icon' => 'id-card',   'label' => '🎨 Card Studio · ID + Visiting', 'perm' => 'staff.manage', 'section' => $S1],   // 1 Dec 2026 (aid1): photo + name -> five card designs
+        ['href' => 'card-print.php',   'icon' => 'id-card',   'label' => '🖨 कार्ड प्रिन्ट · Card print', 'perm' => 'staff.manage', 'section' => $S1],   // 3 Dec 2026 (mc1): many people's cards on A4, in the office's order
         ['href' => 'hub.php',          'icon' => 'grid',      'label' => 'Control Center',   'perm' => 'dashboard.view', 'section' => ''],
         ['href' => 'team.php',         'icon' => 'id-card',   'label' => 'Team & ID Cards',  'perm' => 'commissions.view', 'section' => 'Agents'],
         ['href' => '/me/',             'icon' => 'wallet',    'label' => 'My ID & Wallet',   'perm' => '', 'section' => 'Agents'],

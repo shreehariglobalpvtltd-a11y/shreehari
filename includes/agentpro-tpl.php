@@ -19,6 +19,8 @@ declare(strict_types=1);
  * PNG / PDF / A4-sheet / cache / signed-link plumbing as the older designs:
  *   /api/agentpro-card.php?member=12&kind=id&side=front&variant=spine
  * A member's saved design (table ap_card_design) is what '' (no variant) draws.
+ * 3 Dec 2026 (mc1): the office picks from FIVE role designs (ROLE_DESIGNS); with
+ * ap_card_role_auto ON a member with nothing saved draws their role design.
  *
  * NOTHING IS INVENTED on a card: numbers come from Settings (the Nepal office
  * line is Settings 'nepal_phone', never a number typed here), a missing value
@@ -62,6 +64,22 @@ final class ApTpl
         'dots'    => 'Dots',
         'lines'   => 'Diagonal lines',
         'mandala' => 'Mandala',
+    ];
+
+    /**
+     * 3 Dec 2026 (mc1, owner: too many card choices): FIVE designs, one per kind of
+     * member, for the ID card and the visiting card alike. Each is one template
+     * with its colours and a plain background; roleGroup() says which one a
+     * member gets. A +977 member keeps Nepal's colours on any of them (auto()).
+     *
+     * key => [tpl, pal, bg, ne = Nepali name, en = English name]
+     */
+    public const ROLE_DESIGNS = [
+        'lead'   => ['tpl' => 'filigree', 'pal' => 'ink',    'bg' => 'plain', 'ne' => 'निर्देशक / एडमिन',          'en' => 'Director / Admin'],
+        'office' => ['tpl' => 'frame',    'pal' => 'brand',  'bg' => 'plain', 'ne' => 'अफिस र काउन्टर स्टाफ',      'en' => 'Office & counter staff'],
+        'agent'  => ['tpl' => 'trust',    'pal' => 'brand',  'bg' => 'plain', 'ne' => 'एजेन्ट',                    'en' => 'Agent'],
+        'crew'   => ['tpl' => 'bold',     'pal' => 'forest', 'bg' => 'plain', 'ne' => 'चालक र बस स्टाफ',           'en' => 'Driver & crew'],
+        'nepal'  => ['tpl' => 'spine',    'pal' => 'nepal',  'bg' => 'plain', 'ne' => 'नेपाल डेस्क / ग्राहक सेवा', 'en' => 'Nepal desk / customer care'],
     ];
 
     private const WA_GREEN = '#169C4F';
@@ -212,20 +230,87 @@ final class ApTpl
     }
 
     /**
-     * The template the system would choose for this person, with its colours:
-     * a person agent gets the S Hari look, an agency the corporate card, crew
-     * the bold one, a counter the frame, office staff the vertical name; a
-     * Nepal member gets Nepal's colours.
+     * Which of the five ROLE_DESIGNS a member gets (3 Dec 2026, mc1):
+     * driver / conductor -> crew; any agent (person or agency) -> agent;
+     * super-admin / manager -> lead; a +977 member or support -> nepal;
+     * everyone else (counter, accountant, official, operations, scanner …) -> office.
+     *
+     * @param array<string, mixed> $m AgentPro::member() (or the same keys)
+     */
+    public static function roleGroup(array $m): string
+    {
+        $crew = strtolower((string) ($m['crewRole'] ?? ''));
+        if (in_array($crew, ['driver', 'conductor'], true)) {
+            return 'crew';
+        }
+        if (!empty($m['isAgent'])) {
+            return 'agent';
+        }
+        $role = strtolower((string) ($m['role'] ?? ''));
+        if (in_array($role, ['superadmin', 'manager'], true)) {
+            return 'lead';
+        }
+        if (self::isNepal($m) || $role === 'support') {
+            return 'nepal';
+        }
+        return 'office';
+    }
+
+    /** A +977 member (Nepal's colours on any design). */
+    private static function isNepal(array $m): bool
+    {
+        return ($m['country'] ?? '') === 'NP' || (string) ($m['countryCode'] ?? '') === '977';
+    }
+
+    /**
+     * One of the five role designs, cleaned; for a Nepal member ($m) in Nepal's colours.
+     *
+     * @param array<string, mixed> $m
+     */
+    public static function roleDesign(string $key, array $m = []): array
+    {
+        $r = self::ROLE_DESIGNS[$key] ?? self::ROLE_DESIGNS['office'];
+        return self::clean(['tpl' => $r['tpl'], 'pal' => self::isNepal($m) ? 'nepal' : $r['pal'], 'bg' => $r['bg']]);
+    }
+
+    /** The role design drawn with this template ('' when the template is none of the five). */
+    public static function roleKeyOf(string $tpl): string
+    {
+        foreach (self::ROLE_DESIGNS as $k => $r) {
+            if ($r['tpl'] === $tpl) {
+                return $k;
+            }
+        }
+        return '';
+    }
+
+    /** "निर्देशक / एडमिन · Director / Admin" for a role design's template, else the template's own name. */
+    public static function label(string $tpl): string
+    {
+        $k = self::roleKeyOf($tpl);
+        if ($k !== '') {
+            return self::ROLE_DESIGNS[$k]['ne'] . ' · ' . self::ROLE_DESIGNS[$k]['en'];
+        }
+        return isset(self::TEMPLATES[$tpl]) ? self::TEMPLATES[$tpl][0] : $tpl;
+    }
+
+    /**
+     * Setting ap_card_role_auto (default OFF): a member with no saved Studio design
+     * draws their role design wherever no design is asked (/me/, WhatsApp, print
+     * sheets). The classic roll-back switch (ap_card_classic) still wins.
+     */
+    public static function roleAuto(): bool
+    {
+        return Settings::getBool('ap_card_role_auto', false) && !Settings::getBool('ap_card_classic', false);
+    }
+
+    /**
+     * The design the system would choose for this person: their role design
+     * (ROLE_DESIGNS via roleGroup), and a Nepal member gets Nepal's colours.
      */
     public static function auto(array $m): array
     {
-        $crew = (string) ($m['crewRole'] ?? '');
-        $role = (string) ($m['roleKey'] ?? $m['role'] ?? '');
-        $tpl = !empty($m['isAgent'])
-            ? (!empty($m['isOrg']) ? 'corp' : 'trust')
-            : ($crew !== '' ? 'bold' : ($role === 'counter' ? 'frame' : 'spine'));
-        $np = ($m['country'] ?? '') === 'NP' || (string) ($m['countryCode'] ?? '') === '977';
-        return self::clean(['tpl' => $tpl, 'pal' => $np ? 'nepal' : self::TEMPLATES[$tpl][2]]);
+        return self::roleDesign(self::roleGroup($m), $m);
     }
 
     /**
@@ -233,7 +318,9 @@ final class ApTpl
      *   - $m['_design'] (the studio's live preview) wins;
      *   - an asked template key: that template, with the member's saved colours when
      *     the saved design is the same template, and the saved photo fit either way;
-     *   - nothing asked: the member's saved design.
+     *   - nothing asked: the member's saved design; with none saved and
+     *     ap_card_role_auto ON, the member's role design (auto());
+     *   - any other name (royal, modern, portrait …): null = the older designs.
      *
      * @param array<string, mixed> $m
      */
@@ -251,7 +338,13 @@ final class ApTpl
             $keep = $saved !== null ? ['zoom' => $saved['zoom'], 'fx' => $saved['fx'], 'fy' => $saved['fy'], 'role' => $saved['role'], 'tag' => $saved['tag']] : [];
             return self::clean(['tpl' => $v] + $keep);
         }
-        return $v === '' ? $saved : null;
+        if ($v !== '') {
+            return null;
+        }
+        if ($saved !== null) {
+            return $saved;
+        }
+        return self::roleAuto() ? self::auto($m) : null;
     }
 
     /* =================================================================

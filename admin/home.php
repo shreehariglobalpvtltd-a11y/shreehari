@@ -312,7 +312,33 @@ $nums = static function (array $pairs) use ($e): string {
 $raw = static fn(string $href, string $icon, string $ne, string $en): string
     => '<a class="mg-a" href="' . $e($href) . '"><i aria-hidden="true">' . $icon . '</i><span><b>' . $e($ne) . '</b><small>' . $e($en) . '</small></span></a>';
 
-$apps = [];   // key => [icon, ne, en, colour, top widget html, links html, badge]
+/* mc1 (3 Dec 2026, owner: big easy icons on the phone - the "S Hari Manage" app is this page): one plain
+   line icon per app, white on the app's colour, the same drawing on the open window's header and in the
+   dock. Drawn here, not an emoji (an emoji looks different on every phone). viewBox 0 0 24 24, currentColor. */
+$osPaths = [
+    'ticket'  => '<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M15 5v2M15 11v2M15 17v2"/>',
+    'phone'   => '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+    'clip'    => '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M8 11h8M8 15h5"/>',
+    'seat'    => '<path d="M6 13V7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v6"/><path d="M2 13a2 2 0 0 1 4 0v1h12v-1a2 2 0 0 1 4 0v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M5 19v2M19 19v2"/>',
+    'bus'     => '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 6.5h8M8 14.5h.01M16 14.5h.01M7 18v3M17 18v3"/>',
+    'live'    => '<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
+    'pin'     => '<path d="M12 21.5s-7-6-7-11.5a7 7 0 0 1 14 0c0 5.5-7 11.5-7 11.5z"/><circle cx="12" cy="10" r="2.5"/>',
+    'people'  => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.3a6.5 6.5 0 0 1 3.5 6.2"/>',
+    'wallet'  => '<path d="M17 9V4H5.5a2.5 2.5 0 0 0 0 5H20v11H5a2 2 0 0 1-2-2V6.5"/><path d="M20 12.5h-3a1.5 1.5 0 0 0 0 3h3"/>',
+    'chart'   => '<path d="M3 3v18h18"/><path d="M8 17v-4M13 17V7M18 17v-7"/>',
+    'money'   => '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    'chat'    => '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 12.5h5"/>',
+    'sliders' => '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+    'user'    => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    'grid'    => '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+    'search'  => '<circle cx="11" cy="11" r="7"/><path d="M20.5 20.5 16 16"/>',
+];
+$osSvg = static fn(string $n): string => '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+    . ($osPaths[$n] ?? $osPaths['grid']) . '</svg>';
+$osIcon = ['t' => 'ticket', 'k' => 'phone', 'c' => 'clip', 's' => 'seat', 'b' => 'bus', 'l' => 'live', 'p' => 'pin',
+    'a' => $agentV ? 'wallet' : 'people', 'h' => 'chart', 'm' => 'money', 'w' => 'chat', 'g' => 'sliders', 'u' => 'user', 'x' => 'grid'];
+
+$apps = [];   // key => [icon (emoji, kept for other uses; the launcher draws $osIcon), ne, en, colour, top widget html, links html, badge]
 $apps['t'] = ['🎫', 'टिकट', 'Tickets', '#0054A8',
     $canTk ? $nums([
         ['/admin/bookings.php', $tkToday, $agentV ? 'मेरो आज · Mine today' : 'आजको टिकट · Today', false],
@@ -523,12 +549,12 @@ if ($office) {
     }
 }
 
-/* the dock: the four things done all day, one tap, no window */
+/* the dock: the four things done all day, one tap, no window ([href, $osPaths icon, label]) */
 $dock = array_filter([
-    isset($navOk['quick-ticket.php']) ? ['/admin/quick-ticket.php', '⚡', 'टिकट'] : null,
-    isset($navOk['manifest.php']) ? ['/admin/manifest.php', '📋', 'चलानी'] : null,
-    isset($navOk['map.php']) ? ['/admin/map.php', '🛰️', 'लाइभ'] : null,
-    isset($navOk['bookings.php']) ? ['/admin/bookings.php', '🔎', 'खोज'] : null,
+    isset($navOk['quick-ticket.php']) ? ['/admin/quick-ticket.php', 'ticket', 'टिकट'] : null,
+    isset($navOk['manifest.php']) ? ['/admin/manifest.php', 'clip', 'चलानी'] : null,
+    isset($navOk['map.php']) ? ['/admin/map.php', 'live', 'लाइभ'] : null,
+    isset($navOk['bookings.php']) ? ['/admin/bookings.php', 'search', 'खोज'] : null,
 ]);
 
 admin_header('Management', 'home.php');
@@ -584,22 +610,41 @@ admin_header('Management', 'home.php');
 @media (min-width:620px){.os-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:22px 12px}}
 @media (min-width:980px){.os-grid{grid-template-columns:repeat(8,minmax(0,1fr));gap:26px 14px;margin-top:22px}}
 .os-app{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;min-width:0;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.os-app i{font-style:normal;width:60px;height:60px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:28px;background:var(--c);background-image:linear-gradient(160deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%);box-shadow:0 6px 14px -6px var(--c),0 1px 0 rgba(255,255,255,.25) inset;transition:transform .12s ease}
+.os-app i{font-style:normal;width:60px;height:60px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff;background:var(--c);background-image:linear-gradient(160deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%);box-shadow:0 6px 14px -6px var(--c),0 1px 0 rgba(255,255,255,.25) inset;transition:transform .12s ease}
+.os-app i svg{width:28px;height:28px;flex:0 0 auto}
 .os-app:active i{transform:scale(.9)}
 .os-app:focus-visible i{outline:3px solid #F07C1F;outline-offset:3px}
-.os-app b{font-size:12.5px;font-weight:700;line-height:1.15;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.os-app b{font-size:12.5px;font-weight:700;line-height:1.2;text-align:center;max-width:100%;white-space:normal;overflow-wrap:break-word}
 .os-app small{font-size:10.5px;color:var(--mut);margin-top:-4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .os-app em{position:absolute;top:-5px;left:calc(50% + 14px);min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#D7263D;color:#fff;font-style:normal;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg,#fff)}
-@media (min-width:980px){.os-app i{width:68px;height:68px;font-size:32px;border-radius:20px}.os-app b{font-size:13.5px}}
+@media (min-width:980px){.os-app i{width:68px;height:68px;font-size:32px;border-radius:20px}.os-app i svg{width:32px;height:32px}.os-app b{font-size:13.5px}}
 .os-dock{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;display:flex;gap:6px;padding:7px;border-radius:22px;background:rgba(11,18,32,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 12px 30px -10px rgba(0,0,0,.5)}
-.os-dock a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:68px;min-height:52px;border-radius:16px;color:#fff;text-decoration:none;font-size:11px;font-weight:700}
-.os-dock a i{font-style:normal;font-size:21px;line-height:1}
+.os-dock a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:68px;min-height:52px;border-radius:16px;color:#fff;text-decoration:none;font-size:11px;font-weight:700}
+.os-dock a i{font-style:normal;font-size:21px;line-height:1;display:flex}
+.os-dock a i svg{width:22px;height:22px}
 .os-dock a:active{background:rgba(255,255,255,.16)}
+/* mc1 (3 Dec 2026): phones - 3 big tiles a row, the Nepali name in full (2 lines, never "…"), English one line;
+   the dock = 4 equal buttons across the screen. body + !important: _guard.php admin_phone_css sets .os-app b 14px!important. */
+@media (max-width:600px){
+  .os-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px}
+  .os-app{gap:7px}
+  .os-app i{width:72px;height:72px;border-radius:20px}
+  .os-app i svg{width:34px;height:34px}
+  body .os-app b{font-size:15px!important;font-weight:800;line-height:1.25;white-space:normal;overflow:hidden;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  body .os-app small{font-size:14px!important;margin-top:-5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .os-app em{left:calc(50% + 22px)}
+  .os-dock{left:10px;right:10px;transform:none;max-width:460px;margin:0 auto;gap:4px}
+  .os-dock a{flex:1 1 0;width:auto;min-width:0;min-height:56px;gap:3px}
+  body .os-dock a{font-size:14px!important}
+  .os-dock a i svg{width:24px;height:24px}
+  .mg{padding-bottom:96px}
+}
 .os-win{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:rgba(7,11,20,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .os-win[hidden]{display:none}
 .os-sheet{width:100%;max-width:760px;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;border-radius:22px 22px 0 0;background:var(--bg,#fff);color:var(--ink,inherit);box-shadow:0 -18px 50px -18px rgba(0,0,0,.6);animation:osUp .2s ease-out}
 .os-sheet header{display:flex;align-items:center;gap:10px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
-.os-sheet header i{font-style:normal;width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--osc)}
+.os-sheet header i{font-style:normal;width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;background:var(--osc)}
+.os-sheet header i svg{width:22px;height:22px}
 .os-sheet header h3{flex:1;margin:0;font-size:17px;font-weight:800;min-width:0}
 .os-sheet header h3 small{display:block;font-size:12px;font-weight:600;color:var(--mut)}
 .os-x{width:44px;height:44px;border-radius:50%;border:0;background:rgba(127,127,127,.16);color:inherit;font-size:20px;cursor:pointer}
@@ -724,7 +769,7 @@ admin_header('Management', 'home.php');
   <nav class="os-grid" aria-label="Apps">
     <?php foreach ($apps as $k => $a): ?>
     <button type="button" class="os-app" data-os="<?= $k ?>" style="--c:<?= $e($a[3]) ?>" aria-haspopup="dialog">
-      <i aria-hidden="true"><?= $a[0] ?></i><b><?= $e($a[1]) ?></b><small><?= $e($a[2]) ?></small><?= $a[6] > 0 ? '<em>' . (int) $a[6] . '</em>' : '' ?>
+      <i aria-hidden="true"><?= $osSvg($osIcon[$k] ?? 'grid') ?></i><b><?= $e($a[1]) ?></b><small><?= $e($a[2]) ?></small><?= $a[6] > 0 ? '<em>' . (int) $a[6] . '</em>' : '' ?>
     </button>
     <?php endforeach; ?>
   </nav>
@@ -734,7 +779,7 @@ admin_header('Management', 'home.php');
 
 <?php if ($dock !== []): ?>
 <nav class="os-dock" aria-label="Quick actions">
-  <?php foreach ($dock as $d): ?><a href="<?= $e($d[0]) ?>"><i aria-hidden="true"><?= $d[1] ?></i><?= $e($d[2]) ?></a><?php endforeach; ?>
+  <?php foreach ($dock as $d): ?><a href="<?= $e($d[0]) ?>"><i aria-hidden="true"><?= $osSvg($d[1]) ?></i><?= $e($d[2]) ?></a><?php endforeach; ?>
 </nav>
 <?php endif; ?>
 
@@ -743,7 +788,7 @@ admin_header('Management', 'home.php');
     <header><i id="osIcon" aria-hidden="true"></i><h3 id="osTitle"></h3><button type="button" class="os-x" id="osX" aria-label="Close">✕</button></header>
     <div class="os-body">
       <?php foreach ($apps as $k => $a): ?>
-      <section data-osw="<?= $k ?>" data-icon="<?= $a[0] ?>" data-ne="<?= $e($a[1]) ?>" data-en="<?= $e($a[2]) ?>" style="--osc:<?= $e($a[3]) ?>" hidden>
+      <section data-osw="<?= $k ?>" data-icon="<?= $e($osIcon[$k] ?? 'grid') ?>" data-ne="<?= $e($a[1]) ?>" data-en="<?= $e($a[2]) ?>" style="--osc:<?= $e($a[3]) ?>" hidden>
         <?php $numsTop = str_starts_with($a[4], '<div class="mg-n"'); /* live numbers lead; a trip list follows the actions */ ?>
         <?= $numsTop ? $a[4] : '' ?>
         <div class="mg-list"><?= $a[5] ?></div>
@@ -763,7 +808,7 @@ admin_header('Management', 'home.php');
     if(!hit)return;
     ttl.textContent=hit.getAttribute('data-ne');
     var sm=document.createElement('small');sm.textContent=hit.getAttribute('data-en');ttl.appendChild(sm);
-    ic.textContent=hit.getAttribute('data-icon');
+    var src=document.querySelector('.os-app[data-os="'+k+'"] i svg');ic.textContent='';if(src)ic.appendChild(src.cloneNode(true));   /* mc1: the tile's own line icon */
     win.querySelector('.os-sheet').style.setProperty('--osc',hit.style.getPropertyValue('--osc'));
     win.hidden=false;document.documentElement.style.overflow='hidden';
     win.querySelector('.os-body').scrollTop=0;
