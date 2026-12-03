@@ -237,6 +237,16 @@ try {
     check('graph(): http 0, says why', $r['http'] === 0 && str_contains((string) ($r['json']['error']['message'] ?? ''), WHY));
 
     section('Notify (WhatsApp + SMS)');
+    /* click_to_chat sends nothing by design (it only builds a wa.me link) and is exempt from the kill
+       switch, so on a copy whose whatsapp_driver is click_to_chat this section would test nothing.
+       Pretend a sending driver IN MEMORY only (no settings row is written): the switch must hold it. */
+    if (Settings::getString('whatsapp_driver', 'click_to_chat') === 'click_to_chat') {
+        $sc = new ReflectionProperty('Settings', 'cache');
+        $all = (array) $sc->getValue();
+        $all['whatsapp_driver'] = ['value' => 'cloud_api', 'type' => 'string', 'public' => false];
+        $sc->setValue(null, $all);
+        check('whatsapp_driver seen as cloud_api in this process only', Settings::getString('whatsapp_driver', '') === 'cloud_api');
+    }
     Database::run('DELETE FROM message_logs WHERE to_number = :n', ['n' => NUM]);
     $r = Notify::whatsapp(NUM_LOCAL, 'av1 kill test', null, 'IN', [], null, ['purpose' => 'av1_test']);
     $j = Notify::whatsappJournal();
