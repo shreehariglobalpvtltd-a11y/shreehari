@@ -48,6 +48,22 @@ function v2_p2_rule(Throwable $e, string $field = ''): never
     ApiV2::fail('BOOKING_RULE', [], mb_substr($msg, 0, 300), $ne);
 }
 
+/**
+ * A step AFTER the booking row exists: run it, but a failure is logged and swallowed
+ * (returns null) - a created booking must always answer 200 with its PNR.
+ */
+function v2_p2_soft(string $step, string $pnr, callable $fn): mixed
+{
+    try {
+        return $fn();
+    } catch (ApiV2Error $e) {
+        throw $e;
+    } catch (Throwable $e) {
+        Logger::error('API v2 booking: step after create failed', ['step' => $step, 'pnr' => $pnr, 'error' => mb_substr($e->getMessage(), 0, 300)], 'api');
+        return null;
+    }
+}
+
 /** 'SHG-2026-00012' style PNR from the path, or 404. */
 function v2_p2_pnr(array $ctx): string
 {
@@ -530,26 +546,33 @@ function v2_bookingCreate(array $ctx): array
         v2_p2_rule($e, 'seats');
     }
     $pnr = (string) ($booking['pnr'] ?? '');
-    Auth::rememberOwnPnr($pnr);   // a cookie session may open THIS ticket (api/book.php 8 Oct 2026)
+    /* The booking exists from here on: every later step is best-effort, so the client always
+       gets its PNR (a 5xx would drop the idempotency row and a retry would hit its own seats). */
+    v2_p2_soft('remember_pnr', $pnr, static fn () => Auth::rememberOwnPnr($pnr));   // api/book.php 8 Oct 2026
     if ($codGate !== null) {
-        CodOtp::stamp((int) ($booking['id'] ?? 0), $codGate);
+        v2_p2_soft('cod_stamp', $pnr, static fn () => CodOtp::stamp((int) ($booking['id'] ?? 0), $codGate));
     }
     if (trim((string) $request['referralCode']) === '') {
-        require_once INCLUDE_PATH . '/adminalerts.php';
-        AdminAlerts::onlineBooking($booking);   // the office bell line, as for a website booking
+        v2_p2_soft('admin_alert', $pnr, static function () use ($booking): void {
+            require_once INCLUDE_PATH . '/adminalerts.php';
+            AdminAlerts::onlineBooking($booking);   // the office bell line, as for a website booking
+        });
     }
-    $row = BookingService::findByPnr($pnr) ?? $booking;
+    $row = v2_p2_soft('reload', $pnr, static fn () => BookingService::findByPnr($pnr)) ?? $booking;
     if ((int) ($row['points_used'] ?? 0) > 0) {
-        Logger::audit('api_v2.points_redeem', 'booking', $pnr, null, ['points' => (int) $row['points_used'], 'value' => (float) ($row['points_value'] ?? 0)],
-            'Loyalty points spent at booking through API v2 (customer #' . (int) $s['id'] . ')');
+        v2_p2_soft('points_audit', $pnr, static fn () => Logger::audit('api_v2.points_redeem', 'booking', $pnr, null,
+            ['points' => (int) $row['points_used'], 'value' => (float) ($row['points_value'] ?? 0)],
+            'Loyalty points spent at booking through API v2 (customer #' . (int) $s['id'] . ')'));
     }
     $agentNotice = null;
     if ($request['referralCode'] !== '') {
         $soldBy = (int) ($row['sold_by_admin_id'] ?? 0);
-        $agentNotice = $soldBy > 0 ? ['applied' => true, 'label' => AgentWallet::agentCodeLabel($soldBy) ?: 'Agent code applied'] : ['applied' => false, 'label' => ''];
+        $label = $soldBy > 0 ? (string) (v2_p2_soft('agent_label', $pnr, static fn () => AgentWallet::agentCodeLabel($soldBy)) ?? '') : '';
+        $agentNotice = $soldBy > 0 ? ['applied' => true, 'label' => $label ?: 'Agent code applied'] : ['applied' => false, 'label' => ''];
     }
     $exp = !empty($row['expires_at']) ? strtotime((string) $row['expires_at']) : false;
     require_once __DIR__ . '/p2_pay.php';
+    $pay = v2_p2_soft('pay_state', $pnr, static fn () => v2_p2_payState($row));
     return [
         'pnr' => $pnr,
         'status' => (string) $row['status'],
@@ -562,7 +585,7 @@ function v2_bookingCreate(array $ctx): array
         'expires_at' => $exp !== false ? date('c', $exp) : null,
         'expires_in' => $exp !== false ? max(0, $exp - time()) : null,
         'agent' => $agentNotice,
-        'pay' => v2_p2_payState($row),
+        'pay' => $pay,   // null only if the pay screen could not be built: GET /payments/{pnr} again
     ];
 }
 

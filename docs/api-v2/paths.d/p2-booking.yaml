@@ -440,7 +440,10 @@
                               - string
                               - "null"
                           pay:
-                            type: object
+                            type:
+                              - object
+                              - "null"
+                            description: null only if the pay screen could not be built - the booking exists, call GET /payments/{pnr}
         "401":
           description: Failure envelope
           content:
