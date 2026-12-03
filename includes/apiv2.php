@@ -86,6 +86,14 @@ final class ApiV2
         'UNSUPPORTED_ENCODING'     => [415, 'यो ढाँचा मिलेन।', 'Send this without gzip.'],
         'UNAVAILABLE'              => [503, 'सेवा अहिले उपलब्ध छैन।', 'Service unavailable.'],
         'INTERNAL'                 => [500, 'हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्।', 'Something went wrong at our end. Please try again.'],
+        // ag1 (3 Dec 2026, Part 3: agent / counter staff app)
+        'SALE_REFUSED'             => [409, 'यो टिकट अहिले बेच्न मिलेन।', 'This ticket cannot be sold right now.'],
+        'PLAN_CHANGED'             => [409, 'बस, सिट वा भाडा बदलियो, फेरि हेर्नुहोस्।', 'The bus, seat or fare shown has changed. Plan again.'],
+        'SEAT_NOT_SELLABLE'        => [409, 'यो सिट यो यात्रीलाई यो बसमा मिल्दैन।', 'That seat cannot be sold for this passenger on this bus.'],
+        'FEATURE_OFF'              => [409, 'यो सुविधा कार्यालयले बन्द गरेको छ।', 'The office has switched this feature off.'],
+        'REQUEST_REFUSED'          => [422, 'यो अनुरोध अहिले लिन मिलेन।', 'This request cannot be accepted right now.'],
+        'SCAN_REFUSED'             => [409, 'यो टिकट अहिले चढाउन मिल्दैन।', 'This ticket cannot be boarded now.'],
+        'OFFLINE_PAID_REFUSED'     => [422, 'भुक्तानी भएको वा अनलाइन तिरेको टिकट अफलाइनबाट लिइँदैन।', 'A paid or online-payment booking is never taken through offline sync.'],
     ];
 
     /** Origins a native shell runs on. Bearer only, never Allow-Credentials. */

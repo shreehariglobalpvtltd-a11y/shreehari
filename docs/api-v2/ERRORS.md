@@ -41,6 +41,13 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 | `UNSUPPORTED_ENCODING` | 415 | यो ढाँचा मिलेन। | Send this without gzip. |
 | `UNAVAILABLE` | 503 | सेवा अहिले उपलब्ध छैन। | Service unavailable. |
 | `INTERNAL` | 500 | हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्। | Something went wrong at our end. Please try again. |
+| `SALE_REFUSED` | 409 | यो टिकट अहिले बेच्न मिलेन। | This ticket cannot be sold right now. (Part 3: `msg_en` carries the desk rule's own bilingual text) |
+| `PLAN_CHANGED` | 409 | बस, सिट वा भाडा बदलियो, फेरि हेर्नुहोस्। | The bus, seat or fare shown has changed. Plan again. (Part 3 sell with `expect`) |
+| `SEAT_NOT_SELLABLE` | 409 | यो सिट यो यात्रीलाई यो बसमा मिल्दैन। | That seat cannot be sold for this passenger on this bus. (Part 3 chosen seats: women-only, other bus slot, gender lock) |
+| `FEATURE_OFF` | 409 | यो सुविधा कार्यालयले बन्द गरेको छ। | The office has switched this feature off. (Part 3: counter_shift_on, offline_queue_on, day close, KYC / deposits not set up) |
+| `REQUEST_REFUSED` | 422 | यो अनुरोध अहिले लिन मिलेन। | This request cannot be accepted right now. (Part 3 deposit / payout / KYC / shift rule; `msg_en` = the rule's text) |
+| `SCAN_REFUSED` | 409 | यो टिकट अहिले चढाउन मिल्दैन। | This ticket cannot be boarded now. (Part 3 board: `fields` says note / id_checked / cash_collected / outcome) |
+| `OFFLINE_PAID_REFUSED` | 422 | भुक्तानी भएको वा अनलाइन तिरेको टिकट अफलाइनबाट लिइँदैन। | A paid or online-payment booking is never taken through offline sync. (Part 3: a per-item `code` inside a 200 `results[]`) |
 
 ## Notes for app builders
 
