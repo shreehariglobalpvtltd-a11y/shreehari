@@ -290,7 +290,7 @@ try {
         $tbPhone !== '' && str_contains($tbPhone, '.tb .brand span{display:none}') && str_contains($tbPhone, 'font-size:0!important')
         && str_contains($tbPhone, '.tb .brand::after{content:"S HARI GLOBAL";font-family:var(--font-brand,') && str_contains($tbPhone, 'font-size:17px'));
     check('360px phones: the wordmark steps down to 15px (still above the 14px floor) so the whole word fits',
-        (bool) preg_match('~@media \(max-width:374px\)\{[^@]*\.tb \.brand::after\{font-size:15px;letter-spacing:0\}~', $src));
+        (bool) preg_match('~@media \(max-width:399px\)\{[^@]*\.tb \.brand::after\{font-size:15px;letter-spacing:0\}~', $src));
     check("_guard.php: the top search pill is skipped only on home.php", str_contains((string) file_get_contents(dirname(__DIR__) . '/admin/_guard.php'), "if (Auth::can('bookings.view') && admin_current_href() !== 'home.php') {"));
 } catch (Throwable $ex) {
     check('no exception', false, get_class($ex) . ': ' . $ex->getMessage());

@@ -674,7 +674,7 @@ main.wrap>h1{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overfl
   .tb .brand span{display:none}
   .tb .brand::after{content:"S HARI GLOBAL";font-family:var(--font-brand,Cinzel,Georgia,serif);font-size:17px;line-height:24px;font-weight:800;letter-spacing:.02em;color:var(--on-navy,#fff);overflow:hidden;text-overflow:ellipsis}
 }
-@media (max-width:374px){   /* 360px phones: the whole word still fits next to the photo and the lock */
+@media (max-width:399px){   /* 360-399px phones (375 measured 3 Dec): the whole word still fits next to the photo and the lock */
   .tb .brand,.tb:not(:has(.tb-search)) .brand{gap:6px}
   .tb .brand-logo{width:40px;height:34px;padding:5px 3px}
   .tb .brand::after{font-size:15px;letter-spacing:0}
