@@ -49,6 +49,21 @@ if ($k !== '') {
 }
 
 /* ------------------------------------------------------------ the morning link: fill + save */
+/* cs1 (owner 3 Dec 2026): with counter_simple_on the link opens the SIMPLE form (people + money) - &full=1 = the A4 sheet */
+if ($desk !== null && CounterForm::simpleOn() && (string) ($_GET['full'] ?? '') !== '1') {
+    $info = CounterForm::desk($desk);
+    $day  = todayISO();
+    $cfg  = ['api' => '/api/counter-form.php', 'k' => $k, 'desk' => $desk, 'deskName' => $info['name'], 'deskMob' => $info['mobile'],
+        'day' => $day, 'cur' => CounterForm::currencyOf($desk)];
+    echo CounterFormView::pageOpen('आजको हिसाब · ' . $info['name'], CounterFormView::simpleCss());
+    ?>
+<div class="cs-top no-print"><h1>🧾 आजको हिसाब · Today's account</h1><a href="/counter-form.php?k=<?= $e(rawurlencode($k)) ?>&amp;full=1">📄 पूरा फारम · Full form</a></div>
+<?= CounterFormView::simpleSheet($info, $day) ?>
+<?php
+    echo CounterFormView::pageClose('window.CSC=' . CounterFormView::json($cfg) . ';' . CounterFormView::simplePageJs());
+    exit;
+}
+
 if ($desk !== null) {
     $info = CounterForm::desk($desk);
     $day  = todayISO();
@@ -67,6 +82,7 @@ if ($desk !== null) {
   <button type="button" class="cf-btn" id="cf-print">🖨️ प्रिन्ट · Print</button>
   <button type="button" class="cf-btn" id="cf-new">📄 नयाँ फारम · New</button>
   <a class="cf-btn" href="/counter-form.php?desk=<?= $e($desk) ?>" target="_blank" rel="noopener">⬜ खाली प्रिन्ट · Blank</a>
+  <?php if (CounterForm::simpleOn()): ?><a class="cf-btn or" href="/counter-form.php?k=<?= $e(rawurlencode($k)) ?>">✏️ सजिलो फारम · Simple form</a><?php endif; ?>
 </div>
 <div class="cf-msg" id="cf-msg"></div>
 <?= CounterFormView::counterSheet($data) ?>

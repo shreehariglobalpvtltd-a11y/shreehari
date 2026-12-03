@@ -122,6 +122,24 @@ final class CounterForm
         return Settings::getBool('counter_form_link_autofill_on', true);
     }
 
+    /** cs1 (owner 3 Dec 2026): the morning link opens the SIMPLE form (people + money), the full sheet one tap away. */
+    public static function simpleOn(): bool
+    {
+        return Settings::getBool('counter_simple_on', false);
+    }
+
+    /** 'NPR' for a Nepal counter (counter_locations.currency), else 'INR'. */
+    public static function currencyOf(string $desk): string
+    {
+        return strtoupper(self::desk($desk)['currency']) === 'NPR' ? 'NPR' : 'INR';
+    }
+
+    /** ₹ 1,234 / रू 1,234 */
+    public static function money(float $v, string $cur): string
+    {
+        return ($cur === 'NPR' ? 'रू ' : '₹') . number_format(round($v), 0);
+    }
+
     /** The cc1 migration ran. */
     public static function ready(): bool
     {
@@ -718,7 +736,7 @@ final class CounterForm
             'checked_by'  => self::txt($in['checked_by'] ?? '', 60),
             'note'        => self::txt($in['note'] ?? '', 200),
             'manual'      => $keepMan,
-        ];
+        ] + (($in['kind'] ?? '') === 'simple' ? ['kind' => 'simple'] : []);   // cs1: filled on the simple form
     }
 
     /** An empty form with the counter's printed facts (blank print, a new sheet). */
@@ -1159,6 +1177,9 @@ final class CounterForm
             if ($bus !== '' && $f['bus'] !== $bus) {
                 continue;
             }
+            if (self::currencyOf((string) $f['desk']) === 'NPR') {
+                continue;   // cs1: a Nepal counter's रू is its own account (mainHisab 'NP'), never added to the ₹ sheet
+            }
             $forms++;
             $k = $f['desk'];
             $agg[$k] ??= ['pax' => 0.0, 'cash' => 0.0, 'online' => 0.0, 'discount' => 0.0, 'expenses' => 0.0, 'handover' => 0.0, 'n' => 0];
@@ -1203,6 +1224,48 @@ final class CounterForm
             'date' => $day, 'bus' => $bus, 'bus_no' => $busNo !== '' ? $busNo : (string) ($b['busNo'] ?? ''),
             'route' => $route !== '' ? $route : 'Gujarat → Nepal', 'driver' => $driver, 'rows' => $rows, 'locs' => $locs, 'forms' => $forms,
         ]);
+    }
+
+    /**
+     * cs1 (owner 3 Dec 2026: "एक काउन्टरले भरेपछि अटोमेटिक मुख्य हिसाबमा जोडियोस्, २ वटा हिसाब"):
+     * the day's saved forms summed per counter, in TWO accounts that are never added together -
+     * 'IN' (₹, India counters) and 'NP' (रू, Nepal counters). Each: rows + tot.
+     *
+     * @return array{IN:array{cur:string,rows:list<array<string,mixed>>,tot:array<string,float|int>},NP:array{cur:string,rows:list<array<string,mixed>>,tot:array<string,float|int>}}
+     */
+    public static function mainHisab(string $day): array
+    {
+        $blank = static fn(): array => ['forms' => 0, 'pax' => 0, 'cash' => 0.0, 'online' => 0.0, 'expenses' => 0.0, 'handover' => 0.0, 'left' => 0.0];
+        $out = ['IN' => ['cur' => 'INR', 'rows' => [], 'tot' => $blank()], 'NP' => ['cur' => 'NPR', 'rows' => [], 'tot' => $blank()]];
+        $by = [];
+        foreach (self::ready() ? self::listDay($day) : [] as $f) {
+            $k = (string) $f['desk'];
+            $acct = self::currencyOf($k) === 'NPR' ? 'NP' : 'IN';
+            $by[$acct][$k] ??= ['desk' => $k, 'name' => self::hoName($k), 'by' => []] + $blank();
+            $r = &$by[$acct][$k];
+            $r['forms']++;
+            $r['pax'] += (int) $f['pax'];
+            foreach (['cash', 'online', 'expenses', 'handover', 'left'] as $m) {
+                $r[$m] = round($r[$m] + (float) $f[$m], 2);
+            }
+            if (trim((string) $f['filledBy']) !== '' && !in_array($f['filledBy'], $r['by'], true)) {
+                $r['by'][] = (string) $f['filledBy'];
+            }
+            unset($r);
+        }
+        foreach ($by as $acct => $rows) {
+            foreach ($rows as $r) {
+                $r['total'] = round($r['cash'] + $r['online'], 2);
+                $out[$acct]['rows'][] = $r;
+                foreach (['forms', 'pax', 'cash', 'online', 'expenses', 'handover', 'left'] as $m) {
+                    $out[$acct]['tot'][$m] = is_int($out[$acct]['tot'][$m]) ? $out[$acct]['tot'][$m] + (int) $r[$m] : round($out[$acct]['tot'][$m] + $r[$m], 2);
+                }
+            }
+        }
+        foreach ($out as $acct => $a) {
+            $out[$acct]['tot']['total'] = round($a['tot']['cash'] + $a['tot']['online'], 2);
+        }
+        return $out;
     }
 
     /** The blank HO sheet: the counter names and phones printed, no figure. */
