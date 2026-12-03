@@ -407,6 +407,7 @@ const HTTP_SUITES = [
     'mc1-home-test.php'           => 'staff home launcher: SVG icons, 3 big columns on phones, 14px floor kept, dock 4 items (mc1)',
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
+    'mc2-role-cards-test.php'     => 'role card family: 5 role keys, ID front/back + 5 visiting looks from the canvas, no PENDING on customer cards, no typed numbers (mc2)',
 ];
 
 /* ---------------------------------------------------------------------

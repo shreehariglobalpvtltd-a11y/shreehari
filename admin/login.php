@@ -574,6 +574,23 @@ if (Auth::oneDoorOn()) {
     $ltGold = strtolower(trim(Settings::getString('login_theme', 'classic'))) === 'gold';
     /* 19 Nov 2026: 'pixel' = Pixel-phone lock look: AMOLED black, white type, soft wallpaper glow, pill fields, round keys, big clock. Colours + clock only. */
     $ltPixel = strtolower(trim(Settings::getString('login_theme', 'classic'))) === 'pixel';
+    /* 3 Dec 2026 (mc2, owner's design canvas "Login, PIN lock"): the remembered-phone lock ($lkStart) and the code
+       door's own lock ($cLock) share the brand row (white logo tile + wordmark + red bar) and the navy look; the
+       remembered-phone lock also fills a phone screen (main.lk-main). The wordmark is company_legal without
+       "Private Limited" (as AgentProCard::wordmark), else S HARI GLOBAL. Never branches on the look setting:
+       gold and pixel draw the same markup. */
+    $lkStart = $step === 'start' && $remembered !== null;
+    $lkLook  = $lkStart || $cLock;
+    $lkWm    = 'S HARI GLOBAL';
+    if ($lkLook) {
+        $lkWm = trim((string) preg_replace('/\s+/u', ' ', (string) (Settings::company()['legal'] ?? '')));
+        $lkWm = mb_strtoupper(trim((string) preg_replace('/[\s,]+(private\s+limited|pvt\.?\s*ltd\.?|limited|ltd\.?|llp)$/iu', '', $lkWm)));
+        if ($lkWm === '') {
+            $lkWm = 'S HARI GLOBAL';
+        }
+    }
+    $lkSvg = static fn(string $paths, int $size = 24, string $cls = ''): string => '<svg' . ($cls !== '' ? ' class="' . $cls . '"' : '')
+        . ' width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $paths . '</svg>';
     ?><!doctype html>
 <html lang="ne"<?= $ltGold ? ' class="lt-gold"' : '' ?>><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -640,76 +657,98 @@ a{color:var(--royal);font-weight:700;text-decoration:none}
 [hidden]{display:none !important}
 :root[data-theme="dark"]{color-scheme:dark;--ink:#E8F0FB;--mut:#ACBBD0;--card:#15243E;--well:#080C13;--line:#3A5178}
 :root[data-theme="dark"] body{background:#0B1220}
+/* 3 Dec 2026 (mc2 review): admin dark / AMOLED mode keeps the canvas navy on the classic lock, so the page matches its #0C306C browser bar (:where keeps it at the weight of the rule above, so the gold page, later, still wins; pixel is left out) */
+:root[data-theme="dark"] body:where(.lock:not(.px)){background:#0C306C}
 :root[data-theme="dark"] .box{border-color:#24375A;box-shadow:0 20px 30px -6px #000}
 :root[data-theme="dark"] .ceo{background:#1C2E4D;border-color:#3A5178}
 :root[data-theme="dark"] .btn.alt,:root[data-theme="dark"] .btn.pick,:root[data-theme="dark"] .btn.pk{background:#1C2E4D;color:#E8F0FB}
 :root[data-theme="dark"] a{color:#9ABFFF}
 :root[data-theme="dark"] .msg.bad{background:#30161B;color:#FFADB9}:root[data-theme="dark"] .msg.ok{background:#0F271B;color:#8CE4B8}:root[data-theme="dark"] .msg.warn{background:#2E2410;color:#FFD48A}
 @media (prefers-reduced-motion:reduce){.btn:active{transform:none}}
-/* 12 Nov 2026 — Android-style lock screen (a remembered phone) */
-body.lock{background:#070B14;background-image:radial-gradient(120% 70% at 50% -10%,#16305F 0%,rgba(22,48,95,0) 62%);border-top:0;color:#E8F0FB}
-body.lock .box{background:transparent;border:0;box-shadow:none;padding:8px 6px;max-width:340px;color:#E8F0FB}
+/* 12 Nov 2026 — Android-style lock screen (a remembered phone); 3 Dec 2026 (mc2, owner's canvas): flat brand navy, white + royal, no orange */
+body.lock{background:#0C306C;border-top:0;color:#fff}
+body.lock .box{background:transparent;border:0;box-shadow:none;padding:8px 6px;max-width:340px;color:#fff}
 body.lock h1,body.lock .sub,body.lock .ceo{display:none}
 body.lock .logo img{height:40px;filter:none;opacity:.95}
 .lk-clock{text-align:center;font-size:54px;font-weight:200;letter-spacing:1px;line-height:1;margin:14px 0 2px;font-variant-numeric:tabular-nums}
-.lk-date{text-align:center;font-size:13px;color:#9FB2D0;margin:0 0 16px}
+.lk-date{text-align:center;font-size:14px;color:#B9C9E6;margin:0 0 16px}
 body.lock .who{font-size:16px;color:#fff;margin-bottom:2px}
-body.lock .note{color:#9FB2D0}
+body.lock .note{color:#B9C9E6;font-size:14px}
 body.lock .qk-pad{background:transparent;width:264px;height:264px}
-body.lock .qk-dot{background:#5E7399;width:16px;height:16px;margin:-8px 0 0 -8px}
-body.lock .qk-dot.on{background:#F07C1F;transform:scale(1.5)}
-body.lock .qk-pad svg{color:#F07C1F}
-body.lock .qk-tabs button{background:transparent;border-color:#2B3F63;color:#C9D6EA;min-height:48px;border-radius:99px;font-size:13px}
-body.lock .qk-tabs button.on{background:#F07C1F;border-color:#F07C1F;color:#fff}
-body.lock .links a{color:#9ABFFF;font-weight:600;font-size:13px}
-body.lock .links~.links{display:none}body.lock .links a[href*="forget"]{color:#FF9AA5 !important;font-size:12px}
+body.lock .qk-dot{background:#8FA3C7;width:16px;height:16px;margin:-8px 0 0 -8px}
+body.lock .qk-dot.on{background:#fff;transform:scale(1.5)}
+body.lock .qk-pad svg{color:#fff}
+body.lock .qk-tabs button{background:transparent;border-color:rgba(185,201,230,.45);color:#E8F0FB;min-height:48px;border-radius:99px;font-size:14px}
+body.lock .qk-tabs button.on{background:#fff;border-color:#fff;color:#0C306C}
+body.lock .links a{color:#9ABFFF;font-weight:600;font-size:14px}
+body.lock .links~.links{display:none}
 body.lock .msg.bad{background:#30161B;color:#FFADB9}body.lock .msg.ok{background:#0F271B;color:#8CE4B8}
 .lk-dots{display:flex;gap:14px;justify-content:center;height:22px;margin:18px 0 14px}
 body.lock .lk-otp{display:grid;gap:10px;margin-top:16px}
 body.lock .lk-otp form{margin:0}
 body.lock .lk-otp .btn{width:100%}
-body.lock .lk-otp .btn.alt{background:rgba(255,255,255,.07);color:#E8F0FB;border:1px solid #2B3F63}
+body.lock .lk-otp .btn.alt{background:rgba(255,255,255,.07);color:#E8F0FB;border:1px solid rgba(185,201,230,.45)}
 body.lock .lk-forgot{margin:0}
-body.lock .lk-forgot button{background:none;border:0;padding:4px 10px;min-height:48px;color:#9ABFFF;font:inherit;font-weight:600;font-size:13px;cursor:pointer;text-align:center}
-/* 3 Dec 2026 (mc1): the lock screen's other ways in, behind ONE 48px outline button (details.lk-more);
-   opened, a list of stacked 48px rows. The help links after it stay hidden on the lock screen, as before. */
+body.lock .lk-forgot button{background:none;border:0;padding:4px 10px;min-height:48px;color:#9ABFFF;font:inherit;font-weight:600;font-size:14px;cursor:pointer;text-align:center}
+/* 3 Dec 2026 (mc1): the lock screen's other ways in, behind ONE 48px outline button (details.lk-more).
+   3 Dec 2026 (mc2, owner's canvas): opened, they rise as a bottom sheet - a dim scrim over the page (the summary's
+   own ::after, so a tap on it closes the sheet even without JS), a title, 56px rows with a stroke icon each, the red
+   "remove from this phone" row and a Close button (JS: Close, Esc, focus in and back). The sheet takes the page's own
+   colour variables, so admin dark mode, gold and pixel re-theme it. The help links after it stay hidden, as before. */
 .lk-more{margin:16px auto 0;max-width:320px}
 .lk-more summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:99px;border:1.5px solid var(--royal);color:var(--royal);font-size:14px;font-weight:700;line-height:1.2;text-align:center;list-style:none;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .lk-more summary::-webkit-details-marker{display:none}
 .lk-more summary svg{flex:0 0 auto}
-.lk-more .links{margin-top:10px;gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.lk-more .links>*{width:100%;margin:0}
-.lk-more .links>*+*{border-top:1px solid var(--line)}
-.lk-more .links a,.lk-more .links .lk-forgot button{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:10px 14px;line-height:1.3;text-align:center}
 body.lock .lk-more~.links{display:none}
-body.lock .lk-more summary{border-color:rgba(154,191,255,.55);color:#E8F0FB;background:rgba(255,255,255,.05)}
-body.lock .lk-more summary svg{color:#9ABFFF}
+body.lock .lk-more{width:fit-content;max-width:100%}
+body.lock .lk-more summary{padding:0 20px;border-width:1px;border-color:rgba(185,201,230,.45);border-radius:14px;background:transparent;color:#fff;font-size:15px}
+body.lock .lk-more summary svg{color:#fff}
 body.lock .lk-more[open] summary{background:rgba(255,255,255,.1)}
 @media (hover:hover){body.lock .lk-more summary:hover{background:rgba(255,255,255,.1)}}
-body.lock .lk-more summary:focus-visible{outline-color:#F07C1F}
-body.lock .lk-more .links{background:rgba(255,255,255,.06);border-color:#2B3F63}
-body.lock .lk-more .links>*+*{border-top-color:#2B3F63}
-body.lock .lk-more .links a,body.lock .lk-more .lk-forgot button{font-size:14px}
-body.lock .lk-more .links a[href*="forget"]{font-size:13.5px}
-.lk-more .links a:focus-visible,.lk-more .links button:focus-visible{outline-offset:-4px}
-@media (max-height:700px){body.lock .lk-more{margin-top:8px}}
+body.lock .lk-more summary:focus-visible{outline-color:#8FBFFF}
+body.lock .lk-more[open]>summary::after{content:"";position:fixed;inset:0;z-index:60;background:rgba(11,18,32,.55);cursor:default}
+body.lock .lk-more .links{position:fixed;left:0;right:0;bottom:0;z-index:61;display:grid;gap:8px;width:auto;max-width:480px;max-height:85vh;max-height:85dvh;overflow:auto;overscroll-behavior:contain;margin:0 auto;padding:20px 16px 24px;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));border:0;border-radius:22px 22px 0 0;background:var(--card);color:var(--ink);box-shadow:0 14px 34px rgba(18,38,78,.14),0 4px 12px rgba(18,38,78,.06);font-size:15px;text-align:left}
+body.lock .lk-more .links:focus{outline:none}
+body.lock .lk-more .links>*{width:100%;margin:0}
+body.lock .lk-more .lk-sh-t{padding:0 4px 8px;font-size:18px;line-height:24px;font-weight:700;color:var(--ink)}
+body.lock .lk-more .links a,body.lock .lk-more .links .lk-forgot button{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:56px;padding:8px 12px;border:1px solid var(--line);border-radius:14px;background:transparent;color:var(--ink);font:inherit;font-size:15px;font-weight:600;line-height:22px;text-align:left;cursor:pointer}
+body.lock .lk-more .links a>span,body.lock .lk-more .lk-forgot button>span,body.lock .lk-more .lk-sh-t{display:flex;flex-direction:column;min-width:0}
+body.lock .lk-more .links small{font-size:14px;line-height:20px;font-weight:500;color:var(--mut)}
+body.lock .lk-more .links a.lk-forget small{color:inherit}
+body.lock .lk-more .lk-ic{flex:0 0 auto;color:var(--royal)}
+body.lock .lk-more .links svg{flex:0 0 auto}
+body.lock .lk-more .links a.lk-forget{min-height:48px;border-color:transparent;color:#B42525}
+body.lock .lk-more .lk-sh-x{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin-top:4px;padding:0 12px;border:1px solid #7D8AA0;border-radius:14px;background:transparent;color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+body.lock .lk-more .links a:focus-visible,body.lock .lk-more .links button:focus-visible{outline:3px solid var(--royal);outline-offset:2px}
+:root[data-theme="dark"] body.lock .lk-more .lk-ic{color:#9ABFFF}
+:root[data-theme="dark"] body.lock .lk-more .links a:focus-visible,:root[data-theme="dark"] body.lock .lk-more .links button:focus-visible{outline-color:#9ABFFF}
+:root[data-theme="dark"] body.lock .lk-more .links a.lk-forget{color:#FF8A8A}
+html:has(.lk-more[open]){overflow:hidden}
+@media (prefers-reduced-motion:no-preference){body.lock .lk-more[open] .links{animation:lkUp .22s cubic-bezier(.2,.8,.2,1)}body.lock .lk-more[open]>summary::after{animation:lkFade .2s ease-out}}
+@keyframes lkUp{from{transform:translateY(32px);opacity:0}to{transform:none;opacity:1}}
+@keyframes lkFade{from{opacity:0}to{opacity:1}}
+@media (min-width:900px) and (min-height:500px){body.lock .lk-more .links{top:0;bottom:0;height:fit-content;margin:auto;border-radius:22px}}
 body.lock .lk-pw{display:grid;gap:10px;margin-top:14px}
 body.lock .lk-pw[hidden]{display:none}
-body.lock .lk-pw label{color:#9FB2D0;font-size:13px}
-body.lock .lk-pw input{min-height:52px;border-radius:14px;border:1px solid #2B3F63;background:rgba(255,255,255,.06);color:#fff;font-size:18px;padding:0 16px;text-align:center;letter-spacing:.08em}
-body.lock .lk-pw input:focus{outline:2px solid #F07C1F;outline-offset:2px}
-body.lock .lk-pw .btn{min-height:52px;border-radius:14px;background:#F07C1F;border:0;color:#fff;font-weight:800}
+body.lock .lk-pw label{color:#B9C9E6;font-size:14px}
+body.lock .lk-pw input{min-height:52px;border-radius:14px;border:1px solid rgba(185,201,230,.45);background:rgba(255,255,255,.06);color:#fff;font-size:18px;padding:0 16px;text-align:center;letter-spacing:.08em}
+body.lock .lk-pw input:focus{outline:2px solid #8FBFFF;outline-offset:2px}
+body.lock .lk-pw .btn{min-height:52px;border-radius:14px;background:#0054A8;border:0;color:#fff;font-weight:800}
 .lk-dots i{width:14px;height:14px;border-radius:50%;border:2px solid #7C90B4}
 .lk-dots i.on{background:#F07C1F;border-color:#F07C1F}
 .lk-keys{display:grid;grid-template-columns:repeat(3,72px);gap:12px 22px;justify-content:center}
 .lk-keys button{width:72px;height:72px;border-radius:50%;border:0;background:rgba(255,255,255,.08);color:#fff;font:400 26px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.lk-keys button:active{background:rgba(240,124,31,.55)}
-.lk-keys button.s{background:transparent;font-size:15px;font-weight:700;color:#9ABFFF}
-.lk-keys button.go{background:#F07C1F;font-size:17px;font-weight:800}
+.lk-keys button:active{background:rgba(255,255,255,.22)}
+.lk-keys button.s{background:transparent;font-size:15px;font-weight:700;color:#B9C9E6}
+.lk-keys button.go{background:#0054A8;font-size:18px;font-weight:700}
+.lk-keys button svg{display:block;margin:auto;pointer-events:none}
 body.lock.shake .qk,body.lock.shake .lk-dots{animation:lkshake .35s}
 @keyframes lkshake{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
 @media (max-height:640px){.lk-clock{font-size:40px;margin-top:6px}.lk-keys{grid-template-columns:repeat(3,62px);gap:9px 20px}.lk-keys button{width:62px;height:62px;font-size:22px}body.lock .qk-pad{width:232px;height:232px}}
 @media (prefers-reduced-motion:reduce){body.lock.shake .qk,body.lock.shake .lk-dots{animation:none}}
+body.lock .lk-dots.lk-nudge{animation:lknudge .35s}
+@keyframes lknudge{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@media (prefers-reduced-motion:reduce){body.lock .lk-dots.lk-nudge{animation:none}}
 /* 15 Nov 2026 — code-first door: the keypad on the white card too */
 body:not(.lock) .lk-keys button{background:#EEF3FA;color:var(--ink);border:1px solid #D5DEEB}
 body:not(.lock) .lk-keys button:active{background:#D9E7FA}
@@ -811,7 +850,176 @@ body.lock .cl-alt-b.wa{background:rgba(37,211,102,.22);border-color:rgba(37,211,
 .cl-until{display:inline-block;margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qk.cl-locked .lk-keys,.qk.cl-locked .qk-pad,.qk.cl-locked .qk-tabs,.qk.cl-locked .lk-dots{opacity:.38;pointer-events:none;filter:grayscale(.6)}
 @media (min-width:900px) and (max-height:700px){body.cu .lk-keys{gap:8px 22px}body.cu .lk-keys button{width:60px;height:60px;font-size:22px}body.cu .lk-clock{font-size:60px}}
-</style>
+/* 3 Dec 2026 (mc2, owner's design canvas Main.dc.html "Login, PIN lock"): brand row (white logo tile, wordmark, red
+   bar), clock + Nepali date, a name pill with the staff / agent code, 16px white dots 22px apart with a hint line,
+   ringed keys with a royal OK key that is always there, a readable help line. On a phone the remembered-phone lock
+   (main.lk-main) fills the screen: 76px keys when there is room, a step smaller as the screen gets shorter, so the
+   keypad and the other-ways button stay on the first screen (the code door's lock keeps its sizes). Gold / pixel keep
+   their own colours (their rules weigh more or come later). Text 14px or more. */
+body.lock .lk-brand{display:flex;align-items:center;gap:12px;text-align:left}
+body.lock .lk-brand::after{content:none}
+body.lock .lk-brand img{flex:0 0 auto;width:48px;height:48px;max-width:none;padding:8px 3px;object-fit:contain;background:#fff;border-radius:12px;filter:none;opacity:1}
+body.lock .lk-wm{min-width:0;font:800 20px/24px Cinzel,Georgia,'Times New Roman',serif;letter-spacing:.02em;color:#fff}
+body.lock .lk-bar{display:block;width:64px;height:3px;margin:12px 0 0;border-radius:2px;background:#DC143C}
+body.lock .lk-clock{font-weight:300}
+body.lock .lk-date{font-size:15px;line-height:26px;font-weight:500;color:#B9C9E6}
+body.lock .lk-who{width:fit-content;max-width:100%;margin:20px auto 0;padding:8px 16px;gap:8px;flex-wrap:nowrap;border-radius:999px;background:rgba(255,255,255,.08);color:#fff;font-size:15px;font-weight:600;line-height:22px}
+body.lock .lk-who svg{flex:0 0 auto}
+body.lock .lk-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+body.lock .lk-cd{flex:0 0 auto;font:600 14px/20px ui-monospace,'SF Mono',Menlo,Consolas,monospace;color:#B9C9E6;word-break:normal}
+body.lock .lk-dots{gap:22px;height:18px;align-items:center}
+body.lock .lk-dots i{width:16px;height:16px;border-color:#B9C9E6}
+body.lock .lk-dots i.on{background:#fff;border-color:#fff}
+body.lock .lk-hint{margin:10px 0 0;min-height:20px;font-size:14px;line-height:20px;font-weight:500;color:#B9C9E6;text-align:center}
+body.lock .lk-keys button{border:1px solid rgba(185,201,230,.35)}
+body.lock .lk-keys button.s,body.lock .lk-keys button.go{border-color:transparent}
+body.lock .lk-keys button:focus-visible{outline:3px solid #8FBFFF;outline-offset:2px}
+body.lock .lk-help a{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 8px;margin:0;color:#B9C9E6;font-weight:600}
+body.lock .lk-help a span{color:#fff;white-space:nowrap}
+body.lock .lk-help svg{flex:0 0 auto}
+body.lock .apk-note a{color:#B9C9E6}
+:root[data-theme="dark"] body.lock .box{box-shadow:none}
+/* the code door's own lock (not main.lk-main) keeps its one short-phone step */
+@media (max-width:899px) and (max-height:756px){
+  body.cu.lock .box:not(.lk-main) .lk-brand img{width:36px;height:36px;padding:6px 2px;border-radius:10px}
+  body.cu.lock .box:not(.lk-main) .lk-wm{font-size:16px;line-height:20px}
+  body.cu.lock .box:not(.lk-main) .lk-bar{display:none}
+  body.cu.lock .msg{font-size:14px}
+}
+@media (max-width:899px){
+  body.lock .lk-main{display:flex;flex-direction:column;min-height:calc(100vh - 32px);min-height:calc(100dvh - 32px)}
+  body.lock .lk-main .lk-brand img{width:48px;height:48px;padding:8px 3px;border-radius:12px}
+  body.lock .lk-main .lk-wm{font-size:20px;line-height:24px}
+  body.lock .lk-main .lk-bar{display:block;margin-top:12px}
+  body.lock .lk-main .lk-clock{font-size:64px;line-height:68px;margin:28px 0 0}
+  body.lock .lk-main .lk-date{display:block;line-height:26px;margin:0}
+  body.lock .lk-main .lk-who{margin-top:20px;padding-top:8px;padding-bottom:8px}
+  body.lock .lk-main .lk-dots{margin:28px 0 0}
+  body.lock .lk-main .lk-hint{margin-top:10px}
+  body.lock .lk-main .lk-keys{grid-template-columns:repeat(3,76px);gap:16px 28px;margin-top:20px}
+  body.lock .lk-main .lk-keys button{width:76px;height:76px;font-size:30px}
+  body.lock .lk-main .qk{margin-bottom:16px}
+  body.lock .lk-main .lk-more{margin:auto auto 0}
+  body.lock .lk-main .lk-help{margin-top:4px}
+  body.lock .lk-main .apk-note{order:1;margin-top:0}
+  /* in the installed app (no APK line, quick-unlock takes it out) the same steps start 44px lower */
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-brand img{width:48px;height:48px;padding:8px 3px;border-radius:12px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-wm{font-size:20px;line-height:24px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-bar{display:block;margin-top:12px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-clock{font-size:64px;line-height:68px;margin:28px 0 0}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-date{display:block;line-height:26px;margin:0}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-who{margin-top:20px;padding-top:8px;padding-bottom:8px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-dots{margin:28px 0 0}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-hint{margin-top:10px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys{grid-template-columns:repeat(3,76px);gap:16px 28px;margin-top:20px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button{width:76px;height:76px;font-size:30px}
+  body.lock .lk-main:not(:has(> .apk-note)) .qk{margin-bottom:16px}
+}
+@media (max-width:899px) and (max-height:894px){
+  body.lock .lk-main .lk-clock{font-size:52px;line-height:56px;margin-top:18px}
+  body.lock .lk-main .lk-who{margin-top:14px}
+  body.lock .lk-main .lk-dots{margin-top:20px}
+  body.lock .lk-main .lk-keys{grid-template-columns:repeat(3,70px);gap:12px 26px;margin-top:16px}
+  body.lock .lk-main .lk-keys button{width:70px;height:70px;font-size:28px}
+  body.lock .lk-main .qk{margin-bottom:12px}
+}
+@media (max-width:899px) and (max-height:850px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-clock{font-size:52px;line-height:56px;margin-top:18px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-who{margin-top:14px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-dots{margin-top:20px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys{grid-template-columns:repeat(3,70px);gap:12px 26px;margin-top:16px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button{width:70px;height:70px;font-size:28px}
+  body.lock .lk-main:not(:has(> .apk-note)) .qk{margin-bottom:12px}
+}
+@media (max-width:899px) and (max-height:814px){
+  body.lock .lk-main .lk-bar{margin-top:10px}
+  body.lock .lk-main .lk-clock{font-size:44px;line-height:48px;margin-top:12px}
+  body.lock .lk-main .lk-date{line-height:24px}
+  body.lock .lk-main .lk-who{margin-top:12px}
+  body.lock .lk-main .lk-dots{margin-top:16px}
+  body.lock .lk-main .lk-hint{margin-top:8px}
+  body.lock .lk-main .lk-keys{grid-template-columns:repeat(3,64px);gap:10px 24px;margin-top:12px}
+  body.lock .lk-main .lk-keys button{width:64px;height:64px;font-size:26px}
+  body.lock .lk-main .qk{margin-bottom:10px}
+}
+@media (max-width:899px) and (max-height:770px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-bar{margin-top:10px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-clock{font-size:44px;line-height:48px;margin-top:12px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-date{line-height:24px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-who{margin-top:12px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-dots{margin-top:16px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-hint{margin-top:8px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys{grid-template-columns:repeat(3,64px);gap:10px 24px;margin-top:12px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button{width:64px;height:64px;font-size:26px}
+  body.lock .lk-main:not(:has(> .apk-note)) .qk{margin-bottom:10px}
+}
+@media (max-width:359px){
+  body.lock .lk-main .lk-keys,body.lock .lk-main:not(:has(> .apk-note)) .lk-keys{grid-template-columns:repeat(3,62px);gap:9px 18px}
+  body.lock .lk-main .lk-keys button,body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button{width:62px;height:62px;font-size:24px}
+}
+@media (max-width:899px) and (max-height:752px){
+  body.lock .lk-main .lk-keys{grid-template-columns:repeat(3,58px);gap:8px 22px;margin-top:10px}
+  body.lock .lk-main .lk-keys button{width:58px;height:58px;font-size:24px}
+  body.lock .lk-main .qk{margin-bottom:8px}
+}
+@media (max-width:899px) and (max-height:708px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys{grid-template-columns:repeat(3,58px);gap:8px 22px;margin-top:10px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button{width:58px;height:58px;font-size:24px}
+  body.lock .lk-main:not(:has(> .apk-note)) .qk{margin-bottom:8px}
+}
+@media (max-width:899px) and (max-height:718px){
+  body.lock .lk-main .lk-clock{font-size:36px;line-height:40px;margin-top:6px}
+  body.lock .lk-main .lk-date{line-height:22px}
+  body.lock .lk-main .lk-who{margin-top:8px;padding-top:6px;padding-bottom:6px}
+  body.lock .lk-main .lk-dots{margin-top:12px}
+  body.lock .lk-main .lk-hint{margin-top:6px}
+}
+@media (max-width:899px) and (max-height:674px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-clock{font-size:36px;line-height:40px;margin-top:6px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-date{line-height:22px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-who{margin-top:8px;padding-top:6px;padding-bottom:6px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-dots{margin-top:12px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-hint{margin-top:6px}
+}
+@media (max-width:899px) and (max-height:680px){
+  body.lock .lk-main .lk-brand img{width:36px;height:36px;padding:6px 2px;border-radius:10px}
+  body.lock .lk-main .lk-wm{font-size:16px;line-height:20px}
+  body.lock .lk-main .lk-bar{margin-top:8px}
+  body.lock .lk-main .lk-date{line-height:20px}
+  body.lock .lk-main .lk-dots{margin-top:10px}
+}
+@media (max-width:899px) and (max-height:636px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-brand img{width:36px;height:36px;padding:6px 2px;border-radius:10px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-wm{font-size:16px;line-height:20px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-bar{margin-top:8px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-date{line-height:20px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-dots{margin-top:10px}
+}
+@media (max-width:899px) and (max-height:662px){
+  body.lock .lk-main .lk-bar{display:none}
+}
+@media (max-width:899px) and (max-height:618px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-bar{display:none}
+}
+@media (max-width:899px) and (max-height:651px){
+  body.lock .lk-main .lk-date{display:none}
+}
+@media (max-width:899px) and (max-height:607px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-date{display:none}
+}
+@media (max-width:899px) and (max-height:631px){
+  body.lock .lk-main .lk-clock{font-size:32px;line-height:36px;margin-top:2px}
+  body.lock .lk-main .lk-keys{grid-template-columns:repeat(3,54px);gap:6px 20px;margin-top:8px}
+  body.lock .lk-main .lk-keys button{width:54px;height:54px;font-size:22px}
+}
+@media (max-width:899px) and (max-height:587px){
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-clock{font-size:32px;line-height:36px;margin-top:2px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys{grid-template-columns:repeat(3,54px);gap:6px 20px;margin-top:8px}
+  body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button{width:54px;height:54px;font-size:22px}
+}
+@media (max-width:899px){body.lock .lk-main .lk-keys button.go,body.lock .lk-main:not(:has(> .apk-note)) .lk-keys button.go{font-size:18px}}
+<?php if ($lkLook): /* the wordmark's face (the customer app's own file, latin only, ~26 KB, fetched only where the wordmark shows) */ ?>@font-face{font-family:'Cinzel';font-style:normal;font-weight:800;font-display:swap;src:url(/assets/fonts/cinzel-latin.woff2?v=20261203b) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+<?php endif; ?></style>
 <?php if ($ltGold): /* login_theme = gold (see $ltGold): colours, borders and glass only — every size, gap and text as classic.
    Under :root.lt-gold so it also wins over the admin dark-mode rules (same weight, later) and the PIN / pattern styles
    quick-unlock.js adds at the end of <head> (one element more). Text >= 4.5:1 (tests/u9-X3-login-look-test.php). */ ?><style id="lt-gold">
@@ -852,6 +1060,11 @@ body.lock .cl-alt-b.wa{background:rgba(37,211,102,.22);border-color:rgba(37,211,
 :root.lt-gold body.lock .lk-more summary svg{color:#E2B650}
 :root.lt-gold body.lock .lk-more .links,:root.lt-gold body.lock .lk-more .links>*+*{border-color:rgba(255,255,255,.14)}
 :root.lt-gold body.lock .lk-more summary:focus-visible{outline-color:#E2B650}
+:root.lt-gold body.lock .lk-more .links a.lk-forget{color:#FFADB9;border-color:transparent}
+:root.lt-gold body.lock .lk-more .lk-sh-x{border-color:rgba(226,182,80,.75);color:#E2B650}
+:root.lt-gold body.lock .lk-more .lk-ic{color:#E2B650}
+:root.lt-gold body.lock .lk-more .links a:focus-visible,:root.lt-gold body.lock .lk-more .links button:focus-visible{outline-color:#E2B650}
+:root.lt-gold body.lock .lk-bar{background:#C7982F}
 :root.lt-gold body .dv-row{border-color:var(--line)}
 :root.lt-gold body .dv-row:has(input:checked){border-color:#E2B650;background:rgba(226,182,80,.08)}
 :root.lt-gold body .dv-row input{accent-color:#E2B650}
@@ -884,7 +1097,7 @@ body.px::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none
 body.px .box,body.px.lock .box{background:transparent;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 body.px .who-nm{font-size:20px}body.px .who-cd,body.px .who-card a{font-size:14px}
 body.px .qk-tabs button{font-size:15px;min-height:48px}body.px .cl-alt-b small{font-size:13px}body.px .sub,body.px .links a{font-size:15px}
-body.px .logo img{height:34px;filter:none;opacity:.9}
+body.px:not(.lock) .logo img{height:34px;filter:none;opacity:.9}
 body.px h1{font-size:22px;font-weight:500;color:#fff}
 body.px .lk-clock{font-size:76px;font-weight:300;letter-spacing:-1px;color:#fff;margin:18px 0 0}
 body.px .lk-date{font-size:14px;color:#C9CCD6;margin:0 0 22px}
@@ -908,9 +1121,10 @@ body.px.lock .lk-more[open] summary{background:#24242B}
 body.px.lock .lk-more summary svg{color:#A8C7FA}
 body.px.lock .lk-more summary:focus-visible{outline-color:#A8C7FA}
 body.px.lock .lk-more .links{background:#141418;border-color:#2C2D33}
-body.px.lock .lk-more .links>*+*{border-top-color:#2C2D33}
 body.px .lk-more .links a,body.px .lk-more .lk-forgot button{font-size:15px}
-body.px .qk .lk-keys button{background:#1B1B20;color:#fff;border:0;box-shadow:none;width:76px;height:76px;font-weight:300;font-size:28px}
+body.px.lock .lk-more .links a,body.px.lock .lk-more .links .lk-forgot button{color:var(--ink)}
+body.px.lock .lk-more .links a.lk-forget{color:#FFB4BC}
+body.px .qk .lk-keys button{background:#1B1B20;color:#fff;border:0;box-shadow:none;font-weight:300}
 body.px .qk .lk-keys button:active{background:#3A3F52}
 body.px .qk .lk-keys button.s{background:transparent;color:#A8C7FA;font-size:15px;font-weight:600}
 body.px .qk .lk-keys button.go{background:#A8C7FA;color:#062E6F}
@@ -922,10 +1136,10 @@ body.px .qk-pad:not(.bad):not(.good) .qk-dot.on{background:#fff}
 body.px .qk-pad:not(.bad):not(.good) polyline{stroke:#A8C7FA}
 body.px .qk-tabs button{background:#141418;border-color:#2C2D33;color:#C9CCD6;border-radius:24px}
 body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F}
-@media (max-height:640px){body.px .lk-clock{font-size:52px}body.px .qk .lk-keys button{width:62px;height:62px;font-size:23px}}
+@media (max-height:640px){body.px .lk-clock{font-size:52px}}
 </style><?php endif; ?>
 <script>(function(){try{var t=localStorage.getItem('shg_admin_theme');if(t==='dark'||t==='amoled')document.documentElement.setAttribute('data-theme','dark');}catch(e){}})();</script>
-<link rel="manifest" href="/admin/app-manifest.php"><meta name="theme-color" content="#0B1220">
+<link rel="manifest" href="/admin/app-manifest.php"><meta name="theme-color" content="<?= $lkLook && !$ltPixel ? '#0C306C' : '#0B1220' ?>">
 <?php /* 16 Nov 2026 (P2-1g): the service worker, registered exactly like admin/staff-chat.php does
          (/sw.js, scope '/'), so Chrome can offer "Install app" for S Hari Manage from the door. sw.js
          passes every /admin/* request and every POST straight to the network (the sign-in, CSRF and
@@ -939,8 +1153,8 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="S Hari Manage">
 </head>
 <body class="<?= trim(($ltPixel ? 'px ' : '') . (($remembered ?? null) !== null || $cLock ? 'lock ' : '') . (in_array($step, CodeLogin::STEPS, true) ? 'cf' : '') . ($step === 'c_unlock' || ($step === 'start' && ($remembered ?? null) !== null) ? ' cu' : '') . (in_array($step, ['c_setup', 'c_forgot', 'c_create', 'c_confirm'], true) ? ' cs' . ($step === 'c_forgot' ? ' cs-f' : '') : '')) ?>">
-<main class="box" data-door="one">
-  <div class="logo"><img src="<?= $h(Brand::markUrl(68)) ?>" alt="<?= $h($company) ?>" width="112" height="58"></div>
+<main class="box<?= $lkStart ? ' lk-main' : '' ?>" data-door="one">
+  <div class="logo<?= $lkLook ? ' lk-brand' : '' ?>"><img src="<?= $h(Brand::markUrl($lkLook ? 31 : 68)) ?>" alt="<?= $h($company) ?>" width="<?= $lkLook ? 42 : 112 ?>" height="<?= $lkLook ? 31 : 58 ?>"><?php if ($lkLook): ?><b class="lk-wm"><?= $h($lkWm) ?></b><?php endif; ?></div><?php if ($lkLook): ?><i class="lk-bar" aria-hidden="true"></i><?php endif; ?>
   <?php if ($ltPixel && !$cLock && !($step === 'start' && ($remembered ?? null) !== null)): ?><div class="lk-clock" id="lkClock" aria-hidden="true">--:--</div><div class="lk-date" id="lkDate"></div><?php endif; ?>
   <h1><?= $h($title) ?></h1>
   <?php if ($step === 'start'): ?>
@@ -961,7 +1175,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
           . '<input id="qkpin_' . Security::e($mode) . '" class="qk-pin" name="qk_val" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" autocomplete="off" required>'
           . '<div class="lk-dots" hidden aria-hidden="true"></div>'
           . '<div class="lk-keys" hidden>' . implode('', array_map(static fn(string $k): string => '<button type="button" data-k="' . $k . '">' . $k . '</button>', ['1','2','3','4','5','6','7','8','9']))
-          . '<button type="button" class="s" data-k="x" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button><button type="button" class="go" data-k="ok" aria-label="OK">OK</button></div>'
+          . '<button type="button" class="s" data-k="x" aria-label="मेटाउनुहोस् · Delete"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 5H9l-6 7 6 7h12z"/><path d="M17 9l-6 6M11 9l6 6"/></svg></button><button type="button" data-k="0">0</button><button type="button" class="go" data-k="ok" aria-label="ठीक छ · OK">OK</button></div>'
           . '<button class="btn" type="submit">' . Security::e($btn) . '</button></form>';
   };
   $patForm = static function (string $mode, string $note, bool $hide = false) use ($hid): string {
@@ -1239,7 +1453,19 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <?php elseif ($step === 'start' && $remembered !== null): ?>
   <?php /* 6 Nov 2026: this phone remembers the account — pattern / PIN first, like an Android lock screen. */ ?>
   <div class="lk-clock" id="lkClock" aria-hidden="true">--:--</div><div class="lk-date" id="lkDate"></div>
-  <div class="who">🔒 <span><?= $h($remembered['name']) ?></span></div>
+  <?php /* 3 Dec 2026 (mc2, canvas): a name pill - lock icon, name, then the staff / agent code (CodeLogin::codeFor:
+           agent code, staff number, else the username; never one that looks like a mobile number or an e-mail address,
+           never the name twice). The code door's own lock already shows the same code. */
+  $lkCd = '';
+  try {
+      $lkCd = trim(CodeLogin::codeFor((int) $remembered['id']));
+  } catch (Throwable $e) {
+      $lkCd = '';
+  }
+  if (mb_strtolower($lkCd) === mb_strtolower(trim((string) $remembered['name'])) || preg_match('/^\+?[\d\s().-]{7,}$/', $lkCd) === 1 || str_contains($lkCd, '@')) {
+      $lkCd = '';
+  } ?>
+  <div class="who lk-who"><?= $lkSvg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 18) ?><span class="lk-nm"><?= $h($remembered['name']) ?></span><?php if ($lkCd !== ''): ?><span class="lk-cd"><?= $h($lkCd) ?></span><?php endif; ?></div>
   <?php /* 13 Nov 2026 (mg19, owner: "lock screen ma password box nadekhiyos — PIN / pattern
            ma focus; natra WhatsApp OTP"): PIN / pattern lead; with neither, an agent /
            counter opens by WhatsApp ("hi" or a code to their own mobile); only an office
@@ -1264,12 +1490,15 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
     <?php if ($remembered['pin']): ?>
     <?php /* 3 Dec 2026 (mc1, owner: a 4-digit PIN showed 6 boxes, 2 stayed empty): the PIN's own length,
              like the code door's $pinForm - 4 or 6 boxes that open by themselves; 0 = not known (keypad JS below). */ ?>
-    <form method="post" action="/admin/login.php" data-qk-form="pin" data-len="<?= (int) QuickUnlock::pinLen((int) $remembered['id']) ?>"<?= $remembered['pattern'] ? ' hidden' : '' ?>>
+    <?php $lkLen = (int) QuickUnlock::pinLen((int) $remembered['id']); ?>
+    <form method="post" action="/admin/login.php" data-qk-form="pin" data-len="<?= $lkLen ?>"<?= $remembered['pattern'] ? ' hidden' : '' ?>>
       <?= $hid() ?><input type="hidden" name="mode" value="quick_dev"><input type="hidden" name="qk_kind" value="pin">
       <label for="qkpin">PIN</label>
       <input id="qkpin" class="qk-pin" name="qk_val" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" autocomplete="off" required<?= $remembered['pattern'] ? '' : ' autofocus' ?>>
       <div class="lk-dots" hidden aria-hidden="true"></div>
-      <div class="lk-keys" hidden><?php foreach (['1','2','3','4','5','6','7','8','9'] as $k): ?><button type="button" data-k="<?= $k ?>"><?= $k ?></button><?php endforeach; ?><button type="button" class="s" data-k="x" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button><button type="button" class="go" data-k="ok" aria-label="Unlock">OK</button></div>
+      <?php /* 3 Dec 2026 (mc2, canvas): the hint under the dots - how many digits, then "checking" (keypad JS below) */ ?>
+      <p class="lk-hint" hidden aria-live="polite" data-t="<?= $h($lkLen === 4 ? '४ अङ्कको PIN हाल्नुहोस् · Enter 4-digit PIN' : ($lkLen === 6 ? '६ अङ्कको PIN हाल्नुहोस् · Enter 6-digit PIN' : 'PIN हाल्नुहोस्, अनि OK · Enter PIN, then OK')) ?>" data-c="PIN पूरा — जाँच हुँदैछ… · Checking…" data-s="<?= $h($lkLen === 4 ? 'पहिले ४ अङ्क पूरा गर्नुहोस् · Enter all 4 digits first' : ($lkLen === 6 ? 'पहिले ६ अङ्क पूरा गर्नुहोस् · Enter all 6 digits first' : 'कम्तीमा ४ अङ्क चाहिन्छ · At least 4 digits')) ?>"></p>
+      <div class="lk-keys" hidden><?php foreach (['1','2','3','4','5','6','7','8','9'] as $k): ?><button type="button" data-k="<?= $k ?>"><?= $k ?></button><?php endforeach; ?><button type="button" class="s" data-k="x" aria-label="मेटाउनुहोस् · Delete"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 5H9l-6 7 6 7h12z"/><path d="M17 9l-6 6M11 9l6 6"/></svg></button><button type="button" data-k="0">0</button><button type="button" class="go" data-k="ok" aria-label="खोल्नुहोस् · Unlock">OK</button></div>
       <button class="btn" type="submit">PIN ले भित्र · Unlock</button>
     </form>
     <?php endif; ?>
@@ -1296,20 +1525,22 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <?php /* 3 Dec 2026 (mc1, owner screenshot: four recovery links under the keypad cluttered the phone): the other
            ways in sit behind ONE outline button that opens a list. Each item is unchanged inside (same markup, links,
            conditions, CSRF); the <details> prints only when at least one item does. The help links after this
-           (.links) stay hidden on the lock screen, as they were (CSS body.lock .lk-more~.links). */
+           (.links) stay hidden on the lock screen, as they were (CSS body.lock .lk-more~.links).
+           3 Dec 2026 (mc2, owner's canvas): the same items, now rows of a bottom sheet with a title, a stroke icon
+           each (no emoji), the last one red, and a Close button; every href, form, mode, next= and CSRF field as before. */
   ob_start(); ?>
     <?php if ($lkQuick && $lkOtp): /* forgot PIN: WhatsApp opens the door, then straight to "set a new PIN" */ ?>
     <form method="post" action="/admin/login.php" class="lk-forgot"><?= Security::csrfField() ?><input type="hidden" name="next" value="quick-unlock.php">
       <input type="hidden" name="mode" value="<?= $lkHi ? 'lock_hi' : 'lock_code' ?>">
-      <button type="submit">❓ PIN / pattern बिर्सनुभयो? WhatsApp बाट खोल्ने · Forgot PIN? Open with WhatsApp</button></form>
+      <button type="submit"><?= $lkSvg('<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.9A8 8 0 1 1 21 12z"/>', 24, 'lk-ic') ?><span><?= $lkHi ? 'WhatsApp बाट खोल्नुहोस् <small>Open with WhatsApp</small>' : 'WhatsApp मा कोड पठाउनुहोस् <small>Get a code on WhatsApp</small>' ?></span></button></form>
     <?php endif; ?>
-    <?php if ($lkQuick && QuickUnlock::secQuestion((int) $remembered['id']) !== ''): ?><a href="/admin/recover.php">🛡️ सुरक्षा प्रश्नले नयाँ PIN · New PIN by security question</a><?php endif; ?>
-    <a href="<?= $h($odUrl(['step' => 'start'])) ?>&amp;other=1">🔑 पासवर्ड / अर्को खाता · Password or another account</a>
-    <a href="/admin/login.php?forget=1&amp;other=1" style="color:#8A1F1F;font-weight:600">तपाईं होइन? यो फोनबाट हटाउने · Not you? Forget this phone</a>
+    <?php if ($lkQuick && QuickUnlock::secQuestion((int) $remembered['id']) !== ''): ?><a href="/admin/recover.php"><?= $lkSvg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>', 24, 'lk-ic') ?><span>सुरक्षा प्रश्नले नयाँ PIN <small>New PIN by security question</small></span></a><?php endif; ?>
+    <a href="<?= $h($odUrl(['step' => 'start'])) ?>&amp;other=1"><?= $lkSvg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', 24, 'lk-ic') ?><span>पासवर्ड वा अर्को खाता <small>Password or another account</small></span></a>
+    <a class="lk-forget" href="/admin/login.php?forget=1&amp;other=1"><?= $lkSvg('<path d="M18 6L6 18M6 6l12 12"/>', 22) ?><span>तपाईं होइन? यो फोनबाट हटाउनुहोस् <small>Not you? Remove from this phone</small></span></a>
   <?php $lkMore = trim((string) ob_get_clean()); if ($lkMore !== ''): ?>
   <details class="lk-more">
-    <summary><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3.5M16.5 7l2.5 2.5M14 9.5l2 2"/></svg><?= !empty($lkQuick) ? 'PIN बिर्सनुभयो? · अर्को तरिका' : 'अर्को तरिका · Other ways' ?></summary>
-    <div class="links"><?= $lkMore ?></div>
+    <summary><?= $lkSvg('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>', 20) ?><?= !empty($lkQuick) ? 'PIN बिर्सनुभयो? · Other ways' : 'अर्को तरिका · Other ways' ?></summary>
+    <div class="links"><p class="lk-sh-t" id="lkShT">अर्को तरिकाले खोल्नुहोस् <small>Other ways to open</small></p><?= $lkMore ?><button type="button" class="lk-sh-x" data-lk-close hidden>बन्द गर्नुहोस् · Close</button></div>
   </details>
   <?php endif; ?>
 
@@ -1515,7 +1746,9 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
            (?app=1 here; android-app:// referrer / standalone in the script below). */ ?>
   <?php if (empty($_GET['app'])): ?><p class="note apk-note"><a class="apk-dl" href="/downloads/S-Hari-Manage.apk" download="S-Hari-Manage.apk" type="application/vnd.android.package-archive" style="display:inline-flex;align-items:center;min-height:44px">📱 S Hari Manage — Android app डाउनलोड · Download</a></p><?php endif; ?>
   <script>(function(){try{var a=document.querySelector('.apk-dl');if(!a)return;var inApp=String(document.referrer||'').indexOf('android-app://')===0||sessionStorage.getItem('shg:twa')==='1'||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches);if(inApp){a.closest('.apk-note')?a.closest('.apk-note').remove():a.remove();}}catch(e){}})();</script>
-  <?php if (!in_array($step, ['c_code', 'c_unlock', 'c_create', 'c_confirm'], true) && empty($clStepsShown)): ?><p class="note">📞 मद्दत · Help: <a href="tel:+<?= $h($helpTel) ?>" style="white-space:nowrap"><?= $h($helpPhone) ?></a></p><?php endif; ?>
+  <?php if ($lkStart): /* 3 Dec 2026 (mc2, canvas): the lock's help line is one 44px tel: link with a phone icon; no line without a number */ ?>
+  <?php if ($helpTel !== ''): ?><p class="note lk-help"><a href="tel:+<?= $h($helpTel) ?>"><?= $lkSvg('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>', 16) ?>मद्दत · Help: <span><?= $h($helpPhone !== '' ? $helpPhone : '+' . $helpTel) ?></span></a></p><?php endif; ?>
+  <?php elseif (!in_array($step, ['c_code', 'c_unlock', 'c_create', 'c_confirm'], true) && empty($clStepsShown)): ?><p class="note">📞 मद्दत · Help: <a href="tel:+<?= $h($helpTel) ?>" style="white-space:nowrap"><?= $h($helpPhone) ?></a></p><?php endif; ?>
 </main>
 <?php if ($waPoll !== null): ?>
 <script>
@@ -1546,26 +1779,34 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
 <?php if (($remembered ?? null) !== null || $cPad): ?><script>
 (function(){
   var c=document.getElementById('lkClock'),d=document.getElementById('lkDate');
+  /* 3 Dec 2026 (mc2, canvas): the date in Nepali, "बिहीबार, ३ डिसेम्बर" (the phone's own date; the clock keeps 0-9) */
+  var W=['आइतबार','सोमबार','मङ्गलबार','बुधबार','बिहीबार','शुक्रबार','शनिबार'],M=['जनवरी','फेब्रुअरी','मार्च','अप्रिल','मे','जुन','जुलाई','अगस्ट','सेप्टेम्बर','अक्टोबर','नोभेम्बर','डिसेम्बर'];
+  function dv(x){return String(x).replace(/[0-9]/g,function(k){return '०१२३४५६७८९'.charAt(+k);});}
   function tick(){var n=new Date();if(c)c.textContent=('0'+n.getHours()).slice(-2)+':'+('0'+n.getMinutes()).slice(-2);
-    if(d)d.textContent=n.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});}
+    if(d)d.textContent=W[n.getDay()]+', '+dv(n.getDate())+' '+M[n.getMonth()];}
   if(c){tick();setInterval(tick,15000);}
   if(document.querySelector('.msg.bad:not(.cl-held)')){document.body.classList.add('shake');if(navigator.vibrate)try{navigator.vibrate(120)}catch(e){}}
   /* 15 Nov 2026: every PIN form with a keypad (lock screen, code door, choose / confirm).
      The digits live only in this form until it is posted; nothing goes to browser storage. */
   var pads=[],locked=false;
   document.querySelectorAll('form[data-qk-form="pin"]').forEach(function(f){
-    var inp=f.querySelector('input[name="qk_val"]'),dots=f.querySelector('.lk-dots'),keys=f.querySelector('.lk-keys'),busy=false;
+    var inp=f.querySelector('input[name="qk_val"]'),dots=f.querySelector('.lk-dots'),keys=f.querySelector('.lk-keys'),hint=f.querySelector('.lk-hint'),busy=false;
     if(!inp||!dots||!keys)return;
     var len=parseInt(f.getAttribute('data-len')||'0',10)||0;   // 4 or 6: that many boxes, opens by itself when full (0 = length not known: a box per digit, at least 4, + OK; opens by itself at 6)
     inp.type='hidden';inp.removeAttribute('required');var lab=f.querySelector('label');if(lab)lab.hidden=true;
-    var old=f.querySelector('button.btn');if(old)old.hidden=true;dots.hidden=false;keys.hidden=false;
-    var okb=keys.querySelector('[data-k="ok"]');
+    var old=f.querySelector('button.btn');if(old)old.hidden=true;dots.hidden=false;keys.hidden=false;if(hint)hint.hidden=false;
+    var okb=keys.querySelector('[data-k="ok"]'),okAll=!!f.closest('.lk-main');   // OK always shown on the remembered-phone lock only; the code door's forms hide it for a known length, as before
     function max(){return len||6;}   // the most digits taken (a PIN is 4 to 6)
     /* 3 Dec 2026 (mc1, owner: a 4-digit PIN saw 6 boxes): an unknown length draws a box per digit typed, never fewer
-       than 4 and no dimmed spare boxes; the OK key stays for it. A known length draws exactly that many. */
-    function draw(){var n=inp.value.length,h='',b=len||Math.max(4,n);for(var i=0;i<b;i++)h+='<i'+(i<n?' class="on"':'')+'></i>';dots.innerHTML=h;if(okb)okb.style.visibility=len?'hidden':'';}
-    function send(){if(busy||inp.value.length<(len||4))return;busy=true;dots.classList.add('done');setTimeout(function(){f.submit();},len?180:0);}
-    function press(k){if(busy||locked)return;var ua=navigator.userActivation;if(navigator.vibrate&&(!ua||ua.hasBeenActive)){try{navigator.vibrate(6)}catch(e){}}if(k==='x')inp.value=inp.value.slice(0,-1);else if(k==='ok'){send();return;}
+       than 4 and no dimmed spare boxes. A known length draws exactly that many.
+       3 Dec 2026 (mc2, owner's canvas): on the remembered-phone lock the OK key is always there (a known length still opens
+       by itself when full; OK before that nudges the dots and the hint says what is missing); the hint under the dots says
+       how many digits, then "checking" once it is sent. The code door's PIN forms keep their OK key hidden for a known length. */
+    function say(a){if(hint)hint.textContent=hint.getAttribute(a)||'';}
+    function draw(){var n=inp.value.length,h='',b=len||Math.max(4,n);for(var i=0;i<b;i++)h+='<i'+(i<n?' class="on"':'')+'></i>';dots.innerHTML=h;if(okb&&!okAll)okb.style.visibility=len?'hidden':'';say('data-t');}
+    function nudge(){say('data-s');dots.classList.remove('lk-nudge');void dots.offsetWidth;dots.classList.add('lk-nudge');}
+    function send(){if(busy||inp.value.length<(len||4))return;busy=true;dots.classList.add('done');say('data-c');setTimeout(function(){f.submit();},len?180:0);}
+    function press(k){if(busy||locked)return;var ua=navigator.userActivation;if(navigator.vibrate&&(!ua||ua.hasBeenActive)){try{navigator.vibrate(6)}catch(e){}}if(k==='x')inp.value=inp.value.slice(0,-1);else if(k==='ok'){if(okAll&&inp.value.length<(len||4))nudge();else send();return;}
       else if(inp.value.length<max())inp.value+=k;draw();if(inp.value.length===max())send();}
     f.setLen=function(l){len=l;inp.value='';draw();};
     var lastDown=0;keys.addEventListener('pointerdown',function(e){var b=e.target.closest('button');if(!b||e.button>0)return;e.preventDefault();lastDown=Date.now();press(b.getAttribute('data-k'));});
@@ -1579,6 +1820,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   document.querySelectorAll('[data-qk-tab]').forEach(function(t){t.addEventListener('click',function(){var g=document.querySelector('[data-cl-len]');if(g)g.hidden=t.getAttribute('data-qk-tab')!=='pin';});});
   document.addEventListener('keydown',function(e){
     var t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;
+    if(document.querySelector('.lk-more[open]'))return;   // 3 Dec 2026 (mc2): no PIN digits while the other-ways sheet is open
     pads.forEach(function(p){if(p.f.hidden)return;if(/^\d$/.test(e.key))p.press(e.key);else if(e.key==='Backspace')p.press('x');else if(e.key==='Enter')p.press('ok');});
   });
   /* 16 Nov 2026 (P1-1d): a lock ticks down (mm:ss, h:mm:ss past an hour); keypad, pattern and the
@@ -1597,6 +1839,25 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
       var m=cw.parentNode;m.className='msg ok';m.setAttribute('role','status');m.textContent='✅ अब फेरि प्रयास गर्नुहोस् · You can try again now.';
     })();
   }
+})();
+</script><?php endif; ?>
+<?php if ($lkStart): /* 3 Dec 2026 (mc2): the other-ways sheet - Close button, Esc, focus into the sheet and back, Tab stays
+         inside it. Without JS it still opens, and a tap on the dim scrim (the summary's ::after) closes it. */ ?><script>
+(function(){
+  var d=document.querySelector('details.lk-more');if(!d)return;
+  var s=d.querySelector('summary'),l=d.querySelector('.links'),x=d.querySelector('[data-lk-close]');
+  function fo(el){if(!el)return;try{el.focus({preventScroll:true});}catch(e){el.focus();}}
+  function shut(){if(!d.open)return;d.open=false;fo(s);}
+  if(l){l.setAttribute('role','dialog');l.setAttribute('aria-modal','true');l.setAttribute('aria-labelledby','lkShT');l.tabIndex=-1;}
+  if(x){x.hidden=false;x.addEventListener('click',function(e){e.preventDefault();shut();});}
+  d.addEventListener('toggle',function(){if(d.open)fo(l);});
+  document.addEventListener('keydown',function(e){
+    if(!d.open)return;
+    if(e.key==='Escape'){e.preventDefault();shut();return;}
+    if(e.key!=='Tab'||!l)return;
+    var f=l.querySelectorAll('a[href],button:not([hidden])'),a=f[0],z=f[f.length-1],at=document.activeElement;if(!a)return;
+    if(e.shiftKey&&(at===a||at===l)){e.preventDefault();z.focus();}else if(!e.shiftKey&&(at===z||!l.contains(at))){e.preventDefault();a.focus();}
+  });
 })();
 </script><?php endif; ?>
 <?php if ((($step === 'mobile' || $step === 'id') && QuickUnlock::on()) || ($remembered ?? null) !== null || $cPad): ?><script src="/assets/js/quick-unlock.js?v=20261120c"></script><?php endif; ?>

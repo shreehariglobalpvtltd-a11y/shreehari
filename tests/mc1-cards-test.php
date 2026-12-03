@@ -11,6 +11,8 @@
  *
  *    - ApTpl::roleGroup() for every kind of member
  *    - ApTpl::ROLE_DESIGNS: exactly five, valid keys, five different templates
+ *      (3 Dec 2026, mc2: the role card family rolelead … rolenepal from the
+ *      owner's approved canvas; tests/mc2-role-cards-test.php draws them)
  *    - auto() = the role design (Nepal's colours for any +977 member)
  *    - pick('') : null with ap_card_role_auto OFF, the role design with it
  *      ON, a saved Studio row still wins, an old design asked by name still
@@ -159,14 +161,15 @@ try {
     }
     check('every role design: tpl, pal, bg exist; Nepali + English name', $okKeys);
     check('five different templates', count(array_unique(array_column($RD, 'tpl'))) === 5);
-    check('lead = Filigree in its own colours', $RD['lead']['tpl'] === 'filigree' && $RD['lead']['pal'] === ApTpl::TEMPLATES['filigree'][2]);
-    check('office = Frame (brand), agent = Travel Partner (brand), crew = Bold, nepal = Vertical name in Nepal colours',
-        $RD['office']['tpl'] === 'frame' && $RD['office']['pal'] === 'brand' && $RD['agent']['tpl'] === 'trust' && $RD['agent']['pal'] === 'brand'
-        && $RD['crew']['tpl'] === 'bold' && $RD['nepal']['tpl'] === 'spine' && $RD['nepal']['pal'] === 'nepal');
-    check('roleKeyOf(): each template finds its role, Corporate finds none', ApTpl::roleKeyOf('filigree') === 'lead' && ApTpl::roleKeyOf('bold') === 'crew'
-        && ApTpl::roleKeyOf('corp') === '');
+    // 3 Dec 2026 (mc2): the five point at the role card family ('role' + the role key)
+    check('lead = the Director role card (rolelead, brand)', $RD['lead']['tpl'] === 'rolelead' && $RD['lead']['pal'] === 'brand');
+    check('office = roleoffice, agent = roleagent, crew = rolecrew (brand), nepal = rolenepal in Nepal colours',
+        $RD['office']['tpl'] === 'roleoffice' && $RD['office']['pal'] === 'brand' && $RD['agent']['tpl'] === 'roleagent' && $RD['agent']['pal'] === 'brand'
+        && $RD['crew']['tpl'] === 'rolecrew' && $RD['nepal']['tpl'] === 'rolenepal' && $RD['nepal']['pal'] === 'nepal');
+    check('roleKeyOf(): each role card finds its role; Filigree and Corporate find none', ApTpl::roleKeyOf('rolelead') === 'lead' && ApTpl::roleKeyOf('rolecrew') === 'crew'
+        && ApTpl::roleKeyOf('filigree') === '' && ApTpl::roleKeyOf('corp') === '');
     check('label(): Nepali · English for a role design, the template name otherwise',
-        ApTpl::label('trust') === 'एजेन्ट · Agent' && ApTpl::label('corp') === ApTpl::TEMPLATES['corp'][0]);
+        ApTpl::label('roleagent') === 'एजेन्ट · Agent' && ApTpl::label('corp') === ApTpl::TEMPLATES['corp'][0] && ApTpl::label('trust') === ApTpl::TEMPLATES['trust'][0]);
 
     echo "\n3. auto() = the role design\n";
     foreach ($who as $label => [$m, $want]) {
@@ -248,6 +251,7 @@ try {
                     if ($op['t'] !== 'text') { continue; }
                     $l = match ($op['anchor']) { 'middle' => $op['x'] - $op['w'] / 2, 'end' => $op['x'] - $op['w'], default => $op['x'] };
                     if ($l < -1 || $l + $op['w'] > $W + 1 || $op['y'] < 4 || $op['y'] > $H + 1) { $bad[] = $op['text']; }
+                    if ($op['max'] > 0 && $op['w'] > $op['max'] + 0.5) { $bad[] = 'wider than its box: ' . $op['text']; }   // mc2: text fits its box
                 }
                 check("$g ({$RD[$g]['tpl']}) $side: PNG {$W}x{$H}, every line on the card",
                     is_array($sz) && $sz[0] === $W && $sz[1] === $H && $sz[2] === IMAGETYPE_PNG && $bad === [], implode(' | ', array_slice($bad, 0, 3)));
@@ -261,8 +265,11 @@ try {
     echo "\n7. The pages\n";
     $root = dirname(__DIR__);
     $ac = (string) file_get_contents($root . '/admin/agent-cards.php');
-    check('agent-cards.php: five role tiles in both places (new member + studio), not the six templates',
-        substr_count($ac, 'foreach (ApTpl::ROLE_DESIGNS as $rk => $rd): $td = $roleTiles[$rk]; ?>') === 2 && !str_contains($ac, 'foreach (ApTpl::TEMPLATES'));
+    // 3 Dec 2026 (mc2 review): the older templates only inside the closed "Older designs" box, role keys skipped there
+    check('agent-cards.php: five role tiles in both places (new member + studio); the older templates only in the "Older designs" box',
+        substr_count($ac, 'foreach (ApTpl::ROLE_DESIGNS as $rk => $rd): $td = $roleTiles[$rk]; ?>') === 2 && substr_count($ac, 'foreach (ApTpl::TEMPLATES') === 1
+        && str_contains($ac, 'foreach (ApTpl::TEMPLATES as $tk => $tv): if (ApTpl::isRole($tk)) { continue; } ?>')
+        && strpos($ac, 'id="csOlder"') < strpos($ac, 'foreach (ApTpl::TEMPLATES'));
     check('agent-cards.php: no "Six designs" / "six designs" / "६ डिजाइन" left',
         !str_contains($ac, 'Six designs') && !str_contains($ac, 'six designs') && !str_contains($ac, '६ डिजाइन'));
     check('agent-cards.php: colours + background in one closed box, the fields still there',
@@ -295,15 +302,26 @@ try {
             $h = page(['admin' => $super, 'page' => 'agent-cards.php', 'get' => ['id' => $tid]]);
             check('Card Studio (a member) renders, no PHP warning', str_contains($h, 'id="csForm"') && preg_match($warn, $h) !== 1,
                 preg_match('/.{0,120}(Warning|Notice|Fatal error|Deprecated).{0,160}/', $h, $mw) === 1 ? $mw[0] : substr(strip_tags($h), 0, 200));
-            check('studio: five role tiles, the member\'s own role ticked (agent = Travel Partner)', substr_count($h, 'name="tpl"') === 5
-                && preg_match('/name="tpl" value="trust"[^>]*checked/', $h) === 1 && substr_count($h, 'आफ्नो भूमिका · Own role') === 1);
+            check('studio: five role tiles, the member\'s own role ticked (agent = the Agent role card)', substr_count($h, 'data-pal=') >= 5
+                && preg_match('/name="tpl" value="roleagent"[^>]*checked/', $h) === 1 && substr_count($h, 'आफ्नो भूमिका · Own role') === 1);
+            // 3 Dec 2026 (mc2 review): the six older designs stay reachable in a closed box under the role tiles
+            $older = array_values(array_filter(array_keys(ApTpl::TEMPLATES), static fn(string $k): bool => !ApTpl::isRole($k)));
+            check('studio: the ' . count($older) . ' older designs in a closed "Older designs" box, one tpl ticked in all',
+                str_contains($h, '<details class="cs-more" id="csOlder">') && substr_count($h, 'name="tpl"') === 5 + count($older)
+                && preg_match_all('/name="tpl" value="[a-z]+"[^>]*\bchecked\b/', $h) === 1
+                && count(array_filter($older, static fn(string $k): bool => preg_match('/name="tpl" value="' . $k . '" data-defpal="/', $h) === 1)) === count($older));
             check('studio: colours + background inside the closed box (8 + 5 choices)', str_contains($h, '<details class="cs-more">')
                 && substr_count($h, 'name="pal"') === 8 && substr_count($h, 'name="bg"') === 5 && !str_contains($h, 'id="csOld"'));
+            // 3 Dec 2026 (mc2): a role card keeps its own colours — the colour box and the tag line are hidden, a note says why
+            check('studio, a role card: colour box + tag line hidden, the role-colour note shown', str_contains($h, '<div id="csColours" hidden>')
+                && str_contains($h, 'id="csTag" hidden') && preg_match('/<p class="cs-hint" id="csFixed">/', $h) === 1);
             if (ApTpl::ready()) {
                 ApTpl::save($tid, ['tpl' => 'corp', 'pal' => 'night'], 0);
                 $h = page(['admin' => $super, 'page' => 'agent-cards.php', 'get' => ['id' => $tid]]);
-                check('studio, an old saved template: "Old design" note, no role tile ticked, the old one kept (hidden)',
-                    str_contains($h, 'id="csOld"') && preg_match('/<input type="radio" name="tpl" value="corp" checked hidden>/', $h) === 1
+                check('studio, an old saved template: "Old design" note, the "Older designs" box open with it ticked, colours + tag line shown',
+                    str_contains($h, 'id="csOld"') && str_contains($h, '<details class="cs-more" id="csOlder" open>')
+                    && preg_match('/name="tpl" value="corp" data-defpal="[a-z]+" checked>/', $h) === 1
+                    && str_contains($h, '<div id="csColours">') && !str_contains($h, 'id="csTag" hidden')
                     && preg_match_all('/name="tpl" value="[a-z]+"[^>]*\bchecked\b/', $h) === 1 && preg_match($warn, $h) !== 1);
             }
         }

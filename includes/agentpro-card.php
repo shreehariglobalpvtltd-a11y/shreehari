@@ -214,12 +214,13 @@ final class ApScene
             return 0.0;
         }
         $bold  = in_array($font, ['sansB', 'monoB', 'popB', 'popS'], true);
-        $parts = preg_split('/(→)|(\p{Devanagari}(?:[\p{Devanagari}\p{Mn}\x{200C}\x{200D} ]*[\p{Devanagari}\p{Mn}])?)/u', $text, -1,
+        // 3 Dec 2026 (mc2): "⇄" (the role cards' route) is missing from both faces too — drawn as two arrows.
+        $parts = preg_split('/(→|⇄)|(\p{Devanagari}(?:[\p{Devanagari}\p{Mn}\x{200C}\x{200D} ]*[\p{Devanagari}\p{Mn}])?)/u', $text, -1,
             PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [$text];
         // Spaces at a run's ends carry no ink, so a bounding box would lose them: they become gaps.
         $runs = [];
         foreach ($parts as $p) {
-            if ($p === '→') {
+            if ($p === '→' || $p === '⇄') {
                 $runs[] = ['arrow', $p];
                 continue;
             }
@@ -269,6 +270,19 @@ final class ApScene
             if ($k === 'arrow') {
                 $a  = $size * 1.05;
                 $my = $y - $size * 0.32;
+                if ($t === '⇄') {
+                    // two half-height arrows in the same advance: the upper one points right, the lower one left
+                    $th = max(1.2, $size * 0.07);
+                    $hh = $size * 0.12;
+                    $uy = $my - $hh;
+                    $ly = $my + $hh;
+                    $this->rect($cx + $a * 0.14, $uy - $th / 2, $a * 0.56, $th, $color, 0, ['op' => $opacity]);
+                    $this->shape([['M', $cx + $a * 0.86, $uy], ['L', $cx + $a * 0.64, $uy - $hh], ['L', $cx + $a * 0.64, $uy + $hh], ['Z']], $color, $opacity);
+                    $this->rect($cx + $a * 0.30, $ly - $th / 2, $a * 0.56, $th, $color, 0, ['op' => $opacity]);
+                    $this->shape([['M', $cx + $a * 0.14, $ly], ['L', $cx + $a * 0.36, $ly - $hh], ['L', $cx + $a * 0.36, $ly + $hh], ['Z']], $color, $opacity);
+                    $cx += $a;
+                    continue;
+                }
                 $th = max(1.2, $size * 0.085);
                 $this->rect($cx + $a * 0.14, $my - $th / 2, $a * 0.56, $th, $color, 0, ['op' => $opacity]);
                 $this->shape([['M', $cx + $a * 0.86, $my], ['L', $cx + $a * 0.6, $my - $size * 0.2], ['L', $cx + $a * 0.6, $my + $size * 0.2], ['Z']], $color, $opacity);
@@ -520,7 +534,7 @@ final class ApCard
         }
         $list = [];
         foreach ($texts as $t) {
-            foreach (preg_split('/(→)|(\p{Devanagari}(?:[\p{Devanagari}\p{Mn}\x{200C}\x{200D} ]*[\p{Devanagari}\p{Mn}])?)/u', (string) $t, -1,
+            foreach (preg_split('/(→|⇄)|(\p{Devanagari}(?:[\p{Devanagari}\p{Mn}\x{200C}\x{200D} ]*[\p{Devanagari}\p{Mn}])?)/u', (string) $t, -1,
                          PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [] as $p) {
                 if (preg_match('/\p{Devanagari}/u', $p) === 1) {
                     $list[] = trim($p);
@@ -587,6 +601,12 @@ final class ApCard
         'corp'     => 'Studio · Corporate Clean',
         'trust'    => 'Studio · Travel Partner',
         'filigree' => 'Studio · Filigree',
+        // 3 Dec 2026 (mc2): the role card family (owner's canvas) — one key per role (ApTpl::ROLE_DESIGNS)
+        'rolelead'   => 'Role · Director / Admin',
+        'roleoffice' => 'Role · Office staff',
+        'roleagent'  => 'Role · Agent',
+        'rolecrew'   => 'Role · Driver & crew',
+        'rolenepal'  => 'Role · Nepal desk',
     ];
 
     /** The three designs that come with every card (the API's ?variant=). */
@@ -685,7 +705,7 @@ final class ApCard
             (string) ($co['mantra'] ?? ''),
             // the bilingual labels (u6 fix pass): phone rows, visiting-card rows, issue date
             'नेपाल कार्यालय', 'नेपाल २४', 'भारत कार्यालय', '२४', '७', 'सहायता', 'मुख्य कार्यालय', 'जारी मिति',
-        ]);
+        ], ApTpl::roleStrings($m));                          // 3 Dec 2026 (mc2): the role cards' own Nepali
     }
 
     /**
@@ -3175,7 +3195,8 @@ final class ApCard
         //   'own'     = the pre-19-Nov cards, each member in his own theme;
         //   'royal-old' = the old Royal theme (its key 'royal' now names Royal Gold).
         $theme   = $tpl === 'royal-old' ? 'royal' : $tpl;
-        $variant = in_array($tpl, self::VARIANTS, true) ? $tpl
+        // 3 Dec 2026 (mc2): a studio / role design key (?tpl=roleagent) draws that one look on every card of the sheet
+        $variant = in_array($tpl, self::VARIANTS, true) || isset(ApTpl::TEMPLATES[$tpl]) ? $tpl
             : ($tpl === 'own' || ($theme !== '' && isset(self::THEMES[$theme])) ? 'portrait' : '');
         if ($variant === 'portrait' && $tpl !== 'own') {
             foreach ($members as &$mm0) {
@@ -3412,7 +3433,7 @@ final class ApCard
     }
 
     /** Bump when a design changes, so every cached picture is drawn again. */
-    private const RENDER_VER = 'u6-20261119b';
+    private const RENDER_VER = 'mc2-20261203';            // 3 Dec 2026 (mc2): the role card family
 
     /** Where rendered card pictures are kept (under tickets/, which nginx never serves). */
     private static function cacheDir(): string

@@ -74,7 +74,9 @@ $strip  = HomeBoard::strip($admin, $counts);
 $others = (string) ($admin['role'] ?? '') === 'viewer' ? 0 : HomeBoard::otherIds($me);
 
 $name   = trim((string) ($m['name'] ?? ($admin['full_name'] ?? ''))) ?: (string) ($admin['username'] ?? '');
-$first  = explode(' ', $name)[0] ?? $name;
+/* mc2 review: an initial alone ("S" of "S Hari Global") is no greeting - take the next word with it ("S Hari") */
+$nameW  = preg_split('/\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY) ?: [$name];
+$first  = (mb_strlen($nameW[0]) <= 2 && isset($nameW[1])) ? $nameW[0] . ' ' . $nameW[1] : $nameW[0];
 $roleL  = (string) ($m['roleLabel'] ?? ucfirst((string) ($admin['role'] ?? '')));
 $idNo   = (string) ($m['idNo'] ?? '');
 $status = (string) ($m['status'] ?? '');
@@ -86,6 +88,22 @@ $chip   = match ($status) {
 };
 $photo  = (string) ($m['photoUrl'] ?? '');
 $viaOtp = !empty($admin['via_otp']) && empty($admin['must_change_pw']);   // same rule as the top bar (_guard.php)
+/* mc2 (3 Dec 2026, the owner's "Home" canvas): the greeting is "नमस्ते, <first name>" over today's date in
+   Nepali ("बिहीबार ३ डिसेम्बर", the names chalanipdf.php uses) and this person's own desk. No desk on file =
+   no office part at all (never the company name or a guessed town). Photo, role and ID number moved into
+   the "म · Me" app (सबै), the photo is also in the phone top bar. */
+$neDig   = static fn(string $s): string => strtr($s, ['0' => '०', '1' => '१', '2' => '२', '3' => '३', '4' => '४', '5' => '५', '6' => '६', '7' => '७', '8' => '८', '9' => '९']);
+$neToday = ['आइतबार', 'सोमबार', 'मङ्गलबार', 'बुधबार', 'बिहीबार', 'शुक्रबार', 'शनिबार'][(int) date('w')] . ' ' . $neDig(date('j')) . ' '
+         . ['जनवरी', 'फेब्रुअरी', 'मार्च', 'अप्रिल', 'मे', 'जुन', 'जुलाई', 'अगस्ट', 'सेप्टेम्बर', 'अक्टोबर', 'नोभेम्बर', 'डिसेम्बर'][(int) date('n') - 1];
+$deskName = trim((string) ($m['branch'] ?? ''));
+if ($deskName === '') {
+    try {
+        require_once INCLUDE_PATH . '/counterdesk.php';
+        $deskName = trim((string) (CounterDesk::forAdmin($me)['name'] ?? ''));
+    } catch (Throwable $ex) {
+        $deskName = '';
+    }
+}
 $tile = static function (array $t) use ($e): string {
     return '<a class="hb-tile" href="' . $e($t['href']) . '"><i aria-hidden="true">' . $e($t['icon']) . '</i>'
          . '<b>' . $e($t['ne']) . '</b><small>' . $e($t['en']) . '</small>'
@@ -316,27 +334,39 @@ $raw = static fn(string $href, string $icon, string $ne, string $en): string
    line icon per app, white on the app's colour, the same drawing on the open window's header and in the
    dock. Drawn here, not an emoji (an emoji looks different on every phone). viewBox 0 0 24 24, currentColor. */
 $osPaths = [
-    'ticket'  => '<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M15 5v2M15 11v2M15 17v2"/>',
+    /* mc2 (3 Dec 2026): the owner's "Home" canvas drawings (two paths each) for the 12 menu tiles and the bottom bar */
+    'book'    => '<path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z"/><path d="M12 9.5v5M9.5 12h5"/>',
+    'ticket'  => '<path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z"/><path d="M15 7v10"/>',
+    'doc'     => '<path d="M6 4h12v17H6z"/><path d="M9 9h6M9 13h6M9 17h3"/>',
+    'seats'   => '<path d="M4 4h6v7H4zM14 4h6v7h-6z"/><path d="M4 14h6v6H4zM14 14h6v6h-6z"/>',
+    'card'    => '<path d="M3 6h18v12H3z"/><path d="M3 10h18M7 15h4"/>',
+    'people'  => '<path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 3.5a4 4 0 0 1 0 7.5M22 21c0-3-2-5-4-5.6"/>',
+    'idcard'  => '<path d="M3 5h18v14H3z"/><path d="M8 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 16c.5-1.5 1.5-2 2.5-2s2 .5 2.5 2M14 9h4M14 13h4"/>',
+    'pin'     => '<path d="M12 22s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><path d="M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>',
+    'calc'    => '<path d="M5 3h14v18H5z"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/>',
+    'chart'   => '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+    'user'    => '<path d="M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+    'sliders' => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><path d="M16 4v4M10 10v4M18 16v4"/>',
+    'home'    => '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+    'plus'    => '<path d="M12 5v14M5 12h14"/>',
+    'menu'    => '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    'search'  => '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+    /* the apps that live under "सबै · All" (not on the first screen) and the agent's wallet: the same line style */
     'phone'   => '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
-    'clip'    => '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M8 11h8M8 15h5"/>',
-    'seat'    => '<path d="M6 13V7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v6"/><path d="M2 13a2 2 0 0 1 4 0v1h12v-1a2 2 0 0 1 4 0v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M5 19v2M19 19v2"/>',
     'bus'     => '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 6.5h8M8 14.5h.01M16 14.5h.01M7 18v3M17 18v3"/>',
-    'live'    => '<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
-    'pin'     => '<path d="M12 21.5s-7-6-7-11.5a7 7 0 0 1 14 0c0 5.5-7 11.5-7 11.5z"/><circle cx="12" cy="10" r="2.5"/>',
-    'people'  => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.3a6.5 6.5 0 0 1 3.5 6.2"/>',
-    'wallet'  => '<path d="M17 9V4H5.5a2.5 2.5 0 0 0 0 5H20v11H5a2 2 0 0 1-2-2V6.5"/><path d="M20 12.5h-3a1.5 1.5 0 0 0 0 3h3"/>',
-    'chart'   => '<path d="M3 3v18h18"/><path d="M8 17v-4M13 17V7M18 17v-7"/>',
-    'money'   => '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    'route'   => '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/>',
     'chat'    => '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 12.5h5"/>',
-    'sliders' => '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
-    'user'    => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    'me'      => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.7 18.4a6 6 0 0 1 10.6 0"/>',
+    'wallet'  => '<path d="M17 9V4H5.5a2.5 2.5 0 0 0 0 5H20v11H5a2 2 0 0 1-2-2V6.5"/><path d="M20 12.5h-3a1.5 1.5 0 0 0 0 3h3"/>',
     'grid'    => '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
-    'search'  => '<circle cx="11" cy="11" r="7"/><path d="M20.5 20.5 16 16"/>',
 ];
 $osSvg = static fn(string $n): string => '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
     . ($osPaths[$n] ?? $osPaths['grid']) . '</svg>';
-$osIcon = ['t' => 'ticket', 'k' => 'phone', 'c' => 'clip', 's' => 'seat', 'b' => 'bus', 'l' => 'live', 'p' => 'pin',
-    'a' => $agentV ? 'wallet' : 'people', 'h' => 'chart', 'm' => 'money', 'w' => 'chat', 'g' => 'sliders', 'u' => 'user', 'x' => 'grid'];
+$osIcon = ['n' => 'book', 't' => 'ticket', 'c' => 'doc', 's' => 'seats', 'v' => 'card', 'a' => $agentV ? 'wallet' : 'people', 'q' => 'idcard',
+    'l' => 'pin', 'm' => 'calc', 'h' => 'chart', 'f' => 'user', 'g' => 'sliders',
+    'k' => 'phone', 'b' => 'bus', 'p' => 'route', 'w' => 'chat', 'u' => 'me', 'x' => 'menu'];
+/* the tile tint (canvas): blue by default, green for money (भुक्तानी, हिसाब), warm for कार्ड प्रिन्ट */
+$osTone = static fn(string $k): string => match ($k) { 'v', 'm' => 'green', 'q' => 'warm', default => 'blue' };
 
 $apps = [];   // key => [icon (emoji, kept for other uses; the launcher draws $osIcon), ne, en, colour, top widget html, links html, badge]
 $apps['t'] = ['🎫', 'टिकट', 'Tickets', '#0054A8',
@@ -392,7 +422,7 @@ $apps['c'] = ['📋', 'चलानी', 'Chalani', '#0F766E',
     . $lnk('agent-passengers.php', '🧍', $agentV ? 'मेरा यात्रु' : 'एजेन्टका यात्रु', 'Passengers by agent')
     . ($scopeId === null && isset($navOk['manifest.php']) ? $raw('/chalani-live.php', '🔗', 'लाइभ चलानी लिंक', 'Public live chalani') : ''),
     0];
-$apps['s'] = ['💺', 'सिट', 'Seats', '#7C3AED',
+$apps['s'] = ['💺', 'सिट चार्ट', 'Seat chart', '#7C3AED',
     $tripRows('seat'),
     $lnk('bus-control.php', '💺', 'आजको सिट (पैसा अनुसार)', 'Seats of a date — paid · due · free', 0, true)
     . $lnk('seatmap.php', '🪑', 'सिट नक्सा · सिट सार्ने', 'Seat layout & shift seat')
@@ -407,7 +437,7 @@ $apps['b'] = ['🚌', 'बस', 'Bus', '#B45309',
     . $lnk('buses.php', '🛠️', 'बस र layout', 'Fleet & seat layout')
     . $lnk('drivers.php', '👨‍✈️', 'चालक / स्टाफ', 'Drivers & crew'),
     0];
-$apps['l'] = ['🛰️', 'ट्र्याकिङ', 'Tracking', '#0369A1',
+$apps['l'] = ['🛰️', 'बस ट्र्याक', 'Bus track', '#0369A1',
     $tripRows('live'),
     $lnk('map.php', '🛰️', 'बस कहाँ छ (लाइभ)', 'Live bus map', $nLive, true)
     . $lnk('gps-trackers.php', '📡', 'बसमा GPS जोड्ने', 'Connect a GPS tracker to a bus')
@@ -422,7 +452,7 @@ $apps['p'] = ['📍', 'पिकअप / ड्रप', 'Pickup · Drop', '#BE12
     . $lnk('agreements.php', '🧭', 'ठाउँ अनुसार एजेन्ट', 'Agents by location')
     . $lnk('places.php', '🏞️', 'घुम्ने ठाउँ', 'Places to visit'),
     0];
-$apps['a'] = ['👥', $agentV ? 'हिसाब' : 'एजेन्ट', $agentV ? 'Account' : 'Agents', '#15803D',
+$apps['a'] = ['👥', $agentV ? 'मेरो वालेट' : 'एजेन्ट', $agentV ? 'My wallet' : 'Agents', '#15803D',   // mc2: an agent's wallet (the हिसाब tile is the money app)
     !$agentV && $office ? $nums([
         ['/admin/people.php', $nAgents, 'सक्रिय एजेन्ट · Active', false],
         ['/admin/team.php?tab=approvals', $nApps + $nMoney, 'पर्खिरहेको काम · Waiting', $nApps + $nMoney > 0],
@@ -432,20 +462,19 @@ $apps['a'] = ['👥', $agentV ? 'हिसाब' : 'एजेन्ट', $agent
         : $lnk('agent-quick.php', '➕', 'नयाँ एजेन्ट', 'Quick agent + ID card', 0, true)
           . $lnk('people.php', '👥', 'एजेन्ट र स्टाफ', 'List · login · commission')
           . $lnk('team.php', '🪪', 'स्वीकृति र ID कार्ड', 'Approvals · wallets · ID cards', $nApps + $nMoney)
-          . $lnk('staff.php', '🔑', 'लगइन र पासवर्ड', 'Staff logins & passwords')
-          . $lnk('permissions.php', '🛡️', 'अधिकार', 'Roles & permissions')
           . $lnk('team-invite.php', '✉️', 'निम्तो / नवीकरण', 'Invites & renewals'),
     $agentV ? 0 : $nApps + $nMoney];
-$apps['h'] = ['📊', 'एजेन्ट ३६० · हिसाब', 'Agent 360 · Statement', '#4338CA',
+$apps['h'] = ['📊', 'रिपोर्ट', 'Reports', '#4338CA',   // mc2: was "एजेन्ट ३६० · हिसाब"; Analytics moved in from the money app
     '',
     $lnk('ticket-statement.php', '📊', $agentV ? 'मेरो टिकट (मिति अनुसार)' : 'कसले कति काट्यो (मिति अनुसार)', 'Date-wise tickets · fix commission', 0, true)
     . $lnk('agent-statement.php', '📜', $agentV ? 'मेरो स्टेटमेन्ट' : 'एजेन्ट स्टेटमेन्ट', 'From–to date statement · PDF')
     . $lnk('agent-360.php', '💰', 'एजेन्ट ३६०', 'Everything about one agent')
     . $lnk('settlements.php', '🤝', 'हिसाब मिलान', 'Commission & wallet settlement')
     . $lnk('agent-sales.php', '🧾', $agentV ? 'मेरो बिक्री' : 'एजेन्ट बिक्री', 'Sales by agent')
-    . $lnk('agent-ranking.php', '🏆', 'र्‍याङ्किङ', 'Agent rankings'),
+    . $lnk('agent-ranking.php', '🏆', 'र्‍याङ्किङ', 'Agent rankings')
+    . $lnk('analytics.php', '📉', 'बिक्री रिपोर्ट', 'Analytics'),
     0];
-$apps['m'] = ['💵', 'पैसा', 'Money', '#166534',
+$apps['m'] = ['💵', 'हिसाब', 'Accounts', '#166534',   // mc2: was "पैसा · Money"
     '',
     $lnk('counter-form.php', '🧾', 'दैनिक काउन्टर हिसाब', 'Daily counter form · A4 print', 0, true)   // cc1 (owner 1 Dec): the paper form
     . $lnk('counter-ho-report.php', '🏢', 'HO संकलन विवरण', 'HO daily collection report')
@@ -455,8 +484,7 @@ $apps['m'] = ['💵', 'पैसा', 'Money', '#166534',
     . $lnk('accounting.php', '📚', 'लेखा / ऋण', 'Accounting, loans & ledgers')
     . $lnk('payroll.php', '💼', 'तलब', 'Salary / payroll')
     . $lnk('reconcile.php', '⚖️', 'पैसा मिलान', 'Money reconciliation')
-    . $lnk('pnl.php', '📈', 'नाफा / घाटा', 'Profit & loss')
-    . $lnk('analytics.php', '📉', 'रिपोर्ट', 'Analytics'),
+    . $lnk('pnl.php', '📈', 'नाफा / घाटा', 'Profit & loss'),
     0];
 /* 16 Nov 2026 (Master v2 P6-10b): today's WhatsApp reply time — the AI against
    its 30-second target, a person against 5 minutes — on top of Messages & AI.
@@ -512,6 +540,17 @@ $apps['g'] = ['⚙️', 'सेटिङ', 'Settings', '#475569',
     . $lnk('health.php', '🩺', 'सिस्टम ठीक छ?', 'System health')
     . $lnk('activity-log.php', '🧾', 'कसले के गर्‍यो', 'Activity log'),
     0];
+/* mc2 (3 Dec 2026, canvas tile "स्टाफ"): staff logins, roles and drivers in one app (staff.php and
+   permissions.php moved here from the Agents app; every link keeps its own menu permission). */
+$apps['f'] = ['🧑', 'स्टाफ', 'Staff', '#334155',
+    '',
+    $lnk('staff.php', '🔑', 'स्टाफ लगइन र पासवर्ड', 'Staff logins & passwords', 0, true)
+    . $lnk('permissions.php', '🛡️', 'अधिकार', 'Roles & permissions')
+    . $lnk('login-reset.php', '🔑', 'सजिलो लगइन', 'Easy login & reset')
+    . $lnk('login-requests.php', '🆔', 'लगइन तयार', 'Login setup & PIN')
+    . $lnk('drivers.php', '👨‍✈️', 'चालक र बस स्टाफ', 'Drivers & bus crew')
+    . $lnk('sessions.php', '🛡️', 'लगइन सुरक्षा', 'Sessions & login security'),
+    0];
 $meLinks = '';
 if ((string) ($admin['role'] ?? '') !== 'viewer') {
     $meLinks .= '<a class="mg-a big" href="/me/"><i aria-hidden="true">🪪</i><span><b>मेरो विवरण र कागजात</b><small>My details · ID card · documents</small></span></a>';
@@ -521,7 +560,11 @@ if (!$viaOtp) {
     $meLinks .= $raw('/admin/change-password.php', '🔑', 'पासवर्ड', 'Change password');
 }
 $meLinks .= $raw('/admin/logout.php', '🔒', 'लक गर्ने', 'Lock this app now');
-$apps['u'] = ['🙂', 'म', 'Me', '#0B1220', '', $meLinks, 0];
+/* mc2: who you are (photo, full name, role, ID number, card status) - left the greeting line, kept here */
+$meWho = '<div class="mg-who">' . ($photo !== '' ? '<img class="mg-av" src="' . $e($photo) . '" alt="" width="44" height="44">'
+         : '<span class="mg-ini" aria-hidden="true">' . $e(mb_strtoupper(mb_substr($name, 0, 1)) ?: '★') . '</span>')
+       . '<div><b>' . $e($name) . '</b><small>' . $e($roleL) . ($idNo !== '' ? ' · ' . $e($idNo) : '') . ($chip !== null ? ' · ' . $e($chip[1]) : '') . '</small></div></div>';
+$apps['u'] = ['🙂', 'म', 'Me', '#0B1220', $meWho, $meLinks, 0];
 
 $rest = array_merge($tiles['hero'], $tiles['more']);
 $restH = '';
@@ -532,8 +575,64 @@ foreach ($rest as $t) {
 if ($office) {
     $restH .= $raw('/admin/index.php', '📈', 'ड्यासबोर्ड', 'Full dashboard') . $raw('/admin/hub.php', '🗂️', 'सबै पेज', 'All pages by category');
 }
-$apps['x'] = ['🧩', 'अरू सबै', 'More', '#64748B', '', $restH, 0];
 $apps = array_filter($apps, static fn(array $a): bool => $a[5] !== '');
+
+/* =====================================================================
+ *  mc2 (3 Dec 2026) - the owner's "Home" canvas: the first screen is 12
+ *  card tiles in the canvas order. Three open a page straight away
+ *  (नयाँ बुकिङ, भुक्तानी, कार्ड प्रिन्ट), the rest open their app window as
+ *  before. A tile shows only when this person may open what is behind it
+ *  (the same admin_nav() check as every link here), so an agent never sees
+ *  the office's tiles. Pickup calls, Bus, Pickup / Drop, Messages & AI and
+ *  Me left the first screen: each is still its own app, one tap away under
+ *  "सबै · All" in the bottom bar, with its badge (and the pickup-call count
+ *  also rides on that सबै button and on the strip chip).
+ * ===================================================================== */
+$osOrder = ['n', 't', 'c', 's', 'v', 'a', 'q', 'l', 'm', 'h', 'f', 'g'];
+$osExtra = ['k', 'b', 'p', 'w', 'u'];
+/* a Nepal desk books on its own counter page - the menu's "Book ticket" rule (RoleMenu::build np_desk) */
+$npDesk = false;
+try {
+    require_once INCLUDE_PATH . '/counterdesk.php';
+    $npCode = (string) (CounterDesk::forAdmin($me)['code'] ?? '');
+    $npDesk = $npCode !== '' && CounterDesk::currency($npCode) === 'NPR';
+} catch (Throwable $ex) {
+    $npDesk = false;
+}
+$bookHref = $npDesk && isset($navOk['nepal-counter.php']) ? '/admin/nepal-counter.php' : '/admin/smartbook.php';   // quick-ticket.php only redirects to smartbook.php
+$osLinks = array_filter([   // key => [href, ne, en, badge]
+    'n' => isset($navOk['quick-ticket.php']) ? [$bookHref, 'नयाँ बुकिङ', 'New booking', 0] : null,
+    'v' => isset($navOk['payments.php']) ? ['/admin/payments.php', 'भुक्तानी', 'Payments', $tkPend]
+         : ($agentV && isset($navOk['agent-deposits.php']) ? ['/admin/agent-deposits.php', 'भुक्तानी', 'Pay company', 0] : null),
+    'q' => isset($navOk['card-print.php']) ? ['/admin/card-print.php', 'कार्ड प्रिन्ट', 'Card print', 0] : null,
+]);
+$osRow = static function (string $k, array $a) use ($e, $osSvg, $osIcon, $osTone): string {   // an app row in "सबै" - opens that app's window
+    return '<button type="button" class="mg-a" data-os="' . $k . '" data-tone="' . $osTone($k) . '" aria-haspopup="dialog"><i class="os-ic" aria-hidden="true">' . $osSvg($osIcon[$k] ?? 'grid') . '</i>'
+         . '<span><b>' . $e($a[1]) . '</b><small>' . $e($a[2]) . '</small></span>' . ($a[6] > 0 ? '<em>' . (int) $a[6] . '</em>' : '') . '</button>';
+};
+$osGo = static function (string $k, array $l) use ($e, $osSvg, $osIcon, $osTone): string {     // a page row in "सबै"
+    return '<a class="mg-a" href="' . $e($l[0]) . '" data-tone="' . $osTone($k) . '"><i class="os-ic" aria-hidden="true">' . $osSvg($osIcon[$k] ?? 'grid') . '</i>'
+         . '<span><b>' . $e($l[1]) . '</b><small>' . $e($l[2]) . '</small></span>' . ($l[3] > 0 ? '<em>' . (int) $l[3] . '</em>' : '') . '</a>';
+};
+$xMore = '';
+foreach ($osExtra as $k) {
+    if (isset($apps[$k])) {
+        $xMore .= $osRow($k, $apps[$k]);
+    }
+}
+$xMenu = '';
+foreach ($osOrder as $k) {
+    if (isset($osLinks[$k])) {
+        $xMenu .= $osGo($k, $osLinks[$k]);
+    } elseif (isset($apps[$k])) {
+        $xMenu .= $osRow($k, $apps[$k]);
+    }
+}
+$apps['x'] = ['🧩', 'सबै', 'All apps', '#64748B', '',
+    ($xMore !== '' ? '<h4 class="os-h">थप एप · More apps</h4>' . $xMore : '')
+    . ($xMenu !== '' ? '<h4 class="os-h">मेनु · Menu</h4>' . $xMenu : '')
+    . ($restH !== '' ? '<h4 class="os-h">छिटो काम · Shortcuts</h4>' . $restH : ''),
+    $nCalls];
 
 /* 16 Nov 2026 (Master v2 P3-3a): the office's "what needs you now" under the
    apps — slow buses (make a promo card), refunds waiting (settled by hand),
@@ -549,29 +648,54 @@ if ($office) {
     }
 }
 
-/* the dock: the four things done all day, one tap, no window ([href, $osPaths icon, label]) */
-$dock = array_filter([
-    isset($navOk['quick-ticket.php']) ? ['/admin/quick-ticket.php', 'ticket', 'टिकट'] : null,
-    isset($navOk['manifest.php']) ? ['/admin/manifest.php', 'clip', 'चलानी'] : null,
-    isset($navOk['map.php']) ? ['/admin/map.php', 'live', 'लाइभ'] : null,
-    isset($navOk['bookings.php']) ? ['/admin/bookings.php', 'search', 'खोज'] : null,
-]);
+/* mc2 (3 Dec 2026, canvas): the bottom bar - गृह (this page) · बुकिङ · टिकट · सबै (every app, the window "x").
+   [href, $osPaths icon, Nepali label, English for the aria-label, this page?] */
+$dock = array_values(array_filter([
+    ['/admin/home.php', 'home', 'गृह', 'Home', true],
+    isset($navOk['quick-ticket.php']) ? [$bookHref, 'plus', 'बुकिङ', 'Booking', false] : null,
+    isset($navOk['bookings.php']) ? ['/admin/bookings.php', 'ticket', 'टिकट', 'Tickets', false] : null,
+]));
 
 admin_header('Management', 'home.php');
 ?>
 <style>
 .mg{max-width:1120px;margin:0 auto;padding-bottom:84px}
-.mg-me{display:flex;align-items:center;gap:10px;margin:0 0 10px}
-.mg-av{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:0 0 auto}
-.mg-ini{width:40px;height:40px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;background:#0054A8}
-.mg-me div{flex:1;min-width:0}.mg-me h2{margin:0;font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mg-me p{margin:1px 0 0;font-size:12px;color:var(--mut)}
-.mg-ib{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}
-.mg-ib.lock{background:#0B1220;color:#fff;border-color:#0B1220}
-.mg-bar{display:grid;gap:8px;margin:0 0 10px}
-.mg-bar form{display:flex;gap:6px}
-.mg-bar input{flex:1;min-width:0;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;font-size:15px}
-.mg-bar button{min-height:44px;padding:0 14px;border-radius:12px;border:0;background:#F07C1F;color:#fff;font:inherit;font-weight:800;cursor:pointer;white-space:nowrap}
+/* mc2 (3 Dec 2026, the owner's "Home" canvas): the page opens on the greeting. "Management" stays the page's
+   heading for screen readers only. Colours come from the admin theme (light or dark, per device) - never forced. */
+main.wrap>h1{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.tb{box-shadow:inset 0 -3px 0 #DC143C,0 1px 8px rgba(0,0,0,.15)}
+:root[data-theme="dark"] .tb{box-shadow:inset 0 -3px 0 #FF5C74,0 1px 8px rgba(0,0,0,.15)}
+.tb .brand-logo{box-sizing:border-box;width:44px;height:36px;padding:5px 4px;border-radius:10px;background:#fff;object-fit:contain;filter:none}
+/* mc2 review: on a phone Home's bar has no search pill, so the brand shows - the canvas's short wordmark
+   "S HARI GLOBAL", not the full company name cut off with "…". Wider screens keep the full name + Manage.
+   (The top bar is outside main.wrap, so admin_bigtext_js never touches the hidden text.) */
+@media (max-width:600px){
+  .tb .brand,.tb:not(:has(.tb-search)) .brand{display:flex;align-items:center;gap:8px;min-width:0;font-size:0!important;overflow:hidden;white-space:nowrap}
+  .tb .brand span{display:none}
+  .tb .brand::after{content:"S HARI GLOBAL";font-family:var(--font-brand,Cinzel,Georgia,serif);font-size:17px;line-height:24px;font-weight:800;letter-spacing:.02em;color:var(--on-navy,#fff);overflow:hidden;text-overflow:ellipsis}
+}
+@media (max-width:399px){   /* 360-399px phones (375 measured 3 Dec): the whole word still fits next to the photo and the lock */
+  .tb .brand,.tb:not(:has(.tb-search)) .brand{gap:6px}
+  .tb .brand-logo{width:40px;height:34px;padding:5px 3px}
+  .tb .brand::after{font-size:15px;letter-spacing:0}
+}
+.mg-me{display:flex;align-items:center;gap:10px;margin:4px 0 16px}
+.mg-me div{flex:1;min-width:0}.mg-me h2{margin:0;font-size:22px;line-height:28px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mg-me p{margin:2px 0 0;font-size:14px;line-height:20px;color:var(--mut)}
+.mg-ib{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:48px;min-height:48px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;font-size:18px;font-weight:700;text-decoration:none;cursor:pointer}
+.mg-who{display:flex;align-items:center;gap:12px;margin:0 0 12px}
+.mg-who div{min-width:0}.mg-who b{display:block;font-size:17px;line-height:22px}.mg-who small{display:block;font-size:14px;line-height:20px;color:var(--mut)}
+.mg-av{width:44px;height:44px;border-radius:50%;object-fit:cover;flex:0 0 auto}
+.mg-ini{width:44px;height:44px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;background:#0054A8}
+/* the canvas search field: 52px, the magnifier inside, no button - Enter / the phone's search key sends,
+   and a sentence with no hit still goes on to S Hari AI (as before) */
+.mg-find{margin:0 0 16px}
+.mg-find label{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border-radius:14px;border:1px solid var(--fx-line-control,#7D8AA0);background:var(--card);cursor:text}
+.mg-find label:focus-within{outline:3px solid var(--fx-focus,#0054A8);outline-offset:2px}
+.mg-find label svg{width:22px;height:22px;color:var(--mut);flex:0 0 auto}
+main.wrap .mg-find input{flex:1;min-width:0;height:100%;min-height:0;margin:0;padding:0;border:0;border-radius:0;outline:0;box-shadow:none;background:transparent;color:var(--ink);font:inherit;font-size:16px;-webkit-appearance:none;appearance:none}
+.mg-find input::placeholder{color:var(--mut);opacity:1}
+.mg-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .mg-ask{margin:0 0 12px;padding:10px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:grid;gap:8px}
 .mg-ask p{margin:0;font-size:13.5px;opacity:.85}.mg-ask .more a{color:inherit}
 .mg-ask>button{justify-self:start;min-height:40px;padding:0 14px;border-radius:10px;border:0;background:#F07C1F;color:#fff;font:inherit;font-weight:800}
@@ -583,20 +707,24 @@ admin_header('Management', 'home.php');
 .mg-hit .go a{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:99px;border:1px solid var(--line);color:inherit;text-decoration:none;font-weight:800;font-size:13px;white-space:nowrap}
 .mg-hit .go a.wa{border-color:#128C4A;color:#128C4A}
 .mg-strip{display:flex;gap:8px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}
-.mg-strip a{flex:0 0 auto;max-width:86vw;padding:9px 13px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mg-strip a{flex:0 0 auto;max-width:86vw;padding:9px 13px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mg-strip a.hot{border-color:#F07C1F;color:#B4560C}
 .mg-n{display:flex;gap:8px;margin:0 0 10px}
 .mg-n a{flex:1;padding:9px 10px;border-radius:12px;background:rgba(0,84,168,.07);color:inherit;text-decoration:none}
 .mg-n b{display:block;font-size:22px;line-height:1.1}.mg-n small{font-size:11.5px;color:var(--mut);font-weight:700}
 .mg-n a.hot{background:rgba(240,124,31,.14)}
 .mg-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mg-list>.os-h{grid-column:1/-1;margin:10px 0 0}.mg-list>.os-h:first-child{margin-top:0}
+button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.mg-a i.os-ic{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--tb);color:var(--tf)}
+.mg-a i.os-ic svg{width:22px;height:22px}
 .mg-a{position:relative;display:flex;align-items:center;gap:9px;min-height:56px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);color:inherit;text-decoration:none;min-width:0}
 .mg-a:active{background:rgba(0,84,168,.08)}
 .mg-a i{font-style:normal;font-size:20px;flex:0 0 auto}
-.mg-a span{min-width:0}.mg-a b{display:block;font-size:13.5px;line-height:1.2}.mg-a small{display:block;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mg-a span{min-width:0}.mg-a b{display:block;font-size:15px;line-height:1.25}.mg-a small{display:block;font-size:14px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mg-a.big{grid-column:1/-1;min-height:60px;background:var(--osc,#0054A8);border-color:var(--osc,#0054A8);color:#fff}
 .mg-a.big b{font-size:16px}.mg-a.big small{color:rgba(255,255,255,.85)}
-.mg-a em{position:absolute;top:-6px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#D7263D;color:#fff;font-style:normal;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.mg-a em{position:absolute;top:-6px;right:-4px;min-width:24px;height:24px;padding:0 6px;border-radius:99px;background:#D7263D;color:#fff;font-style:normal;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center}
 .mg-trips{display:grid;gap:6px;margin:0 0 10px}
 .mg-trip{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);font-size:13px}
 .mg-trip div{flex:1;min-width:0}.mg-trip b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -606,37 +734,58 @@ admin_header('Management', 'home.php');
 .mg-flash{padding:10px 13px;border-radius:11px;font-weight:700;margin-bottom:10px}
 .mg-flash.ok{background:#DEF4E4;color:#14602E}.mg-flash.bad{background:#F7DCDC;color:#8A1F1F}
 /* ---- launcher ---- */
-.os-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 8px;margin:14px 0 8px}
-@media (min-width:620px){.os-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:22px 12px}}
-@media (min-width:980px){.os-grid{grid-template-columns:repeat(8,minmax(0,1fr));gap:26px 14px;margin-top:22px}}
-.os-app{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;min-width:0;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.os-app i{font-style:normal;width:60px;height:60px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff;background:var(--c);background-image:linear-gradient(160deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%);box-shadow:0 6px 14px -6px var(--c),0 1px 0 rgba(255,255,255,.25) inset;transition:transform .12s ease}
-.os-app i svg{width:28px;height:28px;flex:0 0 auto}
-.os-app:active i{transform:scale(.9)}
-.os-app:focus-visible i{outline:3px solid #F07C1F;outline-offset:3px}
-.os-app b{font-size:12.5px;font-weight:700;line-height:1.2;text-align:center;max-width:100%;white-space:normal;overflow-wrap:break-word}
-.os-app small{font-size:10.5px;color:var(--mut);margin-top:-4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.os-app em{position:absolute;top:-5px;left:calc(50% + 14px);min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#D7263D;color:#fff;font-style:normal;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg,#fff)}
-@media (min-width:980px){.os-app i{width:68px;height:68px;font-size:32px;border-radius:20px}.os-app i svg{width:32px;height:32px}.os-app b{font-size:13.5px}}
-.os-dock{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;display:flex;gap:6px;padding:7px;border-radius:22px;background:rgba(11,18,32,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 12px 30px -10px rgba(0,0,0,.5)}
-.os-dock a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:68px;min-height:52px;border-radius:16px;color:#fff;text-decoration:none;font-size:11px;font-weight:700}
-.os-dock a i{font-style:normal;font-size:21px;line-height:1;display:flex}
-.os-dock a i svg{width:22px;height:22px}
-.os-dock a:active{background:rgba(255,255,255,.16)}
+/* mc2 (3 Dec 2026, canvas): "मेनु" over the tiles; each tile is a card with a tinted icon chip -
+   blue, green for money (भुक्तानी, हिसाब), warm for कार्ड प्रिन्ट. The same card tiles on a phone,
+   a tablet and a desktop ("एप र वेबसाइट उस्तै"); only the number per row changes. */
+.os-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 12px;margin:4px 0 10px}
+.os-head h2{margin:0;font-size:18px;line-height:24px;font-weight:700}
+.os-head h2 small{margin-left:4px;font-size:14px;font-weight:500;color:var(--mut)}
+.os-head span{font-size:14px;line-height:20px;color:var(--mut)}
+.os-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 12px}
+@media (min-width:620px){.os-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}}
+@media (min-width:980px){.os-grid{gap:14px}}   /* mc2: 6 a row on a desktop too - the 12 tiles = two full rows (was 8) */
+.os-app,.mg-a{--tb:var(--fx-primary-tint,#EEF4FC);--tf:var(--fx-primary,#0054A8)}
+.os-app[data-tone=green],.mg-a[data-tone=green]{--tb:var(--fx-success-soft,#E4F6EC);--tf:var(--fx-success,#11703F)}
+.os-app[data-tone=warm],.mg-a[data-tone=warm]{--tb:var(--fx-accent-soft,#FFE4C7);--tf:var(--fx-accent-text,#9A4A00)}
+:root[data-theme="dark"] .os-app,:root[data-theme="dark"] .mg-a{--tb:var(--fx-primary-tint,#152645);--tf:var(--fx-primary,#5B9BE8)}
+:root[data-theme="dark"] .os-app[data-tone=green],:root[data-theme="dark"] .mg-a[data-tone=green]{--tb:var(--fx-success-soft,#12321F);--tf:var(--fx-success,#5FD39A)}
+:root[data-theme="dark"] .os-app[data-tone=warm],:root[data-theme="dark"] .mg-a[data-tone=warm]{--tb:var(--fx-accent-soft,#3B2610);--tf:var(--fx-accent-text,#FFB15C)}
+.os-app{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:104px;padding:12px 6px 10px;border-radius:18px;border:1px solid var(--line);background:var(--card);box-shadow:var(--fx-shadow-1,0 1px 2px rgba(18,38,78,.06),0 1px 6px rgba(18,38,78,.05));color:var(--ink);font:inherit;text-align:center;text-decoration:none;cursor:pointer;min-width:0;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:background .12s ease,transform .12s ease}
+.os-app:hover{background:var(--hover)}
+.os-app:active{transform:scale(.97)}
+.os-app:focus-visible{outline:3px solid var(--fx-focus,#0054A8);outline-offset:2px}
+.os-app i{font-style:normal;width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;background:var(--tb);color:var(--tf)}
+.os-app i svg{width:30px;height:30px;flex:0 0 auto}
+.os-app b{font-size:15px;font-weight:600;line-height:20px;text-align:center;max-width:100%;white-space:normal;overflow-wrap:break-word}
+.os-app small{font-size:14px;line-height:18px;color:var(--mut);margin-top:-6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.os-app em{position:absolute;top:6px;right:6px;min-width:24px;height:24px;padding:0 6px;border-radius:99px;background:#D7263D;color:#fff;font-style:normal;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid var(--card)}
+@media (min-width:980px){.os-app{min-height:120px}.os-app i{width:56px;height:56px}.os-app i svg{width:32px;height:32px}}
+/* the bottom bar (canvas): गृह · बुकिङ · टिकट · सबै. A flat bar on a phone; on a wider screen it floats, same colours */
+.os-dock{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;display:flex;gap:4px;padding:6px;border-radius:22px;border:1px solid var(--line);background:var(--card);box-shadow:var(--fx-shadow-2,0 4px 14px rgba(18,38,78,.08),0 2px 6px rgba(18,38,78,.05))}
+.os-dock a,.os-dock button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:84px;min-height:58px;padding:0;border:0;border-radius:16px;background:none;color:var(--mut);font:inherit;font-size:14px;font-weight:600;line-height:18px;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.os-dock a:hover,.os-dock button:hover{color:var(--ink)}
+.os-dock a:focus-visible,.os-dock button:focus-visible{outline:3px solid var(--fx-focus,#0054A8);outline-offset:-3px}
+.os-dock i{font-style:normal;display:flex;align-items:center;justify-content:center;padding:2px 16px;border-radius:999px}
+.os-dock i svg{width:24px;height:24px}
+.os-dock [aria-current=page]{color:var(--fx-primary-strong,#003C90);font-weight:700}
+.os-dock [aria-current=page] i{background:var(--fx-primary-soft,#D9E7FA)}
+:root[data-theme="dark"] .os-dock [aria-current=page]{color:var(--fx-primary-strong,#8FBFFF)}
+:root[data-theme="dark"] .os-dock [aria-current=page] i{background:var(--fx-primary-soft,#1B2F55)}
+.os-dock em{position:absolute;top:2px;left:calc(50% + 10px);min-width:24px;height:24px;padding:0 6px;border-radius:99px;background:#D7263D;color:#fff;font-style:normal;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid var(--card)}
 /* mc1 (3 Dec 2026): phones - 3 big tiles a row, the Nepali name in full (2 lines, never "…"), English one line;
-   the dock = 4 equal buttons across the screen. body + !important: _guard.php admin_phone_css sets .os-app b 14px!important. */
+   the dock = 4 equal buttons across the screen. body + !important: _guard.php admin_phone_css sets .os-app b 14px!important.
+   mc2 (3 Dec 2026): the canvas sizes - 104px card, 52px chip, 30px icon, 10px gap; the dock is the flat 64px bar. */
 @media (max-width:600px){
-  .os-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px}
-  .os-app{gap:7px}
-  .os-app i{width:72px;height:72px;border-radius:20px}
-  .os-app i svg{width:34px;height:34px}
-  body .os-app b{font-size:15px!important;font-weight:800;line-height:1.25;white-space:normal;overflow:hidden;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-  body .os-app small{font-size:14px!important;margin-top:-5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .os-app em{left:calc(50% + 22px)}
-  .os-dock{left:10px;right:10px;transform:none;max-width:460px;margin:0 auto;gap:4px}
-  .os-dock a{flex:1 1 0;width:auto;min-width:0;min-height:56px;gap:3px}
-  body .os-dock a{font-size:14px!important}
-  .os-dock a i svg{width:24px;height:24px}
+  .os-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  /* mc2 review: 104px min, about 108px with the English line (the canvas has none) - 4 rows clear the bar at 390x844 */
+  .os-app{min-height:104px;padding:8px 4px 6px;gap:6px}
+  .os-app i{width:48px;height:48px;border-radius:15px}
+  .os-app i svg{width:28px;height:28px}
+  body .os-app b{font-size:15px!important;font-weight:600;line-height:20px;white-space:normal;overflow:hidden;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  body .os-app small{font-size:14px!important;margin-top:-6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .os-dock{left:0;right:0;bottom:0;transform:none;max-width:none;margin:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;padding:0 0 env(safe-area-inset-bottom,0px);border:0;border-top:1px solid var(--line);border-radius:0;background:var(--card);box-shadow:var(--fx-shadow-2,0 4px 14px rgba(18,38,78,.08),0 2px 6px rgba(18,38,78,.05))}
+  .os-dock a,.os-dock button{width:auto;min-width:0;min-height:64px;border-radius:0}
+  body .os-dock a,body .os-dock button{font-size:14px!important}
   .mg{padding-bottom:96px}
 }
 .os-win{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:rgba(7,11,20,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
@@ -646,15 +795,15 @@ admin_header('Management', 'home.php');
 .os-sheet header i{font-style:normal;width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;background:var(--osc)}
 .os-sheet header i svg{width:22px;height:22px}
 .os-sheet header h3{flex:1;margin:0;font-size:17px;font-weight:800;min-width:0}
-.os-sheet header h3 small{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+.os-sheet header h3 small{display:block;font-size:14px;font-weight:600;color:var(--mut)}
 .os-x{width:44px;height:44px;border-radius:50%;border:0;background:rgba(127,127,127,.16);color:inherit;font-size:20px;cursor:pointer}
 .os-body{overflow-y:auto;overscroll-behavior:contain;padding:12px 14px calc(18px + env(safe-area-inset-bottom,0px))}
 .os-body section[hidden]{display:none}
-.os-h{margin:16px 0 8px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.os-h{margin:16px 0 8px;font-size:14px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
 @media (min-width:760px){.os-win{align-items:center}.os-sheet{border-radius:20px;max-height:80vh;animation-name:osIn}.os-body .mg-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @keyframes osUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @keyframes osIn{from{transform:scale(.96);opacity:.4}to{transform:none;opacity:1}}
-@media (prefers-reduced-motion:reduce){.os-sheet{animation:none}.os-app i{transition:none}}
+@media (prefers-reduced-motion:reduce){.os-sheet{animation:none}.os-app{transition:none}.os-app:active{transform:none}}
 /* ---- 16 Nov 2026 (P2-1g): "Install app" chip - hidden until the browser can install ---- */
 .mg-inst{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
 .mg-inst[hidden],.mg-inst ol[hidden]{display:none}
@@ -672,15 +821,14 @@ admin_header('Management', 'home.php');
 <div class="mg">
   <?php if ($flash !== null): ?><div class="mg-flash <?= $e($flash[0]) ?>" role="status"><?= $e($flash[1]) ?></div><?php endif; ?>
 
+  <?php /* mc2 (3 Dec 2026, canvas): "नमस्ते, <name>" + today in Nepali · this person's desk. Lock = the top bar's 🔒
+           (phone) and "म · Me" under सबै; photo, role and ID number = the "म · Me" app. */ ?>
   <section class="mg-me" aria-label="You">
-    <?php if ($photo !== ''): ?><img class="mg-av" src="<?= $e($photo) ?>" alt="" width="40" height="40">
-    <?php else: ?><span class="mg-ini" aria-hidden="true"><?= $e(mb_strtoupper(mb_substr($name, 0, 1)) ?: '★') ?></span><?php endif; ?>
-    <div><h2><?= $e($first) ?></h2><p><?= $e($roleL) ?><?= $idNo !== '' ? ' · ' . $e($idNo) : '' ?><?= $chip !== null && $chip[0] !== 'ok' ? ' · ' . $e($chip[1]) : '' ?></p></div>
+    <div><h2>नमस्ते, <?= $e($first) ?></h2><p><?= $e($neToday) ?><?= $deskName !== '' ? ' · कार्यालय: ' . $e($deskName) : '' ?><?= $chip !== null && $chip[0] !== 'ok' ? ' · ' . $e($chip[1]) : '' ?></p></div>
     <?php if ($others > 0): ?>
     <form method="post" action="/admin/home.php"><?= Security::csrfField() ?><input type="hidden" name="action" value="switch">
       <button class="mg-ib" type="submit" title="ID बदल्नुहोस् · Switch ID" aria-label="Switch ID">🔁</button></form>
     <?php endif; ?>
-    <a class="mg-ib lock" href="/admin/logout.php" title="Lock the app">🔒 Lock</a>
   </section>
 
   <?php /* 16 Nov 2026 (P2-1g): install S Hari Manage on this phone. Hidden until the browser can
@@ -696,12 +844,12 @@ admin_header('Management', 'home.php');
     </ol>
   </div>
 
-  <div class="mg-bar">
-    <?php if ($canAi || $canFind): ?>
-    <form method="get" action="/admin/home.php" class="ai">
-      <input name="q" value="<?= $askFwd ? '' : $e($askQ) ?>" maxlength="120" placeholder="<?= $canFind ? 'PNR / मोबाइल / नाम खोज्नुहोस्' : 'AI लाई भन्नुहोस्' ?><?= $canAi ? ' — वा AI लाई: Surat ko bhada 2300' : '' ?>" aria-label="Find a ticket, customer or agent — or tell S Hari AI" autocomplete="off" enterkeyhint="search"><button type="submit"><?= $canAi ? 'AI ➜' : '🔎' ?></button></form>
-    <?php endif; ?>
-  </div>
+  <?php if ($canAi || $canFind): ?>
+  <form method="get" action="/admin/home.php" class="mg-bar mg-find" role="search">
+    <label><?= $osSvg('search') ?><input type="search" name="q" value="<?= $askFwd ? '' : $e($askQ) ?>" maxlength="120" placeholder="<?= $canFind ? 'PNR, मोबाइल, नाम खोज्नुहोस्' : 'AI लाई भन्नुहोस्' ?>" aria-label="<?= $canFind ? 'खोज्नुहोस् · Find a ticket, customer or agent' : 'S Hari AI लाई भन्नुहोस् · Tell S Hari AI' ?><?= $canAi && $canFind ? ' — or tell S Hari AI (Surat ko bhada 2300)' : '' ?>" autocomplete="off" enterkeyhint="search"></label>
+    <button type="submit" class="mg-sr" tabindex="-1">खोज्नुहोस् · Search</button>
+  </form>
+  <?php endif; ?>
 
   <?php if ($askFwd): ?>
   <form method="post" action="/admin/easy-settings.php" id="mgFwd" class="mg-ask">
@@ -760,28 +908,36 @@ admin_header('Management', 'home.php');
   </section>
   <?php endif; ?>
 
+  <div class="os-head"><h2>मेनु <small>Menu</small></h2><span>एप र वेबसाइट उस्तै · Same in app &amp; web</span></div>
+  <nav class="os-grid" aria-label="Apps">
+    <?php foreach ($osOrder as $k):
+        if (isset($osLinks[$k])): $l = $osLinks[$k]; /* opens its page straight away */ ?>
+    <a class="os-app" href="<?= $e($l[0]) ?>" data-tone="<?= $osTone($k) ?>">
+      <i aria-hidden="true"><?= $osSvg($osIcon[$k] ?? 'grid') ?></i><b><?= $e($l[1]) ?></b><small><?= $e($l[2]) ?></small><?= $l[3] > 0 ? '<em>' . (int) $l[3] . '</em>' : '' ?>
+    </a>
+    <?php elseif (isset($apps[$k])): $a = $apps[$k]; /* opens its app window */ ?>
+    <button type="button" class="os-app" data-os="<?= $k ?>" data-tone="<?= $osTone($k) ?>" aria-haspopup="dialog">
+      <i aria-hidden="true"><?= $osSvg($osIcon[$k] ?? 'grid') ?></i><b><?= $e($a[1]) ?></b><small><?= $e($a[2]) ?></small><?= $a[6] > 0 ? '<em>' . (int) $a[6] . '</em>' : '' ?>
+    </button>
+    <?php endif; endforeach; ?>
+  </nav>
+
+  <?php /* mc2 review: the live-number chips (payments, KYC ...) sit under the tiles, so the canvas's 12 tiles
+           all fit the first phone screen above the bottom bar. Same chips, same links, only lower down. */ ?>
   <?php if ($strip !== []): ?>
   <div class="mg-strip">
     <?php foreach ($strip as $s): ?><a class="<?= $s['hot'] ? 'hot' : '' ?>" href="<?= $e($s['href']) ?>"><?= $e($s['text']) ?></a><?php endforeach; ?>
   </div>
   <?php endif; ?>
 
-  <nav class="os-grid" aria-label="Apps">
-    <?php foreach ($apps as $k => $a): ?>
-    <button type="button" class="os-app" data-os="<?= $k ?>" style="--c:<?= $e($a[3]) ?>" aria-haspopup="dialog">
-      <i aria-hidden="true"><?= $osSvg($osIcon[$k] ?? 'grid') ?></i><b><?= $e($a[1]) ?></b><small><?= $e($a[2]) ?></small><?= $a[6] > 0 ? '<em>' . (int) $a[6] . '</em>' : '' ?>
-    </button>
-    <?php endforeach; ?>
-  </nav>
-
   <?= $watchHtml /* AiWatch::render escapes every value itself */ ?>
 </div>
 
-<?php if ($dock !== []): ?>
-<nav class="os-dock" aria-label="Quick actions">
-  <?php foreach ($dock as $d): ?><a href="<?= $e($d[0]) ?>"><i aria-hidden="true"><?= $osSvg($d[1]) ?></i><?= $e($d[2]) ?></a><?php endforeach; ?>
+<nav class="os-dock" aria-label="तलको मेनु · Bottom menu">
+  <?php foreach ($dock as $d): ?><a href="<?= $e($d[0]) ?>" aria-label="<?= $e($d[2] . ' · ' . $d[3]) ?>"<?= $d[4] ? ' aria-current="page"' : '' ?>><i aria-hidden="true"><?= $osSvg($d[1]) ?></i><?= $e($d[2]) ?></a><?php endforeach; ?>
+  <?php if (isset($apps['x'])): ?><button type="button" data-os="x" aria-haspopup="dialog" aria-label="सबै · All apps<?= $apps['x'][6] > 0 ? ' (' . (int) $apps['x'][6] . ')' : '' ?>"><i aria-hidden="true"><?= $osSvg('menu') ?></i>सबै<?= $apps['x'][6] > 0 ? '<em aria-hidden="true">' . (int) $apps['x'][6] . '</em>' : '' ?></button>
+  <?php else: ?><button type="button" onclick="document.body.classList.toggle('nav-open')" aria-label="सबै · All"><i aria-hidden="true"><?= $osSvg('menu') ?></i>सबै</button><?php endif; ?>
 </nav>
-<?php endif; ?>
 
 <div class="os-win" id="osWin" hidden>
   <div class="os-sheet" role="dialog" aria-modal="true" aria-labelledby="osTitle">
@@ -789,7 +945,7 @@ admin_header('Management', 'home.php');
     <div class="os-body">
       <?php foreach ($apps as $k => $a): ?>
       <section data-osw="<?= $k ?>" data-icon="<?= $e($osIcon[$k] ?? 'grid') ?>" data-ne="<?= $e($a[1]) ?>" data-en="<?= $e($a[2]) ?>" style="--osc:<?= $e($a[3]) ?>" hidden>
-        <?php $numsTop = str_starts_with($a[4], '<div class="mg-n"'); /* live numbers lead; a trip list follows the actions */ ?>
+        <?php $numsTop = str_starts_with($a[4], '<div class="mg-n"') || str_starts_with($a[4], '<div class="mg-who"'); /* live numbers / who you are lead; a trip list follows the actions */ ?>
         <?= $numsTop ? $a[4] : '' ?>
         <div class="mg-list"><?= $a[5] ?></div>
         <?= $numsTop ? '' : $a[4] ?>
@@ -808,7 +964,7 @@ admin_header('Management', 'home.php');
     if(!hit)return;
     ttl.textContent=hit.getAttribute('data-ne');
     var sm=document.createElement('small');sm.textContent=hit.getAttribute('data-en');ttl.appendChild(sm);
-    var src=document.querySelector('.os-app[data-os="'+k+'"] i svg');ic.textContent='';if(src)ic.appendChild(src.cloneNode(true));   /* mc1: the tile's own line icon */
+    var src=document.querySelector('[data-os="'+k+'"] i svg');ic.textContent='';if(src)ic.appendChild(src.cloneNode(true));   /* mc1: the tile's own line icon (mc2: or its row under सबै / the bottom bar) */
     win.querySelector('.os-sheet').style.setProperty('--osc',hit.style.getPropertyValue('--osc'));
     win.hidden=false;document.documentElement.style.overflow='hidden';
     win.querySelector('.os-body').scrollTop=0;
