@@ -1,0 +1,974 @@
+  # Part 5 (mod1, 3 Dec 2026): service modules + orders + pilot parcel shop-to-Nepal.
+  # Lines shaped like those under 'paths:' in ../openapi.yaml (Session A folds them in at release).
+  # Every operation: x-switch modules_on (OFF = 404 API_OFF); customer routes also need the module's
+  # own enabled flag (else 404 MODULE_OFF). ModuleOrder object (plain type: object in the paths below):
+  #   {order_no, module, status, status_ne, status_en, from_place, to_place, amount, currency, payment_method,
+  #    payment_ref, sender{name,phone}, parcel{weight_kg,chargeable_kg,pieces,contents,receiver}, created_at,
+  #    events?[{status,status_ne,status_en,place,at,lat,lng,note}], payment?{method,currency,amount,reference,
+  #    available,upi_uri?,upi_id?,wallet?,payee?,qr_image?,note_ne,note_en}}  (staff view adds id, details, next[])
+  /modules:
+    get:
+      operationId: listModules
+      summary: "Service modules and their state (bus informational; parcel open / coming_soon / closed + the owner's terms when open)"
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - public
+        - customer
+        - staff
+      x-auth: public
+      x-example-ne: "पार्सल सेवा: छिट्टै आउँदैछ"
+      x-rate: 120 / 60 s
+      x-part: 5
+      security:
+        - {}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          modules:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                code:
+                                  type: string
+                                name:
+                                  type: string
+                                name_ne:
+                                  type: string
+                                enabled:
+                                  type: boolean
+                                state:
+                                  type: string
+                                  enum:
+                                    - open
+                                    - coming_soon
+                                    - closed
+                                terms_ne:
+                                  type: string
+                                terms_en:
+                                  type: string
+              example:
+                ok: true
+                data:
+                  modules:
+                    - code: bus
+                      name: Bus
+                      name_ne: बस
+                      enabled: true
+                      state: open
+                    - code: parcel
+                      name: Parcel
+                      name_ne: पार्सल
+                      enabled: true
+                      state: coming_soon
+                      terms_ne: ""
+                      terms_en: ""
+                req_id: 0123456789abcdef
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /parcel/quote:
+    post:
+      operationId: parcelQuote
+      summary: "Parcel price from the owner's rates (chargeable kg = max(weight, L x W x H / divisor) rounded up to 0.5 kg; INR = base + per_kg x kg; NPR = INR x npr_per_inr)"
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - public
+        - customer
+        - staff
+      x-auth: public
+      x-example-ne: "५ kg पार्सल: रू ९६०"
+      x-rate: 60 / 60 s
+      x-part: 5
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                weight_kg:
+                  type: number
+                length_cm:
+                  type: number
+                width_cm:
+                  type: number
+                height_cm:
+                  type: number
+                currency:
+                  type: string
+                  enum:
+                    - INR
+                    - NPR
+              required:
+                - weight_kg
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          weight_kg:
+                            type: number
+                          volume_kg:
+                            type: number
+                          chargeable_kg:
+                            type: number
+                          amount_inr:
+                            type: number
+                          amount_npr:
+                            type: number
+                          currency:
+                            type: string
+                          amount:
+                            type: number
+                          rates:
+                            type: object
+              example:
+                ok: true
+                data:
+                  weight_kg: 5
+                  volume_kg: 0
+                  chargeable_kg: 5
+                  amount_inr: 600
+                  amount_npr: 960
+                  currency: NPR
+                  amount: 960
+                  rates:
+                    base_inr: 100
+                    per_kg_inr: 100
+                    vol_divisor: 5000
+                    npr_per_inr: 1.6
+                req_id: 0123456789abcdef
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders:
+    post:
+      operationId: createOrder
+      summary: "Place a parcel order (shop-to-Nepal). Terms must be accepted; the server prices it; starts awaiting_payment with the payment way (NP = Fonepay QR, IN = UPI QR + UTR). Never auto-confirmed."
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - customer
+      x-auth: customer
+      x-example-ne: "अर्डर PC-261203-7KQ4M: रू ९६० तिर्न बाँकी"
+      x-rate: 10 / 600 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                module:
+                  type: string
+                  enum:
+                    - parcel
+                from_place:
+                  type: string
+                to_place:
+                  type: string
+                sender_name:
+                  type: string
+                sender_phone:
+                  type: string
+                receiver_name:
+                  type: string
+                receiver_phone:
+                  type: string
+                receiver_address:
+                  type: string
+                contents:
+                  type: string
+                pieces:
+                  type: integer
+                weight_kg:
+                  type: number
+                length_cm:
+                  type: number
+                width_cm:
+                  type: number
+                height_cm:
+                  type: number
+                pay_country:
+                  type: string
+                  enum:
+                    - IN
+                    - NP
+                accept_terms:
+                  type: boolean
+              required:
+                - from_place
+                - to_place
+                - receiver_name
+                - receiver_phone
+                - contents
+                - weight_kg
+                - pay_country
+                - accept_terms
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          order:
+                            type: object
+                            description: ModuleOrder (fields in the header of this file)
+              example:
+                ok: true
+                data:
+                  order:
+                    order_no: PC-261203-7KQ4M
+                    module: parcel
+                    status: awaiting_payment
+                    status_ne: भुक्तानी पर्खँदै
+                    status_en: Awaiting payment
+                    from_place: Surat
+                    to_place: Nepalgunj
+                    amount: 960
+                    currency: NPR
+                    payment_method: fonepay_qr
+                    payment:
+                      method: fonepay_qr
+                      available: true
+                req_id: 0123456789abcdef
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me/orders:
+    get:
+      operationId: listMyOrders
+      summary: "My orders, newest first (keyset paging)"
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - customer
+      x-auth: customer
+      x-example-ne: "मेरो पार्सल: PC-261203-7KQ4M (बाटोमा)"
+      x-rate: 60 / 60 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          orders:
+                            type: array
+                            items:
+                              type: object
+                              description: ModuleOrder (fields in the header of this file)
+              example:
+                ok: true
+                data:
+                  orders: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me/orders/{order_no}:
+    get:
+      operationId: getMyOrder
+      summary: "One of my orders with its tracking trail and, while awaiting payment, how to pay (QR picture, UPI link / Nepal payee)"
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - customer
+      x-auth: customer
+      x-example-ne: "PC-261203-7KQ4M: Fonepay QR स्क्यान गर्नुहोस्"
+      x-rate: 60 / 60 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: order_no
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          order:
+                            type: object
+                            description: ModuleOrder (fields in the header of this file)
+              example:
+                ok: true
+                data:
+                  order:
+                    order_no: PC-261203-7KQ4M
+                    status: awaiting_payment
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me/orders/{order_no}/payment:
+    post:
+      operationId: sendOrderPayment
+      summary: "Send the payment proof (UPI UTR 12 digits / Fonepay transaction code). The order stays awaiting_payment until the office checks it."
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - customer
+      x-auth: customer
+      x-example-ne: "कारोबार नम्बर पठाइयो, कार्यालयले जाँच्दैछ"
+      x-rate: 10 / 600 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: order_no
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+          description: Client UUID. Same key + same body = stored answer replayed; other body = 409 IDEMPOTENCY_MISMATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ref:
+                  type: string
+              required:
+                - ref
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          order:
+                            type: object
+                            description: ModuleOrder (fields in the header of this file)
+              example:
+                ok: true
+                data:
+                  order:
+                    order_no: PC-261203-7KQ4M
+                    status: awaiting_payment
+                    payment_ref: "512345678901"
+                req_id: 0123456789abcdef
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /me/orders/{order_no}/cancel-request:
+    post:
+      operationId: requestOrderCancel
+      summary: "Ask to cancel (awaiting_payment / paid only). Records the request; the owner settles it by hand - nothing is refunded or cancelled automatically."
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - customer
+      x-auth: customer
+      x-example-ne: "रद्द अनुरोध पठाइयो"
+      x-rate: 5 / 600 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: order_no
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          order:
+                            type: object
+                            description: ModuleOrder (fields in the header of this file)
+              example:
+                ok: true
+                data:
+                  order:
+                    order_no: PC-261203-7KQ4M
+                    status: cancel_requested
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/track:
+    post:
+      operationId: trackOrder
+      summary: "Public tracking: order number + last 4 digits of the sender's mobile. A wrong number or a wrong order give the same 404. No names, phones or payment reference."
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - public
+      x-auth: public
+      x-example-ne: "PC-261203-7KQ4M: नेपालगञ्ज पुग्यो"
+      x-rate: 20 / 600 s
+      x-part: 5
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order_no:
+                  type: string
+                phone_last4:
+                  type: string
+              required:
+                - order_no
+                - phone_last4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          order:
+                            type: object
+              example:
+                ok: true
+                data:
+                  order:
+                    order_no: PC-261203-7KQ4M
+                    status: in_transit
+                    events: []
+                req_id: 0123456789abcdef
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /staff/orders:
+    get:
+      operationId: listStaffOrders
+      summary: "Office: every order, newest first, filter by module / status / q (order no, phone, name)"
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - manager
+        - operations
+        - counter
+        - superadmin
+      x-auth: staff
+      x-example-ne: "आज ३ पार्सल भुक्तानी पर्खँदै"
+      x-rate: 120 / 60 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: module
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          orders:
+                            type: array
+                            items:
+                              type: object
+                              description: ModuleOrder (fields in the header of this file)
+                          statuses:
+                            type: array
+                            items:
+                              type: string
+              example:
+                ok: true
+                data:
+                  orders: []
+                  statuses:
+                    - awaiting_payment
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /staff/orders/{id}/status:
+    post:
+      operationId: setOrderStatus
+      summary: "Office: move an order (allowed moves only). paid needs payments.verify + a transaction number; cancelled only super-admin / manager (no money moves). Audited + a tracking event."
+      tags:
+        - part-5
+      x-switch: modules_on
+      x-roles:
+        - manager
+        - operations
+        - counter
+        - superadmin
+      x-auth: staff
+      x-example-ne: "PC-261203-7KQ4M बाटोमा: Rupaidiha"
+      x-rate: 60 / 60 s
+      x-part: 5
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - quoted
+                    - awaiting_payment
+                    - paid
+                    - in_transit
+                    - delivered
+                    - cancel_requested
+                    - cancelled
+                note:
+                  type: string
+                place:
+                  type: string
+                lat:
+                  type: number
+                lng:
+                  type: number
+                payment_ref:
+                  type: string
+              required:
+                - status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          order:
+                            type: object
+                            description: ModuleOrder (fields in the header of this file)
+              example:
+                ok: true
+                data:
+                  order:
+                    order_no: PC-261203-7KQ4M
+                    status: in_transit
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"

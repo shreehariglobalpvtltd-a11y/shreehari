@@ -86,6 +86,14 @@ final class ApiV2
         'UNSUPPORTED_ENCODING'     => [415, 'यो ढाँचा मिलेन।', 'Send this without gzip.'],
         'UNAVAILABLE'              => [503, 'सेवा अहिले उपलब्ध छैन।', 'Service unavailable.'],
         'INTERNAL'                 => [500, 'हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्।', 'Something went wrong at our end. Please try again.'],
+        // mod1 (3 Dec 2026, Part 5): service modules + orders + parcel pilot
+        'MODULE_OFF'                 => [404, 'यो सेवा अहिले बन्द छ, छिट्टै आउँदैछ।', 'This service is not open yet.'],
+        'PARCEL_RATES_MISSING'       => [503, 'पार्सलको दर अझै राखिएको छैन।', 'Parcel rates are not set yet.'],
+        'PARCEL_TERMS_MISSING'       => [503, 'पार्सलका नियम अझै राखिएका छैनन्, छिट्टै आउँदैछ।', 'Parcel terms are not published yet. Coming soon.'],
+        'TERMS_NOT_ACCEPTED'         => [422, 'नियम पढेर स्वीकार गर्नुहोस्।', 'Please read and accept the terms.'],
+        'ORDER_STATUS_INVALID'       => [409, 'यो अवस्थामा त्यो काम मिल्दैन।', 'That is not allowed in the order\'s current status.'],
+        'PAYMENT_REF_USED'           => [409, 'यो कारोबार नम्बर पहिले नै प्रयोग भइसकेको छ।', 'This transaction number was already used.'],
+        'PAYMENT_METHOD_UNAVAILABLE' => [503, 'यो भुक्तानी तरिका अहिले खुला छैन।', 'This payment method is not set up yet.'],
     ];
 
     /** Origins a native shell runs on. Bearer only, never Allow-Credentials. */

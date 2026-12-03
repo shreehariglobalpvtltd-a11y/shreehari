@@ -41,6 +41,13 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 | `UNSUPPORTED_ENCODING` | 415 | यो ढाँचा मिलेन। | Send this without gzip. |
 | `UNAVAILABLE` | 503 | सेवा अहिले उपलब्ध छैन। | Service unavailable. |
 | `INTERNAL` | 500 | हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्। | Something went wrong at our end. Please try again. |
+| `MODULE_OFF` | 404 | यो सेवा अहिले बन्द छ, छिट्टै आउँदैछ। | This service is not open yet. |
+| `PARCEL_RATES_MISSING` | 503 | पार्सलको दर अझै राखिएको छैन। | Parcel rates are not set yet. |
+| `PARCEL_TERMS_MISSING` | 503 | पार्सलका नियम अझै राखिएका छैनन्, छिट्टै आउँदैछ। | Parcel terms are not published yet. Coming soon. |
+| `TERMS_NOT_ACCEPTED` | 422 | नियम पढेर स्वीकार गर्नुहोस्। | Please read and accept the terms. |
+| `ORDER_STATUS_INVALID` | 409 | यो अवस्थामा त्यो काम मिल्दैन। | That is not allowed in the order's current status. |
+| `PAYMENT_REF_USED` | 409 | यो कारोबार नम्बर पहिले नै प्रयोग भइसकेको छ। | This transaction number was already used. |
+| `PAYMENT_METHOD_UNAVAILABLE` | 503 | यो भुक्तानी तरिका अहिले खुला छैन। | This payment method is not set up yet. |
 
 ## Notes for app builders
 
@@ -50,3 +57,4 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 - `IDEMPOTENCY_*`: money / booking POSTs (Part 2) need an `Idempotency-Key` header. Retry with the SAME key and SAME body after a network error: you get the stored answer, never a second booking.
 - `/driver/*` failures keep the old driver-app message text in `msg_ne` / `msg_en` (the v1 text, already bilingual) and map the status: 409 `CONFLICT` (trip is with another phone / ended), 503 `DRIVER_OFF`.
 - `CSRF` (419): only for cookie sessions (web). Send the page's `SHG_BOOT.csrf` as `X-CSRF-Token` on every write.
+- `MODULE_OFF` (Part 5): `modules_on` is on but this module (parcel / tour / truck) is closed in `service_modules` - show "छिट्टै आउँदैछ · coming soon". `PARCEL_RATES_MISSING` / `PARCEL_TERMS_MISSING`: the owner has not filled the parcel rates / customs text yet - same "coming soon" screen, never a made-up price or text.
