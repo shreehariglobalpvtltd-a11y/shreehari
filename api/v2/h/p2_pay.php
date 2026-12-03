@@ -139,6 +139,8 @@ function v2_payUtr(array $ctx): array
     if ($st['state'] === 'board') {
         try {
             CodPayClaim::submit($b, $utr, $method, '', '', $payer);
+        } catch (PDOException $e) {
+            throw $e;   // a database fault is a 500 INTERNAL, never PAY_NOT_OPEN with SQL text
         } catch (RuntimeException $e) {
             if (str_contains($e->getMessage(), 'already been used')) {
                 ApiV2::fail('UTR_USED');
