@@ -431,6 +431,63 @@
   });
   hook('navStop', function () { noteClose(); AH = { N: null, upto: -1, busy: false }; });
 
+  /* ------------------------------------------------------------------
+     5 OFFLINE FIND (g4b) - our search server cannot be reached (no
+     signal, server down): "Food / Hotels / Petrol ..." and a typed name
+     are answered from the map already on this phone - the places in the
+     tiles the map holds now, our own pickup points, and town names.
+     Nothing is sent anywhere. navigate.html asks it only after its own
+     search failed.
+  ------------------------------------------------------------------ */
+  var QCLS = {
+    petrol: ['fuel'], fuel: ['fuel'], restaurant: CATS[0].cls, food: CATS[0].cls, dhaba: CATS[0].cls, hotel: CATS[1].cls,
+    atm: ['atm', 'bank'], bank: ['bank', 'atm'], hospital: ['hospital', 'doctors', 'clinic', 'dentist'], pharmacy: ['pharmacy'],
+    'bus stand': ['bus'], temple: ['place_of_worship'], police: ['police'], parking: ['parking'], toilet: ['toilets']
+  };
+  function dist(a, b) {
+    var k = Math.cos((a[1] + b[1]) / 2 * Math.PI / 180), dx = (a[0] - b[0]) * k, dy = a[1] - b[1];
+    return Math.sqrt(dx * dx + dy * dy) * 111320;
+  }
+  function findLocal(q, ref) {
+    var m = S.map;
+    q = String(q || '').trim().toLowerCase();
+    if (!m || q.length < 2) return [];
+    var cls = QCLS[q] || null, out = [], seen = {};
+    function add(name, local, sub, ll, kind, e) {
+      if (!name || !ll || !isFinite(ll[0]) || !isFinite(ll[1])) return;
+      var k = name.toLowerCase() + '|' + ll[0].toFixed(3) + '|' + ll[1].toFixed(3);
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push({ name: name, local: local || '', sub: sub, lng: +ll[0], lat: +ll[1], kind: kind, e: e, m: ref ? dist(ref, ll) : 0 });
+    }
+    function hit(s) { return s && String(s).toLowerCase().indexOf(q) !== -1; }
+    var fs = [];
+    try { fs = m.querySourceFeatures('openmaptiles', { sourceLayer: 'poi' }); } catch (e) {}
+    fs.forEach(function (f) {
+      var p = f.properties || {}, g = f.geometry && f.geometry.type === 'Point' ? f.geometry.coordinates : null;
+      if (!g) return;
+      var nm = p['name:latin'] || p['name:en'] || p.name_int || p.name, loc = p['name:nonlatin'] && p['name:nonlatin'] !== nm ? p['name:nonlatin'] : '';
+      if (cls ? cls.indexOf(p['class']) === -1 : !(hit(nm) || hit(loc) || hit(p.name))) return;
+      var c = catOf(p);
+      add(String(nm || L3(c.ne, c.hi, c.en)), loc, c.e + ' ' + L3(c.ne, c.hi, c.en), g, 'poi', c.e);
+    });
+    if (!cls) {
+      (OURS || []).forEach(function (s) { if (hit(s.name) || hit(s.landmark)) { var o = oursPlace(s); add(o.name, '', o.sub, [o.lng, o.lat], 'stop', '🚌'); } });
+      var pl = [];
+      try { pl = m.querySourceFeatures('openmaptiles', { sourceLayer: 'place' }); } catch (e) {}
+      pl.forEach(function (f) {
+        var p = f.properties || {}, g = f.geometry && f.geometry.type === 'Point' ? f.geometry.coordinates : null;
+        var nm = p['name:latin'] || p['name:en'] || p.name;
+        if (g && (hit(nm) || hit(p.name))) add(String(nm), p['name:nonlatin'] || '', String(p['class'] || 'place'), g, 'place', '📍');
+      });
+    }
+    if (ref) out = out.filter(function (x) { return x.m < 60000; });
+    out.sort(function (a, b) { return a.m - b.m; });
+    return out.slice(0, 15);
+  }
+  function offlineWord() { return L3('📴 अफलाइन: यो फोनको नक्साबाट', '📴 ऑफ़लाइन: इस फ़ोन के नक्शे से', '📴 Offline: from the map on this phone'); }
+
   /* for tests and the console */
-  window.SHGNavG4 = { cats: CATS, catOf: catOf, aheadTiles: aheadTiles, ours: function () { return OURS; } };
+  window.SHGNavG4 = { cats: CATS, catOf: catOf, aheadTiles: aheadTiles, ours: function () { return OURS; },
+                      findLocal: findLocal, offlineWord: offlineWord };
 })();

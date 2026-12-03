@@ -2456,6 +2456,7 @@ function doSearch(q) {
     .then(function (j) {
       if (seq !== sSeq) return;
       sLast = ownResults(j);
+      if (j.down && offlineFind(q, r)) return;
       renderResults(q, sLast, false, !!j.down);
     }).catch(function () {}).finally(function () { busy(false); });
 }
@@ -2464,6 +2465,17 @@ function ownResults(j) {
     return { name: x.shortName, sub: x.displayName && x.displayName !== x.shortName ? x.displayName.replace(x.shortName + ' · ', '') : '', local: x.localName || '',
              lng: +x.lng, lat: +x.lat, kind: x.kind || 'place', ours: x.provider === 'S Hari' };
   });
+}
+/* g4b (3 Dec 2026): our search server did not answer (no signal / server down) - answer from the
+   map already on this phone (nav-g4.js: places in the tiles held now, our stops, town names).
+   true = shown; false = nothing found here either, the caller says the server is down. */
+function offlineFind(q, r) {
+  var G = window.SHGNavG4, list = G && G.findLocal ? G.findLocal(q, r) : [];
+  if (!list.length) return false;
+  sLast = list;
+  renderResults(q, list, true, false);
+  $('#sBody').insertAdjacentHTML('afterbegin', '<div class="empty" data-offline="1" style="padding:8px 14px;text-align:left">' + esc(G.offlineWord()) + '</div>');
+  return true;
 }
 /* our search server did not answer: say so plainly (no public search server is asked instead) */
 function searchDownHtml() {
@@ -2494,6 +2506,7 @@ function wideSearch(q) {
     .then(function (j) {
       if (seq !== sSeq) return;
       sLast = ownResults(j);
+      if (j.down && offlineFind(q, nearRef())) return;
       renderResults(q, sLast, true, !!j.down);
     }).catch(function () {}).finally(function () { busy(false); });
 }
@@ -2700,7 +2713,14 @@ function nearby(c) {
       S.list = { title: c.l + ' nearby', items: items, ref: r, e: c.e };
       push('list');
     })
-    .catch(function () { toast('Could not search nearby'); })
+    .catch(function () {
+      /* g4b: no answer from our server - the same category from the map on this phone */
+      var G = window.SHGNavG4, items = G && G.findLocal ? G.findLocal(c.q, r) : [];
+      if (!items.length) { toast('Could not search nearby'); return; }
+      S.list = { title: c.l + ' nearby', items: items, ref: r, e: c.e };
+      push('list');
+      toast(G.offlineWord());
+    })
     .finally(function () { busy(false); });
 }
 function showSaved() {
@@ -8651,6 +8671,6 @@ boot();
 <script src="/assets/nav/nav-live.js?v=20261115a" defer></script>
 <script src="/assets/nav/nav-more.js?v=20261022e" defer></script>
 <script src="/assets/nav/nav-yatra.js?v=20261022a" defer></script>
-<script src="/assets/nav/nav-g4.js?v=20261203a" defer></script>
+<script src="/assets/nav/nav-g4.js?v=20261203b" defer></script>
 </body>
 </html>

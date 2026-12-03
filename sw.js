@@ -16,7 +16,8 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v350';   // map4: SHARI NAV opens offline (NAVPAGE_CACHE) + the driving notification tap (nav:1)
+var VERSION = 'shg-v351';   // g4b: the navigator page is always re-asked (no-cache)
+// shg-v350   // map4: SHARI NAV opens offline (NAVPAGE_CACHE) + the driving notification tap (nav:1)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the
    customer app (S Hari Travel) under shg-…. The two were already apart - a
@@ -654,7 +655,9 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache = null, hit = null;
       try { cache = await caches.open(NAVPAGE_CACHE); hit = await cache.match('/navigate.html'); } catch (e) {}
-      var net = fetch(req).then(function (res) {
+      /* g4b: 'no-cache' = always ask the server (an ETag answer, 304, costs ~200 bytes) - the page
+         carries no Cache-Control, so a browser could otherwise keep an old copy after a deploy */
+      var net = fetch(req, { cache: 'no-cache' }).then(function (res) {
         var html = res && /text\/html/i.test((res.headers && res.headers.get('content-type')) || '');
         if (cache && res && res.status === 200 && res.type === 'basic' && html) {
           try { event.waitUntil(cache.put('/navigate.html', res.clone()).catch(function () {})); } catch (e) {}

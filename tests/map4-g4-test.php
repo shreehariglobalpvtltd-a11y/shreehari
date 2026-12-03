@@ -113,6 +113,10 @@ try {
     $mkStop($r1, 'M4T No Pin', 'boarding', null, null);                                 // no map pin
     $mkStop($r1, 'M4T Off Stop', 'boarding', 24.5, 73.5, 'customer,agent,counter', 0); // switched off
     $mkStop($r3, 'M4T Ghost Stop', 'boarding', 25.0, 74.0);                             // inactive route
+    $mkStop($r1, 'M4T Bus Park', 'drop', 23.2, 72.3);                                   // g4b: two pins ~245 m apart
+    $mkStop($r2, 'M4T Bus Park', 'boarding', 23.2022, 72.3);
+    $mkStop($r1, 'M4T Twin', 'drop', 23.3, 72.3);                                       // same name 1.1 km apart = 2 places
+    $mkStop($r2, 'M4T Twin', 'boarding', 23.31, 72.3);
 
     /* ---------------- api ---------------- */
     $res = call('api/nav-offices.php');
@@ -132,6 +136,8 @@ try {
     check('landmark carried', ($a['landmark'] ?? '') === 'Near the M4T tank');
     check('lat / lng are numbers', is_float($a['lat'] ?? null) && is_float($a['lng'] ?? null) && abs($a['lat'] - 23.1111) < 0.001);
     check('drop-only stop says drop', (($by['M4T Omega Gate'][0]['kind'] ?? '') === 'drop'));
+    check('same name ~245 m apart = one pin (both), at the first pin', count($by['M4T Bus Park'] ?? []) === 1 && (($by['M4T Bus Park'][0]['kind'] ?? '') === 'both') && abs(($by['M4T Bus Park'][0]['lat'] ?? 0) - 23.2) < 0.0001);
+    check('same name 1.1 km apart stays two pins', count($by['M4T Twin'] ?? []) === 2, (string) count($by['M4T Twin'] ?? []));
     check('agent-only stop is NOT public', !isset($by['M4T Agent Only']));
     check('a stop without a pin is not drawn', !isset($by['M4T No Pin']));
     check('a switched-off stop is not drawn', !isset($by['M4T Off Stop']));
@@ -191,6 +197,27 @@ out.noDup = new Set(t.map(x => x.join('/'))).size === t.length;
 // outside our coverage nothing is asked
 const r2 = run({ S, at, back() {}, navCfg: () => Promise.resolve({}), openPlace() {}, g4: { lon2x, lat2y, inCoverage: () => false, ownTileUrl: () => '' } });
 out.outside = r2.win.SHGNavG4.aheadTiles(L, 0, 60000).length;
+// g4b offline find: answered from the tiles the map holds, nearest first, never past 60 km
+const me = [72.38, 23.60], pt = (dx, dy) => ({ type: 'Point', coordinates: [me[0] + dx, me[1] + dy] });
+S.map = { querySourceFeatures(src, o) {
+  if (src !== 'openmaptiles') return [];
+  if (o.sourceLayer === 'poi') return [
+    { properties: { class: 'restaurant', name: 'Far Dhaba' }, geometry: pt(0, 0.02) },
+    { properties: { class: 'fast_food', 'name:latin': 'Near Cafe', 'name:nonlatin': 'नजिक' }, geometry: pt(0.004, 0) },
+    { properties: { class: 'restaurant', name: 'Near Cafe', 'name:latin': 'Near Cafe' }, geometry: pt(0.004, 0) },  // the same pin twice (tile edge)
+    { properties: { class: 'restaurant', name: 'Too Far Food' }, geometry: pt(0, 0.9) },
+    { properties: { class: 'lodging', name: 'Hotel Testpur' }, geometry: pt(0.01, 0) },
+    { properties: { class: 'fuel', name: 'Fuel One' }, geometry: { type: 'LineString', coordinates: [] } }];
+  if (o.sourceLayer === 'place') return [{ properties: { class: 'town', name: 'Testpur' }, geometry: pt(0.05, 0.05) }];
+  return [];
+} };
+const food = G.findLocal('restaurant', me);
+out.food = food.map(x => x.name);
+out.foodE = food.every(x => x.e === '🍽️');
+out.dhaba = G.findLocal('dhaba', me).length;
+out.named = G.findLocal('testpur', me).map(x => x.kind).sort();
+out.none = G.findLocal('zzzz', me).length + G.findLocal('a', me).length;
+out.word = /Offline/.test(G.offlineWord());
 console.log(JSON.stringify(out));
 JS;
     $tmp = tempnam(sys_get_temp_dir(), 'm4t') . '.js';
@@ -211,6 +238,13 @@ JS;
     check('map ahead: small (40-160 tiles for 60 km)', ($o['ahead'] ?? 0) >= 40 && ($o['ahead'] ?? 0) <= 160, (string) ($o['ahead'] ?? 0));
     check('map ahead: no tile twice, same answer twice', ($o['noDup'] ?? false) === true && ($o['same'] ?? false) === true);
     check('map ahead: nothing outside our coverage', ($o['outside'] ?? -1) === 0, (string) ($o['outside'] ?? ''));
+    check('offline find: Food = food pins on the phone, nearest first, one row per place, not past 60 km',
+        ($o['food'] ?? []) === ['Near Cafe', 'Far Dhaba'], json_encode($o['food'] ?? null));
+    check('offline find: rows carry the kind emoji', ($o['foodE'] ?? false) === true);
+    check('offline find: the Dhaba chip works too', ($o['dhaba'] ?? 0) === 2, (string) ($o['dhaba'] ?? ''));
+    check('offline find: a typed name finds the hotel AND the town', ($o['named'] ?? []) === ['place', 'poi'], json_encode($o['named'] ?? null));
+    check('offline find: nothing for no match or 1 letter', ($o['none'] ?? -1) === 0);
+    check('offline find: says it is offline', ($o['word'] ?? false) === true);
 }
 
 /* ---------------- module source ---------------- */
@@ -225,6 +259,9 @@ check('position never leaves the phone (no fetch with coordinates)', !preg_match
 
 /* ---------------- page ---------------- */
 $nav = $src('navigate.html');
+check('search, wide search and Nearby fall back to the phone map only when our server did not answer',
+    substr_count($nav, 'if (j.down && offlineFind(') === 2 && strpos($nav, 'G.findLocal(c.q, r)') !== false && strpos($nav, "toast('Could not search nearby')") !== false);
+check('stops: same name within ~600 m = one pin', strpos($src('api/nav-offices.php'), '<= 600') !== false);
 check('navigate.html loads nav-g4.js (deferred, stamped)', (bool) preg_match('#<script src="/assets/nav/nav-g4\.js\?v=\d{8}[a-z]?" defer></script>#', $nav));
 check('the bridge hands over back, navCfg and g4 {lon2x, lat2y, inCoverage, ownTileUrl}',
     strpos($nav, 'back: back, navCfg: navCfg,') !== false && strpos($nav, 'g4: { lon2x: lon2x, lat2y: lat2y, inCoverage: inCoverage, ownTileUrl: ownTileUrl }') !== false);

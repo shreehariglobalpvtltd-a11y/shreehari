@@ -94,6 +94,22 @@ try {
         $key = mb_strtolower($name) . '|' . round($lat, 3) . '|' . round($lng, 3);
         $route = trim((string) $s['from_city']) . ' → ' . trim((string) $s['to_city']);
         $type = (string) $s['stop_type'] === 'drop' ? 'drop' : 'pickup';
+        /* g4b: the same name a few hundred metres away (one route's drop pin, another's pickup pin
+           at the same bus park) is still one place on the map - one pin, the first pin's spot */
+        if (!isset($seen[$key])) {
+            $lname = mb_strtolower($name);
+            foreach ($stops as $j => $o) {
+                if (mb_strtolower($o['name']) !== $lname) {
+                    continue;
+                }
+                $dy = ($o['lat'] - $lat) * 111320;
+                $dx = ($o['lng'] - $lng) * 111320 * cos(deg2rad($lat));
+                if (sqrt($dx * $dx + $dy * $dy) <= 600) {
+                    $seen[$key] = $j;
+                    break;
+                }
+            }
+        }
         if (!isset($seen[$key])) {
             $seen[$key] = count($stops);
             $stops[] = [
