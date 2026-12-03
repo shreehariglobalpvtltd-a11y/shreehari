@@ -21,6 +21,12 @@
  *    COD where allow_cod allows it -> ticket links; cancel = a REQUEST only
  *    coupon applied at book time (redemption row) + /quote preview
  *    points + friend code read-only
+ *    an agent (bearer) opens only the tickets he sold: 404 on another's PNR
+ *    a cookie customer's POST /holds and /bookings without X-CSRF-Token = 419 CSRF
+ *    a Nepal sale (रू chosen) gets the Fonepay QR
+ *    points spent at booking only while api_v2_loyalty_on (+ audit api_v2.points_redeem)
+ *    cod_otp_on: pay at boarding for another unproven number = 409 COD_OTP_REQUIRED
+ *      (made with a live code + the resend gap, so nothing is ever sent)
  *
  *     php -c .claude/php-dev.ini -d extension=php_sodium.dll tests/cb1-p2-booking-test.php [base-url]
  * =====================================================================
@@ -55,13 +61,19 @@ const C2 = '9812300082';   // customer B
 const DEV1 = 'cb1-test-device-000a';
 const DEV2 = 'cb1-test-device-000b';
 const COUPON = 'CB1TEST100';
+const C3 = '9812300083';   // a third number: "for somebody else" (COD phone check)
+const AGENT_USER = 'cb1_agent';
+
+$JARS = [];
+function jar(string $n): string { global $JARS; return $JARS[$n] ??= (string) tempnam(sys_get_temp_dir(), 'cb1jar'); }
 
 /** @return array{0:int,1:string,2:?array,3:string} */
-function http(string $method, string $url, ?array $body = null, array $hdr = []): array {
+function http(string $method, string $url, ?array $body = null, array $hdr = [], ?string $jarName = null): array {
     $ch = curl_init($url);
     $h = array_merge(['Accept: application/json'], $hdr);
     $opt = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90, CURLOPT_NOPROXY => '*', CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_FOLLOWLOCATION => false, CURLOPT_HEADER => true];
+    if ($jarName !== null) { $opt[CURLOPT_COOKIEFILE] = jar($jarName); $opt[CURLOPT_COOKIEJAR] = jar($jarName); }
     if ($body !== null) { $opt[CURLOPT_POSTFIELDS] = json_encode($body); $h[] = 'Content-Type: application/json'; }
     $opt[CURLOPT_HTTPHEADER] = $h;
     curl_setopt_array($ch, $opt);
@@ -72,20 +84,26 @@ function http(string $method, string $url, ?array $body = null, array $hdr = [])
     $bodyTxt = substr($raw, $hs);
     return [$code, $bodyTxt, json_decode($bodyTxt, true), substr($raw, 0, $hs)];
 }
-function v2(string $method, string $path, ?array $body = null, array $hdr = []): array {
+function v2(string $method, string $path, ?array $body = null, array $hdr = [], ?string $jar = null): array {
     global $BASE;
-    return http($method, $BASE . '/api/v2' . $path, $body, $hdr);
+    return http($method, $BASE . '/api/v2' . $path, $body, $hdr, $jar);
+}
+function csrfOf(string $jarName, string $url): string {
+    [, $body] = http('GET', $url, null, ['Accept: text/html'], $jarName);
+    if (preg_match('/"csrf":"([a-f0-9]{64})"/', $body, $m)) { return $m[1]; }
+    if (preg_match('/name="' . preg_quote(CSRF_TOKEN_NAME, '/') . '" value="([a-f0-9]{64})"/', $body, $m)) { return $m[1]; }
+    return '';
 }
 function errCode(?array $j): string { return (string) ($j['error']['code'] ?? ''); }
 function setS(string $k, mixed $v, string $t = 'bool'): void { Settings::set($k, $v, $t, 'general', false); Settings::flush(); }
 function clearLimits(): void {
-    Database::run("DELETE FROM rate_limits WHERE bucket LIKE 'v2\\_%' OR bucket LIKE 'otp\\_%' OR bucket IN ('ticket_request_bk','coupon_try','payment_proof')");
+    Database::run("DELETE FROM rate_limits WHERE bucket LIKE 'v2\\_%' OR bucket LIKE 'otp\\_%' OR bucket LIKE 'cod\\_otp%' OR bucket IN ('ticket_request_bk','coupon_try','payment_proof')");
 }
 function idem(string $k): string { return 'Idempotency-Key: ' . $k; }
 
 $KEYS = ['api_v2_on', 'api_v2_auth_on', 'api_v2_book_on', 'api_v2_loyalty_on', 'otp_test_phones', 'whatsapp_notify_customer', 'whatsapp_notify_admin',
          'whatsapp_driver', 'aisensy_mode', 'sms_enabled', 'email_enabled', 'daily_service_on', 'allow_cod', 'cod_otp_on', 'payment_gateway',
-         'friend_ref_on', 'ticket_requests_on'];
+         'friend_ref_on', 'ticket_requests_on', 'customer_currency_choice_on'];
 $saved = [];
 foreach ($KEYS as $k) { $saved[$k] = Database::fetch('SELECT svalue, stype FROM settings WHERE skey = :k', ['k' => $k]); }
 
@@ -93,13 +111,22 @@ $runId = bin2hex(random_bytes(4));
 $testDate = date('Y-m-d', strtotime('+6 days'));
 $schedBefore = array_map('intval', array_column(Database::fetchAll('SELECT id FROM schedules WHERE travel_date = :d', ['d' => $testDate]), 'id'));
 $couponHad = Database::fetch('SELECT id FROM coupons WHERE code = :c', ['c' => COUPON]);
+$unitLockMax = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM schedule_unit_locks', [], 0);
 
-$cleanup = static function () use ($testDate, $schedBefore): void {
-    foreach (Database::fetchAll('SELECT id, pnr FROM bookings WHERE contact_phone IN (:a, :b) OR alt_phone IN (:a2, :b2)',
-        ['a' => C1, 'b' => C2, 'a2' => C1, 'b2' => C2]) as $r) {
+$cleanup = static function () use ($testDate, $schedBefore, $unitLockMax): void {
+    /* a compartment's gender lock made by this run's bookings (this test DB is private to the run) */
+    try { Database::run('DELETE FROM schedule_unit_locks WHERE id > :m AND locked_by_booking IS NULL', ['m' => $unitLockMax]); } catch (Throwable $e) {}
+    foreach (Database::fetchAll('SELECT id, pnr FROM bookings WHERE contact_phone IN (:a, :b, :c) OR alt_phone IN (:a2, :b2, :c2)',
+        ['a' => C1, 'b' => C2, 'c' => C3, 'a2' => C1, 'b2' => C2, 'c2' => C3]) as $r) {
         $bid = (int) $r['id'];
+        /* the office bell line of a customer booking (AdminAlerts::onlineBooking) has no booking_id */
+        try { Database::run('DELETE FROM notifications WHERE booking_id IS NULL AND (title LIKE :t OR link = :l)',
+            ['t' => '%' . $r['pnr'], 'l' => '/admin/booking-view.php?pnr=' . rawurlencode((string) $r['pnr'])]); } catch (Throwable $e) {}
+        try { Database::run('DELETE FROM alert_events WHERE booking_id = :b OR pnr = :p', ['b' => $bid, 'p' => $r['pnr']]); } catch (Throwable $e) {}
+        try { Database::run('DELETE FROM automation_log WHERE dedupe_key LIKE :k OR dedupe_key LIKE :k2 OR data LIKE :d',
+            ['k' => '%:' . $r['pnr'], 'k2' => 'proofalert:' . $bid . ':%', 'd' => '%"booking.pnr":"' . $r['pnr'] . '"%']); } catch (Throwable $e) {}
         foreach (['agent_ledger', 'tickets', 'payments', 'payment_screenshots', 'booking_passengers', 'booking_seats', 'booking_legs', 'notifications',
-                  'coupon_redemptions', 'ticket_requests', 'loyalty_transactions', 'pay_intents'] as $t) {
+                  'coupon_redemptions', 'ticket_requests', 'loyalty_transactions', 'pay_intents', 'delivery_log'] as $t) {
             try { Database::delete($t, 'booking_id = :b', ['b' => $bid]); } catch (Throwable $e) {}
         }
         try { Database::delete('schedule_unit_locks', 'locked_by_booking = :b', ['b' => $bid]); } catch (Throwable $e) {}
@@ -128,6 +155,14 @@ $cleanup = static function () use ($testDate, $schedBefore): void {
         }
         try { Database::run('DELETE FROM user_profiles WHERE phone = :p', ['p' => $p]); } catch (Throwable $e) {}
     }
+    Database::run('DELETE FROM otp_codes WHERE identifier = :i', ['i' => 'cod:977' . C3]);
+    foreach (Database::fetchAll('SELECT id FROM admins WHERE username = :u', ['u' => AGENT_USER]) as $a) {
+        foreach (["DELETE FROM api_tokens WHERE subject_kind = 'staff' AND subject_id = :i", 'DELETE FROM admin_sessions WHERE admin_id = :i'] as $sql) {
+            try { Database::run($sql, ['i' => (int) $a['id']]); } catch (Throwable $e) {}
+        }
+        Database::run('DELETE FROM api_idempotency WHERE subject_key = :s', ['s' => 'staff:' . (int) $a['id']]);
+        Database::run('DELETE FROM admins WHERE id = :i', ['i' => (int) $a['id']]);
+    }
     $cid = (int) Database::scalar('SELECT id FROM coupons WHERE code = :c', ['c' => COUPON], 0);
     if ($cid > 0) {
         Database::run('DELETE FROM coupon_redemptions WHERE coupon_id = :c', ['c' => $cid]);
@@ -146,6 +181,8 @@ $restore = static function () use (&$saved, $cleanup): void {
     static $done = false;
     if ($done) { return; }
     $done = true;
+    global $JARS;
+    foreach ($JARS as $jf) { @unlink($jf); }
     try { $cleanup(); } catch (Throwable $e) { echo "  cleanup: " . $e->getMessage() . "\n"; }
     foreach ($saved as $k => $row) {
         if ($row === null) { Database::run('DELETE FROM settings WHERE skey = :k', ['k' => $k]); }
@@ -233,10 +270,10 @@ try {
     [$c, , $j] = v2('GET', '/search?from=x&to=y&date=bad');
     check('search bad date 422 VALIDATION', $c === 422 && errCode($j) === 'VALIDATION');
 
-    /* five free, non-women berths */
+    /* eight free, non-women berths */
     $free = array_values(array_diff(array_map('strval', $seatMap['available'] ?? []), array_map('strval', $seatMap['female'] ?? [])));
-    check('5 free berths to test with', count($free) >= 5, json_encode($free));
-    [$s1, $s2, $s3, $s4, $s5] = array_pad(array_slice($free, 0, 5), 5, 'ZZ');
+    check('8 free berths to test with', count($free) >= 8, json_encode($free));
+    [$s1, $s2, $s3, $s4, $s5, $s6, $s7, $s8] = array_pad(array_slice($free, 0, 8), 8, 'ZZ');
     $pax = static fn(array $seats): array => array_map(static fn(string $s): array => ['seat' => $s, 'name' => 'Cb Test ' . $s, 'age' => 30, 'gender' => 'Male'], $seats);
 
     /* ---------------- holds ---------------- */
@@ -381,12 +418,108 @@ try {
     [$c, , $j] = v2('GET', '/me/loyalty', null);
     check('points need sign-in: 401', $c === 401);
 
+    /* ---------------- staff: agent scope ---------------- */
+    section('staff: an agent opens only the tickets he sold');
+    require_once INCLUDE_PATH . '/apitokens.php';
+    $agId = (int) Database::insert('admins', ['username' => AGENT_USER, 'password_hash' => password_hash(bin2hex(random_bytes(12)), PASSWORD_DEFAULT),
+        'full_name' => 'Cb1 Agent', 'role' => 'agent', 'phone' => '+977 9812300084', 'is_active' => 1, 'must_change_pw' => 0]);
+    $agTok = ApiTokens::issue('staff', $agId, 'agent', 0, 'staff');
+    $AG = ['Authorization: Bearer ' . $agTok['access_token']];
+    check('the agent role has bookings.view (so only the scope stops him)', in_array('bookings.view', Auth::rolePermissions('agent'), true));
+    foreach (['GET /bookings/' . $pnrA, 'GET /payments/' . $pnrA, 'GET /tickets/' . $pnrB, 'POST /payments/' . $pnrA . '/fonepay-qr'] as $rk) {
+        [$m, $p] = explode(' ', $rk, 2);
+        [$c, , $j] = v2($m, $p, $m === 'GET' ? null : [], array_merge($AG, [idem('cb1-ag-' . md5($rk) . $runId)]));
+        check("agent, a PNR someone else sold: $m " . preg_replace('/SHG-[0-9-]+/', '{pnr}', $p) . ' -> 404', $c === 404 && errCode($j) === 'NOT_FOUND', "$c " . json_encode($j));
+    }
+    $soldWas = Database::scalar('SELECT sold_by_admin_id FROM bookings WHERE pnr = :p', ['p' => $pnrB]);
+    Database::update('bookings', ['sold_by_admin_id' => $agId], 'pnr = :p', ['p' => $pnrB]);
+    [$c, , $j] = v2('GET', '/bookings/' . $pnrB, null, $AG);
+    check('agent, his own sale: GET /bookings/{pnr} 200', $c === 200 && ($j['data']['pnr'] ?? '') === $pnrB, json_encode($j));
+    [$c, , $j] = v2('GET', '/tickets/' . $pnrB, null, $AG);
+    check('agent, his own sale: GET /tickets/{pnr} 200', $c === 200 && ($j['data']['pnr'] ?? '') === $pnrB, json_encode($j));
+    [$c] = v2('GET', '/bookings/' . $pnrA, null, $AG);
+    check('… and still 404 on the other PNR', $c === 404);
+    Database::update('bookings', ['sold_by_admin_id' => $soldWas], 'pnr = :p', ['p' => $pnrB]);
+
+    /* ---------------- cookie customer: CSRF ---------------- */
+    section('cookie customer: writes need X-CSRF-Token');
+    clearLimits();
+    $cs = csrfOf('W', $BASE . '/');
+    [$c, , $j] = v2('POST', '/auth/otp/request', ['mobile' => C2, 'country' => '977', 'mode' => 'cookie'], ['X-CSRF-Token: ' . $cs], 'W');
+    $code = (string) ($j['data']['debug_code'] ?? '');
+    [$c, , $j] = v2('POST', '/auth/otp/verify', ['mobile' => C2, 'country' => '977', 'mode' => 'cookie', 'code' => $code], ['X-CSRF-Token: ' . $cs], 'W');
+    check('B signed in by cookie (web page)', $c === 200 && ($j['data']['signed_in'] ?? false) === true, json_encode($j));
+    $cs = csrfOf('W', $BASE . '/');
+    [$c, , $j] = v2('POST', '/holds', ['schedule_id' => $sid, 'seats' => [$s5]], [], 'W');
+    check('cookie POST /holds without X-CSRF-Token -> 419 CSRF, no hold', $c === 419 && errCode($j) === 'CSRF'
+        && !Database::exists('SELECT 1 FROM seat_locks WHERE schedule_id = :s AND seat_no = :n', ['s' => $sid, 'n' => $s5]), "$c " . json_encode($j));
+    [$c, , $j] = v2('POST', '/bookings', ['schedule_id' => $sid, 'seats' => [$s5], 'passengers' => $pax([$s5])], [idem('cb1-w-book-' . $runId)], 'W');
+    check('cookie POST /bookings without X-CSRF-Token -> 419 CSRF, nothing booked', $c === 419 && errCode($j) === 'CSRF'
+        && !Database::exists('SELECT 1 FROM booking_seats WHERE schedule_id = :s AND seat_no = :n', ['s' => $sid, 'n' => $s5]), "$c " . json_encode($j));
+    [$c, , $j] = v2('POST', '/holds', ['schedule_id' => $sid, 'seats' => [$s5]], ['X-CSRF-Token: ' . $cs], 'W');
+    check('with the token: hold 200', $c === 200 && count($j['data']['locked'] ?? []) === 1, "$c " . json_encode($j));
+    [$c, , $j] = v2('DELETE', '/holds/' . $sid, ['seats' => [$s5]], ['X-CSRF-Token: ' . $cs], 'W');
+    check('with the token: release 200', $c === 200 && (int) ($j['data']['released'] ?? 0) === 1, "$c " . json_encode($j));
+
+    /* ---------------- Nepal sale: Fonepay QR ---------------- */
+    section('Nepal sale (रू): Fonepay QR');
+    setS('customer_currency_choice_on', true);
+    [$c, $rawN, $j] = v2('POST', '/bookings', ['schedule_id' => $sid, 'seats' => [$s5], 'passengers' => $pax([$s5]), 'currency' => 'NPR'],
+        array_merge($A, [idem('cb1-a-npr-' . $runId)]));
+    $pnrN = (string) ($j['data']['pnr'] ?? '');
+    check('रू booking: Nepal sale, method fonepay_qr only', $c === 200 && $pnrN !== '' && ($j['data']['pay']['nepal_sale'] ?? false) === true
+        && ($j['data']['pay']['methods'] ?? []) === ['fonepay_qr'], $rawN);
+    [$c, , $j] = v2('POST', '/payments/' . $pnrN . '/fonepay-qr', [], array_merge($A, [idem('cb1-a-fpn-' . $runId)]));
+    // the QR image is whatever this database has set up (the ticket's resolver); a payee id or a QR must come back
+    check('Fonepay QR for the Nepal sale: 200, QR or payee + NPR amount + PNR in the remarks', $c === 200 && (string) ($j['data']['kind'] ?? '') !== ''
+        && ((string) ($j['data']['qr'] ?? '') !== '' || (string) ($j['data']['payee'] ?? '') !== '')
+        && (float) ($j['data']['amount_npr'] ?? 0) > 0 && str_contains((string) ($j['data']['remarks'] ?? ''), $pnrN), "$c " . json_encode($j));
+    check('the QR did not mark anything paid', (string) Database::scalar('SELECT status FROM bookings WHERE pnr = :p', ['p' => $pnrN]) === 'pending');
+
+    /* ---------------- points at booking ---------------- */
+    section('points at booking (api_v2_loyalty_on)');
+    Database::update('users', ['loyalty_points' => 500], 'id = :i', ['i' => $uidA]);
+    setS('api_v2_loyalty_on', false);
+    [$c, $rawP0, $j] = v2('POST', '/bookings', ['schedule_id' => $sid, 'seats' => [$s6], 'passengers' => $pax([$s6]), 'points' => 200],
+        array_merge($A, [idem('cb1-a-pt0-' . $runId)]));
+    $pnrP0 = (string) ($j['data']['pnr'] ?? '');
+    check('loyalty OFF: "points" ignored (points_used 0, balance kept)', $c === 200 && (int) ($j['data']['points_used'] ?? -1) === 0
+        && (int) Database::scalar('SELECT loyalty_points FROM users WHERE id = :i', ['i' => $uidA], 0) === 500, $rawP0);
+    setS('api_v2_loyalty_on', true);
+    [$c, $rawP1, $j] = v2('POST', '/bookings', ['schedule_id' => $sid, 'seats' => [$s7], 'passengers' => $pax([$s7]), 'points' => 200],
+        array_merge($A, [idem('cb1-a-pt1-' . $runId)]));
+    $pnrP1 = (string) ($j['data']['pnr'] ?? '');
+    check('loyalty ON: 200 points spent by the engine', $c === 200 && (int) ($j['data']['points_used'] ?? 0) === 200
+        && (int) Database::scalar('SELECT loyalty_points FROM users WHERE id = :i', ['i' => $uidA], 0) === 300, $rawP1);
+    check('audit row api_v2.points_redeem for that PNR', $pnrP1 !== '' && Database::exists(
+        "SELECT 1 FROM audit_logs WHERE action = 'api_v2.points_redeem' AND entity_id = :p", ['p' => $pnrP1]));
+    check('no points audit row for the OFF booking', $pnrP0 !== '' && !Database::exists(
+        "SELECT 1 FROM audit_logs WHERE action = 'api_v2.points_redeem' AND entity_id = :p", ['p' => $pnrP0]));
+
+    /* ---------------- COD phone check ---------------- */
+    section('pay at boarding for an unproven number (cod_otp_on)');
+    setS('cod_otp_on', true);
+    setS('otp_test_phones', '977' . C1 . ',977' . C2 . ',977' . C3, 'string');
+    /* a live code + the resend gap already used: the gate answers need_otp WITHOUT sending anything */
+    Database::insert('otp_codes', ['identifier' => 'cod:977' . C3, 'channel' => 'whatsapp', 'purpose' => 'verify',
+        'code_hash' => password_hash(bin2hex(random_bytes(8)), PASSWORD_BCRYPT), 'expires_at' => date('Y-m-d H:i:s', time() + 300), 'ip_address' => '127.0.0.1']);
+    Database::run("INSERT INTO rate_limits (bucket, identifier, hits, window_start, blocked_until) VALUES ('cod_otp_gap', :i, 1, :w, NULL)
+                   ON DUPLICATE KEY UPDATE hits = 1, window_start = :w2, blocked_until = NULL",
+        ['i' => 'cod:977' . C3, 'w' => date('Y-m-d H:i:s'), 'w2' => date('Y-m-d H:i:s')]);
+    [$c, , $j] = v2('POST', '/bookings', ['schedule_id' => $sid, 'seats' => [$s8], 'passengers' => $pax([$s8]), 'cod' => true, 'for_other' => true,
+        'contact' => ['phone' => C3, 'country' => 'NP']], array_merge($B, [idem('cb1-b-codotp-' . $runId)]));
+    check('409 COD_OTP_REQUIRED, nothing booked', $c === 409 && errCode($j) === 'COD_OTP_REQUIRED'
+        && !Database::exists('SELECT 1 FROM bookings WHERE contact_phone = :p', ['p' => C3]), "$c " . json_encode($j));
+    check('no new code was made (nothing sent)', (int) Database::scalar('SELECT COUNT(*) FROM otp_codes WHERE identifier = :i', ['i' => 'cod:977' . C3], 0) === 1);
+    setS('cod_otp_on', false);
+
     /* ---------------- OFF again ---------------- */
     section('switch OFF again = old behaviour');
     setS('api_v2_book_on', false);
+    $countA = (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE contact_phone = :p', ['p' => C1], 0);
     [$c, , $j] = v2('POST', '/bookings', $bodyA, array_merge($A, [idem('cb1-a-off-' . $runId)]));
     check('book switch OFF: POST /bookings 404 API_OFF, nothing booked', $c === 404 && errCode($j) === 'API_OFF'
-        && (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE contact_phone = :p', ['p' => C1], 0) === 2);
+        && (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE contact_phone = :p', ['p' => C1], 0) === $countA);
     [$c, , $j] = v2('GET', '/bookings/' . $pnrA, null, $A);
     check('book switch OFF: GET /bookings/{pnr} 404 API_OFF', $c === 404 && errCode($j) === 'API_OFF');
 } finally {
