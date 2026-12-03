@@ -540,7 +540,16 @@ $company = (string) $issuer['name'];
     <a class="cta" href="/#/my">Open My Bookings</a>
   <?php endif; ?>
 
-  <?php $vPh = (string) $issuer['phone']; $vTel = (string) preg_replace('/[^0-9+]/', '', $vPh); ?>
+  <?php
+  $vPh = (string) $issuer['phone'];
+  /* vt1 (3 Dec 2026): a phone line such as "+977 97179 80844 / 98257 88450" dials its FIRST
+     number - stripping every non-digit glued both into one 23-digit number nobody could call.
+     A line with ONE number (or none that dials) keeps the old digits-only form, byte for byte. */
+  $vDial = preg_match('#\s*(?:/|,|;)\s*\S#', $vPh) === 1
+      ? CounterDesk::firstDial($vPh, (string) ($issuer['entity'] ?? 'IN') === 'NP' ? 'NP' : 'IN')
+      : '';
+  $vTel = $vDial !== '' ? '+' . $vDial : (string) preg_replace('/[^0-9+]/', '', $vPh);
+  ?>
   <?php /* Report this ticket (9 Oct 2026) — in EVERY state, a stranger included:
        the person holding a doubtful ticket is exactly who should be able to
        tell the office. Posts to api/report-fake.php with the session's CSRF
