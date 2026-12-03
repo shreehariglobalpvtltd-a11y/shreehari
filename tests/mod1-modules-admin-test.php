@@ -301,12 +301,10 @@ try {
     require_once INCLUDE_PATH . '/booking.php';
     $pNo = (string) ModuleOrders::byId($pidO)['order_no'];
     $spaced = substr($utrP, 0, 4) . ' ' . substr($utrP, 4, 4) . '-' . substr($utrP, 8);
-    check('AgentDeposits::orderWithUtr finds the order (any spelling); a new UTR and the order itself = none',
-        AgentDeposits::orderWithUtr($utrP) === $pNo && AgentDeposits::orderWithUtr($spaced) === $pNo
-        && AgentDeposits::orderWithUtr('7' . str_pad((string) random_int(0, 99999999999), 11, '5', STR_PAD_LEFT)) === ''
-        && AgentDeposits::orderWithUtr($utrP, $pidO) === '');
-    check('agent deposit / ledger side (utrUsedElsewhere) refuses an order\'s UTR', str_contains(AgentDeposits::utrUsedElsewhere($spaced), 'service order'));
-    check('… but not for the order itself (exceptOrder)', AgentDeposits::utrUsedElsewhere($utrP, 0, $pidO) === '');
+    check('ModuleOrders::refOnOrder finds the order (any spelling); a new UTR and the order itself = none',
+        ModuleOrders::refOnOrder($utrP) === $pNo && ModuleOrders::refOnOrder($spaced) === $pNo
+        && ModuleOrders::refOnOrder('7' . str_pad((string) random_int(0, 99999999999), 11, '5', STR_PAD_LEFT)) === ''
+        && ModuleOrders::refOnOrder($utrP, $pidO) === '');
     check('ticket WhatsApp / pay page dup check names the order', WaPayProof::utrUsedElsewhere($spaced, 0) === $pNo);
     Database::run("DELETE FROM bookings WHERE pnr = 'SHG-2099-88501'");
     $bid = (int) Database::insert('bookings', ['pnr' => 'SHG-2099-88501', 'contact_phone' => '9000088501', 'contact_country_code' => '91',
@@ -316,10 +314,17 @@ try {
     try { BookingService::submitPaymentProof('SHG-2099-88501', ['utr' => $spaced, 'method' => 'upi']); } catch (Throwable $e) { $msg = $e->getMessage(); }
     check('a ticket proof (BookingService::submitPaymentProof) with an order\'s UTR is refused; the payment row stays empty',
         str_contains($msg, 'UTR') && (string) Database::scalar("SELECT COALESCE(utr_number, '') FROM payments WHERE booking_id = :b", ['b' => $bid], 'x') === '', $msg);
-    $pa = (string) file_get_contents(INCLUDE_PATH . '/payadapter.php');
     $ap = (string) file_get_contents(INCLUDE_PATH . '/agentpro.php');
-    check('pay-at-boarding claim (CodPayClaim) and the agent "I paid" request check orders too',
-        str_contains($pa, "AgentDeposits::orderWithUtr(\$utr) !== ''") && str_contains($ap, "AgentDeposits::orderWithUtr(\$utr) !== ''"));
+    $aw = (string) file_get_contents(INCLUDE_PATH . '/agentpro-wa.php');
+    $pp = (string) file_get_contents($ROOT . '/pay.php');
+    $iRef = strpos($pp, "ModuleOrders::refOnOrder((string) (\$_POST['utr'] ?? '')) !== ''");
+    check('pay.php checks orders before the pay-at-boarding claim (CodPayClaim::submit)', $iRef !== false && $iRef < (int) strpos($pp, 'CodPayClaim::submit($booking'));
+    $dev = strtr($utrP, ['0' => '०', '1' => '१', '2' => '२', '3' => '३', '4' => '४', '5' => '५', '6' => '६', '7' => '७', '8' => '८', '9' => '९']);
+    check('… Nepali digits match too', ModuleOrders::refOnOrder($dev) === $pNo);
+    check('the agent "I paid" request and the WhatsApp deposit report check orders too',
+        str_contains($ap, "ModuleOrders::refOnOrder(\$utr) !== ''") && str_contains($aw, "ModuleOrders::refOnOrder(\$u) !== ''"));
+    check('the bank-frozen files (agentdeposits.php, payadapter.php) are not edited for this', !str_contains((string) file_get_contents(INCLUDE_PATH . '/payadapter.php'), 'refOnOrder')
+        && !str_contains((string) file_get_contents(INCLUDE_PATH . '/agentdeposits.php'), 'refOnOrder'));
 
     setS('modules_on', '0', 'bool');
     page(['admin' => $A['super'], 'page' => 'orders.php', 'post' => ['act' => 'status', 'id' => (int) $o['id'], 'to' => 'cancelled', 'note' => 'x']]);

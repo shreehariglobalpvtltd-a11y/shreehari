@@ -344,6 +344,30 @@ final class ModuleOrders
         return $next;
     }
 
+    /**
+     * The other way round (3 Dec 2026, review): the order number whose payment proof is this
+     * UTR / transaction number - any spelling - or ''. The ticket / agent side calls it
+     * (BookingService::submitPaymentProof, WaPayProof::utrUsedElsewhere, pay.php before the
+     * pay-at-boarding CodPayClaim, the agent "I paid" request and the WhatsApp deposit report), so a number first used on an order is never
+     * claimed again there. '' before the mod1 migration or when no order has it; never throws.
+     */
+    public static function refOnOrder(string $raw, int $exceptOrder = 0): string
+    {
+        $raw = strtr($raw, ['०' => '0', '१' => '1', '२' => '2', '३' => '3', '४' => '4', '५' => '5', '६' => '6', '७' => '7', '८' => '8', '९' => '9']);
+        $u = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $raw));
+        if (strlen($u) < 6 || !ServiceModules::ready()) {
+            return '';
+        }
+        try {
+            return (string) Database::scalar("SELECT order_no FROM orders WHERE payment_ref IS NOT NULL AND id <> :i
+                    AND (payment_ref = :u OR UPPER(REPLACE(REPLACE(REPLACE(TRIM(payment_ref), ' ', ''), '-', ''), '.', '')) = :u2) LIMIT 1",
+                ['i' => $exceptOrder, 'u' => $u, 'u2' => $u], '');
+        } catch (Throwable $e) {
+            Logger::warning('ModuleOrders: order UTR check failed', ['err' => $e->getMessage()], 'payment');
+            return '';
+        }
+    }
+
     /** The status the order had before its cancel request: the last tracking event that is not a cancel request. */
     public static function statusBeforeCancel(int $orderId): string
     {
@@ -632,7 +656,7 @@ final class ModuleOrders
             throw new ModuleError('PAYMENT_REF_USED', 'यो कारोबार नम्बर पहिले नै प्रयोग भइसकेको छ · This transaction number was already used.', ['ref' => 'used']);
         }
         require_once __DIR__ . '/agentdeposits.php';
-        $why = AgentDeposits::utrUsedElsewhere($ref, 0, $orderId);
+        $why = AgentDeposits::utrUsedElsewhere($ref);
         if ($why !== '') {
             throw new ModuleError('PAYMENT_REF_USED', $why, ['ref' => 'used']);
         }

@@ -2868,6 +2868,12 @@ final class ApWa
             if ($why === '') {
                 $why = AgentDeposits::utrUsedElsewhere($u);
             }
+            if ($why === '' && is_file(__DIR__ . '/servicemodules.php')) {   // mod1: or a service order's (parcel) proof
+                require_once __DIR__ . '/servicemodules.php';
+                if (ModuleOrders::refOnOrder($u) !== '') {
+                    $why = 'यो UTR सेवा अर्डर (पार्सल) मा पहिले नै छ · this UTR is already on a service order';
+                }
+            }
             if ($why !== '') {
                 return self::out('⚠️ ' . $why . "\n" . self::t('agd_nothing', $lang));
             }

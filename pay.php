@@ -471,6 +471,14 @@ if ($boardPay) {
             $claimErr = 'पेज पुरानो भयो — पेज फेरि खोलेर पठाउनुहोस् · This page expired - open it again and send.';
         } else {
             try {
+                /* mod1 (3 Dec 2026, review): a number already on a service order (parcel) is not this ticket's too
+                   (CodPayClaim itself is bank-frozen, so the check sits here, before it) */
+                if (is_file(INCLUDE_PATH . '/servicemodules.php')) {
+                    require_once INCLUDE_PATH . '/servicemodules.php';
+                    if (ModuleOrders::refOnOrder((string) ($_POST['utr'] ?? '')) !== '') {
+                        throw new RuntimeException('यो UTR पहिले नै प्रयोग भइसकेको छ · This UTR has already been used.', 409);
+                    }
+                }
                 CodPayClaim::submit($booking, (string) ($_POST['utr'] ?? ''), (string) ($_POST['method'] ?? 'upi'),
                     Security::clean((string) ($_POST['phone'] ?? ''), 20), $key);
                 /* 19 Nov 2026 (u9): the payment screenshot, when one came with the UTR, goes on the

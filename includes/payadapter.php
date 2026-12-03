@@ -503,8 +503,7 @@ final class CodPayClaim
                     if (!class_exists('AgentDeposits') && is_file(__DIR__ . '/agentdeposits.php')) {
                         require_once __DIR__ . '/agentdeposits.php';
                     }
-                    /* mod1 (3 Dec 2026): ... or the proof of a service order (parcel) */
-                    if (class_exists('AgentDeposits') && (AgentDeposits::depositWithUtr($utr) > 0 || AgentDeposits::orderWithUtr($utr) !== '')) {
+                    if (class_exists('AgentDeposits') && AgentDeposits::depositWithUtr($utr) > 0) {
                         $used = ['id' => 0];
                     }
                 }
