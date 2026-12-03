@@ -48,6 +48,7 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 
 - `TOKEN_EXPIRED` on a normal call: call `POST /auth/refresh` once, then repeat the call. `TOKEN_EXPIRED` from `/auth/refresh` itself = sign in again.
 - `REFRESH_REUSED`, `DEVICE_REVOKED`, `ACCOUNT_INACTIVE` (401): drop both tokens and show the sign-in screen.
+- `ROLE_NOT_ALLOWED` from `/auth/refresh` (401, sec1): the account is fine but its role may no longer hold an app token (an office `admin2fa` token after `api_v2_admin_bearer_on` was switched OFF). Drop both tokens; office accounts sign in on the web.
 - `RATE_LIMITED` (429) carries `Retry-After` (seconds).
 - `IDEMPOTENCY_*`: money / booking POSTs (Part 2) need an `Idempotency-Key` header. Retry with the SAME key and SAME body after a network error: you get the stored answer, never a second booking.
 - `/driver/*` failures keep the old driver-app message text in `msg_ne` / `msg_en` (the v1 text, already bilingual) and map the status: 409 `CONFLICT` (trip is with another phone / ended), 503 `DRIVER_OFF`.

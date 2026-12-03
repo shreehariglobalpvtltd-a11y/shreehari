@@ -13,7 +13,9 @@
  *       from the OTP door, even with login_password_free_on
  *    t  POST /auth/admin/token: web password session -> WhatsApp code -> 15 min
  *       token (door admin2fa); wrong code refused; a bearer caller refused;
- *       switch OFF = the route 404s and the issued token stops working
+ *       switch OFF = the route 404s and the issued token stops working (refresh:
+ *       401 ROLE_NOT_ALLOWED, not ACCOUNT_INACTIVE); a session that was not a
+ *       password / PIN / pattern sign-in is refused before the passkey step too
  *    q  regression: an unproven "quick" session (api/otp.php name + mobile, no
  *       code) gets no points / tier / ref code / language from GET /me and no
  *       tickets of the number from GET /home
@@ -98,7 +100,9 @@ function csrfOf(string $jarName, string $url): string {
 }
 
 $KEYS = ['api_v2_on', 'api_v2_auth_on', 'api_v2_home_on', 'api_v2_admin_bearer_on', 'ai_agent_on', 'api_v2_monitor_on', 'wa_campaign_on',
-         'otp_test_phones', 'otp_global_hourly_cap', 'login_password_free_on', 'customer_otp_skip'];
+         'otp_test_phones', 'otp_global_hourly_cap', 'login_password_free_on', 'customer_otp_skip',
+         // AI keys are blanked for the assistant check (tests never call a provider) and put back exactly
+         'gemini_api_key', 'openai_api_key', 'anthropic_api_key'];
 $saved = [];
 foreach ($KEYS as $k) { $saved[$k] = Database::fetch('SELECT * FROM settings WHERE skey = :k', ['k' => $k]); }
 $legSaved = null;   // a booking leg moved to tomorrow for the /home check
@@ -267,6 +271,12 @@ check('OTP-only web session for the superadmin is open', $c2 === 200 && ($j2['da
 $cw = csrfOf('O', $BASE . '/');
 [$c, , $j] = v2('POST', '/auth/admin/token', [], ['X-CSRF-Token: ' . $cw], 'O');
 check('… asking for an office token from it: 403 ADMIN_2FA_REQUIRED (no code sent)', $c === 403 && errCode($j) === 'ADMIN_2FA_REQUIRED', "$c " . json_encode($j));
+Database::run("DELETE FROM audit_logs WHERE action = 'api.admin_token.refused' AND entity_id = :i", ['i' => (string) $spId]);
+[$c, , $j] = v2('POST', '/auth/admin/token', ['passkey' => ['id' => 'x', 'clientDataJSON' => 'x', 'authenticatorData' => 'x', 'signature' => 'x']], ['X-CSRF-Token: ' . $cw], 'O');
+check('… a passkey from that session: refused BEFORE the passkey is even checked (403 ADMIN_2FA_REQUIRED)', $c === 403 && errCode($j) === 'ADMIN_2FA_REQUIRED'
+    && str_contains((string) ($j['error']['msg_en'] ?? ''), 'password, PIN or pattern'), "$c " . json_encode($j));
+$why = (string) Database::scalar("SELECT new_value FROM audit_logs WHERE action = 'api.admin_token.refused' AND entity_id = :i ORDER BY id DESC LIMIT 1", ['i' => (string) $spId], '');
+check('… audit says the first sign-in was not a password / PIN / pattern', str_contains($why, 'first sign-in'), $why);
 setS('login_password_free_on', false);
 clearLimits();
 
@@ -274,7 +284,9 @@ setS('api_v2_admin_bearer_on', false);
 [$c, , $j] = v2('GET', '/me', null, bearer((string) ($t2['access_token'] ?? '')));
 check('switch OFF: the office token stops working at once (403 ROLE_NOT_ALLOWED)', $c === 403 && errCode($j) === 'ROLE_NOT_ALLOWED', "$c " . json_encode($j));
 [$c, , $j] = v2('POST', '/auth/refresh', ['refresh_token' => (string) ($t2['refresh_token'] ?? '')]);
-check('switch OFF: refresh refused too', $c === 401 && errCode($j) === 'ACCOUNT_INACTIVE', "$c " . json_encode($j));
+check('switch OFF: refresh refused too - 401 ROLE_NOT_ALLOWED (the account is fine)', $c === 401 && errCode($j) === 'ROLE_NOT_ALLOWED', "$c " . json_encode($j));
+$rr = (string) Database::scalar("SELECT revoke_reason FROM api_tokens WHERE subject_kind = 'staff' AND subject_id = :i AND revoked_at IS NOT NULL ORDER BY revoked_at DESC, id DESC LIMIT 1", ['i' => $spId], '');
+check('… token revoked as "office tokens switched off", not "account inactive"', $rr === 'office tokens switched off', $rr);
 clearLimits();
 
 /* ---------------- q ---------------- */
@@ -310,12 +322,17 @@ if ($b === null) {
 /* ---------------- u ---------------- */
 section('u: assistant + monitor routes with the switch ON');
 require_once INCLUDE_PATH . '/aibrain.php';
+// every AI key blanked for this check (rows put back exactly by $restore): the success path is really run, no provider called
+foreach (AiBrain::PROVIDERS as $cfg) { Database::run("UPDATE settings SET svalue = '' WHERE skey = :k", ['k' => $cfg['key']]); }
+Settings::flush();
 $keyed = array_filter(array_keys(AiBrain::PROVIDERS), static fn(string $p): bool => AiBrain::key($p) !== '');
+check('AI keys blanked for the test (no provider can be called)', $keyed === [], implode(',', $keyed));
 setS('ai_agent_on', true);
 Database::run("DELETE FROM rate_limits WHERE bucket IN ('ai_assist_day', 'ai_assist_all')");
 $cq = csrfOf('Q', $BASE . '/');
 if ($keyed !== []) {
-    check('(an AI key is set in this test DB: the live assistant call is skipped - tests never call a provider)', true);
+    echo "  SKIP  an AI key is still set: the live assistant call is not made (tests never call a provider)
+";
 } else {
     [$c, , $j] = v2('POST', '/assistant', ['question' => 'मेरो बस कहिले?'], ['X-CSRF-Token: ' . $cq], 'Q');
     check('ON: customer asks -> 200, role customer, plain answer (no model on this server)', $c === 200 && ($j['data']['role'] ?? '') === 'customer'

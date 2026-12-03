@@ -6,12 +6,12 @@
  *  superadmin / manager / accountant never get an app token from the OTP or PIN
  *  doors (ApiV2::tokenRoleOk). This route is their only way, and only on top of
  *  an existing WEB sign-in (the cookie: password / PIN / pattern + every rule of
- *  the office door, 2FA included) plus a SECOND step now:
+ *  the office door, 2FA included) plus a SECOND step now. A web session opened
+ *  any other way (WhatsApp code alone, remember-me, trusted device, face, birth
+ *  date, passkey) is refused with 403 ADMIN_2FA_REQUIRED before either step:
  *
  *    1. {"step":"code"}                  a WhatsApp code to the account's own number
  *       {"code":"123456"}                that code -> tokens
- *       (only when the web sign-in was a password / PIN / pattern: a sign-in made
- *       with a WhatsApp code alone would make this the same factor twice)
  *    2. {"passkey":{id, clientDataJSON, authenticatorData, signature}}
  *       an assertion of a passkey registered to this account (challenge from
  *       GET /api/team-passkey.php?op=login-options) -> tokens
@@ -67,11 +67,17 @@ function v2_adminToken(array $ctx): array
     }
     $b = ApiV2::body();
 
+    /* The first factor must be a knowledge door (password / PIN / pattern) for BOTH second steps (sec1 review
+       fix: the passkey step used to run before this check, so a remember-me / device / face / birth-date /
+       WhatsApp-code-only session could mint an office token with a passkey alone). */
+    if (!in_array($via, V2_ADMIN_KNOW_DOORS, true)) {
+        Logger::audit('api.admin_token.refused', 'admin', (string) $id, null, ['why' => 'first sign-in not a password / PIN / pattern', 'via' => mb_substr($via, 0, 30)],
+            'Office app token: web sign-in was not a password / PIN / pattern');
+        ApiV2::fail('ADMIN_2FA_REQUIRED', [], 'Sign in on the web with your password, PIN or pattern first.');
+    }
+
     /* ---- passkey ---- */
     if (is_array($b['passkey'] ?? null)) {
-        if ($via === 'passkey') {
-            ApiV2::fail('ADMIN_2FA_REQUIRED', [], 'You signed in with this passkey: use the WhatsApp code step instead.');
-        }
         require_once INCLUDE_PATH . '/passkeys.php';
         try {
             $row = Passkeys::assert((array) $b['passkey']);
@@ -87,9 +93,6 @@ function v2_adminToken(array $ctx): array
     }
 
     /* ---- WhatsApp code ---- */
-    if (!in_array($via, V2_ADMIN_KNOW_DOORS, true)) {
-        ApiV2::fail('ADMIN_2FA_REQUIRED', [], 'Sign in on the web with your password, PIN or pattern first (or use a passkey).');
-    }
     $intl = Auth::staffIntl($a);
     $code = Security::digits($b['code'] ?? '', OTP_LENGTH);
     if ($code === '') {

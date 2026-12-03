@@ -335,8 +335,16 @@ function v2_refresh(array $ctx): array
     // the account is re-checked on every refresh, not only on use
     if ($pair['subject_kind'] === 'staff') {
         $a = Database::fetch('SELECT is_active, role, locked_until FROM admins WHERE id = :id', ['id' => $pair['subject_id']]);
-        $ok = $a !== null && (int) $a['is_active'] === 1 && ApiV2::tokenRoleOk((string) $a['role'], (string) ($pair['door'] ?? ''))
+        $ok = $a !== null && (int) $a['is_active'] === 1
             && !(!empty($a['locked_until']) && strtotime((string) $a['locked_until']) > time());
+        /* sec1 fix: an active account whose role / door may not hold an app token (an office admin2fa
+           token after api_v2_admin_bearer_on went OFF) is not an inactive account: say so, in the audit
+           trail and in the answer: ROLE_NOT_ALLOWED (the code GET /me gives such a token), as a 401 so the
+           app drops both tokens and shows the sign-in screen, like any failed refresh. */
+        if ($ok && !ApiV2::tokenRoleOk((string) $a['role'], (string) ($pair['door'] ?? ''))) {
+            ApiTokens::revoke((int) $pair['token_id'], (string) ($pair['door'] ?? '') === 'admin2fa' ? 'office tokens switched off' : 'role not allowed on app tokens');
+            ApiV2::fail('ROLE_NOT_ALLOWED', [], '', '', 401);
+        }
     } else {
         $ok = (int) Database::scalar('SELECT COUNT(*) FROM users WHERE id = :id AND is_blocked = 0', ['id' => $pair['subject_id']], 0) === 1;
     }

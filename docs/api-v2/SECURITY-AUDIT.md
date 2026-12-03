@@ -56,11 +56,11 @@ keeps v1 byte-compatible, and has a regression test:
 
 `POST /api/v2/auth/admin/token` — superadmin / manager / accountant only, cookie carrier only (a bearer cannot mint
 another), on top of a web sign-in that was a password / PIN / pattern (a session opened by a WhatsApp code alone,
-a remembered device, face or birth date gets `403 ADMIN_2FA_REQUIRED`), plus a second step NOW: a WhatsApp code to
+a remembered device, face, birth date or passkey gets `403 ADMIN_2FA_REQUIRED` before either second step), plus a second step NOW: a WhatsApp code to
 the account's own number (`Auth::issueOtp` + `OtpService::deliver`, identifier `v2admin:<id>`, same limits) or a
 passkey assertion of that account (`Passkeys::assert`). Token door `admin2fa`: access 15 min, refresh 12 h (never
-extended by refresh). Switch OFF = the route 404s, existing `admin2fa` tokens fail on their next call (403) and
-refresh (401). Audit: `api.admin_token`, `api.admin_token.code`, `api.admin_token.refused`. With the switch OFF the
+extended by refresh). Switch OFF = the route 404s, existing `admin2fa` tokens fail on their next call (403 `ROLE_NOT_ALLOWED`) and
+refresh (401 `ROLE_NOT_ALLOWED`, token revoked with the reason "office tokens switched off"). Audit: `api.admin_token`, `api.admin_token.code`, `api.admin_token.refused`. With the switch OFF the
 office roles stay cookie-only, exactly as before.
 
 ## Indexes (`database/upgrade-2026-12-03-sec1-indexes.sql`)
