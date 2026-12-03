@@ -405,6 +405,7 @@ const HTTP_SUITES = [
     'mc1-home-test.php'           => 'staff home launcher: SVG icons, 3 big columns on phones, 14px floor kept, dock 4 items (mc1)',
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
+    'op1-ops-api-test.php'        => 'API v2 Part 4 /ops: switches OFF = 404 API_OFF, office lists 200 / agent 403, CSV BOM + header, PDF, refund list read only (405), expense photo, crew assign, maintenance (op1)',
 ];
 
 /* ---------------------------------------------------------------------
