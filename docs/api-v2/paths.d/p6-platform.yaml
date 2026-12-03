@@ -78,3 +78,64 @@
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/monitor:
+    get:
+      operationId: getAdminMonitor
+      summary: "API v2 error rate + slow requests of the last window (from the request log) and the two health incidents"
+      tags:
+        - core
+      x-switch: api_v2_monitor_on
+      x-roles:
+        - superadmin
+        - manager
+        - accountant
+      x-perm: dashboard.view
+      x-auth: staff
+      x-example-ne: "पछिल्लो १५ मिनेट: ४२० अनुरोध, ०.५% गल्ती, ३ ढिलो"
+      x-rate: 30 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                ok: true
+                data:
+                  window:
+                    window_min: 15
+                    min_requests: 20
+                    error_pct: 5
+                    slow_ms: 2000
+                    slow_pct: 10
+                  stats:
+                    total: 420
+                    errors: 2
+                    error_pct: 0.5
+                    slow: 3
+                    slow_pct: 0.7
+                    p95_ms: 640
+                  incidents: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope (API_OFF while api_v2_monitor_on is off)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
