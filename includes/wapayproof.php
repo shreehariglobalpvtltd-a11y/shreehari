@@ -525,6 +525,14 @@ final class WaPayProof
             if ($dep > 0) {
                 return AgentDeposits::LEDGER_PREFIX . $dep;
             }
+            /* mod1 (3 Dec 2026): the proof of a service order (parcel) is never a ticket's too */
+            if (!class_exists('ModuleOrders') && is_file(__DIR__ . '/servicemodules.php')) {
+                require_once __DIR__ . '/servicemodules.php';
+            }
+            $ord = class_exists('ModuleOrders') ? ModuleOrders::refOnOrder($u) : '';
+            if ($ord !== '') {
+                return $ord;
+            }
             return (string) Database::scalar(
                 "SELECT b.pnr FROM payment_shares s JOIN bookings b ON b.id = s.booking_id
                   WHERE (s.utr = :u OR REPLACE(REPLACE(TRIM(s.utr), ' ', ''), '-', '') = :u2)

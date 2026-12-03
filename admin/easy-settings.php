@@ -162,6 +162,8 @@ $ES_NEW = [
         'api_v2_ops_on'        => ['🧾 API v2 अफिस काम · API v2 office operations', 'bool', 'Chalani by bus / date / place, counter + HO collection reports, refund list (read only - the owner still settles by hand), expenses, crew list + assign, CSV / PDF downloads. Staff only, by permission; never an agent. Needs api_v2_on.', ['def' => false]],
         'ops_maintenance_on'   => ['🔧 बस मर्मत लग · Bus maintenance log', 'bool', 'admin/maintenance.php and /api/v2/ops/maintenance: date, km, kind of work, cost, note, bill photo per bus. OFF = the page says it is off.', ['def' => false]],
         'ops_expense_photo_on' => ['📸 खर्च फोटोसहित · Expense with a bill photo', 'bool', 'A desk / office expense written through the app with its bill photo (the day account line is written the usual way). Needs api_v2_ops_on.', ['def' => false]],
+        // mod1 (3 Dec 2026, Part 5)
+        'modules_on'     => ['🧩 सेवा मोड्युल (पार्सल / टुर / ट्रक) · Service modules (parcel / tour / truck)', 'bool', 'The order engine for new services: /api/v2 modules + orders, admin Modules and Orders pages. Each module is also opened one by one on admin/modules.php (parcel needs the owner\'s rates + customs text first). OFF = all of it switched off; bus booking is never touched.', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],

@@ -56,6 +56,13 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 | `REQUEST_REFUSED` | 422 | यो अनुरोध अहिले लिन मिलेन। | This request cannot be accepted right now. (Part 3 deposit / payout / KYC / shift rule; `msg_en` = the rule's text) |
 | `SCAN_REFUSED` | 409 | यो टिकट अहिले चढाउन मिल्दैन। | This ticket cannot be boarded now. (Part 3 board: `fields` says note / id_checked / cash_collected / outcome) |
 | `OFFLINE_PAID_REFUSED` | 422 | भुक्तानी भएको वा अनलाइन तिरेको टिकट अफलाइनबाट लिइँदैन। | A paid or online-payment booking is never taken through offline sync. (Part 3: a per-item `code` inside a 200 `results[]`) |
+| `MODULE_OFF` | 404 | यो सेवा अहिले बन्द छ, छिट्टै आउँदैछ। | This service is not open yet. |
+| `PARCEL_RATES_MISSING` | 503 | पार्सलको दर अझै राखिएको छैन। | Parcel rates are not set yet. |
+| `PARCEL_TERMS_MISSING` | 503 | पार्सलका नियम अझै राखिएका छैनन्, छिट्टै आउँदैछ। | Parcel terms are not published yet. Coming soon. |
+| `TERMS_NOT_ACCEPTED` | 422 | नियम पढेर स्वीकार गर्नुहोस्। | Please read and accept the terms. |
+| `ORDER_STATUS_INVALID` | 409 | यो अवस्थामा त्यो काम मिल्दैन। | That is not allowed in the order's current status. |
+| `PAYMENT_REF_USED` | 409 | यो कारोबार नम्बर पहिले नै प्रयोग भइसकेको छ। | This transaction number was already used. |
+| `PAYMENT_METHOD_UNAVAILABLE` | 503 | यो भुक्तानी तरिका अहिले खुला छैन। | This payment method is not set up yet. |
 
 ## Notes for app builders
 
@@ -65,3 +72,4 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 - `IDEMPOTENCY_*`: money / booking POSTs (Part 2) need an `Idempotency-Key` header. Retry with the SAME key and SAME body after a network error: you get the stored answer, never a second booking.
 - `/driver/*` failures keep the old driver-app message text in `msg_ne` / `msg_en` (the v1 text, already bilingual) and map the status: 409 `CONFLICT` (trip is with another phone / ended), 503 `DRIVER_OFF`.
 - `CSRF` (419): only for cookie sessions (web). Send the page's `SHG_BOOT.csrf` as `X-CSRF-Token` on every write.
+- `MODULE_OFF` (Part 5): `modules_on` is on but this module (parcel / tour / truck) is closed in `service_modules` - show "छिट्टै आउँदैछ · coming soon". `PARCEL_RATES_MISSING` / `PARCEL_TERMS_MISSING`: the owner has not filled the parcel rates / customs text yet - same "coming soon" screen, never a made-up price or text.

@@ -337,6 +337,7 @@ const CORE_SUITES = [
     'cb1-p2-safety-test.php'          => 'API v2 Part 2 review fixes: steps after a booking is made never 5xx (PNR always returned), agent held to own sales, COD claim DB fault = 500 not PAY_NOT_OPEN (cb1)',
     // ag1 (3 Dec 2026, review fix): the conductor's page and the staff app share one set of gate rules
     'ag1-scan-page-test.php'          => 'admin/scan.php == ScanGate: GET ?pnr= / POST qr (unsigned, signed, forged, foreign) give ScanGate::check\'s tone + headline, pinned WRONG DATE / CANCELLED words, codes hidden on red, an agent typing another seller\'s PNR gets no verdict',
+    'mod1-modules-admin-test.php'     => 'Part 5 modules: migration idempotent, error codes, quote maths, status table, admin/modules.php (manager toggles, super-admin rates + terms, audited) + admin/orders.php (paid needs a txn number, counter cannot cancel), modules_on OFF writes nothing (mod1)',
 ];
 
 /**
@@ -413,6 +414,8 @@ const HTTP_SUITES = [
     // ag1 (3 Dec 2026, Session A Part 3): needs the dev server at APP_URL (or argv[1]); test DB only
     'ag1-agent-api-test.php'      => 'API v2 Part 3 agent / counter: switches OFF = 404 API_OFF, own wallet / sales / tickets only (403), sell Idempotency-Key = one booking, chosen seats, SEAT_TAKEN, deposit / payout = pending / open rows only + audited, offline same uuid = one booking, paid offline item refused + not stored, scan + board once, shift open / close',
     'op1-ops-api-test.php'        => 'API v2 Part 4 /ops: switches OFF = 404 API_OFF, office lists 200 / agent 403, CSV BOM + header, PDF, refund list read only (405), expense photo, crew assign, maintenance (op1)',
+    // mod1 (3 Dec 2026): needs the dev server at APP_URL (Session A Part 5 builder: :9015)
+    'mod1-modules-api-test.php'   => 'API v2 Part 5: modules_on OFF = 404 API_OFF, MODULE_OFF, rates / terms missing, quote maths, order create + idempotency, UTR proof never confirms, tracking needs the right last 4 digits, office moves audited, cancel = manager only, bus untouched (mod1)',
 ];
 
 /* ---------------------------------------------------------------------
