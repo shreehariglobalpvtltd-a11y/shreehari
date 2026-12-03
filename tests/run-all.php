@@ -405,6 +405,8 @@ const HTTP_SUITES = [
     'mc1-home-test.php'           => 'staff home launcher: SVG icons, 3 big columns on phones, 14px floor kept, dock 4 items (mc1)',
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
+    // ag1 (3 Dec 2026, Session A Part 3): needs the dev server at APP_URL (or argv[1]); test DB only
+    'ag1-agent-api-test.php'      => 'API v2 Part 3 agent / counter: switches OFF = 404 API_OFF, own wallet / sales / tickets only (403), sell Idempotency-Key = one booking, chosen seats, SEAT_TAKEN, deposit / payout = pending / open rows only + audited, offline same uuid = one booking, paid offline item refused + not stored, scan + board once, shift open / close',
 ];
 
 /* ---------------------------------------------------------------------
