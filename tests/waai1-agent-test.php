@@ -281,6 +281,22 @@ $nwin = false; $ns = [];
 WaPayNudge::tick();
 check('C5 closed window: nothing sent (never a paid template)', !in_array($h5, array_column($ns, 'bid'), true));
 check('C6 the booking is still pending (nothing marked paid)', (string) Database::scalar('SELECT status FROM bookings WHERE id = :i', ['i' => $h1]) === 'pending');
+/* pn1 (3 Dec 2026): live runs the connection as utf8mb4_general_ci while kv_store.kkey is
+   utf8mb4_unicode_ci - CAST(b.id AS CHAR) then broke the query every minute ("Illegal mix of
+   collations") and no reminder ever went. Re-run the tick under the live collation. */
+$prevColl = (string) Database::scalar('SELECT @@collation_connection');
+Database::run('SET collation_connection = utf8mb4_general_ci');
+$h6 = $hold(W1_PHONE3);
+$nwin = true; $ns = [];
+WaPayNudge::tick();
+check('C7 live collation (general_ci connection vs unicode_ci kv_store): the hold is still nudged', in_array($h6, array_column($ns, 'bid'), true));
+Database::run('SET collation_connection = ' . preg_replace('/[^a-z0-9_]/', '', $prevColl));
+/* MariaDB 11+/12 (dev) tolerates the mix, live 10.11 does not - so also pin the source. */
+$bare = 0;
+foreach (['wapaynudge.php', 'voicefeed.php'] as $f) {
+    $bare += preg_match_all('/kkey\s*=\s*CAST\(b\.id AS CHAR\)/', (string) file_get_contents(INCLUDE_PATH . '/' . $f));
+}
+check('C8 no bare CAST(b.id AS CHAR) against kv_store.kkey (pay nudge + voice feed)', $bare === 0, (string) $bare);
 
 /* ---------------- D dashboard ---------------- */
 echo "-- D dashboard\n";

@@ -66,7 +66,7 @@ final class WaPayNudge
                     AND b.created_at >= NOW() - INTERVAL 1 DAY
                     AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND TRIM(COALESCE(p.utr_number, '')) <> '')
                     AND NOT EXISTS (SELECT 1 FROM payment_screenshots s WHERE s.booking_id = b.id)
-                    AND NOT EXISTS (SELECT 1 FROM kv_store k WHERE k.kscope = 'wa_pay_nudge' AND k.kkey = CAST(b.id AS CHAR))
+                    AND NOT EXISTS (SELECT 1 FROM kv_store k WHERE k.kscope = 'wa_pay_nudge' AND k.kkey = CAST(b.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci)
                   ORDER BY b.id ASC LIMIT " . max(1, $limit)
             );
         } catch (Throwable $e) {

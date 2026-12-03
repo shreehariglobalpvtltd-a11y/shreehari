@@ -340,7 +340,7 @@ final class VoiceFeed
         try {
             foreach (Database::fetchAll(
                 "SELECT b.id, b.expires_at, kv.kvalue FROM bookings b
-                   JOIN kv_store kv ON kv.kscope = 'wa_pay_nudge' AND kv.kkey = CAST(b.id AS CHAR)
+                   JOIN kv_store kv ON kv.kscope = 'wa_pay_nudge' AND kv.kkey = CAST(b.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
                   WHERE b.id IN ($in) AND b.status = 'pending' AND b.is_cod = 0 AND b.expires_at > :n
                     AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND TRIM(COALESCE(p.utr_number, '')) <> '')
                     AND NOT EXISTS (SELECT 1 FROM payment_screenshots s WHERE s.booking_id = b.id)",
