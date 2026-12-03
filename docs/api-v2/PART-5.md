@@ -38,6 +38,9 @@ money** (refunds are settled by hand). `delivered` and `cancelled` are final. Ev
   `PaymentRisk::utrLooksWrong` (UPI 12 digits / wallet code 6-20), refused when used on another order or anywhere
   `AgentDeposits::utrUsedElsewhere` looks (tickets, deposits, ledger), under the ticket claim's per-UTR lock.
   The order stays `awaiting_payment`. ICICI is never offered.
+- Both ways: the ticket / agent side refuses a UTR already on an order (`AgentDeposits::orderWithUtr`, called by
+  `utrUsedElsewhere`, `depositWithUtr` callers: BookingService::submitPaymentProof, CodPayClaim::submit, WaPayProof,
+  the agent "I paid" request). No orders table / no order rows = exactly the old behaviour.
 
 ## Routes
 

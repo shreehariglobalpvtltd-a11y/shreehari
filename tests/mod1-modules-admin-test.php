@@ -179,6 +179,12 @@ $restore = static function () use (&$done, $SAVED, $MODS, $AUDIT0): void {
         Database::run('DELETE FROM admins WHERE id = :a', ['a' => (int) $a['id']]);
     }
     Database::run("DELETE FROM audit_logs WHERE id > :i AND action IN ('order.create','order.payment_proof','order.cancel_request','order.status','module.toggle','settings.parcel')", ['i' => $AUDIT0]);
+    foreach (Database::fetchAll("SELECT id FROM bookings WHERE pnr = 'SHG-2099-88501'") as $b) {
+        foreach (['payments', 'payment_screenshots', 'notifications'] as $t) {
+            try { Database::run("DELETE FROM $t WHERE booking_id = :b", ['b' => (int) $b['id']]); } catch (Throwable $e) {}
+        }
+        Database::run('DELETE FROM bookings WHERE id = :b', ['b' => (int) $b['id']]);
+    }
     Settings::flush();
 };
 register_shutdown_function($restore);
@@ -288,6 +294,32 @@ try {
         && !str_contains($tv, $utrP) && str_contains($tv, 'Rupaidiha') && str_contains($tv, 'Order placed'), $tv);
     $sv = (string) json_encode(ModuleOrders::staffView(ModuleOrders::byId($pidO) ?? [], true), JSON_UNESCAPED_UNICODE);
     check('office view still has the notes', str_contains($sv, '9812300099') && str_contains($sv, 'customer phoned'));
+
+    /* review fix: one UTR, one use - both ways. A UTR first used on an order is refused on the ticket / agent side. */
+    require_once INCLUDE_PATH . '/agentdeposits.php';
+    require_once INCLUDE_PATH . '/wapayproof.php';
+    require_once INCLUDE_PATH . '/booking.php';
+    $pNo = (string) ModuleOrders::byId($pidO)['order_no'];
+    $spaced = substr($utrP, 0, 4) . ' ' . substr($utrP, 4, 4) . '-' . substr($utrP, 8);
+    check('AgentDeposits::orderWithUtr finds the order (any spelling); a new UTR and the order itself = none',
+        AgentDeposits::orderWithUtr($utrP) === $pNo && AgentDeposits::orderWithUtr($spaced) === $pNo
+        && AgentDeposits::orderWithUtr('7' . str_pad((string) random_int(0, 99999999999), 11, '5', STR_PAD_LEFT)) === ''
+        && AgentDeposits::orderWithUtr($utrP, $pidO) === '');
+    check('agent deposit / ledger side (utrUsedElsewhere) refuses an order\'s UTR', str_contains(AgentDeposits::utrUsedElsewhere($spaced), 'service order'));
+    check('… but not for the order itself (exceptOrder)', AgentDeposits::utrUsedElsewhere($utrP, 0, $pidO) === '');
+    check('ticket WhatsApp / pay page dup check names the order', WaPayProof::utrUsedElsewhere($spaced, 0) === $pNo);
+    Database::run("DELETE FROM bookings WHERE pnr = 'SHG-2099-88501'");
+    $bid = (int) Database::insert('bookings', ['pnr' => 'SHG-2099-88501', 'contact_phone' => '9000088501', 'contact_country_code' => '91',
+        'status' => 'pending', 'total_amount' => 2200, 'source' => 'web']);
+    Database::insert('payments', ['booking_id' => $bid, 'payment_ref' => 'MOD1R' . $bid, 'method' => 'upi', 'amount' => 2200, 'status' => 'pending']);
+    $msg = '';
+    try { BookingService::submitPaymentProof('SHG-2099-88501', ['utr' => $spaced, 'method' => 'upi']); } catch (Throwable $e) { $msg = $e->getMessage(); }
+    check('a ticket proof (BookingService::submitPaymentProof) with an order\'s UTR is refused; the payment row stays empty',
+        str_contains($msg, 'UTR') && (string) Database::scalar("SELECT COALESCE(utr_number, '') FROM payments WHERE booking_id = :b", ['b' => $bid], 'x') === '', $msg);
+    $pa = (string) file_get_contents(INCLUDE_PATH . '/payadapter.php');
+    $ap = (string) file_get_contents(INCLUDE_PATH . '/agentpro.php');
+    check('pay-at-boarding claim (CodPayClaim) and the agent "I paid" request check orders too',
+        str_contains($pa, "AgentDeposits::orderWithUtr(\$utr) !== ''") && str_contains($ap, "AgentDeposits::orderWithUtr(\$utr) !== ''"));
 
     setS('modules_on', '0', 'bool');
     page(['admin' => $A['super'], 'page' => 'orders.php', 'post' => ['act' => 'status', 'id' => (int) $o['id'], 'to' => 'cancelled', 'note' => 'x']]);

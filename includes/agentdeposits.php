@@ -552,6 +552,28 @@ final class AgentDeposits
     }
 
     /**
+     * mod1 (3 Dec 2026, review): the service order (parcel ...) whose payment proof is this UTR -
+     * any spelling - as its order number, or ''. So a transaction number first used on an order
+     * is never claimed again on a ticket, a deposit or the ledger (the order side already checks
+     * those). '' before the mod1 migration (no orders table); never throws.
+     */
+    public static function orderWithUtr(string $raw, int $exceptOrder = 0): string
+    {
+        $u = self::normUtr($raw);
+        if (strlen($u) < 6 || !self::tableExists('orders')) {
+            return '';
+        }
+        try {
+            return (string) Database::scalar('SELECT order_no FROM orders WHERE payment_ref IS NOT NULL AND id <> :i
+                                               AND (payment_ref = :u OR ' . self::sqlNorm('payment_ref') . ' = :u2) LIMIT 1',
+                ['i' => $exceptOrder, 'u' => $u, 'u2' => $u], '');
+        } catch (Throwable $e) {
+            Logger::warning('AgentDeposits: order UTR check failed', ['err' => $e->getMessage()], 'payment');
+            return '';
+        }
+    }
+
+    /**
      * The agent deposit (not rejected) that already carries this UTR - any spelling - or 0.
      * For the CUSTOMER proof paths (BookingService::submitPaymentProof, CodPayClaim, WhatsApp
      * proof): a transfer an agent reported as their deposit is never also a ticket's payment.
@@ -578,9 +600,10 @@ final class AgentDeposits
      * another agent deposit (not rejected), a member "I paid" request (not declined), a ticket
      * payment or a split-pay share (as typed - spaces / dashes - or as a bank credit's proof
      * reference GIME- / INBANK- / UPIAPI- / BANK-), a bank credit that already paid a ticket,
-     * or an agent ledger row. Every side is compared in the same normalised spelling.
+     * or an agent ledger row, or a service order (mod1 parcel - orders.payment_ref). Every side is
+     * compared in the same normalised spelling.
      */
-    public static function utrUsedElsewhere(string $utr, int $exceptDeposit = 0): string
+    public static function utrUsedElsewhere(string $utr, int $exceptDeposit = 0, int $exceptOrder = 0): string
     {
         $u = self::normUtr($utr);
         if ($u === '') {
@@ -610,6 +633,9 @@ final class AgentDeposits
             }
             if (Database::exists("SELECT 1 FROM agent_ledger WHERE (ref = :u OR " . self::sqlNorm('ref') . " = :u2) AND entry_type IN ('cash_handover','payout')", ['u' => $u, 'u2' => $u])) {
                 return 'यो UTR एजेन्ट खातामा पहिले नै छ · this UTR is already in the agent ledger';
+            }
+            if (self::orderWithUtr($u, $exceptOrder) !== '') {
+                return 'यो UTR सेवा अर्डर (पार्सल) मा पहिले नै छ · this UTR is already on a service order';
             }
         } catch (Throwable $e) {
             Logger::warning('AgentDeposits UTR check failed', ['err' => $e->getMessage()], 'agent');

@@ -2013,7 +2013,7 @@ final class BookingService
             if (!class_exists('AgentDeposits') && is_file(__DIR__ . '/agentdeposits.php')) {
                 require_once __DIR__ . '/agentdeposits.php';
             }
-            if (class_exists('AgentDeposits') && AgentDeposits::depositWithUtr($utrIn) > 0) {
+            if (class_exists('AgentDeposits') && (AgentDeposits::depositWithUtr($utrIn) > 0 || AgentDeposits::orderWithUtr($utrIn) !== '')) {   // mod1: or a service order's proof
                 throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
             }
             /* fp1 (1 Dec 2026, review): a reference a bank / Fonepay credit already PAID another ticket with. The

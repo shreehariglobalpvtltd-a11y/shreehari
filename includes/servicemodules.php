@@ -632,7 +632,7 @@ final class ModuleOrders
             throw new ModuleError('PAYMENT_REF_USED', 'यो कारोबार नम्बर पहिले नै प्रयोग भइसकेको छ · This transaction number was already used.', ['ref' => 'used']);
         }
         require_once __DIR__ . '/agentdeposits.php';
-        $why = AgentDeposits::utrUsedElsewhere($ref);
+        $why = AgentDeposits::utrUsedElsewhere($ref, 0, $orderId);
         if ($why !== '') {
             throw new ModuleError('PAYMENT_REF_USED', $why, ['ref' => 'used']);
         }
