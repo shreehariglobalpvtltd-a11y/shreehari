@@ -8,7 +8,8 @@
  * it never sends a message and never changes anything else. includes/apimonitor.php
  * has the rules and the thresholds.
  *
- *   crontab (www-data), every 5 minutes:
+ *   crontab (www-data), every 5 minutes - listed in deploy/VPS-SETUP.md section 7; add it at deploy
+ *   (without it, turning api_v2_monitor_on ON gives only GET /api/v2/admin/monitor, no incidents):
  *     *\/5 * * * * /usr/bin/php /var/www/shreehariglobal.in/public_html/cron/api-monitor.php
  */
 declare(strict_types=1);
