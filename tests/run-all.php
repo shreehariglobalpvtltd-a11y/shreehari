@@ -334,6 +334,7 @@ const CORE_SUITES = [
     'av1-sajilo-host-test.php'        => 'Sajilo host: OFF / ?classic=1 print nothing (home, agent-home, smartbook byte-identical), ON = #sjHome + B assets + SJ_HOME == /api/v2/home data + csrf/more, no company figure for an agent (av1 k)',
     'av1-send-kill-test.php'          => 'staging kill switch SHG_SEND_DISABLED: absent = senders reach their HTTP layer as before; defined (child process) = every Meta / AiSensy / SMS sender holds with a skipped row, no HTTP call (av1 g)',
     'av1-contacts-test.php'           => 'Nepal contacts: firstDial on "a / b", nepal.tel never empty with 1 or 2 numbers, no dead tel:+, office row from nepal_phone, no old 986-6201375 in code (av1 j)',
+    'sec1-platform-test.php'          => 'Part 6 (sec1): API v2 monitor from the log (switch OFF = nothing, incidents open / resolve), read-only AI assistant (roles, caps, own facts only), WhatsApp campaign dry run + queue only with wa_campaign_on (free window, no STOP), unproven /home sees own PNRs only',
 ];
 
 /**
@@ -405,6 +406,8 @@ const HTTP_SUITES = [
     'mc1-home-test.php'           => 'staff home launcher: SVG icons, 3 big columns on phones, 14px floor kept, dock 4 items (mc1)',
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
+    // sec1 (3 Dec 2026): base URL = argv / SHG_V2_BASE / APP_URL like av1
+    'sec1-security-http-test.php' => 'Part 6 (sec1): new routes OFF = 404, v2 OTP obeys the global ceiling, staff door neutral for unknown numbers, office roles never get an OTP-door token, office token only after a second step (15 min, switch OFF kills it), unproven quick session gets no points / tickets',
 ];
 
 /* ---------------------------------------------------------------------
