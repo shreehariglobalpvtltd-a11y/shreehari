@@ -1,0 +1,965 @@
+  # Part 4 (op1, 3 Dec 2026): staff / admin operations. Routes: api/v2/routes.d/p4-ops.php,
+  # handlers api/v2/h/p4_ops.php. Every path also needs api_v2_ops_on (+ api_v2_on).
+  # List paths take ?format=csv (UTF-8 BOM, header row first) or ?format=pdf; a download other
+  # than the chalani also needs reports.export. The refund list is READ ONLY: no write path exists.
+  /ops/departures:
+    get:
+      operationId: listOpsDepartures
+      summary: "Departures of a day (bus, time, passengers) to pick a chalani from"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (chalani.export) - manager, operations, counter, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
+      x-auth: staff
+      x-perm: chalani.export
+      x-example-ne: "आज ३ बस: JAE-01 ३४ यात्री"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "YYYY-MM-DD, default today"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  departures:
+                    - schedule_id: 812
+                      route: r2
+                      from: Nana Chiloda
+                      to: Rupaidiha
+                      dep_time: "17:00"
+                      status: scheduled
+                      slot: 1
+                      bus_id: 3
+                      bus: "S Hari Global · GJ01AB1234"
+                      pax: 34
+                req_id: 0123456789abcdef
+  /ops/manifest:
+    get:
+      operationId: getOpsManifest
+      summary: "Chalani / manifest of one departure: passengers by pickup place, paid / due strip"
+      description: "Wraps ChalaniPng::departureMoney + ChalaniStrip (the same rule as admin/manifest.php, the chalani PNG / PDF and the driver list). ?format=pdf without place = the official chalani PDF (ChalaniPdf); with place = a table PDF; ?format=csv = the rows."
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (chalani.export) - manager, operations, counter, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
+      x-auth: staff
+      x-perm: chalani.export
+      x-example-ne: "चलानी: ३४ यात्री, नगद ₹२०,०००, बाँकी ₹४,०००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: schedule_id
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "the departure; or date + bus_id"
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: bus_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: place
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "pickup place name or its number (places[].no)"
+        - name: desk
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "a desk code: that desk's copy"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK (JSON, or text/csv, or application/pdf)
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  trip:
+                    schedule_id: 812
+                    date: 2026-12-03
+                    route: r2
+                    from: Nana Chiloda
+                    to: Rupaidiha
+                    dep_time: "17:00"
+                    bus_id: 3
+                    bus: "S Hari Global · GJ01AB1234"
+                    status: scheduled
+                  desk: ""
+                  place: ""
+                  summary:
+                    passengers: 34
+                    amount: 102000
+                    cash: 20000
+                    online: 78000
+                    due: 4000
+                    due_pax: 2
+                    other: 0
+                    currency: INR
+                  places:
+                    - no: 1
+                      place: Surat
+                      pax: 12
+                      seats: [A1, A2]
+                  passengers:
+                    - pax_id: 9001
+                      seat: A1
+                      name: Ram Bahadur
+                      age: 34
+                      gender: male
+                      phone: "9812345678"
+                      pnr: SHG8K2Q1
+                      ticket: T-2026-0001
+                      place_no: 1
+                      place: Surat
+                      boarding: "Surat @ 17:00"
+                      drop: Rupaidiha
+                      sold_by: Office
+                      booking_status: confirmed
+                      boarded: false
+                      pay:
+                        mode: cash
+                        paid: true
+                        label_ne: "भुक्तानी · नगद"
+                        label_en: "Paid · Cash"
+                        amount: 3000
+                        cash: 3000
+                        online: 0
+                        due: 0
+                req_id: 0123456789abcdef
+  /ops/collections/forms:
+    get:
+      operationId: listOpsCounterForms
+      summary: "Saved daily counter account forms of a day (one desk or all); ?form_id=&format=pdf = that form as the owner's PDF"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - head office (reports.view, BranchCash::mayViewBoard) - never a counter or agent
+      x-auth: staff
+      x-perm: reports.view
+      x-example-ne: "आज ५ काउन्टर फारम, नगद ₹४५,०००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: desk
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: form_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  desk: ""
+                  forms:
+                    - id: 41
+                      day: 2026-12-03
+                      desk: AMD
+                      bus: JAE-01
+                      status: saved
+                      statusNe: "सेभ भयो"
+                      statusEn: Saved
+                      filledBy: Ramesh
+                      pax: 12
+                      cash: 24000
+                      online: 6000
+                      net: 30000
+                      expenses: 500
+                      handover: 20000
+                      left: 3500
+                  totals:
+                    forms: 1
+                    pax: 12
+                    net: 30000
+                    cash: 24000
+                    online: 6000
+                    expenses: 500
+                    handover: 20000
+                    left: 3500
+                req_id: 0123456789abcdef
+  /ops/collections/ho:
+    get:
+      operationId: getOpsHoReport
+      summary: "Head office daily collection report of a day (+ bus): counter rows, locations, extra expenses, summary; ?format=pdf = the owner's HO PDF"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - head office (reports.view, BranchCash::mayViewBoard)
+      x-auth: staff
+      x-perm: reports.view
+      x-example-ne: "हेड अफिस संकलन: बाँकी ₹१,२०,०००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: bus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "bus code, e.g. JAE-01"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  bus: ""
+                  status: prepared
+                  status_ne: "तयार"
+                  status_en: Prepared
+                  saved: true
+                  forms_changed: false
+                  rows:
+                    - desk: AMD
+                      name: Ahmedabad
+                      forms: 1
+                      pax: 12
+                      cash: 24000
+                      online: 6000
+                      total: 30000
+                  summary:
+                    collection: 30000
+                    expenses: 500
+                    handover: 20000
+                    remaining: 9500
+                req_id: 0123456789abcdef
+  /ops/collections/day-close:
+    get:
+      operationId: listOpsDayClose
+      summary: "Day close board: every desk's register, expenses, handover, count, variance and check status (BranchCash::board)"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - head office (reports.view, BranchCash::mayViewBoard)
+      x-auth: staff
+      x-perm: reports.view
+      x-example-ne: "आजको हिसाब: ६ मध्ये ४ काउन्टर बुझाए"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: desk
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  bs: "२०८३ मंसिर १७"
+                  desk: ""
+                  rows:
+                    - key: AMD
+                      label: Ahmedabad
+                      status: submitted
+                      tickets: 10
+                      cash: 24000
+                      online: 6000
+                      expenses: 500
+                      handed: 20000
+                      counted: 3500
+                      variance: 0
+                  totals: {}
+                  categories: []
+                  handover: {}
+                req_id: 0123456789abcdef
+  /ops/refunds:
+    get:
+      operationId: listOpsRefunds
+      summary: "READ ONLY: refunds still to settle by hand (status pending | denied | processed) or open cancel requests (kind=requests): amount, who paid, how, contact"
+      description: "The owner settles every refund and cancel by hand (admin/refunds.php). This list never changes a booking, a payment or a refund; there is no POST / PUT / DELETE under /ops/refunds."
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (refunds.view) - manager, accountant, operations, support, counter, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
+      x-auth: staff
+      x-perm: refunds.view
+      x-example-ne: "फिर्ता बाँकी: ४ टिकट, ₹९,२००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [refunds, requests]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, denied, processed]
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  kind: refunds
+                  status: pending
+                  read_only: true
+                  summary:
+                    pending: 4
+                    pending_value: 9200
+                    open_requests: 1
+                  items:
+                    - id: 5512
+                      pnr: SHG8K2Q1
+                      booking_status: cancelled
+                      refund_status: pending
+                      amount:
+                        paid: 3000
+                        refund: 2300
+                        currency: INR
+                      paid_by:
+                        name: Ram Bahadur
+                        seller: Hari Agent
+                        seller_role: agent
+                        channel: agent
+                      how:
+                        method: upi
+                        payment_status: verified
+                        payment_amount: 3000
+                        ref: "412345678901"
+                      contact:
+                        phone: "9812345678"
+                        email: ""
+                      trip:
+                        date: 2026-12-05
+                        from: Surat
+                        to: Rupaidiha
+                        seats: 1
+                      reason: "plan changed"
+                      refund_ref: ""
+                      cancelled_at: "2026-12-03 10:12:00"
+                      booked_at: "2026-11-30 18:02:00"
+                meta:
+                  next_cursor: null
+                req_id: 0123456789abcdef
+  /ops/expenses:
+    get:
+      operationId: listOpsExpenses
+      summary: "The day's expenses: desk / office day-account lines (BranchCash) + trip costs (trip_expenses, crew too). A counter sees its own desk only."
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (payments.view) - every desk with reports.view, else own desk
+        - and bookings.view or a day-close checker (the api/day-close.php door) - payments.view alone (official) = 403
+      x-auth: staff
+      x-perm: payments.view
+      x-example-ne: "आजको खर्च ₹३,४५०"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: desk
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  desk: ""
+                  photo_on: true
+                  lines:
+                    - id: 77
+                      desk: AMD
+                      desk_name: Ahmedabad
+                      category: tea
+                      category_ne: "चिया नास्ता"
+                      category_en: Tea / snacks
+                      amount: 150
+                      currency: INR
+                      amount_inr: 150
+                      note: ""
+                      by: Ramesh
+                      has_photo: true
+                  trips:
+                    - id: 301
+                      schedule_id: 812
+                      bus: GJ01AB1234
+                      category: diesel
+                      amount: 3300
+                      currency: INR
+                      amount_inr: 3300
+                      from_crew: true
+                      has_receipt: true
+                  totals:
+                    lines: 1
+                    desk_inr: 150
+                    trips: 1
+                    trip_inr: 3300
+                    all_inr: 3450
+                req_id: 0123456789abcdef
+    post:
+      operationId: addOpsExpense
+      summary: "A desk / office expense with its bill photo (multipart/form-data). BranchCash::addLine writes the line (own desk for a counter, today / yesterday, caps, audit); the photo is re-encoded into uploads/expenses/."
+      description: "Fields: category (BranchCash kinds: diesel, toll, tea, office, stationery, cleaning, transport, other ...), amount, note, day, desk (office only), schedule_id (a bus cost), client_uuid (UUID, required - a resend with the same one answers the same line), photo (file, PNG / JPG / WebP, up to 8 MB)."
+      tags:
+        - part-4
+      x-switch: ops_expense_photo_on
+      x-roles:
+        - office + counter (payments.view)
+        - and bookings.view or a day-close checker (the api/day-close.php door) - payments.view alone (official) = 403
+      x-auth: staff
+      x-perm: payments.view
+      x-example-ne: "चिया ₹१५० फोटोसहित लेखियो"
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [category, amount, client_uuid, photo]
+              properties:
+                category:
+                  type: string
+                amount:
+                  type: number
+                note:
+                  type: string
+                day:
+                  type: string
+                desk:
+                  type: string
+                schedule_id:
+                  type: integer
+                client_uuid:
+                  type: string
+                photo:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Saved (a resend with the same client_uuid answers the first line, duplicate true)
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  line:
+                    id: 78
+                    kind: expense
+                    category: tea
+                    amount: 150
+                    currency: INR
+                    duplicate: false
+                    has_photo: true
+                    photo_id: 12
+                req_id: 0123456789abcdef
+  /ops/expenses/{id}/photo:
+    get:
+      operationId: getOpsExpensePhoto
+      summary: "The bill photo of one expense line (image/webp or image/jpeg), behind the login; a counter only its own desk's"
+      tags:
+        - part-4
+      x-switch: ops_expense_photo_on
+      x-roles:
+        - office + counter (payments.view)
+        - and bookings.view or a day-close checker (the api/day-close.php door) - payments.view alone (official) = 403
+      x-auth: staff
+      x-perm: payments.view
+      x-example-ne: "बिलको फोटो"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: the image
+  /ops/crew:
+    get:
+      operationId: listOpsCrew
+      summary: "Who drives each departure of a day (DriverList::crewFor: trip driver, else the bus's default, else the route crew) + the active crew roster with each one's bus"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (drivers.view) - manager, operations, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
+      x-auth: staff
+      x-perm: drivers.view
+      x-example-ne: "JAE-01: चालक Shyam (बसको)"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  date: 2026-12-03
+                  departures:
+                    - schedule_id: 812
+                      date: 2026-12-03
+                      status: scheduled
+                      route: r2
+                      from: Nana Chiloda
+                      to: Rupaidiha
+                      dep_time: "17:00"
+                      bus_id: 3
+                      bus: "S Hari Global · GJ01AB1234"
+                      trip_driver_id: null
+                      driver:
+                        id: 7
+                        name: Shyam
+                        phone: "9800000000"
+                        source: bus
+                  crew:
+                    - id: 7
+                      name: Shyam
+                      phone: "9800000000"
+                      role: driver
+                      bus_id: 3
+                      bus: GJ01AB1234
+                req_id: 0123456789abcdef
+  /ops/crew/assign:
+    post:
+      operationId: assignOpsCrew
+      summary: "Set (or clear with 0) the driver of one departure - exactly admin/trips.php assign_driver (active driver, schedules.driver_id, audit trip.assign_driver)"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (schedules.manage) - manager, operations, superadmin
+      x-auth: staff
+      x-perm: schedules.manage
+      x-example-ne: "यो बसमा चालक Shyam तोकियो"
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [schedule_id, driver_id]
+              properties:
+                schedule_id:
+                  type: integer
+                driver_id:
+                  type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  schedule_id: 812
+                  driver_id: 7
+                  changed: true
+                req_id: 0123456789abcdef
+  /ops/crew/bus:
+    post:
+      operationId: setOpsCrewBus
+      summary: "Set (or clear with 0) the bus a crew member works on - exactly admin/drivers.php 'which bus' (drivers.bus_id, audit driver.update)"
+      tags:
+        - part-4
+      x-switch: api_v2_ops_on
+      x-roles:
+        - office (drivers.edit) - manager, operations, superadmin
+      x-auth: staff
+      x-perm: drivers.edit
+      x-example-ne: "Shyam अब बस ३ मा"
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driver_id, bus_id]
+              properties:
+                driver_id:
+                  type: integer
+                bus_id:
+                  type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  driver_id: 7
+                  bus_id: 3
+                  changed: true
+                req_id: 0123456789abcdef
+  /ops/maintenance:
+    get:
+      operationId: listOpsMaintenance
+      summary: "Bus maintenance log, newest first (bus, date range); totals per currency"
+      tags:
+        - part-4
+      x-switch: ops_maintenance_on
+      x-roles:
+        - office (buses.view) - manager, operations, superadmin
+      x-auth: staff
+      x-perm: buses.view
+      x-example-ne: "बस ३: टायर ₹१८,०००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: bus_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  items:
+                    - id: 5
+                      bus_id: 3
+                      bus: "S Hari Global · GJ01AB1234"
+                      date: 2026-12-02
+                      km: 182340
+                      type: tyre
+                      type_ne: "टायर"
+                      type_en: Tyre
+                      cost: 18000
+                      currency: INR
+                      note: "2 rear tyres"
+                      has_photo: true
+                      by: Manager
+                      at: "2026-12-02 16:20:00"
+                  totals:
+                    entries: 1
+                    cost:
+                      INR: 18000
+                meta:
+                  next_cursor: null
+                req_id: 0123456789abcdef
+    post:
+      operationId: addOpsMaintenance
+      summary: "A maintenance entry (JSON or multipart with an optional photo). Optional client_uuid makes a resend the same entry."
+      tags:
+        - part-4
+      x-switch: ops_maintenance_on
+      x-roles:
+        - office (buses.edit) - manager, operations, superadmin
+      x-auth: staff
+      x-perm: buses.edit
+      x-example-ne: "मर्मत लेखियो: टायर ₹१८,०००"
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [bus_id, type, cost]
+              properties:
+                bus_id:
+                  type: integer
+                date:
+                  type: string
+                km:
+                  type: integer
+                type:
+                  type: string
+                  enum: [service, oil, tyre, brake, battery, ac, electrical, body, repair, other]
+                cost:
+                  type: number
+                currency:
+                  type: string
+                  enum: [INR, NPR]
+                note:
+                  type: string
+                client_uuid:
+                  type: string
+                photo:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  entry:
+                    id: 6
+                    bus_id: 3
+                    date: 2026-12-03
+                    type: oil
+                    cost: 4200
+                    currency: INR
+                    duplicate: false
+                req_id: 0123456789abcdef
+  /ops/maintenance/{id}:
+    delete:
+      operationId: removeOpsMaintenance
+      summary: "Take back a mistyped maintenance entry (soft delete, audited)"
+      tags:
+        - part-4
+      x-switch: ops_maintenance_on
+      x-roles:
+        - office (buses.edit)
+      x-auth: staff
+      x-perm: buses.edit
+      x-example-ne: "मर्मत विवरण हटाइयो"
+      x-rate: 30 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                data:
+                  id: 6
+                  removed: true
+                  changed: true
+                req_id: 0123456789abcdef
+  /ops/maintenance/{id}/photo:
+    get:
+      operationId: getOpsMaintenancePhoto
+      summary: "The bill / repair photo of one maintenance entry, behind the login"
+      tags:
+        - part-4
+      x-switch: ops_maintenance_on
+      x-roles:
+        - office (buses.view)
+      x-auth: staff
+      x-perm: buses.view
+      x-example-ne: "मर्मतको फोटो"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: the image

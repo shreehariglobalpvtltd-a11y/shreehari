@@ -158,6 +158,10 @@ $ES_NEW = [
         // 3 Dec 2026 (ag1, Session A Part 3): the agent / counter staff app on /api/v2
         'api_v2_agent_on'   => ['🧾 API v2 एजेन्ट / काउन्टर एप · API v2 agent / counter app', 'bool', 'Quick Ticket (pick seats), QuickBot, own wallet + ledger, commission, deposit / payout REQUESTS (the office decides by hand), passengers, boarding scan, KYC, ID card, counter shift and day close through /api/v2/agent and /api/v2/counter. Needs api_v2_on. OFF = those addresses answer "switched off"; the old pages are not touched.', ['def' => false]],
         'api_v2_offline_on' => ['📴 API v2 अफलाइन sync · API v2 offline sync', 'bool', 'POST /api/v2/offline/sync: cash desk requests written with no internet are seated once by their id (offline_queue_on must be on too). A paid / online-payment booking is always refused. Needs api_v2_on.', ['def' => false]],
+        // op1 (3 Dec 2026, Part 4): staff / admin operations in /api/v2/ops
+        'api_v2_ops_on'        => ['🧾 API v2 अफिस काम · API v2 office operations', 'bool', 'Chalani by bus / date / place, counter + HO collection reports, refund list (read only - the owner still settles by hand), expenses, crew list + assign, CSV / PDF downloads. Staff only, by permission; never an agent. Needs api_v2_on.', ['def' => false]],
+        'ops_maintenance_on'   => ['🔧 बस मर्मत लग · Bus maintenance log', 'bool', 'admin/maintenance.php and /api/v2/ops/maintenance: date, km, kind of work, cost, note, bill photo per bus. OFF = the page says it is off.', ['def' => false]],
+        'ops_expense_photo_on' => ['📸 खर्च फोटोसहित · Expense with a bill photo', 'bool', 'A desk / office expense written through the app with its bill photo (the day account line is written the usual way). Needs api_v2_ops_on.', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],

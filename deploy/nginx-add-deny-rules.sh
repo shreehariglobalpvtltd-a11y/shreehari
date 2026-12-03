@@ -36,8 +36,16 @@ CHECK_RESOLVE="${CHECK_RESOLVE-www.shreehariglobal.in:443:127.0.0.1}"
 # 9 Oct 2026: the block gained the Office chat attachments rule
 # (/uploads/staff-msg/), so it carries a new marker. A block written by an
 # earlier run (old marker, 4 rules) is removed exactly as before and replaced.
+# 3 Dec 2026 (op1): + /uploads/expenses/ (expense + maintenance bill photos, streamed
+# only via PHP behind the login), new marker. Every earlier block (2026-09-30,
+# 2026-10-09 with or without the /uploads/fraud/ line) is found by the common
+# marker prefix and removed line by line (its comment lines, then its
+# "{ deny all; return 404; }" location lines), not by a fixed count: the
+# 2026-10-09 count (comment + 5 rules) no longer matched once the fraud rule was
+# added, so a re-run left a second fraud location behind and nginx -t refused.
 MARKER_OLD='SHG deny rules 2026-09-30'
-MARKER='SHG deny rules 2026-10-09'
+MARKER='SHG deny rules 2026-12-03'
+MARKER_ANY='SHG deny rules 20'
 
 # A SERVER-LEVEL `root <site>;` line: the innermost open block is `server`.
 # A root inside a location (e.g. `location = /sw.js { root ...; }`) must not
@@ -84,14 +92,15 @@ fi
 rules="$(mktemp)"
 cat > "$rules" <<'RULES'
 
-    # SHG deny rules 2026-10-09: dated .bak copies, editor copies, deploy/, shell/conf
-    # files were served as text; Office chat attachments stream only via PHP.
+    # SHG deny rules 2026-12-03: dated .bak copies, editor copies, deploy/, shell/conf
+    # files were served as text; Office chat / fraud / expense photos stream only via PHP.
     location ~* \.(bak|old|orig|save|swp)([.~_-][^/]*)?$ { deny all; return 404; }
     location ~ ~$                                         { deny all; return 404; }
     location ~ ^/deploy/                                  { deny all; return 404; }
     location ~* \.(sh|bash|conf)$                         { deny all; return 404; }
     location ^~ /uploads/staff-msg/                       { deny all; return 404; }
     location ^~ /uploads/fraud/                           { deny all; return 404; }
+    location ^~ /uploads/expenses/                        { deny all; return 404; }
 RULES
 
 stamp="$(date +%Y%m%d-%H%M%S)"
@@ -109,18 +118,20 @@ restore_all() {
 
 for file in "${files[@]}"; do
     new="$(mktemp)"
-    # 1) drop any block an earlier run inserted (blank line + marker comment
-    #    + 1 more comment line + 4 location lines for the 2026-09-30 block,
-    #    5 location lines for the 2026-10-09 block);
+    # 1) drop any block an earlier run inserted, whatever its date: the blank
+    #    line before it, the marker comment, the comment lines right after it,
+    #    then the "{ deny all; return 404; }" location lines right after those
+    #    (the first other line ends the block);
     # 2) insert one fresh block after EVERY server-level `root <site>;`, so the
     #    rules sit ahead of every regex location in each server block
     #    (nginx uses the first regex match; the ^~ /uploads/staff-msg/ prefix
     #    is longer than any /uploads/ prefix block, so it wins there too).
-    awk -v m="$MARKER_OLD" -v m2="$MARKER" '
-        skip > 0 { skip--; next }
+    awk -v m="$MARKER_ANY" '
+        blk == 1 && /^[[:space:]]*#/ { next }
+        blk >= 1 && /^[[:space:]]*location[[:space:]].*[{][[:space:]]*deny all;[[:space:]]*return 404;[[:space:]]*[}][[:space:]]*$/ { blk = 2; next }
+        { blk = 0 }
         /^[[:space:]]*$/ { if (held) print hl; hl = $0; held = 1; next }
-        index($0, m2) { held = 0; skip = 6; next }
-        index($0, m) { held = 0; skip = 5; next }
+        index($0, m) { held = 0; blk = 1; next }
         { if (held) { print hl; held = 0 } print }
         END { if (held) print hl }
     ' "$file" | awk -v r="$SITE_ROOT" -v rf="$rules" "$SERVER_ROOT_AWK"'

@@ -412,6 +412,7 @@ const HTTP_SUITES = [
     'cb1-p2-booking-test.php'     => 'API v2 Part 2 booking: OFF = 404, search, hold + SEAT_TAKEN, quote + coupon, book with Idempotency-Key replay + 409 mismatch, no double booking, UTR submit + UTR_USED, ticket gate, cancel request only, loyalty + referral (cb1)',
     // ag1 (3 Dec 2026, Session A Part 3): needs the dev server at APP_URL (or argv[1]); test DB only
     'ag1-agent-api-test.php'      => 'API v2 Part 3 agent / counter: switches OFF = 404 API_OFF, own wallet / sales / tickets only (403), sell Idempotency-Key = one booking, chosen seats, SEAT_TAKEN, deposit / payout = pending / open rows only + audited, offline same uuid = one booking, paid offline item refused + not stored, scan + board once, shift open / close',
+    'op1-ops-api-test.php'        => 'API v2 Part 4 /ops: switches OFF = 404 API_OFF, office lists 200 / agent 403, CSV BOM + header, PDF, refund list read only (405), expense photo, crew assign, maintenance (op1)',
 ];
 
 /* ---------------------------------------------------------------------

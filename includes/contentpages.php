@@ -319,7 +319,8 @@ final class ContentPages
      */
     public static function saveUpload(array $f, string $dir, string $slug): string
     {
-        if (!in_array($dir, ['tours', 'places', 'locations'], true)) {
+        // 'expenses' (3 Dec 2026, op1 Part 4): expense / maintenance bill photos (OpsPhoto), streamed behind the login
+        if (!in_array($dir, ['tours', 'places', 'locations', 'expenses'], true)) {
             throw new RuntimeException('Bad upload folder.');
         }
         if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($f['tmp_name'] ?? ''))) {
