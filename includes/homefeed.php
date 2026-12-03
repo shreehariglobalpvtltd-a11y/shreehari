@@ -46,7 +46,12 @@ final class HomeFeed
     {
         $kind = (string) $s['kind'];
         if ($kind === 'customer') {
-            return ['role' => 'customer'] + self::customer((int) $s['id']);
+            /* sec1 (3 Dec 2026): an unproven cookie session (api/otp.php "quick": name + any mobile,
+               no code) sees only the tickets THIS browser booked - the rule of /me/bookings and
+               api/my-bookings.php. It used to list every booking on the typed number. */
+            require_once __DIR__ . '/customerprofile.php';
+            $proven = (string) ($s['carrier'] ?? '') === 'bearer' || CustomerProfile::verifiedUserId() === (int) $s['id'];
+            return ['role' => 'customer'] + self::customer((int) $s['id'], $proven ? null : Auth::ownPnrs());
         }
         if ($kind === 'driver') {
             return ['role' => 'driver'] + self::driver(ApiV2::$driver ?? []);
@@ -71,18 +76,38 @@ final class HomeFeed
         return $out + ['buses' => self::busesToday()];
     }
 
-    /** Customer: next departure + upcoming tickets. @return array<string, mixed> */
-    public static function customer(int $userId): array
+    /**
+     * Customer: next departure + upcoming tickets. $onlyPnrs (sec1): null = every booking of the
+     * account / number (a proven session); a list = only those PNRs (an unproven one, [] = none).
+     *
+     * @param list<string>|null $onlyPnrs
+     * @return array<string, mixed>
+     */
+    public static function customer(int $userId, ?array $onlyPnrs = null): array
     {
         require_once __DIR__ . '/ticketrequests.php';
         $u = Database::fetch('SELECT phone FROM users WHERE id = :id', ['id' => $userId]);
         $phone = normalisePhone((string) ($u['phone'] ?? ''));
+        $owner = '(b.user_id = :u OR b.contact_phone = :p)';
+        $params = ['u' => $userId, 'p' => $phone];
+        if ($onlyPnrs !== null) {
+            $owner = '1 = 0';
+            $params = [];
+            $marks = [];
+            foreach (array_values(array_slice($onlyPnrs, 0, 50)) as $i => $pnr) {
+                $marks[] = ':own' . $i;
+                $params['own' . $i] = (string) $pnr;
+            }
+            if ($marks !== []) {
+                $owner = 'b.pnr IN (' . implode(', ', $marks) . ')';
+            }
+        }
         $rows = self::safe(static fn(): array => Database::fetchAll(
             "SELECT b.id, b.pnr, b.status FROM bookings b
-              WHERE (b.user_id = :u OR b.contact_phone = :p) AND b.status IN ('pending','confirmed')
+              WHERE {$owner} AND b.status IN ('pending','confirmed')
                 AND EXISTS (SELECT 1 FROM booking_legs bl WHERE bl.booking_id = b.id AND bl.travel_date >= CURDATE())
               ORDER BY b.id DESC LIMIT 10",
-            ['u' => $userId, 'p' => $phone]
+            $params
         ), []);
         $next = null;
         $tickets = [];

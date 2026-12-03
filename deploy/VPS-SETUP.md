@@ -160,6 +160,12 @@ sudo systemctl restart php8.3-fpm
 # gets one all-desk total. Every 15 minutes; a claim per person per day
 # stops reruns sending twice. Switch: seller_day_report_on.
 */15 * * * * /usr/bin/php /var/www/shreehariglobal.in/public_html/cron/seller-day.php >> /var/www/shreehariglobal.in/public_html/logs/seller-day.log 2>&1
+# API v2 watch (3 Dec 2026, sec1): reads the tail of today's API v2 log and
+# opens / resolves the Health incidents api_v2.errors and api_v2.slow. Observe
+# only, never sends anything. Does nothing but stamp cron_runs while the switch
+# api_v2_monitor_on is OFF (default) - add the line at deploy, turn the switch
+# on later from Settings.
+*/5 * * * * /usr/bin/php /var/www/shreehariglobal.in/public_html/cron/api-monitor.php >/dev/null 2>&1
 ```
 
 Confirm the seat sweep is actually running — an unscheduled `expire.php`

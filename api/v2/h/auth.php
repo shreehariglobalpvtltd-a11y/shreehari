@@ -69,10 +69,44 @@ function v2_auth_debug(string $intl, string $code): array
     return (APP_DEBUG && OtpService::isTestPhone($intl)) ? ['debug_code' => $code] : [];
 }
 
-/** Tokens for a proven staff account (role must be an OTP-door role). */
+/**
+ * sec1 (3 Dec 2026): the OTP door's ceiling on code sends for the whole site
+ * (otp_global_hourly_cap / otp_global_daily_cap, the same buckets api/otp.php
+ * counts) - /api/v2 used to send past it.
+ */
+function v2_auth_global_cap(): void
+{
+    $capHour = max(1, Settings::getInt('otp_global_hourly_cap', 150));
+    $capDay  = max(1, Settings::getInt('otp_global_daily_cap', 800));
+    if (!Security::rateLimit('otp_send_global_h', 'global', $capHour, 3600)
+        || !Security::rateLimit('otp_send_global_d', 'global', $capDay, 86400)) {
+        Logger::warning('Login code NOT sent: global OTP ceiling reached (API v2)', ['hourCap' => $capHour, 'dayCap' => $capDay], 'otp');
+        ApiV2::fail('OTP_UNAVAILABLE');
+    }
+}
+
+/**
+ * sec1 (3 Dec 2026): a number with no staff account gets the SAME answer as one that has
+ * an account - the same per-number limits Auth::issueOtp() applies, and the same keys -
+ * so the staff door does not tell a stranger which numbers belong to the team.
+ */
+function v2_auth_neutral_staff(string $intl): array
+{
+    $id = Security::clean(Auth::agentOtpKey($intl), 191);
+    if (!Security::rateLimit('otp_send_login', $id, 1, OTP_RESEND_SECONDS)) {
+        ApiV2::fail('RATE_LIMITED', [], 'Please wait a moment before requesting another code.');
+    }
+    if (!Security::rateLimit('otp_hourly_login', $id, 6, 3600) || !Security::rateLimit('otp_send_any', $id, 8, 3600)) {
+        ApiV2::fail('RATE_LIMITED', [], 'Too many codes requested. Please try again in an hour.');
+    }
+    $order = OtpService::order();
+    return ['sent' => true, 'channel' => (string) ($order[0] ?? 'whatsapp'), 'resend_in' => OTP_RESEND_SECONDS];
+}
+
+/** Tokens for a proven staff account (role must be an OTP-door role; never an office role - sec1). */
 function v2_auth_issue_staff(array $admin, string $via, string $intl): array
 {
-    if (!in_array((string) $admin['role'], Auth::otpDoorRoles(), true)) {
+    if (!ApiV2::tokenRoleOk((string) $admin['role'], 'staff')) {
         ApiV2::fail('ROLE_NOT_ALLOWED');
     }
     v2_auth_device_header();
@@ -110,9 +144,10 @@ function v2_otpRequest(array $ctx): array
         if (!OtpService::activeFor('staff', $w['intl'])) {
             ApiV2::fail('OTP_UNAVAILABLE');
         }
+        v2_auth_global_cap();
         $list = Auth::otpDoorAccountsFor($w['p10'], $w['intl']);
         if ($list === []) {
-            return ['sent' => true, 'resend_in' => OTP_RESEND_SECONDS];   // neutral: nothing about who exists
+            return v2_auth_neutral_staff($w['intl']);   // neutral: nothing about who exists (sec1: same keys, same limits)
         }
         $otp = Auth::issueOtp(Auth::agentOtpKey($w['intl']), 'login', 'whatsapp', OtpService::expiryMinutes());
         if (!$otp['ok']) {
@@ -131,6 +166,7 @@ function v2_otpRequest(array $ctx): array
     if (!OtpService::activeFor('customer', $w['intl'])) {
         ApiV2::fail('OTP_UNAVAILABLE');
     }
+    v2_auth_global_cap();
     $otp = Auth::issueOtp($w['p10'], 'login', 'sms', OtpService::expiryMinutes());
     if (!$otp['ok']) {
         ApiV2::fail('RATE_LIMITED', [], (string) ($otp['error'] ?? ''));
@@ -299,8 +335,16 @@ function v2_refresh(array $ctx): array
     // the account is re-checked on every refresh, not only on use
     if ($pair['subject_kind'] === 'staff') {
         $a = Database::fetch('SELECT is_active, role, locked_until FROM admins WHERE id = :id', ['id' => $pair['subject_id']]);
-        $ok = $a !== null && (int) $a['is_active'] === 1 && in_array((string) $a['role'], Auth::otpDoorRoles(), true)
+        $ok = $a !== null && (int) $a['is_active'] === 1
             && !(!empty($a['locked_until']) && strtotime((string) $a['locked_until']) > time());
+        /* sec1 fix: an active account whose role / door may not hold an app token (an office admin2fa
+           token after api_v2_admin_bearer_on went OFF) is not an inactive account: say so, in the audit
+           trail and in the answer: ROLE_NOT_ALLOWED (the code GET /me gives such a token), as a 401 so the
+           app drops both tokens and shows the sign-in screen, like any failed refresh. */
+        if ($ok && !ApiV2::tokenRoleOk((string) $a['role'], (string) ($pair['door'] ?? ''))) {
+            ApiTokens::revoke((int) $pair['token_id'], (string) ($pair['door'] ?? '') === 'admin2fa' ? 'office tokens switched off' : 'role not allowed on app tokens');
+            ApiV2::fail('ROLE_NOT_ALLOWED', [], '', '', 401);
+        }
     } else {
         $ok = (int) Database::scalar('SELECT COUNT(*) FROM users WHERE id = :id AND is_blocked = 0', ['id' => $pair['subject_id']], 0) === 1;
     }
@@ -308,7 +352,7 @@ function v2_refresh(array $ctx): array
         ApiTokens::revoke((int) $pair['token_id'], 'account inactive');
         ApiV2::fail('ACCOUNT_INACTIVE', [], '', '', 401);
     }
-    unset($pair['token_id'], $pair['subject_kind'], $pair['subject_id'], $pair['role']);
+    unset($pair['token_id'], $pair['subject_kind'], $pair['subject_id'], $pair['role'], $pair['door']);
     return ['tokens' => $pair];
 }
 

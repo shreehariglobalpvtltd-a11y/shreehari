@@ -1,0 +1,28 @@
+-- ROLLBACK: ALTER TABLE bookings DROP INDEX ix_bookings_alt_phone
+--           (an index only - no data, no column, no code depends on its name)
+-- =====================================================================
+-- 3 Dec 2026 (sec1, Session A Part 6): indexes that are really missing.
+--
+-- Checked with SHOW INDEX on the hot tables (bookings, booking_seats,
+-- booking_legs, seat_locks, payments, wa_outbox, audit_logs, rate_limits,
+-- api_tokens, otp_log, login_events, trusted_devices, message_logs,
+-- msg_ledger). Every hot lookup there already has an index that LEADS with
+-- its column (PNR unique, contact_phone, user_id, status + dates,
+-- booking_seats / seat_locks UNIQUE(schedule_id, seat_no), booking_legs
+-- (schedule_id, travel_date), payments booking_id / utr_number / status,
+-- wa_outbox (state, next_at) / dedupe / to_number, rate_limits
+-- UNIQUE(bucket, identifier), api_tokens access / refresh hashes ...).
+--
+-- The one gap: bookings.alt_phone. The WhatsApp bot and the local helper
+-- look a passenger up on EVERY inbound message with
+--     WHERE (b.contact_phone = :p OR b.alt_phone = :p2) AND b.status ...
+-- (includes/wabot.php, includes/walocal.php, includes/travelhelp.php). With
+-- alt_phone unindexed the OR cannot use ix_bookings_phone and MariaDB reads
+-- every booking of that status. With it the two indexes merge (index_merge
+-- union) and the lookup touches only that phone's rows.
+--
+-- Online: ALGORITHM=INPLACE, LOCK=NONE (reads and writes go on while it builds).
+-- Re-runnable: ADD INDEX IF NOT EXISTS (MariaDB).
+-- =====================================================================
+
+ALTER TABLE bookings ADD INDEX IF NOT EXISTS ix_bookings_alt_phone (alt_phone), ALGORITHM=INPLACE, LOCK=NONE;

@@ -1,0 +1,227 @@
+  /auth/admin/token:
+    post:
+      operationId: authAdminToken
+      summary: "Office app token for superadmin / manager / accountant after a second step (WhatsApp code or passkey). Access 15 min, refresh 12 h."
+      tags:
+        - core
+      x-switch: api_v2_admin_bearer_on
+      x-roles:
+        - superadmin
+        - manager
+        - accountant
+      x-auth: staff
+      x-example-ne: "WhatsApp मा कोड पठाइयो - कोड हालेपछि १५ मिनेटको एप टोकन"
+      x-rate: 10 / 600 s
+      x-errors:
+        - ADMIN_2FA_REQUIRED
+        - ACCOUNT_INACTIVE
+        - OTP_INVALID
+        - OTP_UNAVAILABLE
+        - BAD_REQUEST
+      security:
+        - cookieSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "Empty body = send a WhatsApp code (only after a password / PIN / pattern sign-in). {code} = check it and issue the token. {passkey:{...}} = a passkey assertion (challenge from GET /api/team-passkey.php?op=login-options). Header X-SHG-Device binds the token to the phone."
+              properties:
+                code:
+                  type: string
+                  example: "123456"
+                passkey:
+                  type: object
+      responses:
+        "200":
+          description: "OK: {step:code, sent, to, resend_in} or a token pair {access_token, refresh_token, expires_in:900, refresh_expires_in, role}"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                ok: true
+                data:
+                  step: code
+                  sent: true
+                  to: "98******71"
+                  resend_in: 60
+                req_id: 0123456789abcdef
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope (ADMIN_2FA_REQUIRED, ACCOUNT_INACTIVE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope (API_OFF while api_v2_admin_bearer_on is off)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /assistant:
+    post:
+      operationId: postAssistant
+      summary: "Read-only helper for the caller's role (customer / agent / counter / office): answers from the caller's own /home data, never changes or sends anything"
+      tags:
+        - core
+      x-switch: ai_agent_on
+      x-roles:
+        - customer
+        - agent
+        - counter
+        - office
+      x-auth: any
+      x-example-ne: "तपाईंको अर्को यात्रा PNR SHG123, भोलि १३:०० सुरतबाट।"
+      x-rate: 6 / 300 s
+      x-errors:
+        - FORBIDDEN
+        - VALIDATION
+        - RATE_LIMITED
+        - ASSISTANT_UNAVAILABLE
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                question:
+                  type: string
+                  maxLength: 500
+                  example: "मेरो अर्को बस कहिले हो?"
+              required:
+                - question
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                ok: true
+                data:
+                  answer: "तपाईंको अर्को यात्रा PNR SHG123, भोलि १३:०० सुरतबाट।"
+                  ai: true
+                  role: customer
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope (API_OFF while ai_agent_on is off)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope (ASSISTANT_UNAVAILABLE, daily cap for everyone reached)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/monitor:
+    get:
+      operationId: getAdminMonitor
+      summary: "API v2 error rate + slow requests of the last window (from the request log) and the two health incidents"
+      tags:
+        - core
+      x-switch: api_v2_monitor_on
+      x-roles:
+        - superadmin
+        - manager
+        - accountant
+      x-perm: dashboard.view
+      x-auth: staff
+      x-example-ne: "पछिल्लो १५ मिनेट: ४२० अनुरोध, ०.५% गल्ती, ३ ढिलो"
+      x-rate: 30 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                ok: true
+                data:
+                  window:
+                    window_min: 15
+                    min_requests: 20
+                    error_pct: 5
+                    slow_ms: 2000
+                    slow_pct: 10
+                  stats:
+                    total: 420
+                    errors: 2
+                    error_pct: 0.5
+                    slow: 3
+                    slow_pct: 0.7
+                    p95_ms: 640
+                  incidents: []
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope (API_OFF while api_v2_monitor_on is off)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"

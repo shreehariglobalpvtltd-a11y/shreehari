@@ -338,6 +338,7 @@ const CORE_SUITES = [
     // ag1 (3 Dec 2026, review fix): the conductor's page and the staff app share one set of gate rules
     'ag1-scan-page-test.php'          => 'admin/scan.php == ScanGate: GET ?pnr= / POST qr (unsigned, signed, forged, foreign) give ScanGate::check\'s tone + headline, pinned WRONG DATE / CANCELLED words, codes hidden on red, an agent typing another seller\'s PNR gets no verdict',
     'mod1-modules-admin-test.php'     => 'Part 5 modules: migration idempotent, error codes, quote maths, status table, admin/modules.php (manager toggles, super-admin rates + terms, audited) + admin/orders.php (paid needs a txn number, counter cannot cancel), modules_on OFF writes nothing (mod1)',
+    'sec1-platform-test.php'          => 'Part 6 (sec1): API v2 monitor from the log (switch OFF = nothing, incidents open / resolve), read-only AI assistant (roles, caps, own facts only), WhatsApp campaign dry run + queue only with wa_campaign_on (free window, no STOP), unproven /home sees own PNRs only',
 ];
 
 /**
@@ -416,6 +417,8 @@ const HTTP_SUITES = [
     'op1-ops-api-test.php'        => 'API v2 Part 4 /ops: switches OFF = 404 API_OFF, office lists 200 / agent 403, CSV BOM + header, PDF, refund list read only (405), expense photo, crew assign, maintenance (op1)',
     // mod1 (3 Dec 2026): needs the dev server at APP_URL (Session A Part 5 builder: :9015)
     'mod1-modules-api-test.php'   => 'API v2 Part 5: modules_on OFF = 404 API_OFF, MODULE_OFF, rates / terms missing, quote maths, order create + idempotency, UTR proof never confirms, tracking needs the right last 4 digits, office moves audited, cancel = manager only, bus untouched (mod1)',
+    // sec1 (3 Dec 2026): base URL = argv / SHG_V2_BASE / APP_URL like av1
+    'sec1-security-http-test.php' => 'Part 6 (sec1): new routes OFF = 404, v2 OTP obeys the global ceiling, staff door neutral for unknown numbers, office roles never get an OTP-door token, office token only after a second step (15 min, switch OFF kills it), unproven quick session gets no points / tickets',
 ];
 
 /* ---------------------------------------------------------------------

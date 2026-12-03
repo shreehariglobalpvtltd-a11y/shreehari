@@ -20,11 +20,15 @@ function v2_me(array $ctx): array
         require_once INCLUDE_PATH . '/customerprofile.php';
         $u = Database::fetch('SELECT phone, country_code, loyalty_points, loyalty_tier, ref_code, preferred_lang FROM users WHERE id = :id',
             ['id' => (int) $s['id']]) ?? [];
+        $verified = ApiV2::$carrier === 'bearer' || CustomerProfile::verifiedUserId() === (int) $s['id'];
+        /* sec1 (3 Dec 2026): a session that never proved the number (api/otp.php "quick" = name +
+           any mobile, no code) gets nothing the account holds - the same rule as the v1 quick answer
+           (no points / tier / language / referral code on file). */
         $out['profile'] = [
             'phone' => (string) ($u['phone'] ?? ''), 'country_code' => (string) ($u['country_code'] ?? ''),
-            'points' => (int) ($u['loyalty_points'] ?? 0), 'tier' => (string) ($u['loyalty_tier'] ?? ''),
-            'ref_code' => (string) ($u['ref_code'] ?? ''), 'lang' => (string) ($u['preferred_lang'] ?? 'en'),
-            'verified' => ApiV2::$carrier === 'bearer' || CustomerProfile::verifiedUserId() === (int) $s['id'],
+            'points' => $verified ? (int) ($u['loyalty_points'] ?? 0) : 0, 'tier' => $verified ? (string) ($u['loyalty_tier'] ?? '') : '',
+            'ref_code' => $verified ? (string) ($u['ref_code'] ?? '') : '', 'lang' => $verified ? (string) ($u['preferred_lang'] ?? 'en') : '',
+            'verified' => $verified,
         ];
     } elseif ($s['kind'] === 'staff') {
         $out['must_change_pw'] = !empty($s['must_change_pw']);
