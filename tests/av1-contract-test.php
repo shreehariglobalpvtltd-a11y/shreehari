@@ -37,7 +37,16 @@ $yaml = (string) file_get_contents($ROOT . '/docs/api-v2/openapi.yaml');
    "      operationId: x" ... "      x-status: draft". Enough for a guard; no YAML library. */
 $ops = [];
 $inPaths = false; $path = null; $method = null;
-foreach (preg_split('/\r?\n/', $yaml) as $line) {   // not \R: without /u it also splits on a 0x85 byte inside Devanagari
+/* Parts 2-6 (3 Dec 2026): a part may keep its paths in docs/api-v2/paths.d/<part>.yaml - lines
+   shaped exactly like the ones under 'paths:' here ('  /path:' ...). Read after the main file,
+   so a fragment that routes a Part 2 draft replaces the draft entry. */
+$yamlLines = preg_split('/\r?\n/', $yaml);
+foreach (glob($ROOT . '/docs/api-v2/paths.d/*.yaml') ?: [] as $frag) {
+    $yamlLines[] = 'paths:';
+    foreach (preg_split('/\r?\n/', (string) file_get_contents($frag)) as $fl) { $yamlLines[] = $fl; }
+    $yamlLines[] = 'end-of-fragment:';
+}
+foreach ($yamlLines as $line) {   // not \R: without /u it also splits on a 0x85 byte inside Devanagari
     if (preg_match('/^paths:\s*$/', $line)) { $inPaths = true; continue; }
     if ($inPaths && preg_match('/^\S/', $line)) { $inPaths = false; }
     if (!$inPaths) { continue; }
