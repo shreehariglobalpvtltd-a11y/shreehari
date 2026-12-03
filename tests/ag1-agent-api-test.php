@@ -64,6 +64,19 @@ function v2(string $method, string $path, ?array $body = null, ?string $token = 
     curl_close($ch);
     return [$code, $raw, json_decode($raw, true)];
 }
+/** A multipart/form-data POST (curl sends one for an array body), e.g. a deposit with a proof file. @return array{0:int,1:string,2:?array} */
+function v2form(string $path, array $fields, ?string $token, array $hdr = []): array {
+    global $BASE;
+    $ch = curl_init($BASE . '/api/v2' . $path);
+    $h = array_merge(['Accept: application/json', 'X-SHG-Device: ag1-test-device'], $hdr);
+    if ($token !== null) { $h[] = 'Authorization: Bearer ' . $token; }
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90, CURLOPT_NOPROXY => '*', CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $fields, CURLOPT_HTTPHEADER => $h, CURLOPT_FOLLOWLOCATION => false]);
+    $raw = (string) curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return [$code, $raw, json_decode($raw, true)];
+}
 function err(?array $j): string { return (string) ($j['error']['code'] ?? ''); }
 function idem(): array { return ['Idempotency-Key: ag1-' . bin2hex(random_bytes(8))]; }
 function setS(string $k, string $v): void { Settings::set($k, $v, 'bool', 'general', false); Settings::flush(); }
@@ -101,10 +114,12 @@ $restore = static function () use (&$saved, &$restored): void {
 
 const USERS = ['ag1_agent_a' => ['agent', '9812300081'], 'ag1_agent_b' => ['agent', '9812300082'], 'ag1_counter' => ['counter', '9812300083']];
 $heldLocks = [];   // [sid, seats, token]
-$cleanup = static function () use (&$heldLocks): void {
+$maxNote = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM notifications', [], 0);   // bells this run rings (gate scans, deposits)
+$cleanup = static function () use (&$heldLocks, $maxNote): void {
     foreach ($heldLocks as [$sid, $seats, $tok]) {
         try { Database::run('DELETE FROM seat_locks WHERE schedule_id = :s AND lock_token = :t', ['s' => $sid, 't' => $tok]); } catch (Throwable $e) {}
     }
+    try { Database::run("DELETE FROM notifications WHERE id > :m AND audience = 'admin'", ['m' => $maxNote]); } catch (Throwable $e) {}
     $ids = array_map('intval', array_column(Database::fetchAll(
         "SELECT id FROM admins WHERE username IN ('" . implode("','", array_keys(USERS)) . "')"), 'id'));
     if ($ids === []) { return; }
@@ -113,6 +128,11 @@ $cleanup = static function () use (&$heldLocks): void {
         "SELECT id FROM bookings WHERE sold_by_admin_id IN ($in) OR booked_by_admin_id IN ($in)"), 'id'));
     if ($bids !== []) {
         $bin = implode(',', $bids);
+        /* give the berths back the way a cancel does: booking_seats gone AND schedules.seats_booked
+           + the cabin gender locks recomputed (a bare DELETE left phantom booked seats behind) */
+        foreach ($bids as $bid) {
+            try { Seats::releaseBooking($bid); } catch (Throwable $e) { echo "  cleanup seats #$bid: " . $e->getMessage() . "\n"; }
+        }
         foreach (Database::fetchAll("SELECT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'booking_id' AND TABLE_NAME <> 'audit_logs'") as $t) {
             try { Database::run('DELETE FROM `' . $t['TABLE_NAME'] . "` WHERE booking_id IN ($bin)"); } catch (Throwable $e) {}
         }
@@ -210,8 +230,8 @@ try {
     check('… and ONE booking only', (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE sold_by_admin_id = :a', ['a' => $id['ag1_agent_a']], 0) === 1);
     $bidA1 = (int) ($j1['data']['booking_id'] ?? 0);
     $ledgerRows = (int) Database::scalar('SELECT COUNT(*) FROM agent_ledger WHERE booking_id = :b', ['b' => $bidA1], 0);
-    check('sale wallet rows are in audit_logs (agent.ledger_v2) when the sale wrote any (' . $ledgerRows . ')',
-        $ledgerRows === 0 || audited('agent.ledger_v2', $pnrA1));
+    check('the agent sale wrote wallet rows (' . $ledgerRows . ') and they are in audit_logs (agent.ledger_v2)',
+        $ledgerRows > 0 && audited('agent.ledger_v2', $pnrA1));
 
     /* chosen seats: the last two of the planned four */
     $want = array_slice($four, 2, 2);
@@ -223,6 +243,22 @@ try {
     check('agent B sells CHOSEN seats ' . implode(',', $want) . ' -> sold exactly those', $c === 200 && $sold === $w2 && ($j['data']['seats_as_chosen'] ?? null) === true, "$c " . json_encode($j));
     check('no seat hold left behind for the chosen seats', !Database::exists('SELECT 1 FROM seat_locks WHERE schedule_id = :s AND seat_no IN (:a, :b)',
         ['s' => $sid, 'a' => $want[0] ?? '-', 'b' => $want[1] ?? '-']));
+
+    /* review fix: QuickTicket::sell() with exactSeats never re-picks - a plan on other berths sells nothing */
+    $staffA = (array) Database::fetch('SELECT * FROM admins WHERE id = :i', ['i' => $id['ag1_agent_a']]);
+    $before = (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE sold_by_admin_id = :a', ['a' => $id['ag1_agent_a']], 0);
+    $gone = $want[0] ?? 'L1';   // agent B owns it now: the plan cannot give it
+    $exactIn = ['direction' => 'toNepal', 'date' => $date, 'seats' => 1, 'prefer' => [$gone], 'name' => 'Exact Test', 'phone' => '9812300097',
+        'country' => 'NP', 'pay' => 'cash', 'agentCode' => '', 'exactSeats' => ['scheduleId' => $sid, 'seats' => [$gone]]];
+    $thrown = '';
+    try { QuickTicket::sell($exactIn, $staffA); } catch (QuickTicketPlanChanged $e) { $thrown = 'plan'; } catch (Throwable $e) { $thrown = get_class($e) . ': ' . $e->getMessage(); }
+    check("sell() with exactSeats [$gone] (already sold) -> QuickTicketPlanChanged, no re-pick", $thrown === 'plan', $thrown);
+    $thrown = '';
+    $otherBus = ['scheduleId' => $sid + 999999, 'seats' => [array_values(array_diff($four, $want))[0] ?? 'L1']];
+    try { QuickTicket::sell(array_merge($exactIn, ['prefer' => [], 'exactSeats' => $otherBus]), $staffA); }
+    catch (QuickTicketPlanChanged $e) { $thrown = 'plan'; } catch (Throwable $e) { $thrown = get_class($e) . ': ' . $e->getMessage(); }
+    check('sell() with exactSeats on another bus -> QuickTicketPlanChanged', $thrown === 'plan', $thrown);
+    check('… neither call sold anything', (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE sold_by_admin_id = :a', ['a' => $id['ag1_agent_a']], 0) === $before);
 
     /* a seat someone else holds */
     $other = bin2hex(random_bytes(24));
@@ -301,6 +337,32 @@ try {
         && count(array_filter((array) ($j['data']['payout_requests'] ?? []), static fn($r) => $r['status'] === 'open')) === 1
         && count((array) ($j['data']['deposits'] ?? [])) === 1, "$c " . json_encode($j['data'] ?? $j));
 
+    /* review fix: a multipart deposit (the proof-upload shape) is idempotent on its form fields + files,
+       not on the empty php://input - another deposit under the same key is refused, never "replayed" */
+    clearLimits();   // deposits allow 12 an hour
+    $mk = idem();
+    $utrM1 = '7' . str_pad((string) random_int(0, 99999999999), 11, '5', STR_PAD_LEFT);
+    $utrM2 = '7' . str_pad((string) random_int(0, 99999999999), 11, '6', STR_PAD_LEFT);
+    [$c, , $j] = v2form('/agent/deposits', ['amount' => '100', 'utr' => $utrM1, 'note' => 'ag1 multipart'], $A, $mk);
+    $dm1 = (int) ($j['data']['id'] ?? 0);
+    check('multipart deposit -> 200, a pending row', $c === 200 && $dm1 > 0, "$c " . json_encode($j));
+    [$c, $raw, $j] = v2form('/agent/deposits', ['amount' => '100', 'utr' => $utrM1, 'note' => 'ag1 multipart'], $A, $mk);
+    check('the same multipart body + key again -> the same id (replay)', $c === 200 && (int) ($j['data']['id'] ?? 0) === $dm1, "$c $raw");
+    [$c, , $j] = v2form('/agent/deposits', ['amount' => '999', 'utr' => $utrM2, 'note' => 'ag1 multipart'], $A, $mk);
+    check('a DIFFERENT multipart deposit under the same key -> 409 IDEMPOTENCY_MISMATCH', $c === 409 && err($j) === 'IDEMPOTENCY_MISMATCH', "$c " . json_encode($j));
+    check('… and no deposit row for the second UTR', !Database::exists('SELECT 1 FROM agent_deposits WHERE utr = :u', ['u' => $utrM2]));
+    /* the file counts too: amount 0 is refused before any file is stored, so nothing lands on disk */
+    $tmpA = tempnam(sys_get_temp_dir(), 'ag1'); file_put_contents($tmpA, 'proof one');
+    $tmpB = tempnam(sys_get_temp_dir(), 'ag1'); file_put_contents($tmpB, 'proof two');
+    $fk = idem();
+    [$c1, , $j1] = v2form('/agent/deposits', ['amount' => '0', 'utr' => $utrM2, 'proof' => new CURLFile($tmpA, 'image/jpeg', 'proof.jpg')], $A, $fk);
+    [$c2, , $j2] = v2form('/agent/deposits', ['amount' => '0', 'utr' => $utrM2, 'proof' => new CURLFile($tmpB, 'image/jpeg', 'proof.jpg')], $A, $fk);
+    check('same fields, another proof file, same key -> 409 IDEMPOTENCY_MISMATCH (first: ' . $c1 . ' ' . err($j1) . ')',
+        $c1 === 422 && $c2 === 409 && err($j2) === 'IDEMPOTENCY_MISMATCH', "$c2 " . json_encode($j2));
+    [$c, , $j] = v2form('/agent/deposits', ['amount' => '0', 'utr' => $utrM2, 'proof' => new CURLFile($tmpA, 'image/jpeg', 'proof.jpg')], $A, $fk);
+    check('… the same file again -> the stored 422 replayed', $c === 422 && err($j) === 'REQUEST_REFUSED', "$c " . json_encode($j));
+    @unlink($tmpA); @unlink($tmpB);
+
     /* ---------------- e: offline ---------------- */
     section('e: offline sync v2');
     setS('api_v2_offline_on', '1');
@@ -322,7 +384,7 @@ try {
         ['t' => '%' . OfflineQueue::tag($u1) . '%'], 0) === 1);
     $obid = (int) Database::scalar('SELECT booking_id FROM offline_requests WHERE uuid = :u', ['u' => $u1], 0);
     $orows = (int) Database::scalar('SELECT COUNT(*) FROM agent_ledger WHERE booking_id = :b', ['b' => $obid], 0);
-    check('offline sale wallet rows audited when any (' . $orows . ')', $orows === 0 || audited('agent.ledger_v2', (string) ($r1['pnr'] ?? '')));
+    check('the offline agent sale wrote wallet rows (' . $orows . ') and they are audited', $orows > 0 && audited('agent.ledger_v2', (string) ($r1['pnr'] ?? '')));
     $u2 = uuid4(); $u3 = uuid4();
     [$c, , $j] = v2('POST', '/offline/sync', ['items' => [
         ['uuid' => $u2, 'name' => 'Paid Online', 'phone' => '9812300095', 'seats' => 1, 'direction' => 'toNepal', 'date' => $date, 'pay' => 'upi'],
@@ -351,6 +413,21 @@ try {
     check('board own ticket -> boarded', $c === 200 && ($j['data']['outcome'] ?? '') === 'boarded', "$c " . json_encode($j));
     [$c, , $j] = v2('POST', '/agent/scan/board', ['pnr' => $pnrA1, 'override_note' => 'ag1 test boarding', 'cash_collected' => true, 'id_checked' => true], $A);
     check('board it again -> 409 SCAN_REFUSED outcome already', $c === 409 && err($j) === 'SCAN_REFUSED' && ($j['error']['fields']['outcome'] ?? '') === 'already', "$c " . json_encode($j));
+    /* review fix: the bare PNR sent as `code` is an UNSIGNED QR - for an agent it proves nothing */
+    [$c, , $j] = v2('POST', '/agent/scan', ['code' => $pnrB1], $A);
+    check('agent A sends agent B\'s bare PNR as `code` -> 403 FORBIDDEN (no verdict, no passenger names)', $c === 403 && err($j) === 'FORBIDDEN'
+        && !str_contains(json_encode($j), 'Sita'), "$c " . json_encode($j));
+    [$c, , $j] = v2('POST', '/agent/scan', ['code' => 'Ticket ' . $pnrB1 . ' please'], $A);
+    check('… also inside other text -> 403', $c === 403 && err($j) === 'FORBIDDEN', "$c " . json_encode($j));
+    [$c, , $j] = v2('POST', '/agent/scan', ['code' => $pnrB1], $C);
+    check('a counter login may still check it by its on-screen QR (unsigned verdict)', $c === 200 && ($j['data']['qr'] ?? '') === 'unsigned'
+        && ($j['data']['booking']['pnr'] ?? '') === $pnrB1, "$c " . json_encode($j));
+    check('… amber verdict: security_code shown', ($j['data']['tone'] ?? '') !== 'red' && ($j['data']['booking']['security_code'] ?? null) !== null, json_encode($j['data'] ?? $j));
+    [$c, , $j] = v2('POST', '/agent/scan', ['code' => $pnrA1], $A);
+    check('agent A\'s OWN PNR as `code` -> a verdict (already boarded, red)', $c === 200 && ($j['data']['outcome'] ?? '') === 'already' && ($j['data']['tone'] ?? '') === 'red', "$c " . json_encode($j));
+    $bk = (array) ($j['data']['booking'] ?? []);
+    check('… a red verdict hides security_code + live_code', array_key_exists('security_code', $bk) && $bk['security_code'] === null
+        && array_key_exists('live_code', $bk) && $bk['live_code'] === null, json_encode($bk));
     $bidB1 = (int) Database::scalar('SELECT id FROM bookings WHERE pnr = :p', ['p' => $pnrB1], 0);
     $code = Ticket::scanCode($bidB1, Ticket::securityCodeFor($bidB1));
     [$c, , $j] = v2('POST', '/agent/scan', ['code' => $code], $A);
@@ -407,6 +484,11 @@ try {
 }
 $left = (int) Database::scalar("SELECT COUNT(*) FROM admins WHERE username IN ('" . implode("','", array_keys(USERS)) . "')", [], 0);
 check('cleanup: test staff removed', $left === 0);
+if (isset($sid) && $sid > 0) {
+    $sb = Database::fetch('SELECT s.seats_booked, (SELECT COUNT(*) FROM booking_seats bs WHERE bs.schedule_id = s.id AND bs.released_at IS NULL AND bs.seat_no NOT LIKE \'EX%\') AS live
+                             FROM schedules s WHERE s.id = :s', ['s' => $sid]);
+    check('cleanup: the test bus has no phantom booked seats (seats_booked = live seats)', $sb !== null && (int) $sb['seats_booked'] === (int) $sb['live'], json_encode($sb));
+}
 $back = true;
 foreach ($saved as $k => $row) {
     $now = Database::fetch('SELECT svalue FROM settings WHERE skey = :k', ['k' => $k]);
