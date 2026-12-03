@@ -93,8 +93,16 @@ final class ApiV2
         'WRONG_PAY_METHOD'         => [409, 'यो बुकिङका लागि यो भुक्तानी तरिका होइन।', 'This way to pay is not for this booking (Nepal = Fonepay QR, India = UPI).'],
         'GATEWAY_OFF'              => [503, 'कार्ड / नेट बैंकिङ अहिले बन्द छ।', 'Card / net banking is switched off.'],
         'TICKET_NOT_READY'         => [409, 'बुकिङ पक्का भएपछि मात्र टिकट आउँछ।', 'The ticket is ready once the booking is confirmed.'],
-        'REQUEST_REFUSED'          => [409, 'यो अनुरोध अहिले पठाउन मिलेन।', 'This request cannot be sent now. Read the message.'],
+        'CANCEL_REFUSED'           => [409, 'यो अनुरोध अहिले पठाउन मिलेन।', 'This request cannot be sent now. Read the message.'],
         'COD_OTP_REQUIRED'         => [409, 'बसमा तिर्न पहिले मोबाइल कोड चाहिन्छ।', 'Pay at boarding needs the mobile code first.'],
+        // ag1 (3 Dec 2026, Part 3: agent / counter staff app)
+        'SALE_REFUSED'             => [409, 'यो टिकट अहिले बेच्न मिलेन।', 'This ticket cannot be sold right now.'],
+        'PLAN_CHANGED'             => [409, 'बस, सिट वा भाडा बदलियो, फेरि हेर्नुहोस्।', 'The bus, seat or fare shown has changed. Plan again.'],
+        'SEAT_NOT_SELLABLE'        => [409, 'यो सिट यो यात्रीलाई यो बसमा मिल्दैन।', 'That seat cannot be sold for this passenger on this bus.'],
+        'FEATURE_OFF'              => [409, 'यो सुविधा कार्यालयले बन्द गरेको छ।', 'The office has switched this feature off.'],
+        'REQUEST_REFUSED'          => [422, 'यो अनुरोध अहिले लिन मिलेन।', 'This request cannot be accepted right now.'],
+        'SCAN_REFUSED'             => [409, 'यो टिकट अहिले चढाउन मिल्दैन।', 'This ticket cannot be boarded now.'],
+        'OFFLINE_PAID_REFUSED'     => [422, 'भुक्तानी भएको वा अनलाइन तिरेको टिकट अफलाइनबाट लिइँदैन।', 'A paid or online-payment booking is never taken through offline sync.'],
     ];
 
     /** Origins a native shell runs on. Bearer only, never Allow-Credentials. */
@@ -677,7 +685,7 @@ final class ApiV2
             self::fail('IDEMPOTENCY_KEY_REQUIRED');
         }
         $subj = self::idemSubjectKey();
-        $hash = hash('sha256', self::rawBody());
+        $hash = self::idemBodyHash();
         $id = Database::insertIgnore('api_idempotency', [
             'subject_key' => $subj, 'idem_key' => $key, 'route' => substr($routeKey, 0, 80), 'body_hash' => $hash,
             'status_code' => 0, 'response_json' => '', 'created_at' => date('Y-m-d H:i:s'),
@@ -705,6 +713,46 @@ final class ApiV2
         self::logLine((int) $row['status_code']);
         echo (string) $row['response_json'];
         exit;
+    }
+
+    /**
+     * What a replay must match. A JSON / urlencoded body: its raw bytes (unchanged). A multipart
+     * upload (ag1 fix, 3 Dec 2026): PHP leaves php://input empty there, so the form fields plus each
+     * file's name, size and sha1 are hashed instead - two different uploads under one key = MISMATCH.
+     */
+    public static function idemBodyHash(): string
+    {
+        $raw = self::rawBody();
+        if ($raw !== '' || ($_POST === [] && $_FILES === [])) {
+            return hash('sha256', $raw);
+        }
+        $post = $_POST;
+        self::ksortDeep($post);
+        $files = [];
+        foreach ($_FILES as $field => $f) {
+            $names = (array) ($f['name'] ?? []);
+            $tmps  = (array) ($f['tmp_name'] ?? []);
+            $sizes = (array) ($f['size'] ?? []);
+            array_walk_recursive($tmps, static function ($tmp, $k) use (&$files, $field, $names, $sizes): void {
+                $tmp = (string) $tmp;
+                $files[] = [(string) $field, (string) $k, (string) ($names[$k] ?? ''), (int) ($sizes[$k] ?? 0),
+                    ($tmp !== '' && is_file($tmp)) ? (string) sha1_file($tmp) : ''];
+            });
+        }
+        sort($files);
+        return hash('sha256', 'multipart:' . json_encode([$post, $files], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /** @param array<mixed> $a */
+    private static function ksortDeep(array &$a): void
+    {
+        ksort($a);
+        foreach ($a as &$v) {
+            if (is_array($v)) {
+                self::ksortDeep($v);
+            }
+        }
+        unset($v);
     }
 
     /** After the handler: keep the answer (never a 5xx: the client may retry those). */

@@ -155,6 +155,9 @@ $ES_NEW = [
         // cb1 (3 Dec 2026): API v2 Part 2 - customer booking + payment + ticket, referral / loyalty
         'api_v2_book_on'    => ['🎫 API v2 टिकट बुकिङ · API v2 customer booking + payment', 'bool', 'Search, seat hold, booking, Fonepay QR / UPI UTR, ticket links and the cancel REQUEST through /api/v2 for the website and the app. Uses the same booking engine as the website; refunds and cancellations stay by hand. Needs api_v2_on.', ['def' => false]],
         'api_v2_loyalty_on' => ['🎁 API v2 पोइन्ट र साथी-कोड · API v2 points + friend code', 'bool', 'My points and their history, my friend code and points spent at booking time through /api/v2. No new money rule. Needs api_v2_on.', ['def' => false]],
+        // 3 Dec 2026 (ag1, Session A Part 3): the agent / counter staff app on /api/v2
+        'api_v2_agent_on'   => ['🧾 API v2 एजेन्ट / काउन्टर एप · API v2 agent / counter app', 'bool', 'Quick Ticket (pick seats), QuickBot, own wallet + ledger, commission, deposit / payout REQUESTS (the office decides by hand), passengers, boarding scan, KYC, ID card, counter shift and day close through /api/v2/agent and /api/v2/counter. Needs api_v2_on. OFF = those addresses answer "switched off"; the old pages are not touched.', ['def' => false]],
+        'api_v2_offline_on' => ['📴 API v2 अफलाइन sync · API v2 offline sync', 'bool', 'POST /api/v2/offline/sync: cash desk requests written with no internet are seated once by their id (offline_queue_on must be on too). A paid / online-payment booking is always refused. Needs api_v2_on.', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],

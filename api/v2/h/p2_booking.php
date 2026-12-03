@@ -628,7 +628,7 @@ function v2_cancelRequest(array $ctx): array
         if ($e->getCode() === 422) {
             ApiV2::fail('VALIDATION', $e->fields, $e->getMessage());
         }
-        ApiV2::fail('REQUEST_REFUSED', ['reason' => $e->reason], $e->getMessage(), $e->getMessage());
+        ApiV2::fail('CANCEL_REFUSED', ['reason' => $e->reason], $e->getMessage(), $e->getMessage());
     }
     return [
         'request_id' => (int) $r['id'], 'pnr' => (string) $b['pnr'], 'kind' => 'cancel_seats',

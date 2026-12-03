@@ -344,7 +344,7 @@ try {
     [$c, , $j] = v2('GET', '/tickets/' . $pnrA, null, $A);
     check('pending booking: 409 TICKET_NOT_READY', $c === 409 && errCode($j) === 'TICKET_NOT_READY', json_encode($j));
     [$c, , $j] = v2('POST', '/bookings/' . $pnrA . '/cancel-request', ['reason' => 'test'], array_merge($A, [idem('cb1-a-cx-' . $runId)]));
-    check('cancel request on an unpaid booking: 409 REQUEST_REFUSED (nothing changed)', $c === 409 && errCode($j) === 'REQUEST_REFUSED', json_encode($j));
+    check('cancel request on an unpaid booking: 409 CANCEL_REFUSED (nothing changed)', $c === 409 && errCode($j) === 'CANCEL_REFUSED', json_encode($j));
 
     /* ---------------- COD (allow_cod) + ticket + cancel request ---------------- */
     section('pay at boarding, ticket, cancel request');
