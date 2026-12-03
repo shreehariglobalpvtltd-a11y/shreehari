@@ -85,7 +85,8 @@ $ok(!preg_match('~lsSet\(DKEY, String\(Date\.now\(\)\)\); inviteGone~', $pwa), '
 echo "\n2. P2-1h the menu's Install item\n";
 $sync = $fn($pwa, 'function menuSync(');
 $ok($sync !== '' && str_contains($sync, "q('#pwaInstallMenu')"), 'menuSync() finds #pwaInstallMenu');
-$ok(str_contains($sync, 'isStandalone()') && str_contains($sync, 'deferred') && str_contains($sync, 'isIOSSafari') && str_contains($sync, 'onStaffDoor()'),
+// iosCan() = isIOSSafari, or any iOS browser once the v2 install guide is on (later pass)
+$ok(str_contains($sync, 'isStandalone()') && str_contains($sync, 'deferred') && (str_contains($sync, 'isIOSSafari') || (str_contains($sync, 'iosCan()') && str_contains($pwa, ': isIOSSafari; }'))) && str_contains($sync, 'onStaffDoor()'),
     'shown only while installable (held prompt / iOS Safari), not standalone, not the staff door');
 $wire = $fn($pwa, 'function menuWire(');
 $ok(str_contains($wire, 'e.preventDefault()') && str_contains($wire, 'api.show()'), 'a tap stays on the screen (href="#") and calls SHGInstall.show()');

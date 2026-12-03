@@ -101,11 +101,11 @@ final class RoleMenu
             'settings' => ['icon' => 'cog', 'ne' => 'सेटिङ', 'en' => 'Settings', 'tabs' => [
                 'easy'     => ['सजिलो सेटिङ', 'Easy settings', ['easy-settings.php', 'settings.php', 'owner-setup.php', 'menu-setup.php']],
                 'places'   => ['कार्यालय र रुट', 'Offices & routes', ['locations.php', 'routes.php', 'places.php']],
-                'offers'   => ['अफर', 'Offers', ['offers.php']],
+                'offers'   => ['अफर', 'Offers', ['offers.php', 'promo-strip.php', 'friend-refs.php', 'festivals.php']],
                 'messages' => ['सन्देश', 'Messages', ['wa-manager.php', 'wa-inbox.php', 'wa-outbox.php', 'wa-templates.php', 'messages-log.php', 'messenger-inbox.php', 'facebook.php', 'social-posts.php', 'fb-comments.php']],
                 'ai'       => ['AI', 'AI', ['wa-ai-agent.php', 'ai-center.php', 'ai-hub.php', 'ai-brain.php', 'ai-activity.php', 'ai-local.php', 'ai-copilot.php', 'travel-places.php']],
                 'look'     => ['रङ र थिम', 'Look', ['themes.php']],
-                'alerts'   => ['घण्टी र सूचना', 'Ring & alerts', ['alert-settings.php']],
+                'alerts'   => ['घण्टी र सूचना', 'Ring & alerts', ['alert-settings.php', 'voice-reminders.php']],
                 'system'   => ['सिस्टम', 'System', ['activity-log.php', 'backup.php', 'health.php', 'viasocket.php']],
             ]],
         ];
@@ -159,6 +159,8 @@ final class RoleMenu
             'menu-setup.php' => ['मेनु मिलाउने', 'Menu setup'],
             'locations.php' => ['हाम्रा कार्यालय', 'Our locations'], 'routes.php' => ['स्टप र भाडा', 'Stops & fares'], 'places.php' => ['घुम्ने ठाउँ', 'Places to visit'],
             'offers.php' => ['अफर र छुट', 'Offers & discounts'],
+            'promo-strip.php' => ['एप अफर पट्टी', 'In-app offers'], 'friend-refs.php' => ['साथी ल्याउनुहोस्', 'Refer a friend'],
+            'festivals.php' => ['चाडपर्व पात्रो', 'Festival calendar'], 'voice-reminders.php' => ['बोल्ने सहायक', 'Voice reminders'],
             'wa-manager.php' => ['WhatsApp म्यानेजर', 'WhatsApp manager'], 'wa-inbox.php' => ['WhatsApp इनबक्स', 'WhatsApp inbox'], 'wa-outbox.php' => ['WhatsApp पठाएको', 'WhatsApp outbox'],
             'wa-templates.php' => ['WhatsApp टेम्प्लेट', 'WhatsApp templates'], 'messages-log.php' => ['सन्देश लग', 'Message logs'], 'messenger-inbox.php' => ['मेसेन्जर इनबक्स', 'Messenger inbox'],
             'facebook.php' => ['Facebook मेसेन्जर AI', 'Facebook Messenger AI'], 'social-posts.php' => ['FB पोस्ट', 'FB posts'], 'fb-comments.php' => ['FB कमेन्ट', 'FB comments'],

@@ -412,7 +412,12 @@ $tpl = (string) (preg_replace('~<!--sajilo-->.*?<!--/sajilo-->~s', '', $tpl) ?? 
 preg_match_all('~<link rel="stylesheet" href="/assets/css/([a-z0-9_.-]+\.css)~', $tpl, $lm);
 $order = $lm[1];
 $pos   = array_flip($order);
-check('app.template.html: polish.css is the LAST stylesheet', ($order[count($order) - 1] ?? '') === 'polish.css', implode(' ', $order));
+// wc1 (1 Dec 2026): motion.css is an inert overlay loaded after everything on purpose ("Loaded last");
+// polish.css must still come after every other stylesheet.
+$orderNoMotion = array_values(array_filter($order, static fn(string $f): bool => $f !== 'motion.css'));
+check('app.template.html: polish.css is the LAST stylesheet (only the wc1 motion.css overlay after it)',
+    ($orderNoMotion[count($orderNoMotion) - 1] ?? '') === 'polish.css'
+    && (!in_array('motion.css', $order, true) || $order[count($order) - 1] === 'motion.css'), implode(' ', $order));
 check('…after smartbook.css and premium3d.css (it wins their clash)', isset($pos['smartbook.css'], $pos['premium3d.css'], $pos['polish.css'])
     && $pos['smartbook.css'] < $pos['premium3d.css'] && $pos['premium3d.css'] < $pos['polish.css']);
 

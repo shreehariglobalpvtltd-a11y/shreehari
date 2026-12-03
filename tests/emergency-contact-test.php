@@ -218,6 +218,8 @@ $restore = static function () use ($PINNED, $prior): void {
 
 $auditStart = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM audit_logs', [], 0);
 $cleanup();
+// a profile already linked to an account (user_id set) by another suite is not ours to delete or count
+$ecProfilesBefore = (int) Database::scalar("SELECT COUNT(*) FROM user_profiles WHERE phone LIKE '" . EC_PHONE . "%'", [], 0);
 try {
     unset($_SESSION[ADMIN_SESSION_KEY]);
     $mode = SmartBook::sessionMode();
@@ -377,7 +379,7 @@ try {
     $restore();
 }
 check('cleaned up: no test booking / customer row / request left', (int) Database::scalar("SELECT COUNT(*) FROM bookings WHERE contact_phone LIKE '" . EC_PHONE . "%'", [], 0) === 0
-    && (int) Database::scalar("SELECT COUNT(*) FROM user_profiles WHERE phone LIKE '" . EC_PHONE . "%'", [], 0) === 0
+    && (int) Database::scalar("SELECT COUNT(*) FROM user_profiles WHERE phone LIKE '" . EC_PHONE . "%'", [], 0) === $ecProfilesBefore
     && (int) Database::scalar("SELECT COUNT(*) FROM smartbook_requests WHERE idem_key LIKE '" . EC_IDEM . "%'", [], 0) === 0);
 
 echo "\nPASSED: $PASS   FAILED: $FAIL\n";
