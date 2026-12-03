@@ -781,6 +781,135 @@ JS;
     }
 
     /** JSON for a <script> block. */
+    /* =================================================================
+     *  cs1 (owner 3 Dec 2026): the SIMPLE form - "मान्छे र पैसा कति भयो"
+     * ================================================================= */
+
+    /**
+     * One phone screen: people, cash, QR / online, expense, sent to the office, name. It saves the SAME
+     * counter_forms row as the full sheet (kind = simple), so the day's main account picks it up at once.
+     *
+     * @param array{key:string,name:string,currency:string} $info CounterForm::desk()
+     */
+    public static function simpleSheet(array $info, string $day): string
+    {
+        $cur = strtoupper($info['currency']) === 'NPR' ? 'NPR' : 'INR';
+        $sym = $cur === 'NPR' ? 'रू' : '₹';
+        $acct = $cur === 'NPR' ? '🇳🇵 नेपाल हिसाब (रू)' : '🇮🇳 भारत हिसाब (₹)';
+        $yday = addDaysISO($day, -1);
+        $money = static function (string $id, string $label, string $hint = '') use ($sym): string {
+            return '<label class="cs-row" for="' . $id . '"><span class="cs-l">' . $label . ($hint !== '' ? '<small>' . $hint . '</small>' : '') . '</span>'
+                . '<span class="cs-in"><b>' . $sym . '</b><input id="' . $id . '" inputmode="decimal" autocomplete="off" placeholder="0"></span></label>';
+        };
+        return '<div class="cs-card" data-cur="' . self::e($cur) . '">'
+            . '<div class="cs-head"><div class="cs-acct">' . self::e($acct) . '</div><div class="cs-desk">' . self::e($info['name'] !== '' ? $info['name'] : $info['key']) . '</div></div>'
+            . '<div class="cs-day"><button type="button" class="cs-d on" data-day="' . self::e($day) . '">आज · Today<small>' . self::e(CounterForm::bs($day)) . '</small></button>'
+            . '<button type="button" class="cs-d" data-day="' . self::e($yday) . '">हिजो · Yesterday<small>' . self::e(CounterForm::bs($yday)) . '</small></button></div>'
+            . '<label class="cs-row big" for="cs-pax"><span class="cs-l">👥 कति जना यात्रु?<small>How many passengers</small></span>'
+            . '<span class="cs-in"><b>👤</b><input id="cs-pax" inputmode="numeric" autocomplete="off" placeholder="0"></span></label>'
+            . $money('cs-cash', '💵 नगद', 'Cash received')
+            . $money('cs-online', '📲 QR / अनलाइन', 'QR / online received')
+            . '<div class="cs-sum"><span>💰 जम्मा पैसा · Total</span><b id="cs-total">' . $sym . ' 0</b></div>'
+            . $money('cs-exp', '🧾 खर्च', 'Expense (if any)')
+            . '<label class="cs-row" for="cs-expd"><span class="cs-l">खर्च केमा?<small>What for (optional)</small></span>'
+            . '<span class="cs-in"><input id="cs-expd" maxlength="100" autocomplete="off" placeholder="चिया, भाडा…"></span></label>'
+            . $money('cs-hand', '🏦 अफिस / बैंकमा पठाएको', 'Sent to office / bank (if any)')
+            . '<div class="cs-sum left"><span>🤲 हातमा बाँकी नगद · Cash in hand</span><b id="cs-left">' . $sym . ' 0</b></div>'
+            . '<label class="cs-row" for="cs-name"><span class="cs-l">✍️ भर्नेको नाम<small>Your name</small></span>'
+            . '<span class="cs-in"><input id="cs-name" maxlength="80" autocomplete="name" placeholder="नाम"></span></label>'
+            . '<button type="button" class="cs-save" id="cs-save">💾 सेभ गर्ने · Save</button>'
+            . '<div class="cf-msg" id="cf-msg"></div>'
+            . '<p class="cs-foot">सेभ गरेपछि हेड अफिसको मुख्य हिसाबमा आफैं जोडिन्छ। फेरि सेभ गरे त्यही फारम सच्चिन्छ (नयाँ बन्दैन)।<br>'
+            . 'Saving adds it to the head office\'s main account by itself. Saving again corrects the same form.</p>'
+            . '</div>';
+    }
+
+    public static function simpleCss(): string
+    {
+        return '.cs-card{max-width:480px;margin:0 auto;background:#fff;border-radius:18px;padding:16px;box-shadow:0 4px 18px rgba(16,40,90,.12)}'
+            . '.cs-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}'
+            . '.cs-acct{font-weight:900;color:#10285a;font-size:17px}.cs-desk{font-weight:700;color:#5a6780;font-size:14px;text-align:right}'
+            . '.cs-day{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}'
+            . '.cs-d{min-height:52px;border-radius:12px;border:2px solid #d5deec;background:#f5f8fd;color:#10285a;font:inherit;font-weight:800;font-size:16px;cursor:pointer}'
+            . '.cs-d small{display:block;font-weight:600;font-size:12px;color:#5a6780}.cs-d.on{border-color:#10285a;background:#10285a;color:#fff}.cs-d.on small{color:#dfe6f1}'
+            . '.cs-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eef2f8}'
+            . '.cs-l{font-weight:800;color:#1b2740;font-size:17px}.cs-l small{display:block;font-weight:600;font-size:12px;color:#5a6780}'
+            . '.cs-in{display:flex;align-items:center;gap:6px;flex:0 0 46%}.cs-in b{color:#10285a;font-size:18px}'
+            . '.cs-in input{width:100%;min-height:52px;box-sizing:border-box;border:2px solid #cfd9ea;border-radius:12px;padding:0 12px;font:inherit;font-size:22px;font-weight:800;text-align:right;color:#10285a;background:#fbfcff}'
+            . '#cs-expd,#cs-name{font-size:17px;text-align:left;font-weight:700}.cs-in input:focus{outline:none;border-color:#e8731a}.cs-in input.bad{border-color:#d33;background:#fff2f2}'
+            . '.cs-row.big .cs-l{font-size:19px}.cs-sum{display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:12px 14px;border-radius:12px;background:#eaf6ee;font-weight:800;color:#145c32}'
+            . '.cs-sum b{font-size:22px;white-space:nowrap}.cs-sum span{flex:1;padding-right:8px}.cs-sum.left{background:#fff4e8;color:#8a4a0c}'
+            . '.cs-save{width:100%;min-height:58px;margin-top:14px;border:0;border-radius:14px;background:#e8731a;color:#fff;font:inherit;font-size:20px;font-weight:900;cursor:pointer}'
+            . '.cs-save:disabled{opacity:.6}.cs-foot{color:#5a6780;font-size:13px;margin:12px 0 0;line-height:1.5}'
+            . '.cs-top{max-width:480px;margin:0 auto 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}'
+            . '.cs-top h1{margin:0;font-size:18px;color:#10285a}.cs-top a{color:#10285a;font-weight:800;font-size:14px}'
+            . '.cs-card .cf-msg{margin:12px 0 0}';
+    }
+
+    /** Config window.CSC: api, k? (morning link) | csrf + desk (signed in), day, cur. */
+    public static function simplePageJs(): string
+    {
+        return <<<'JS'
+(function(){
+  var C=window.CSC||{},M=document.getElementById('cf-msg'),$=function(id){return document.getElementById(id);};
+  var sym=C.cur==='NPR'?'रू ':'₹ ',day=C.day,cur=null,uuid=CF.uuid();
+  var ids=['cs-pax','cs-cash','cs-online','cs-exp','cs-hand'];
+  function key(){return 'cs-'+(C.desk||'x')+'-'+day;}
+  function v(id){var x=CF.num($(id).value);return x;}
+  function money(n){return sym+(CF.fmt(Math.round(n||0))||'0');}
+  function calc(){
+    var ok=true;ids.forEach(function(id){var x=v(id),el=$(id);var bad=(x!==null&&isNaN(x))||(id==='cs-pax'&&x!==null&&!isNaN(x)&&x!==Math.floor(x));el.classList.toggle('bad',bad);if(bad)ok=false;});
+    var z=function(id){var x=v(id);return x===null||isNaN(x)?0:x;};
+    $('cs-total').textContent=money(z('cs-cash')+z('cs-online'));
+    $('cs-left').textContent=money(z('cs-cash')-z('cs-exp')-z('cs-hand'));
+    return ok;
+  }
+  function fill(f){
+    var d=(f&&f.data)||{},p=d.pay||{},e=(d.exp||[])[0]||{};
+    var put=function(id,x){$(id).value=(x===null||x===undefined||x===0&&id!=='cs-pax')?'':String(x);};
+    put('cs-pax',d.seats?d.seats.total:null);put('cs-cash',p.cash);put('cs-online',p.online);put('cs-exp',p.expenses);put('cs-hand',p.handover);
+    $('cs-expd').value=e.detail&&e.detail!=='खर्च'?e.detail:'';if(d.filled_by)$('cs-name').value=d.filled_by;calc();
+  }
+  function setDay(d){
+    day=d;Array.prototype.forEach.call(document.querySelectorAll('.cs-d'),function(b){b.classList.toggle('on',b.getAttribute('data-day')===d);});
+    var s=CF.store(key());cur=s&&s.id?s:null;uuid=(s&&s.uuid)||CF.uuid();
+    if(cur){
+      CF.api(C.api+'?action=get&id='+cur.id+(C.k?'&edit='+encodeURIComponent(cur.edit||'')+'&k='+encodeURIComponent(C.k):'')).then(function(r){
+        if(r&&r.ok){cur.version=r.data.form.version;fill(r.data.form);CF.msg(M,'📄 यो दिनको फारम खुल्यो - सच्याएर फेरि सेभ गर्न सकिन्छ · This day\'s form is open - correct and save again.','info');}
+        else{cur=null;CF.store(key(),null);ids.concat(['cs-expd']).forEach(function(id){$(id).value='';});calc();CF.msg(M,'','info');}
+      }).catch(function(){});
+    } else if(!cur){ ids.concat(['cs-expd']).forEach(function(id){$(id).value='';});calc();CF.msg(M,'','info'); }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.cs-d'),function(b){b.addEventListener('click',function(){setDay(b.getAttribute('data-day'));});});
+  ids.forEach(function(id){$(id).addEventListener('input',calc);});
+  var nm=CF.store('cs-name-'+(C.desk||'x'));if(nm&&!$('cs-name').value)$('cs-name').value=nm;
+  setDay(day);
+  $('cs-save').addEventListener('click',function(){
+    if(!calc()){CF.msg(M,'❌ रातो बक्सको अंक मिलेन (अंक मात्र लेख्नुहोस्) · A number in a red box looks wrong.','err');return;}
+    var pax=v('cs-pax'),cash=v('cs-cash'),onl=v('cs-online'),exp=v('cs-exp'),hand=v('cs-hand'),name=($('cs-name').value||'').trim(),det=($('cs-expd').value||'').trim();
+    if(pax===null&&cash===null&&onl===null){CF.msg(M,'👥 यात्रु वा 💵 पैसा लेख्नुहोस् · Write the passengers or the money.','err');$('cs-pax').focus();return;}
+    if(!name){CF.msg(M,'✍️ आफ्नो नाम लेख्नुहोस् · Write your name.','err');$('cs-name').focus();return;}
+    var data={kind:'simple',date:day,counter_no:C.desk||'',counter_name:C.deskName||'',counter_mob:C.deskMob||'',
+      seats:{total:pax},manual:['seats.total'],pay:{cash:cash,online:onl,handover:hand},
+      exp:(exp!==null||det)?[{detail:det||'खर्च',amount:exp}]:[],filled_by:name};
+    var body={action:'save',data:data,source:'manual',client_uuid:uuid};
+    if(cur&&cur.id){body.id=cur.id;if(cur.version)body.version=cur.version;if(cur.edit)body.edit=cur.edit;}
+    if(C.k)body.k=C.k; else body.desk=C.desk;
+    var b=$('cs-save');b.disabled=true;CF.msg(M,'⏳ सेभ हुँदै · Saving…','info');
+    CF.api(C.api,body,C.csrf?{'X-CSRF-Token':C.csrf}:{}).then(function(r){
+      b.disabled=false;
+      if(!r||!r.ok){
+        if(r&&r.why==='version'&&cur){cur=null;CF.store(key(),null);}
+        CF.msg(M,'❌ '+((r&&r.error)||'सेभ भएन · Not saved'),'err');return;}
+      var f=r.data.form;cur={id:f.id,version:f.version,edit:r.data.edit,uuid:uuid};CF.store(key(),cur);CF.store('cs-name-'+(C.desk||'x'),name);
+      CF.msg(M,'✅ सेभ भयो #'+f.id+' - मुख्य हिसाबमा जोडियो · Saved and added to the main account.','ok');
+    }).catch(function(){b.disabled=false;CF.msg(M,'📶 नेट छैन - नेट आएपछि फेरि सेभ थिच्नुहोस् · No connection - press Save again when online.','err');});
+  });
+  calc();
+})();
+JS;
+    }
+
     public static function json(mixed $v): string
     {
         return (string) json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);

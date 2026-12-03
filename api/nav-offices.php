@@ -5,7 +5,9 @@
  * (counter_locations: show_public = 1, active, with a map pin), so a new
  * office or a moved pin shows on the map without touching the page.
  *
- * -> {ok:true, offices:[{code, name, name_ne, name_hi, kind, address, hours, phone, whatsapp, lat, lng}], satellite}
+ * -> {ok:true, offices:[{code, name, name_ne, name_hi, kind, address, hours, phone, whatsapp, lat, lng}],
+ *     stops:[{name, landmark, kind pickup|drop|both, routes:[...], lat, lng}], satellite}
+ *     (stops: map4, 3 Dec 2026 - the pinned stops of running routes, navy bus pins in nav-g4.js)
  *
  * satellite (30 Nov 2026, owner decision pending): the map_satellite_on switch
  * (no row = true) - navigate.html shows its Satellite / Hybrid map types and
@@ -63,4 +65,72 @@ try {
 } catch (Throwable $e) {
     $satOn = true;                                        // never lose the map's pins on a settings hiccup
 }
-echo json_encode(['ok' => true, 'offices' => $out, 'satellite' => $satOn], JSON_UNESCAPED_UNICODE);
+/* map4 (3 Dec 2026, owner: "our locations on our own map by default"): every pinned pickup / drop
+   point of a RUNNING route that customers may see (the same points the booking page lists), one pin
+   per place (same name within ~110 m = one), with the routes that stop there. Public data only. */
+$stops = [];
+try {
+    $seen = [];
+    foreach (Database::fetchAll(
+        "SELECT s.stop_name, s.landmark, s.stop_type, s.latitude + 0 AS lat, s.longitude + 0 AS lng,
+                r.from_city, r.to_city
+           FROM route_stops s
+           JOIN routes r ON r.id = s.route_id
+          WHERE r.is_active = 1 AND s.is_active = 1
+            AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL
+            AND (s.visible_to IS NULL OR s.visible_to = '' OR FIND_IN_SET('customer', s.visible_to) > 0)
+          ORDER BY r.sort_order, r.id, s.sort_order, s.id
+          LIMIT 400"
+    ) as $s) {
+        $lat = (float) $s['lat'];
+        $lng = (float) $s['lng'];
+        if (abs($lat) < 0.001 || abs($lat) > 90 || abs($lng) > 180) {
+            continue;
+        }
+        $name = trim((string) $s['stop_name']);
+        if ($name === '') {
+            continue;
+        }
+        $key = mb_strtolower($name) . '|' . round($lat, 3) . '|' . round($lng, 3);
+        $route = trim((string) $s['from_city']) . ' → ' . trim((string) $s['to_city']);
+        $type = (string) $s['stop_type'] === 'drop' ? 'drop' : 'pickup';
+        /* g4b: the same name a few hundred metres away (one route's drop pin, another's pickup pin
+           at the same bus park) is still one place on the map - one pin, the first pin's spot */
+        if (!isset($seen[$key])) {
+            $lname = mb_strtolower($name);
+            foreach ($stops as $j => $o) {
+                if (mb_strtolower($o['name']) !== $lname) {
+                    continue;
+                }
+                $dy = ($o['lat'] - $lat) * 111320;
+                $dx = ($o['lng'] - $lng) * 111320 * cos(deg2rad($lat));
+                if (sqrt($dx * $dx + $dy * $dy) <= 600) {
+                    $seen[$key] = $j;
+                    break;
+                }
+            }
+        }
+        if (!isset($seen[$key])) {
+            $seen[$key] = count($stops);
+            $stops[] = [
+                'name'     => mb_substr($name, 0, 80),
+                'landmark' => mb_substr(trim((string) ($s['landmark'] ?? '')), 0, 120),
+                'kind'     => $type,
+                'routes'   => [$route],
+                'lat'      => round($lat, 6),
+                'lng'      => round($lng, 6),
+            ];
+            continue;
+        }
+        $i = $seen[$key];
+        if ($stops[$i]['kind'] !== $type) {
+            $stops[$i]['kind'] = 'both';
+        }
+        if (!in_array($route, $stops[$i]['routes'], true) && count($stops[$i]['routes']) < 4) {
+            $stops[$i]['routes'][] = $route;
+        }
+    }
+} catch (Throwable $e) {
+    $stops = [];                                          // never lose the office pins over the stops
+}
+echo json_encode(['ok' => true, 'offices' => $out, 'stops' => $stops, 'satellite' => $satOn], JSON_UNESCAPED_UNICODE);

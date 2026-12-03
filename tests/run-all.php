@@ -117,6 +117,7 @@ const CORE_SUITES = [
     'map2-wave2-test.php'          => 'Map Wave 2: track map halts + border on the road, my own stop, me -> pickup on our engine (walk / road / far / weak / down), push channel trk:<hash> with coach-only frames, satellite on its one allow-listed line',
     'map3-road-line-test.php'      => 'Map Wave 3 (#26): the road line kept up to date on our own engine - stale reasons, leg router, nightly shadow/write with checks, rollback copy, lock, identical line keeps its version',
     'map3-geo-test.php'            => 'Map Wave 3: GPS stop / departed / border / arrived LOG-ONLY (jitter, weak fix, gap pass, depot, idempotent, nothing else written), actual times on the rail, why-late chip, parked coach not near, page alarms follow the GPS',
+    'map4-g4-test.php'             => 'map4 SHARI NAV Google-grade pass: colour place pins by kind, our pickup / drop pins (customer stops of running routes only), driving notification + Stop, map ahead small and in coverage, navigator opens offline',
     'wx1-c1-test.php'              => 'office cards: in-charge name/phone/photo, WhatsApp on every card, real map pin first; home pickup map links',
     'agent-isolation-test.php'     => 'an agent never reads another agent’s book',
     'agent-controls-test.php'      => 'agent limits hold under pressure',
@@ -421,7 +422,8 @@ const HTTP_SUITES = [
     'mod1-modules-api-test.php'   => 'API v2 Part 5: modules_on OFF = 404 API_OFF, MODULE_OFF, rates / terms missing, quote maths, order create + idempotency, UTR proof never confirms, tracking needs the right last 4 digits, office moves audited, cancel = manager only, bus untouched (mod1)',
     // sec1 (3 Dec 2026): base URL = argv / SHG_V2_BASE / APP_URL like av1
     // ap26 (3 Dec 2026): Parts 2 + 5 follow the sec1 proven-number rule (dev server at APP_URL, test DB only)
-    'ap26-proven-session-test.php' => 'quick (unproven) cookie session: /me/loyalty zero + no history, /me/referral no code, /me/orders* + POST /orders 403, points only for a proven session',
+    'cs1-counter-simple-test.php' => 'simple counter form (people + money): switch OFF = A4 sheet, ON = simple; save = main account at once; India ₹ / Nepal रू never mixed',
+    'ap26-proven-session-test.php' =>'quick (unproven) cookie session: /me/loyalty zero + no history, /me/referral no code, /me/orders* + POST /orders 403, points only for a proven session',
     'sec1-security-http-test.php' => 'Part 6 (sec1): new routes OFF = 404, v2 OTP obeys the global ceiling, staff door neutral for unknown numbers, office roles never get an OTP-door token, office token only after a second step (15 min, switch OFF kills it), unproven quick session gets no points / tickets',
     'mc2-role-cards-test.php'     => 'role card family: 5 role keys, ID front/back + 5 visiting looks from the canvas, no PENDING on customer cards, no typed numbers (mc2)',
 ];

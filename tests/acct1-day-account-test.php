@@ -230,15 +230,16 @@ try {
     check('crew: the owner\'s 8 poster rules', count(CompanyRules::get('crew')) === 8 && str_starts_with(CompanyRules::get('crew')[0], 'यात्रा अघिको जाँच'));
     check('passenger: 8 short rules', count(CompanyRules::get('passenger')) === 8);
     $cr = CompanyRules::get('counter');
-    check('counter: the form\'s 5 rules, phones filled in ({office} / {wa} gone)', count($cr) === 5 && !str_contains(implode(' ', $cr), '{') && str_contains($cr[1], '+91'), $cr[1]);
+    /* cc2 (owner 2 Dec 2026): the counter sheet carries the owner's 4 short rules - no phone line in them any more */
+    check('counter: the owner\'s 4 short rules, no placeholder left', count($cr) === count(CompanyRules::COUNTER) && count($cr) === 4 && !str_contains(implode(' ', $cr), '{'), json_encode($cr, JSON_UNESCAPED_UNICODE));
     $after = CompanyRules::save('crew', "1. पहिलो नियम\n- दोस्रो नियम\n\n• तेस्रो नियम");
     check('the office\'s text wins; "1." / "-" / "•" are dropped, blank lines skipped', $after === ['पहिलो नियम', 'दोस्रो नियम', 'तेस्रो नियम'], json_encode($after, JSON_UNESCAPED_UNICODE));
     $back = CompanyRules::save('crew', '');
     check('empty text = back to the built-in list (the setting is emptied)', count($back) === 8 && Settings::getString('rules_crew', 'x') === '');
     check('saving the built-in words stores nothing extra', count(CompanyRules::save('passenger', implode("\n", CompanyRules::PASSENGER))) === 8 && Settings::getString('rules_passenger', 'x') === '');
-    check('raw() keeps the placeholders the editor shows ({report}, {office}, {wa})', str_contains(CompanyRules::raw('passenger')[0], '{report}') && str_contains(CompanyRules::raw('counter')[1], '{office}'));
+    check('raw() keeps the placeholders the editor shows ({report}, {office}, {wa})', str_contains(CompanyRules::raw('passenger')[0], '{report}'));
     check('saving the read-out text (numbers filled in) keeps following the settings', count(CompanyRules::save('passenger', implode("\n", CompanyRules::get('passenger')))) === 8
-        && Settings::getString('rules_passenger', 'x') === '' && count(CompanyRules::save('counter', implode("\n", CompanyRules::get('counter')))) === 5 && Settings::getString('rules_counter', 'x') === '');
+        && Settings::getString('rules_passenger', 'x') === '' && count(CompanyRules::save('counter', implode("\n", CompanyRules::get('counter')))) === 4 && Settings::getString('rules_counter', 'x') === '');
     check('pretty(): +91 / +977 shapes', CompanyRules::pretty('9712901507') === '+91 97129 01507' && CompanyRules::pretty('9779866201375') === '+977 98662 01375');
     $bl = CompanyRules::buses();
     check('bus lines come from the fleet (our test bus is listed with its phone)', in_array(AQ_BUS, array_column($bl, 'code'), true)

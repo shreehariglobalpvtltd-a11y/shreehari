@@ -71,8 +71,18 @@ $info = CounterForm::desk($desk);
 $cfg = ['api' => '/api/counter-form.php', 'csrf' => Security::csrfToken(), 'desk' => $desk, 'day' => $day, 'office' => $actor['office'],
     'form' => $form === null ? null : ['id' => $form['id'], 'version' => $form['version'], 'status' => $form['status'],
         'statusNe' => $form['statusNe'], 'statusEn' => $form['statusEn']], 'data' => $data];
-$m = static fn($v): string => '₹' . number_format((float) $v, 0);
-
+$m = static fn($v, string $dk = ''): string => CounterForm::money((float) $v, $dk !== '' ? CounterForm::currencyOf($dk) : 'INR');   // cs1: a Nepal counter in रू
+$simple = CounterForm::simpleOn();
+/* cs1 (owner 3 Dec 2026): the simple form for a signed-in counter (?simple=1) - the same save as the morning link */
+if ($simple && (string) ($_GET['simple'] ?? '') === '1' && $form === null) {
+    $scfg = ['api' => '/api/counter-form.php', 'csrf' => Security::csrfToken(), 'desk' => $desk, 'deskName' => $info['name'], 'deskMob' => $info['mobile'],
+        'day' => $day, 'cur' => CounterForm::currencyOf($desk)];
+    echo CounterFormView::pageOpen('आजको हिसाब · ' . $info['name'], CounterFormView::simpleCss());
+    echo '<div class="cs-top no-print"><a href="/admin/counter-form.php?desk=' . $e(rawurlencode($desk)) . '&amp;day=' . $e($day) . '">← पूरा फारम र सूची · Full form &amp; list</a></div>';
+    echo CounterFormView::simpleSheet($info, $day);
+    echo CounterFormView::pageClose('window.CSC=' . CounterFormView::json($scfg) . ';' . CounterFormView::simplePageJs());
+    exit;
+}
 echo CounterFormView::pageOpen('दैनिक काउन्टर हिसाब · ' . $info['name']);
 ?>
 <div class="cf-nav no-print">
@@ -81,6 +91,30 @@ echo CounterFormView::pageOpen('दैनिक काउन्टर हिस�
   <?php if ($actor['office']): ?><a href="/admin/counter-ho-report.php?day=<?= $e($day) ?>">🏢 HO रिपोर्ट · HO report →</a><?php endif; ?>
 </div>
 <?php if ($err !== ''): ?><div class="cf-msg err"><?= $e($err) ?></div><?php endif; ?>
+<?php if ($simple): ?>
+<div class="cf-bar no-print"><a class="cf-btn or" href="?simple=1&amp;desk=<?= $e(rawurlencode($desk)) ?>&amp;day=<?= $e($day) ?>">✏️ सजिलो फारम (मान्छे र पैसा) · Simple form</a></div>
+<?php endif; ?>
+<?php if ($simple && $actor['office']):
+    $mh = CounterForm::mainHisab($day); ?>
+<div class="cf-list no-print" id="main-hisab">
+  <h2>📊 मुख्य हिसाब · Main account — <?= $e($day) ?> <?= $e(CounterForm::bs($day)) ?></h2>
+  <p class="muted">काउन्टरले सेभ गर्नासाथ यहाँ आफैं जोडिन्छ। भारत (₹) र नेपाल (रू) छुट्टाछुट्टै - कहिल्यै मिसिँदैन। · Every saved counter form adds here by itself; India ₹ and Nepal रू are two accounts, never added together.</p>
+  <?php foreach (['IN' => '🇮🇳 भारत हिसाब (₹) · India', 'NP' => '🇳🇵 नेपाल हिसाब (रू) · Nepal'] as $ak => $alabel):
+      $a = $mh[$ak]; $mm = static fn($v): string => CounterForm::money((float) $v, $a['cur']); ?>
+  <h2 style="margin-top:12px"><?= $e($alabel) ?></h2>
+  <?php if ($a['rows'] === []): ?><p class="muted">आज कुनै काउन्टरले भरेको छैन · No counter has filled yet.</p><?php else: ?>
+  <div class="scroll"><table><thead><tr><th>काउन्टर</th><th class="r">यात्रु</th><th class="r">नगद</th><th class="r">QR/अनलाइन</th><th class="r">जम्मा</th><th class="r">खर्च</th><th class="r">पठाएको</th><th class="r">बाँकी</th><th>भर्ने</th></tr></thead><tbody>
+  <?php foreach ($a['rows'] as $r): ?>
+    <tr><td><?= $e($r['name']) ?></td><td class="r"><?= (int) $r['pax'] ?></td><td class="r"><?= $mm($r['cash']) ?></td><td class="r"><?= $mm($r['online']) ?></td>
+      <td class="r"><b><?= $mm($r['total']) ?></b></td><td class="r"><?= $mm($r['expenses']) ?></td><td class="r"><?= $mm($r['handover']) ?></td><td class="r"><?= $mm($r['left']) ?></td>
+      <td><?= $e(implode(', ', $r['by'])) ?></td></tr>
+  <?php endforeach; $t = $a['tot']; ?>
+    <tr style="background:#f3f6fb;font-weight:800"><td>जम्मा · Total</td><td class="r"><?= (int) $t['pax'] ?></td><td class="r"><?= $mm($t['cash']) ?></td><td class="r"><?= $mm($t['online']) ?></td>
+      <td class="r"><?= $mm($t['total']) ?></td><td class="r"><?= $mm($t['expenses']) ?></td><td class="r"><?= $mm($t['handover']) ?></td><td class="r"><?= $mm($t['left']) ?></td><td></td></tr>
+  </tbody></table></div>
+  <?php endif; endforeach; ?>
+</div>
+<?php endif; ?>
 <?php if ($actor['office']): ?>
 <form class="cf-bar no-print" method="get">
   <select name="desk" aria-label="Counter">
@@ -113,8 +147,8 @@ echo CounterFormView::pageOpen('दैनिक काउन्टर हिस�
   <div class="scroll"><table><thead><tr><th>#</th><th>काउन्टर · Counter</th><th>बस · Bus</th><th class="r">यात्रु</th><th class="r">नगद</th><th class="r">अनलाइन</th><th class="r">खर्च</th><th class="r">हस्तान्तरण</th><th class="r">बाँकी</th><th>भर्ने · By</th><th>स्थिति</th><th></th></tr></thead><tbody>
   <?php foreach ($list as $f): ?>
     <tr><td><?= (int) $f['id'] ?></td><td><?= $e($f['desk']) ?></td><td><?= $e($f['bus'] !== '' ? $f['bus'] : '—') ?></td>
-      <td class="r"><?= (int) $f['pax'] ?></td><td class="r"><?= $m($f['cash']) ?></td><td class="r"><?= $m($f['online']) ?></td><td class="r"><?= $m($f['expenses']) ?></td>
-      <td class="r"><?= $m($f['handover']) ?></td><td class="r"><b><?= $m($f['left']) ?></b></td>
+      <td class="r"><?= (int) $f['pax'] ?></td><td class="r"><?= $m($f['cash'], $f['desk']) ?></td><td class="r"><?= $m($f['online'], $f['desk']) ?></td><td class="r"><?= $m($f['expenses'], $f['desk']) ?></td>
+      <td class="r"><?= $m($f['handover'], $f['desk']) ?></td><td class="r"><b><?= $m($f['left'], $f['desk']) ?></b></td>
       <td><?= $e($f['filledBy']) ?><br><span class="muted"><?= $f['via'] === 'link' ? '☀️ लिंक' : '🔐 ' . $e($f['byName']) ?> · <?= $e(substr($f['updatedAt'], 11, 5)) ?></span></td>
       <td><span class="cf-chip <?= $e($f['status']) ?>"><?= $e($f['statusNe']) ?></span></td>
       <td><a class="cf-btn" href="?id=<?= (int) $f['id'] ?>&amp;day=<?= $e($day) ?>">खोल्ने · Open</a></td></tr>

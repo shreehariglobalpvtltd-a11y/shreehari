@@ -357,6 +357,8 @@ final class DayAccount
         try {
             require_once INCLUDE_PATH . '/counterbook.php';
             $tol = max(0.0, Settings::getFloat('day_acct_match_tolerance', 1.0));
+            require_once __DIR__ . '/counterform.php';
+            $inr = CounterForm::currencyOf($deskKey) === 'NPR' ? static fn($v): string => CounterForm::money((float) $v, 'NPR') : 'inr';   // cs1: a Nepal counter in रू
             $bus = trim((string) ($form['bus'] ?? ''));
             if ($bus !== '') {
                 /* one bus's sheet: its own cash / online against the same run's sales the auto-fill reads
@@ -390,9 +392,9 @@ final class DayAccount
             $dc = round($tc - $sc, 2);
             $do = round($to - $so, 2);
             $ok = abs($dc) <= $tol && abs($do) <= $tol;
-            $w  = static fn(float $d): string => abs($d) <= $tol ? '✅' : ($d < 0 ? '🔴 कम ' . inr(abs($d)) : '🟠 बढी ' . inr(abs($d)));
-            $text = '🔎 सिस्टमसँग मिलान · System check (' . $label . '): नगद फारम ' . inr($tc) . ' / सिस्टम ' . inr($sc) . ' ' . $w($dc)
-                  . ' · अनलाइन फारम ' . inr($to) . ' / सिस्टम ' . inr($so) . ' ' . $w($do);
+            $w  = static fn(float $d): string => abs($d) <= $tol ? '✅' : ($d < 0 ? '🔴 कम ' . $inr(abs($d)) : '🟠 बढी ' . $inr(abs($d)));
+            $text = '🔎 सिस्टमसँग मिलान · System check (' . $label . '): नगद फारम ' . $inr($tc) . ' / सिस्टम ' . $inr($sc) . ' ' . $w($dc)
+                  . ' · अनलाइन फारम ' . $inr($to) . ' / सिस्टम ' . $inr($so) . ' ' . $w($do);
             return ['text' => $text, 'ok' => $ok, 'typedCash' => round($tc, 2), 'typedOnline' => round($to, 2), 'sysCash' => $sc, 'sysOnline' => $so];
         } catch (Throwable $e) {
             return $none;
@@ -410,13 +412,15 @@ final class DayAccount
         $pay = is_array($d['pay'] ?? null) ? $d['pay'] : [];
         $z   = static fn($v): float => $v === null || $v === '' ? 0.0 : (float) $v;
         $desk = (string) ($f['desk'] ?? '');
+        require_once __DIR__ . '/counterform.php';
+        $inr  = CounterForm::currencyOf($desk) === 'NPR' ? static fn($v): string => CounterForm::money((float) $v, 'NPR') : 'inr';   // cs1: a Nepal counter in रू
         $l = [];
         $l[] = $kind === 'office'
             ? ($update ? '✏️ *काउन्टर फारम सच्याइयो* · Counter form updated' : '🧾 *दैनिक काउन्टर हिसाब आयो* · Daily counter account received')
             : '✅ *तपाईंको फारम हेड अफिसमा पुग्यो* · Your counter form reached the head office';
         $l[] = '📍 ' . BranchCash::label($desk) . ' · ' . self::dayLabel((string) $f['day']);
-        $l[] = '💵 नगद ' . inr($z($f['cash'] ?? 0)) . ' · 📲 अनलाइन ' . inr($z($f['online'] ?? 0)) . ' · जम्मा ' . inr($z($f['cash'] ?? 0) + $z($f['online'] ?? 0));
-        $l[] = '💰 आफूसँग बाँकी · Cash left: *' . inr($z($f['left'] ?? 0)) . '*';
+        $l[] = '💵 नगद ' . $inr($z($f['cash'] ?? 0)) . ' · 📲 अनलाइन ' . $inr($z($f['online'] ?? 0)) . ' · जम्मा ' . $inr($z($f['cash'] ?? 0) + $z($f['online'] ?? 0));
+        $l[] = '💰 आफूसँग बाँकी · Cash left: *' . $inr($z($f['left'] ?? 0)) . '*';
         if ($kind === 'office') {
             $l[] = '📄 ' . appUrl('admin/counter-form.php?id=' . (int) $f['id'] . '&day=' . rawurlencode((string) $f['day']));
             $m = self::systemMatch($desk, (string) $f['day'], $f);
@@ -428,8 +432,8 @@ final class DayAccount
         if ($bus !== '') {
             $l[] = '🚌 ' . $bus . (trim((string) ($d['driver'] ?? '')) !== '' ? ' · चालक ' . trim((string) $d['driver']) : '');
         }
-        $l[] = '👥 यात्रु ' . (int) ($f['pax'] ?? 0) . ' · खुद भाडा ' . inr($z($f['net'] ?? 0));
-        $l[] = '🏷️ छुट ' . inr($z($pay['discount'] ?? 0)) . ' · 🧾 खर्च ' . inr($z($f['expenses'] ?? 0)) . ' · 🏦 हस्तान्तरण ' . inr($z($f['handover'] ?? 0))
+        $l[] = '👥 यात्रु ' . (int) ($f['pax'] ?? 0) . ' · खुद भाडा ' . $inr($z($f['net'] ?? 0));
+        $l[] = '🏷️ छुट ' . $inr($z($pay['discount'] ?? 0)) . ' · 🧾 खर्च ' . $inr($z($f['expenses'] ?? 0)) . ' · 🏦 हस्तान्तरण ' . $inr($z($f['handover'] ?? 0))
              . (trim((string) ($d['received']['name'] ?? '')) !== '' ? ' (' . trim((string) $d['received']['name']) . ')' : '');
         $l[] = '✍️ ' . trim((string) ($f['filledBy'] ?? '')) . ((string) ($f['via'] ?? '') === 'link' ? ' (बिहानको लिंक · morning link)' : '');
         if ($kind === 'office') {
@@ -561,6 +565,18 @@ final class DayAccount
             }
             $l[] = ' • ' . (string) $r['name'] . ': यात्रु ' . (int) $z($r['pax'] ?? 0) . ' · नगद ' . inr($z($r['cash'] ?? 0)) . ' · अनलाइन ' . inr($z($r['online'] ?? 0))
                  . ($z($r['expenses'] ?? 0) > 0 ? ' · खर्च ' . inr($z($r['expenses'])) : '') . ($z($r['handover'] ?? 0) > 0 ? ' · हस्तान्तरण ' . inr($z($r['handover'])) : '');
+        }
+        /* cs1 (owner 3 Dec 2026): two accounts - the Nepal counters in रू, kept apart from the ₹ sheet above */
+        require_once __DIR__ . '/counterform.php';
+        $np = CounterForm::mainHisab($day)['NP'];
+        if ($np['rows'] !== []) {
+            $t = $np['tot'];
+            $nl = ['🇳🇵 *नेपाल हिसाब (रू)* · यात्रु ' . (int) $t['pax'] . ' · नगद ' . CounterForm::money((float) $t['cash'], 'NPR') . ' + QR ' . CounterForm::money((float) $t['online'], 'NPR')
+                . ' = *' . CounterForm::money((float) $t['total'], 'NPR') . '* · खर्च ' . CounterForm::money((float) $t['expenses'], 'NPR') . ' · बाँकी ' . CounterForm::money((float) $t['left'], 'NPR')];
+            foreach ($np['rows'] as $r) {
+                $nl[] = ' • ' . $r['name'] . ': यात्रु ' . (int) $r['pax'] . ' · ' . CounterForm::money((float) $r['total'], 'NPR');
+            }
+            array_splice($l, 6, 0, $nl);   // after the ₹ totals + link, before the ₹ counter rows (those are cut first)
         }
         $text = implode("\n", $l);
         while (mb_strlen($text) > 3900 && count($l) > 7) {
