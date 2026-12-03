@@ -1020,6 +1020,12 @@ final class WaSend
                 self::scrub($id);
                 return ['state' => 'cancelled', 'wamid' => '', 'error' => $d['why'], 'how' => $d['route']];
             }
+            /* sec1 fix: a free-window campaign row (WaCampaign) never waits for the next reply - it would
+               wake up to 72 h later and then fail, and crowd wake()'s scan of waiting tickets. */
+            if ((string) ($row['source'] ?? '') === 'campaign' && (string) $row['purpose'] === 'campaign') {
+                self::set($id, ['state' => 'cancelled', 'error' => mb_substr('campaign - free window closed, not kept waiting: ' . $d['why'], 0, 255)]);
+                return ['state' => 'cancelled', 'wamid' => '', 'error' => $d['why'], 'how' => $d['route']];
+            }
             self::set($id, ['state' => 'waiting', 'error' => mb_substr($d['why'], 0, 255)]);
             return ['state' => 'waiting', 'wamid' => '', 'error' => $d['why'], 'how' => $d['route']];
         }

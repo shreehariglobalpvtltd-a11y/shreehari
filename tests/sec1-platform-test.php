@@ -11,7 +11,10 @@
  *       caller's own facts, fallback text when no model answers
  *    w  WaCampaign: draft + dry run write nothing to the outbox; switch OFF =
  *       queue refused, 0 rows; ON = only free-window, not-STOP people queued
- *       (purpose campaign), second press refused, cancel takes unsent rows out
+ *       (purpose campaign), second press refused, cancel takes unsent rows out;
+ *       a campaign gets at most half of the outbox daily cap (wa_cloud_daily_cap,
+ *       shared with tickets / codes) and a row whose window closed is cancelled,
+ *       never left 'waiting'
  *    h  HomeFeed regression: an unproven customer session sees only its own PNRs
  *
  *  Nothing is sent: WaSend::queue only writes wa_outbox rows (deleted at the end),
@@ -51,7 +54,7 @@ function errOf(callable $fn): string {
 /* ---- settings + rows put back at the end (also on a fatal) ---- */
 $KEYS = ['api_v2_monitor_on', 'api_v2_monitor_window_min', 'api_v2_monitor_min_requests', 'api_v2_monitor_error_pct', 'api_v2_monitor_slow_ms',
          'api_v2_monitor_slow_pct', 'ai_agent_on', 'ai_agent_daily_per_user', 'ai_agent_daily_cap', 'wa_campaign_on', 'mk_max_recipients',
-         'mk_require_optin', 'wa_global_daily_cap'];
+         'mk_require_optin', 'wa_global_daily_cap', 'wa_cloud_daily_cap'];
 $saved = [];
 foreach ($KEYS as $k) { $saved[$k] = Database::fetch('SELECT * FROM settings WHERE skey = :k', ['k' => $k]); }
 $incSaved = Database::fetchAll('SELECT * FROM health_incidents WHERE dedupe_key IN (:a, :b)', ['a' => ApiMonitor::KEY_ERRORS, 'b' => ApiMonitor::KEY_SLOW]);
@@ -236,6 +239,46 @@ try { WaCampaign::queue($id, 1); } catch (RuntimeException $e) { $why = $e->getM
 check('second press refused (already queued), still 2 rows', str_contains($why, 'already') && (int) Database::scalar("SELECT COUNT(*) FROM wa_outbox WHERE label = :l", ['l' => 'wacmp#' . $id], 0) === 2);
 $n = WaCampaign::cancel($id, 1);
 check('cancel takes the 2 unsent rows out (state cancelled)', $n === 2 && (int) Database::scalar("SELECT COUNT(*) FROM wa_outbox WHERE label = :l AND state = 'cancelled'", ['l' => 'wacmp#' . $id], 0) === 2);
+
+section('w: the outbox daily cap stays free for tickets / login codes');
+check('campaign quota is never more than half of the day cap', WaCampaign::quota() > 0 && WaCampaign::quota() <= (int) floor(WaSend::dailyCap() * WaCampaign::CAP_SHARE),
+    WaCampaign::quota() . ' of ' . WaSend::dailyCap());
+setS('wa_cloud_daily_cap', WaSend::sentToday() + 2, 'int');   // 2 sends left today -> 1 for campaigns
+check('wa_cloud_daily_cap = sent today + 2: campaign quota 1', WaCampaign::quota() === 1, 'quota ' . WaCampaign::quota() . ', sent ' . WaSend::sentToday());
+$id2 = WaCampaign::save(['name' => 'sec1 cap test', 'body' => 'नमस्ते {first}!', 'audience' => 'status=all'], 1);
+$cmpIds[] = $id2;
+$p = WaCampaign::preview($id2);
+check('dry run shows the limit: 2 open windows, quota 1, would queue 1, 1 over', $p['window_open'] === 2 && $p['quota'] === 1 && $p['over_quota'] === 1
+    && $p['would_queue'] === 1 && $p['ceiling'] === '', json_encode(array_diff_key($p, ['sample' => 1])));
+$r = WaCampaign::queue($id2, 1);
+check('queue: only 1 row queued, 1 left out by the cap share', $r['queued'] === 1 && $r['over_quota'] === 1
+    && (int) Database::scalar('SELECT COUNT(*) FROM wa_outbox WHERE label = :l', ['l' => 'wacmp#' . $id2], 0) === 1, json_encode($r));
+check('the queued row now uses the share: quota 0', WaCampaign::quota() === 0, (string) WaCampaign::quota());
+$id3 = WaCampaign::save(['name' => 'sec1 cap test 2', 'body' => 'नमस्ते!', 'audience' => 'status=all'], 1);
+$cmpIds[] = $id3;
+$p = WaCampaign::preview($id3);
+check('dry run with no room: would queue 0 + a plain reason', $p['would_queue'] === 0 && str_contains($p['ceiling'], 'no room'), json_encode(array_diff_key($p, ['sample' => 1])));
+$why = '';
+try { WaCampaign::queue($id3, 1); } catch (RuntimeException $e) { $why = $e->getMessage(); }
+check('queue with no room: refused, 0 rows, still a draft', str_contains($why, 'Not queued') && (string) WaCampaign::get($id3)['status'] === 'draft'
+    && (int) Database::scalar('SELECT COUNT(*) FROM wa_outbox WHERE label = :l', ['l' => 'wacmp#' . $id3], 0) === 0, $why);
+Database::run('UPDATE wa_campaigns SET preview_json = NULL WHERE id = :i', ['i' => $id3]);
+$p = WaCampaign::preview($id3, 5, false);
+check('preview(store false) - the admin GET dry run - writes nothing on the draft', isset($p['total'])
+    && WaCampaign::get($id3)['preview_json'] === null);
+setS('wa_cloud_daily_cap', 0, 'int');
+check('wa_cloud_daily_cap 0 (outbox paused): quota 0', WaCampaign::quota() === 0);
+setS('wa_cloud_daily_cap', WaSend::sentToday() + 50, 'int');
+
+section('w: a campaign row whose window closed is cancelled, never waiting');
+$rowId = (int) Database::scalar('SELECT id FROM wa_outbox WHERE label = :l', ['l' => 'wacmp#' . $id2], 0);
+WaSend::$window = static fn(string $intl): bool => false;
+$pr = $rowId > 0 ? WaSend::process($rowId) : ['state' => 'none'];
+$st = Database::fetch('SELECT state, error FROM wa_outbox WHERE id = :i', ['i' => $rowId]);
+check('process(): window closed -> cancelled (not waiting), Meta never called', $pr['state'] === 'cancelled' && ($st['state'] ?? '') === 'cancelled'
+    && (str_contains((string) ($st['error'] ?? ''), 'campaign - free window closed') || str_contains((string) ($st['error'] ?? ''), 'SHG_SEND_DISABLED')), json_encode([$pr, $st]));
+check('no campaign row left waiting', (int) Database::scalar("SELECT COUNT(*) FROM wa_outbox WHERE source = 'campaign' AND state = 'waiting' AND label IN (:a, :b)",
+    ['a' => 'wacmp#' . $id, 'b' => 'wacmp#' . $id2], 0) === 0);
 WaSend::$window = null;
 
 /* ================= h: HomeFeed regression ================= */

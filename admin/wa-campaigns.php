@@ -47,7 +47,8 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $preview = WaCampaign::preview($id);
             } elseif ($act === 'queue') {
                 $r = WaCampaign::queue($id, $me);
-                $flash = ['ok', 'Queued ' . $r['queued'] . ' message(s) in the WhatsApp outbox (' . $r['skipped'] . ' people skipped: STOP or no free window).'];
+                $flash = ['ok', 'Queued ' . $r['queued'] . ' message(s) in the WhatsApp outbox (' . $r['skipped'] . ' people skipped: STOP or no free window'
+                    . ($r['over_quota'] > 0 ? '; ' . $r['over_quota'] . ' left out: half of the daily outbox cap stays free for tickets and login codes' : '') . ').'];
             } elseif ($act === 'cancel') {
                 $n = WaCampaign::cancel($id, $me);
                 $flash = ['ok', 'Cancelled' . ($n > 0 ? ' - ' . $n . ' unsent message(s) taken out of the outbox.' : '.')];
@@ -57,8 +58,13 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     }
 } elseif ($ready && $id > 0 && isset($_GET['preview'])) {
+    /* sec1 fix: a GET never writes (no CSRF here) - counts are shown, not stored - and the full
+       audience scan is only for the people who may queue (marketing.send). */
     try {
-        $preview = WaCampaign::preview($id);
+        if (!$mayAct) {
+            throw new InvalidArgumentException('Only the owner or a manager (marketing.send) can run a dry run.');
+        }
+        $preview = WaCampaign::preview($id, 5, false);
     } catch (InvalidArgumentException $ex) {
         $flash = ['bad', $ex->getMessage()];
     }
@@ -106,6 +112,7 @@ STOP numbers, staff and placeholder numbers are never on the list. Paid campaign
     <tr><td>Free window open now</td><td><?= (int) $preview['window_open'] ?></td></tr>
     <tr><td>Held by the WhatsApp saver (paid needed)</td><td><?= (int) $preview['held_saver'] ?></td></tr>
     <tr><td>No free window (paid needed)</td><td><?= (int) $preview['no_window'] ?></td></tr>
+    <tr><td>Campaign room left today (half of the outbox daily cap)</td><td><?= (int) $preview['quota'] ?><?= (int) $preview['over_quota'] > 0 ? ' · ' . (int) $preview['over_quota'] . ' left out' : '' ?></td></tr>
     <tr><td><b>Would be queued now</b></td><td><b><?= (int) $preview['would_queue'] ?></b></td></tr>
   </table>
   <?php if ($preview['ceiling'] !== ''): ?><div class="flash bad"><?= $e($preview['ceiling']) ?></div><?php endif; ?>
@@ -132,7 +139,7 @@ STOP numbers, staff and placeholder numbers are never on the list. Paid campaign
     <td><?= (int) $c['id'] ?></td><td><?= $e($c['name']) ?></td><td><?= $e($c['status']) ?></td>
     <td><?= (int) $c['queued_n'] ?></td><td><?= $e($c['updated_at']) ?></td>
     <td>
-      <a href="?id=<?= (int) $c['id'] ?>&amp;preview=1">Dry run</a>
+      <?php if ($mayAct): ?><a href="?id=<?= (int) $c['id'] ?>&amp;preview=1">Dry run</a><?php endif; ?>
       <?php if ($mayAct && $c['status'] !== 'cancelled'): ?>
       <form method="post" style="display:inline">
         <?= Security::csrfField() ?><input type="hidden" name="id" value="<?= (int) $c['id'] ?>">

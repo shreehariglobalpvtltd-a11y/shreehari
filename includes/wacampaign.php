@@ -21,8 +21,10 @@
  *                 open now and who is not opted out (mk_optout / STOP) - checked
  *                 again at that moment. The existing WaSend worker sends it at its
  *                 own pace (wa_cloud_gap_sec, wa_cloud_daily_cap); a window that
- *                 closed in between makes WaSend hold it ('waiting', never a paid
- *                 template: 'campaign' is not an office-alert purpose).
+ *                 closed in between makes WaSend CANCEL the row (never 'waiting',
+ *                 never a paid template: 'campaign' is not an office-alert purpose).
+ *                 At most CAP_SHARE of the outbox daily cap goes to campaigns
+ *                 (quota()): the rest stays free for tickets and login codes.
  *                 One row per person per campaign (dedupe key), so a second press
  *                 adds nobody twice.
  *
@@ -44,6 +46,10 @@ final class WaCampaign
 {
     public const PURPOSE = 'campaign';
     public const SOURCE  = 'campaign';
+
+    /** fix (sec1 review): a campaign may take at most this share of the WaSend outbox daily cap
+        (wa_cloud_daily_cap) - the rest stays free for tickets and login codes. */
+    public const CAP_SHARE = 0.5;
 
     public static function on(): bool
     {
@@ -143,17 +149,40 @@ final class WaCampaign
     }
 
     /**
+     * How many campaign messages may still go into the outbox now. The outbox has ONE daily
+     * cap (wa_cloud_daily_cap) shared with tickets and login codes (WaSend::mayGoNow refuses
+     * every purpose once it is reached), so campaigns get at most CAP_SHARE of the whole day
+     * (campaign rows sent today or still waiting to go count against it) and at most CAP_SHARE
+     * of what is left right now. 0 = nothing may be queued.
+     */
+    public static function quota(): int
+    {
+        require_once __DIR__ . '/wasend.php';
+        $cap = WaSend::dailyCap();
+        if ($cap <= 0) {
+            return 0;
+        }
+        $pending = (int) Database::scalar(
+            "SELECT COUNT(*) FROM wa_outbox WHERE source = :s AND state IN ('queued','sending','waiting')", ['s' => self::SOURCE], 0);
+        $sentToday = (int) Database::scalar(
+            "SELECT COUNT(*) FROM wa_outbox WHERE source = :s AND sent_at >= :d", ['s' => self::SOURCE, 'd' => date('Y-m-d 00:00:00')], 0);
+        $day  = (int) floor($cap * self::CAP_SHARE) - $pending - $sentToday;
+        $left = (int) floor(($cap - WaSend::sentToday() - $pending) * self::CAP_SHARE);
+        return max(0, min($day, $left));
+    }
+
+    /**
      * Sort a list into who may get it free now. Pure counting: nothing written.
      *
      * @param list<array{ph:string, intl:string, name:string}> $list
-     * @return array{total:int, optout:int, window_open:int, held_saver:int, no_window:int, ceiling:string, queue:list<array>}
+     * @return array{total:int, optout:int, window_open:int, held_saver:int, no_window:int, ceiling:string, quota:int, over_quota:int, queue:list<array>}
      */
     public static function classify(array $list): array
     {
         require_once __DIR__ . '/wasend.php';
         require_once __DIR__ . '/waroute.php';
         $opt = CustomerDirectory::optedOut();
-        $out = ['total' => count($list), 'optout' => 0, 'window_open' => 0, 'held_saver' => 0, 'no_window' => 0, 'ceiling' => '', 'queue' => []];
+        $out = ['total' => count($list), 'optout' => 0, 'window_open' => 0, 'held_saver' => 0, 'no_window' => 0, 'ceiling' => '', 'quota' => 0, 'over_quota' => 0, 'queue' => []];
         foreach ($list as $p) {
             $ph = substr((string) $p['ph'], -10);
             if (isset($opt[$ph])) {
@@ -174,15 +203,26 @@ final class WaCampaign
             }
         }
         $out['ceiling'] = WaRoute::capRefusal(self::PURPOSE);
+        // the outbox daily cap is shared with tickets / codes: only the campaign share is queued
+        $out['quota'] = self::quota();
+        if (count($out['queue']) > $out['quota']) {
+            $out['over_quota'] = count($out['queue']) - $out['quota'];
+            $out['queue'] = array_slice($out['queue'], 0, $out['quota']);
+        }
+        if ($out['ceiling'] === '' && $out['window_open'] > 0 && $out['quota'] === 0) {
+            $out['ceiling'] = 'no room left today in the WhatsApp outbox for campaigns (half of wa_cloud_daily_cap ' . WaSend::dailyCap()
+                . ' stays free for tickets and login codes) - try tomorrow';
+        }
         return $out;
     }
 
     /**
-     * Dry run: counts + a sample of what would be queued. Stores the counts on the draft.
+     * Dry run: counts + a sample of what would be queued. Stores the counts on the draft only when
+     * $store (the admin page's POST + CSRF path); a GET dry run writes nothing.
      *
      * @return array<string, mixed>
      */
-    public static function preview(int $id, int $sample = 5): array
+    public static function preview(int $id, int $sample = 5, bool $store = true): array
     {
         $c = self::get($id);
         if ($c === null) {
@@ -190,15 +230,18 @@ final class WaCampaign
         }
         $k = self::classify(self::audience((string) $c['audience']));
         $out = [
-            'total' => $k['total'], 'optout' => $k['optout'] + self::stopCount((string) $c['audience']), 'would_queue' => $k['ceiling'] === '' ? $k['window_open'] : 0,
+            'total' => $k['total'], 'optout' => $k['optout'] + self::stopCount((string) $c['audience']), 'would_queue' => $k['ceiling'] === '' ? count($k['queue']) : 0,
+            'quota' => $k['quota'], 'over_quota' => $k['over_quota'],
             'window_open' => $k['window_open'], 'held_saver' => $k['held_saver'], 'no_window' => $k['no_window'],
             'ceiling' => $k['ceiling'], 'switch_on' => self::on(), 'at' => date('Y-m-d H:i:s'),
             'sample' => array_map(static fn(array $p): array => ['to' => maskPhone((string) $p['intl']), 'text' => self::textFor($c, $p)],
                 array_slice($k['queue'], 0, max(0, $sample))),
         ];
-        $store = $out;
-        unset($store['sample']);
-        Database::update('wa_campaigns', ['preview_json' => json_encode($store, JSON_UNESCAPED_UNICODE), 'updated_at' => date('Y-m-d H:i:s')], 'id = :id', ['id' => $id]);
+        if ($store) {
+            $keep = $out;
+            unset($keep['sample']);
+            Database::update('wa_campaigns', ['preview_json' => json_encode($keep, JSON_UNESCAPED_UNICODE), 'updated_at' => date('Y-m-d H:i:s')], 'id = :id', ['id' => $id]);
+        }
         return $out;
     }
 
@@ -206,7 +249,7 @@ final class WaCampaign
      * Put the campaign into the WaSend outbox: free-window people only, opt-outs and the
      * ceiling checked again now. Refused (RuntimeException) while wa_campaign_on is off.
      *
-     * @return array{queued:int, dupes:int, skipped:int, failed:int}
+     * @return array{queued:int, dupes:int, skipped:int, over_quota:int, failed:int}
      */
     public static function queue(int $id, int $by): array
     {
@@ -225,7 +268,7 @@ final class WaCampaign
         if ($k['ceiling'] !== '') {
             throw new RuntimeException('Not queued: ' . $k['ceiling']);
         }
-        $out = ['queued' => 0, 'dupes' => 0, 'skipped' => $k['total'] - $k['window_open'], 'failed' => 0];
+        $out = ['queued' => 0, 'dupes' => 0, 'skipped' => $k['total'] - $k['window_open'], 'over_quota' => $k['over_quota'], 'failed' => 0];
         foreach ($k['queue'] as $p) {
             $r = WaSend::queue([
                 'to' => (string) $p['intl'], 'name' => (string) $p['name'], 'body' => self::textFor($c, $p),
