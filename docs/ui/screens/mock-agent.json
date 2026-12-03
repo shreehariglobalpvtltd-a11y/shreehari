@@ -1,0 +1,89 @@
+{
+ "v": 1,
+ "sj_role": "agent",
+ "role": "agent",
+ "name": "Ram Travels",
+ "code": "SHG-0042",
+ "npr_per_inr": 1.6,
+ "wallet": {
+  "commission": 1200,
+  "cash": 4400,
+  "net": 3200
+ },
+ "today": {
+  "commission": 450,
+  "tickets": 3,
+  "seats": 4,
+  "sales": 8800
+ },
+ "buses": [
+  {
+   "schedule_id": 74629,
+   "route_id": 2,
+   "from": "Surat",
+   "to": "Rupaidiha",
+   "dep_time": "13:00:00",
+   "delay_minutes": 0,
+   "total_seats": 36,
+   "bus_no": "GJ-02-T-5580",
+   "seats_left": 14
+  },
+  {
+   "schedule_id": 74630,
+   "route_id": 7,
+   "from": "Rupaidiha",
+   "to": "Surat",
+   "dep_time": "18:00:00",
+   "delay_minutes": 25,
+   "total_seats": 36,
+   "bus_no": "GJ-02-T-5580",
+   "seats_left": 6
+  }
+ ],
+ "csrf": "demo",
+ "more": [
+  {
+   "group": "टिकट काट्ने · Book ticket",
+   "label": "टिकट काट्ने · SmartBook",
+   "href": "/admin/quick-ticket.php",
+   "icon": "ticket-alt"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "टिकट रजिस्टर · Tickets register",
+   "href": "/admin/bookings.php",
+   "icon": "ticket"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "स्क्यान · Scan",
+   "href": "/admin/scan.php",
+   "icon": "camera"
+  },
+  {
+   "group": "टिकटहरू · Tickets",
+   "label": "कागजी टिकट · Paper tickets",
+   "href": "/admin/agent-offline.php",
+   "icon": "doc"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "एजेन्टको हिसाब · Settlements",
+   "href": "/admin/settlements.php",
+   "icon": "wallet"
+  },
+  {
+   "group": "पैसा · Money",
+   "label": "मेरो Statement · My statement",
+   "href": "/admin/agent-statement.php",
+   "icon": "ledger"
+  },
+  {
+   "group": "मान्छे · People",
+   "label": "मेरो ID · My ID",
+   "href": "/me/",
+   "icon": "id-card"
+  }
+ ],
+ "mock": true
+}

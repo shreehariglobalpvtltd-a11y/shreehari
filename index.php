@@ -230,6 +230,14 @@ $boot['settings']['family_share_btn_on']   = Settings::getBool('family_share_btn
 $boot['settings']['install_guide_v2_on'] = Settings::getBool('install_guide_v2_on', false);
 $boot['settings']['place_directions_on'] = Settings::getBool('place_directions_on', false);
 $boot['settings']['ticket_bus_line_on']  = Settings::getBool('ticket_bus_line_on', false);
+/* sj1 (2 Dec 2026, docs/ui/SAJILO-CONTRACT.md): the simple customer home (#sjCust, 41-sajilo.js). Only while
+   sajilo_ui_on is ON does the feed carry the flag; OFF = no key, and the <!--sajilo--> blocks are stripped below. */
+$sjOn = Settings::getBool('sajilo_ui_on', false);
+if ($sjOn) {
+    $boot['settings']['sajilo_ui_on'] = true;
+} else {
+    unset($boot['settings']['sajilo_ui_on']);
+}
 
 /* Counter mode (3 Sep 2026): when a staff member who may sell is signed in,
    tell the app so it runs the SAME search -> seats -> checkout as a counter
@@ -917,6 +925,11 @@ if ($F !== null) {
    mode needs the field); a customer's page carries no code entry at all. */
 if (empty($boot['staff'])) {
     $html = (string) (preg_replace('~<!--staff-->.*?<!--/staff-->~s', '', $html) ?? $html);
+}
+/* sj1: the sajilo customer home (stylesheet, mount, script) ships only while sajilo_ui_on is ON - OFF = byte-identical page.
+   Never on the staff door or to a staff session: its "My tickets" would read the company bookings row. */
+if (!$sjOn || $shgStaffDoor || !empty($boot['staff'])) {
+    $html = (string) (preg_replace('~<!--sajilo-->.*?<!--/sajilo-->~s', '', $html) ?? $html);
 }
 /* 13 Nov 2026: on the staff door the page belongs to the staff app
    (S Hari Manage) - its manifest and status-bar colour, not the customer's. */
