@@ -43,6 +43,13 @@ final class ApTpl
         'trust' => ['Travel Partner', 'ट्राभल पार्टनर', 'brand', 'The S Hari look: big wordmark, round photo, scan to chat'],
         // 1 Dec 2026 (owner: "ok thapdeu"): the engraved look of the Filigree Passage plate
         'filigree' => ['Filigree', 'मसिनो रेखा', 'ink', 'Fine engraved lines parting round the photo, one warm line'],
+        // 3 Dec 2026 (mc2): the role card family from the owner's approved canvas — one ID card look with a
+        // role colour ribbon, five different visiting cards. Fixed role colours (palette / background unused).
+        'rolelead'   => ['Role · Director', 'भूमिका · निर्देशक', 'brand', 'Navy head, navy role ribbon, classic white visiting card'],
+        'roleoffice' => ['Role · Office', 'भूमिका · कार्यालय', 'brand', 'Navy head, blue role ribbon, office name on the visiting card'],
+        'roleagent'  => ['Role · Agent', 'भूमिका · एजेन्ट', 'brand', 'Navy head, orange role ribbon, big agent code + own booking QR'],
+        'rolecrew'   => ['Role · Crew', 'भूमिका · चालक', 'brand', 'Navy head, slate role ribbon, bus number + route'],
+        'rolenepal'  => ['Role · Nepal desk', 'भूमिका · नेपाल डेस्क', 'nepal', 'Navy head, crimson role ribbon, big Nepal WhatsApp number'],
     ];
 
     /** key => label. Any palette works on any template. */
@@ -71,15 +78,18 @@ final class ApTpl
      * member, for the ID card and the visiting card alike. Each is one template
      * with its colours and a plain background; roleGroup() says which one a
      * member gets. A +977 member keeps Nepal's colours on any of them (auto()).
+     * 3 Dec 2026 (mc2, owner's approved canvas): the five point at the ROLE card
+     * family ('role' + the role key, section 7 below) instead of the older Studio
+     * templates; the role family keeps fixed role colours, whatever pal says.
      *
      * key => [tpl, pal, bg, ne = Nepali name, en = English name]
      */
     public const ROLE_DESIGNS = [
-        'lead'   => ['tpl' => 'filigree', 'pal' => 'ink',    'bg' => 'plain', 'ne' => 'निर्देशक / एडमिन',          'en' => 'Director / Admin'],
-        'office' => ['tpl' => 'frame',    'pal' => 'brand',  'bg' => 'plain', 'ne' => 'अफिस र काउन्टर स्टाफ',      'en' => 'Office & counter staff'],
-        'agent'  => ['tpl' => 'trust',    'pal' => 'brand',  'bg' => 'plain', 'ne' => 'एजेन्ट',                    'en' => 'Agent'],
-        'crew'   => ['tpl' => 'bold',     'pal' => 'forest', 'bg' => 'plain', 'ne' => 'चालक र बस स्टाफ',           'en' => 'Driver & crew'],
-        'nepal'  => ['tpl' => 'spine',    'pal' => 'nepal',  'bg' => 'plain', 'ne' => 'नेपाल डेस्क / ग्राहक सेवा', 'en' => 'Nepal desk / customer care'],
+        'lead'   => ['tpl' => 'rolelead',   'pal' => 'brand', 'bg' => 'plain', 'ne' => 'निर्देशक / एडमिन',          'en' => 'Director / Admin'],
+        'office' => ['tpl' => 'roleoffice', 'pal' => 'brand', 'bg' => 'plain', 'ne' => 'अफिस र काउन्टर स्टाफ',      'en' => 'Office & counter staff'],
+        'agent'  => ['tpl' => 'roleagent',  'pal' => 'brand', 'bg' => 'plain', 'ne' => 'एजेन्ट',                    'en' => 'Agent'],
+        'crew'   => ['tpl' => 'rolecrew',   'pal' => 'brand', 'bg' => 'plain', 'ne' => 'चालक र बस स्टाफ',           'en' => 'Driver & crew'],
+        'nepal'  => ['tpl' => 'rolenepal',  'pal' => 'nepal', 'bg' => 'plain', 'ne' => 'नेपाल डेस्क / ग्राहक सेवा', 'en' => 'Nepal desk / customer care'],
     ];
 
     private const WA_GREEN = '#169C4F';
@@ -359,6 +369,9 @@ final class ApTpl
     {
         $m = ApCard::prepare($m);
         $d = self::clean($design);
+        if (self::isRole($d['tpl'])) {                      // 3 Dec 2026 (mc2): the role card family (section 7)
+            return self::roleScene($m, $side, substr($d['tpl'], 4), $d);
+        }
         $p = self::pal($d['pal']);
         return match ($side) {
             'id-front' => match ($d['tpl']) {
@@ -1315,6 +1328,872 @@ final class ApTpl
                 $s->text($x, 474, $reg, 'mono', 10.5, $sub, 'start', 0.2, 1.0, $max);
             }
         }
+        return $s;
+    }
+
+    /* =================================================================
+     *  7 · Role cards (3 Dec 2026, mc2) — the owner's approved canvas
+     *  (IdCards.dc.html + VisitingCards.dc.html). ONE ID front for all five
+     *  roles (navy head, red stripe, photo in a role-colour frame, the role
+     *  ribbon, a fact grid and the verify QR), ONE ID back (whose card it is,
+     *  the role's duty, return-to, signature, the route foot) and five
+     *  DIFFERENT visiting cards. The role colours are fixed: the Studio's
+     *  palette and background do not apply; the photo fit and the typed role
+     *  line do. Every number comes from Settings or the member — a value that
+     *  is not known is left out, never printed as a placeholder.
+     * ================================================================= */
+
+    /** The family's ink (the canvas's tokens). */
+    private const RC = [
+        'navy'  => '#0C306C', 'red'   => '#DC143C', 'text'  => '#16233C', 'body'   => '#2B3A55', 'label' => '#5C6B85',
+        'grey'  => '#7D8AA0', 'pale'  => '#B9C9E6', 'rule'  => '#E4E9F1', 'track'  => '#D5DCE8', 'soft'  => '#F8FAFD',
+        'sky'   => '#EEF4FC', 'blue'  => '#0054A8', 'orange' => '#F07800',
+    ];
+
+    /** role key => the ribbon (colour, ink, English, Nepali) and the extra fact row (English, Nepali) */
+    public const ROLE_LOOK = [
+        'lead'   => ['ribbon' => '#0C306C', 'ink' => '#FFFFFF', 'en' => 'DIRECTOR · ADMIN', 'ne' => 'निर्देशक / एडमिन', 'xEn' => 'DEPT',   'xNe' => 'विभाग'],
+        'office' => ['ribbon' => '#0054A8', 'ink' => '#FFFFFF', 'en' => 'OFFICE STAFF',     'ne' => 'कार्यालय स्टाफ',   'xEn' => 'OFFICE', 'xNe' => 'कार्यालय'],
+        'agent'  => ['ribbon' => '#F07800', 'ink' => '#16233C', 'en' => 'AGENT',            'ne' => 'एजेन्ट',           'xEn' => 'AREA',   'xNe' => 'क्षेत्र'],
+        'crew'   => ['ribbon' => '#2B3A55', 'ink' => '#FFFFFF', 'en' => 'DRIVER · CREW',    'ne' => 'चालक / सहचालक',   'xEn' => 'BLOOD',  'xNe' => 'रक्त समूह'],
+        'nepal'  => ['ribbon' => '#DC143C', 'ink' => '#FFFFFF', 'en' => 'NEPAL DESK',       'ne' => 'नेपाल डेस्क',      'xEn' => 'DESK',   'xNe' => 'डेस्क'],
+    ];
+
+    /** The duty line on the ID back: [नेपाली (the canvas's words), English]. No number is typed here. */
+    public const ROLE_DUTY = [
+        'lead'   => ['सबै कार्यालय, बस र प्रणालीमा पहुँच। कार्ड देखाएपछि स्टाफले सहयोग गर्नेछन्।',
+                     'Access to every office, bus and system; staff will assist on sight of this card.'],
+        'office' => ['काउन्टरमा टिकट, भुक्तानी र चलानीको काम। ड्युटीमा कार्ड देखिने गरी लगाउनुहोस्।',
+                     'Tickets, payments and challan at the counter; wear this card visibly on duty.'],
+        'agent'  => ['अधिकृत बुकिङ एजेन्ट। टिकट र रसिद प्रणालीबाट मात्र — QR स्क्यान गरेर एजेन्ट प्रमाणित गर्नुहोस्।',
+                     'Authorised booking agent; tickets and receipts only from the system; scan the QR to verify the agent.'],
+        'crew'   => ['बस सञ्चालन र यात्रु सुरक्षा। आपतकालमा कार्यालयलाई तुरुन्त फोन गर्नुहोस्।',
+                     'Bus operation and passenger safety; in an emergency call the office at once.'],
+        'nepal'  => ['नेपालतर्फ ग्राहक सेवा, बोर्डिङ र भुक्तानी जाँच।', 'Customer service, boarding and payment checks for Nepal.'],
+        'care'   => ['ग्राहक सेवा, बोर्डिङ र भुक्तानी जाँच।', 'Customer service, boarding and payment checks.'],
+    ];
+
+    /** The other Nepali words of the family (one place, so the shaper can warm them in one go). */
+    private const ROLE_NE = [
+        'owns' => 'यो कार्ड', 'ownsEnd' => 'को हो', 'found' => 'भेटिएमा कृपया फिर्ता गर्नुहोस्:',
+        'code' => 'कोड', 'mobile' => 'मोबाइल', 'valid' => 'मान्य मिति', 'agentCode' => 'एजेन्ट कोड',
+        'authAgent' => 'अधिकृत एजेन्ट', 'authAgency' => 'अधिकृत एजेन्सी', 'bookOffice' => 'बुकिङ कार्यालय',
+        'help' => 'सहायता', 'book' => 'टिकट बुक गर्नुहोस्',
+        'scan' => 'QR स्क्यान गर्नुहोस् — सिट छान्नुहोस्, अनलाइन तिर्नुहोस्।',
+        'myCode' => 'मेरो कोडबाट टिकट लिनुहोस्', 'open' => '१ · खोल्नुहोस्', 'enter' => '२ · कोड हाल्नुहोस्',
+        'driver' => 'चालक', 'conductor' => 'सहचालक', 'route' => 'रुट', 'sos' => 'आपतकालमा', 'office' => 'कार्यालय',
+        'app' => 'SOS एपबाट', 'care' => 'ग्राहक सेवा', 'npDesk' => 'नेपाल डेस्क', 'wa' => 'व्हाट्सएप',
+        'how' => 'हामी के मद्दत गर्छौं', 'i1' => 'टिकट बुकिङ', 'i2' => 'सिट परिवर्तन', 'i3' => 'बस कहाँ छ?',
+        'i4' => 'भुक्तानी जाँच', 'india' => 'भारत', 'npWa' => 'नेपाल व्हाट्सएप',
+        'openOnly' => 'वेबसाइट खोल्नुहोस्',
+    ];
+
+    /**
+     * 3 Dec 2026 (mc2 review): the English of the family's sentences, printed ALONE when
+     * ap_card_bilingual is OFF (as lab() does for the labels), never a Nepali-only line.
+     */
+    private const ROLE_EN = [
+        'owns' => 'This card belongs to', 'found' => 'If found, please return to:',
+        'scan' => 'Scan the QR: choose a seat, pay online.', 'book' => 'Book a ticket',
+        'myCode' => 'Book with my code', 'open' => '1 · Open', 'enter' => '2 · Enter code', 'openOnly' => 'Open the website',
+        'sos' => 'Emergency', 'office' => 'Office', 'app' => 'SOS app', 'care' => 'Customer care',
+        'how' => 'How we help', 'i1' => 'Booking', 'i2' => 'Seat change', 'i3' => 'Where is my bus', 'i4' => 'Payment check',
+    ];
+
+    /** The route the role cards print until the office sets ap_card_route_role. */
+    public const ROUTE_ROLE = 'Gujarat ⇄ Rupaidiha / Nepalgunj';
+
+    /** @var array<int, array{code: string, name: string, address: string, hours: string}> */
+    private static array $deskCache = [];
+    /** @var array<int, array{no: string, from: string, to: string}> */
+    private static array $busCache = [];
+
+    /** 'rolelead' … 'rolenepal' = the role card family. */
+    public static function isRole(string $tpl): bool
+    {
+        return str_starts_with($tpl, 'role') && isset(self::ROLE_LOOK[substr($tpl, 4)]);
+    }
+
+    private static function roleScene(array $m, string $side, string $rk, array $d): ApScene
+    {
+        if (!isset(self::ROLE_LOOK[$rk])) {
+            $rk = 'office';
+        }
+        return match ($side) {
+            'id-front' => self::roleIdFront($m, $d, $rk),
+            'id-back'  => self::roleIdBack($m, $rk),
+            'vc-front' => match ($rk) {
+                'lead'  => self::vcLeadFront($m, $d),
+                'agent' => self::vcAgentFront($m),
+                'crew'  => self::vcCrewFront($m, $d),
+                'nepal' => self::vcNepalFront($m),
+                default => self::vcOfficeFront($m, $d),
+            },
+            'vc-back'  => match ($rk) {
+                'lead'  => self::vcLeadBack($m),
+                'agent' => self::vcAgentBack($m),
+                'crew'  => self::vcCrewBack($m),
+                'nepal' => self::vcNepalBack($m),
+                default => self::vcOfficeBack($m),
+            },
+            default    => throw new RuntimeException('Unknown card side.'),
+        };
+    }
+
+    /* ---------- the family's data ---------- */
+
+    /** "नेपाली · English" with bilingual labels ON (owner rule, ap_card_bilingual), else the English alone. */
+    private static function lab(string $ne, string $en): string
+    {
+        return ApCard::bilingual() ? $ne . ' · ' . $en : $en;
+    }
+
+    /** lab() for one of the family's own words: ROLE_NE[$k] · ROLE_EN[$k] (English alone when bilingual is OFF). */
+    private static function word(string $k): string
+    {
+        return self::lab(self::ROLE_NE[$k], self::ROLE_EN[$k]);
+    }
+
+    /** The member's code for a CUSTOMER-facing card: '' when none is given yet (never "PENDING" to type in). */
+    private static function realCode(array $m): string
+    {
+        return trim((string) ($m['idNo'] ?? ''));
+    }
+
+    /**
+     * One line of the family's copy. Nepali followed straight by "," or ":" is set as
+     * ONE run in Noto Sans Devanagari (it carries that punctuation and Latin too), so
+     * no gap opens before the comma; any other line goes through mixed() (Latin in
+     * Poppins, the route arrows drawn).
+     */
+    private static function say(ApScene $s, float $x, float $y, string $t, string $font, float $size, string $color,
+                                string $anchor = 'start', float $max = 0, float $tr = 0): void
+    {
+        if (preg_match('/\p{Devanagari}[,:]/u', $t) === 1 && preg_match('/[→⇄]/u', $t) !== 1) {
+            $s->text($x, $y, $t, $font, $size, $color, $anchor, 0, 1.0, $max);
+            return;
+        }
+        $s->mixed($x, $y, $t, $font, $size, $color, $anchor, $max, $tr);
+    }
+
+    /** A support member outside Nepal: the Nepal card reads "Customer care". */
+    private static function isCare(array $m): bool
+    {
+        return strtolower((string) ($m['role'] ?? '')) === 'support' && !self::isNepal($m);
+    }
+
+    /** ROLE_LOOK for this member (an agency, a customer-care member), plus the duty key. @return array<string, string> */
+    private static function roleLook(array $m, string $rk): array
+    {
+        $L = (self::ROLE_LOOK[$rk] ?? self::ROLE_LOOK['office']) + ['duty' => $rk];
+        if ($rk === 'agent' && !empty($m['isOrg'])) {
+            $L['en'] = 'AGENCY';
+            $L['ne'] = 'एजेन्सी';
+        } elseif ($rk === 'nepal' && self::isCare($m)) {
+            $L = ['en' => 'CUSTOMER CARE', 'ne' => self::ROLE_NE['care'], 'xEn' => 'OFFICE', 'xNe' => self::ROLE_NE['office'], 'duty' => 'care'] + $L;
+        }
+        return $L;
+    }
+
+    /** "S Hari Global Private Limited" -> "S Hari Global Pvt Ltd" (the company on this letterhead). */
+    public static function coShort(array $co): string
+    {
+        $l = trim((string) preg_replace('/\s+/u', ' ', (string) ($co['legal'] ?? '')));
+        if ($l === '') {
+            $l = trim((string) ($co['name'] ?? ''));
+        }
+        return trim((string) preg_replace('/\bPrivate\s+Limited\b/iu', 'Pvt Ltd', $l));
+    }
+
+    /**
+     * The Nepal desk's WhatsApp from Settings 'nepal_whatsapp' (00 dropped, a bare
+     * 10-digit number gets 977), else the first number of 'nepal_phone':
+     * [digits, '+977 9XX XXX XXXX'], or ['', ''] when neither is set.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function npWa(): array
+    {
+        $norm = static function (string $raw): string {
+            $d = preg_replace('/\D/', '', $raw) ?? '';
+            if (str_starts_with($d, '00')) {
+                $d = substr($d, 2);
+            }
+            if (strlen($d) === 10) {
+                $d = '977' . $d;
+            }
+            return preg_match('/^[1-9]\d{9,14}$/', $d) === 1 ? $d : '';
+        };
+        $d = $norm(Settings::getString('nepal_whatsapp', ''));
+        if ($d === '' && class_exists('CounterDesk')) {
+            $d = $norm(CounterDesk::firstDial(Settings::getString('nepal_phone', ''), 'NP'));
+        }
+        if ($d === '') {
+            return ['', ''];
+        }
+        $show = strlen($d) === 13 && str_starts_with($d, '977')
+            ? '+977 ' . substr($d, 3, 3) . ' ' . substr($d, 6, 3) . ' ' . substr($d, 9)
+            : '+' . $d;
+        return [$d, $show];
+    }
+
+    /**
+     * The route the role cards print: Settings 'ap_card_route_role' (default
+     * ROUTE_ROLE), its two sides turned round for a Nepal-first member.
+     * full = "A ⇄ B", dash = "A — B", toLast = the last town of B.
+     *
+     * @return array{full: string, from: string, to: string, toLast: string, dash: string}
+     */
+    public static function roleRoute(array $m): array
+    {
+        $raw = trim((string) preg_replace('/\s+/u', ' ', Settings::getString('ap_card_route_role', '')));
+        if ($raw === '') {
+            $raw = self::ROUTE_ROLE;
+        }
+        $parts = preg_split('/\s*(?:⇄|↔|→|<->|->)\s*/u', $raw, 2) ?: [$raw];
+        $from  = trim((string) ($parts[0] ?? ''));
+        $to    = trim((string) ($parts[1] ?? ''));
+        if ($from === '' || $to === '') {
+            $one = $from !== '' ? $from : $to;
+            return ['full' => $one, 'from' => $one, 'to' => '', 'toLast' => '', 'dash' => $one];
+        }
+        if (!empty($m['nepalFirst'])) {
+            [$from, $to] = [$to, $from];
+        }
+        $cut = strrpos($to, '/');
+        return [
+            'full'   => $from . ' ⇄ ' . $to,
+            'from'   => $from,
+            'to'     => $to,
+            'toLast' => trim($cut === false ? $to : substr($to, $cut + 1)),
+            'dash'   => $from . ' — ' . $to,
+        ];
+    }
+
+    /**
+     * The member's counter: code, name, address, opening hours ('' each when not
+     * known). $m['_desk'] (a preview or a test) wins over the database.
+     *
+     * @return array{code: string, name: string, address: string, hours: string}
+     */
+    private static function roleDesk(array $m): array
+    {
+        $out = ['code' => '', 'name' => '', 'address' => '', 'hours' => ''];
+        if (isset($m['_desk']) && is_array($m['_desk'])) {
+            foreach ($out as $k => $v) {
+                $out[$k] = trim((string) ($m['_desk'][$k] ?? ''));
+            }
+            return $out;
+        }
+        $id = (int) ($m['id'] ?? 0);
+        if ($id <= 0 || !class_exists('CounterDesk')) {
+            return $out;
+        }
+        if (isset(self::$deskCache[$id])) {
+            return self::$deskCache[$id];
+        }
+        try {
+            $f = CounterDesk::forAdmin($id);
+            $out['code'] = trim((string) ($f['code'] ?? ''));
+            $out['name'] = trim((string) ($f['name'] ?? ''));
+            $row = $out['code'] !== '' ? CounterDesk::get($out['code']) : null;
+            if (is_array($row)) {
+                $out['address'] = trim((string) ($row['address'] ?? ''));
+                $out['hours']   = trim((string) ($row['hours'] ?? ''));
+                if ($out['name'] === '') {
+                    $out['name'] = trim((string) ($row['name'] ?? ''));
+                }
+            }
+        } catch (Throwable $e) {
+            // no desk tables here: the card leaves the desk out
+        }
+        return self::$deskCache[$id] = $out;
+    }
+
+    /**
+     * A crew member's bus number and its route (buses / routes), via the
+     * driver-app account. $m['busNo'] (+ busFrom / busTo) wins — a preview or a test.
+     *
+     * @return array{no: string, from: string, to: string}
+     */
+    public static function crewBus(array $m): array
+    {
+        if (array_key_exists('busNo', $m)) {
+            return ['no' => trim((string) $m['busNo']), 'from' => trim((string) ($m['busFrom'] ?? '')), 'to' => trim((string) ($m['busTo'] ?? ''))];
+        }
+        $out = ['no' => '', 'from' => '', 'to' => ''];
+        $id  = (int) ($m['id'] ?? 0);
+        if ($id <= 0 || !class_exists('AgentPro')) {
+            return $out;
+        }
+        if (isset(self::$busCache[$id])) {
+            return self::$busCache[$id];
+        }
+        try {
+            $drv = AgentPro::driverRow($id);
+            if ($drv !== null) {
+                require_once INCLUDE_PATH . '/livetrips.php';
+                $bus  = LiveTrips::crewBus((int) $drv['id']);
+                $info = $bus !== null ? LiveTrips::busInfo($bus) : null;
+                if ($info !== null) {
+                    $out['no'] = trim((string) $info['number']);
+                    $r = Database::fetch('SELECT from_city, to_city FROM routes WHERE bus_id = :b AND is_active = 1 ORDER BY sort_order, id LIMIT 1', ['b' => $bus]);
+                    if ($r !== null) {
+                        $out['from'] = trim((string) $r['from_city']);
+                        $out['to']   = trim((string) $r['to_city']);
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // no drivers / buses / routes here: no bus chip, the route from Settings
+        }
+        return self::$busCache[$id] = $out;
+    }
+
+    /** The extra fact of each role: DEPT / OFFICE / AREA / BLOOD / DESK ('' = the row is left out). */
+    public static function roleExtra(array $m, string $rk): string
+    {
+        $first = static function (string $t): string {
+            $l = preg_split('/\R/u', trim($t)) ?: [''];
+            return trim((string) ($l[0] ?? ''));
+        };
+        $v = match ($rk) {
+            'lead'   => trim((string) ($m['department'] ?? '')),
+            'office' => trim((string) ($m['branch'] ?? '')) ?: self::roleDesk($m)['name'],
+            'agent'  => trim((string) ($m['branch'] ?? '')) ?: $first((string) ($m['address'] ?? '')),
+            'crew'   => trim((string) ($m['bloodGroup'] ?? '')),
+            'nepal'  => self::roleDesk($m)['name'] ?: trim((string) ($m['branch'] ?? '')),
+            default  => '',
+        };
+        return trim((string) preg_replace('/\s+/u', ' ', $v));
+    }
+
+    /** The agent's own booking link (?ref=SHG0041 — the hyphen dropped, as the site reads it); '' for a non-agent. */
+    public static function agentLink(array $m): string
+    {
+        $code = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) ($m['idNo'] ?? ''))) ?? '';
+        if ($code === '' || empty($m['isAgent'])) {
+            return '';
+        }
+        return 'https://' . ApCard::web((array) ($m['company'] ?? Settings::company())) . '/#/?ref=' . $code;
+    }
+
+    /** The office card's booking link, counted per desk (?src=card-<desk>). */
+    public static function officeLink(array $m): string
+    {
+        $code = preg_replace('/[^a-z0-9_.-]/', '', strtolower(self::roleDesk($m)['code'])) ?? '';
+        return 'https://' . ApCard::web((array) ($m['company'] ?? Settings::company())) . '/?src=card-' . ($code !== '' ? $code : 'office');
+    }
+
+    private static function mobile(array $m): string
+    {
+        return trim((string) (($m['callDisplay'] ?? '') !== '' ? $m['callDisplay'] : ($m['waDisplay'] ?? '')));
+    }
+
+    /** The line under the name: the Studio's typed role, else the designation. */
+    private static function title(array $m, array $d): string
+    {
+        return $d['role'] !== '' ? $d['role'] : trim((string) ($m['designation'] ?? ''));
+    }
+
+    /** Every Nepali string the role cards print (ApCard shapes them in one go). @return list<string> */
+    public static function roleStrings(array $m): array
+    {
+        $out = [];
+        foreach (self::ROLE_LOOK as $L) {
+            $out[] = $L['ne'];
+            $out[] = $L['xNe'];
+        }
+        foreach (self::ROLE_DUTY as $duty) {
+            $out[] = $duty[0];
+        }
+        return array_values(array_merge($out, array_values(self::ROLE_NE), ['एजेन्सी']));
+    }
+
+    /* ---------- the ID card: one front, one back ---------- */
+
+    /** The navy head: logo tile + wordmark, "PRIVATE LIMITED" under it, the red stripe. */
+    private static function roleHead(ApScene $s, array $co): void
+    {
+        [$w1, $w2] = ApCard::proWordmark($co);
+        $s->rect(0, 0, 540, 169, self::RC['navy']);
+        $ww = min(330.0, ApCard::measure('popB', 30, $w1));
+        $x0 = 270 - (84.7 + $ww) / 2;
+        $dy = $w2 === '' ? 17.6 : 0.0;
+        $s->rect($x0, 31.7 + $dy, 70.6, 70.6, '#FFFFFF', 14.1);
+        $s->art($x0 + 5.3, 45 + $dy, 60, 44, ApCard::LOGO);
+        $s->text($x0 + 84.7, 77.4 + $dy, $w1, 'popB', 30, '#FFFFFF', 'start', 0, 1.0, 330);
+        if ($w2 !== '') {
+            $s->text(270, 131, $w2, 'popB', 17.6, self::RC['pale'], 'middle', 1.76, 1.0, 480);
+        }
+        $s->rect(0, 169, 540, 5.3, self::RC['red']);
+    }
+
+    private static function roleIdFront(array $m, array $d, string $rk): ApScene
+    {
+        $c  = self::RC;
+        $L  = self::roleLook($m, $rk);
+        $co = (array) $m['company'];
+        $bi = ApCard::bilingual();
+        $s  = new ApScene(540, 856, 32);
+        $s->rect(0, 0, 540, 856, '#FFFFFF');
+        self::roleHead($s, $co);
+
+        // the photo in a frame of the role's colour (initials on a soft plate when there is none)
+        $s->rect(171.2, 206, 197.6, 236, $L['ribbon'], 17.6);
+        self::photo($s, $m, $d, 176.5, 211.3, 186.6, 225.4, 12.3, 'round', ['soft' => $c['soft'], 'dark' => $c['grey']]);
+        if (!empty($m['isAgent'])) {
+            ApCard::kycMark($s, $m, 350, 424, 270, 442);
+        }
+        $s->textFit(270, 498, trim((string) ($m['name'] ?? '')), 'popB', 33.5, $c['text'], 'middle', 476, 0, 1);
+
+        // the role ribbon, edge to edge
+        $s->rect(0, 524, 540, 60, $L['ribbon']);
+        if ($bi) {
+            $s->mixed(270, 563, $L['ne'] . ' · ' . $L['en'], 'popB', 24.7, $L['ink'], 'middle', 500, 2.5);
+        } else {
+            $s->text(270, 563, $L['en'], 'popB', 24.7, $L['ink'], 'middle', 2.5, 1.0, 500);
+        }
+
+        // the facts, sitting on the bottom like the canvas: CODE / extra / MOBILE / VALID (known ones only)
+        $rows = [[self::ROLE_NE['code'], 'CODE', self::code($m), 'monoB']];
+        $extra = self::roleExtra($m, $rk);
+        if ($extra !== '') {
+            $rows[] = [$L['xNe'], $L['xEn'], $extra, 'popS'];
+        }
+        $mob = self::mobile($m);
+        if ($mob !== '') {
+            $rows[] = [self::ROLE_NE['mobile'], 'MOBILE', $mob, 'popS'];
+        }
+        $valid = self::validTill($m);
+        if ($valid !== '') {
+            $rows[] = [self::ROLE_NE['valid'], 'VALID', $valid, 'popS'];
+        }
+        $base = [723.7, 757.2, 790.6, 824.1];
+        $n    = count($rows);
+        foreach ($rows as $i => [$ne, $en, $v, $font]) {
+            $y = $base[4 - $n + $i];
+            if ($bi) {
+                $s->mixed(31.8, $y, $ne . ' · ' . $en, 'popB', 17.6, $c['label'], 'start', 152);
+                $s->textFit(192.4, $y, $v, $font, 19.4, $c['text'], 'start', 196, 0, 1);
+            } else {
+                $s->text(31.8, $y, $en, 'popB', 19.4, $c['label'], 'start', 0, 1.0, 104);
+                $s->textFit(144.7, $y, $v, $font, 19.4, $c['text'], 'start', 244, 0, 1);
+            }
+        }
+        $token = (string) ($m['cardToken'] ?? '');
+        ApCard::qrPlate($s, 402.4, 725.7, 106, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track'], false, 4);
+        return $s;
+    }
+
+    private static function roleIdBack(array $m, string $rk): ApScene
+    {
+        $c  = self::RC;
+        $L  = self::roleLook($m, $rk);
+        $co = (array) $m['company'];
+        $bi = ApCard::bilingual();
+        $s  = new ApScene(540, 856, 32);
+        $s->rect(0, 0, 540, 856, '#FFFFFF');
+        $s->rect(0, 0, 540, 17.6, $L['ribbon']);
+        $owns = $bi ? self::ROLE_NE['owns'] . ' ' . self::coShort($co) . ' ' . self::ROLE_NE['ownsEnd']
+                    : self::ROLE_EN['owns'] . ' ' . self::coShort($co);
+        $s->mixed(38.8, 84, $owns, 'popB', 26.5, $c['text'], 'start', 462);
+
+        // the role's duty: Nepali, the Nepal desk's WhatsApp on its own line, then the English
+        // (bilingual OFF: the English alone, at the Nepali line's size)
+        [$ne, $en] = self::ROLE_DUTY[$L['duty']] ?? self::ROLE_DUTY['office'];
+        $lines = $bi ? ApCard::wrap($ne, 'deva', 21.2, 462, 3) : ApCard::wrap($en, 'pop', 21.2, 462, 3);
+        if ($L['duty'] === 'nepal' && self::npWa()[1] !== '') {
+            $lines[] = 'WhatsApp: ' . self::npWa()[1];
+        }
+        $y = 139.5;
+        foreach ($lines as $i => $ln) {
+            $y = 139.5 + $i * 35.2;
+            self::say($s, 38.8, $y, $ln, 'pop', 21.2, $c['body'], 'start', 462);
+        }
+        if ($bi) {
+            foreach (ApCard::wrap($en, 'pop', 17.6, 462, 2) as $i => $ln) {
+                $y += $i === 0 ? 31.0 : 28.0;
+                $s->text(38.8, $y, $ln, 'pop', 17.6, $c['label'], 'start', 0, 1.0, 462);
+            }
+        }
+        $div = $y + 21.1;
+        $s->rect(38.8, $div, 462, 1.8, $c['rule']);
+
+        // if found, return to: the office line and the website
+        $y = $div + 48;
+        self::say($s, 38.8, $y, $bi ? self::ROLE_NE['found'] : self::ROLE_EN['found'], 'pop', 21.2, $c['body'], 'start', 462);
+        if ($bi) {
+            $y += 28;
+            $s->text(38.8, $y, 'If found, please return to:', 'pop', 17.6, $c['label'], 'start', 0, 1.0, 462);
+        }
+        $phone = trim((string) ($co['phone'] ?? ''));
+        if ($phone !== '') {
+            $y += 35.2;
+            $s->text(38.8, $y, $phone, 'popB', 21.2, $c['text'], 'start', 0, 1.0, 462);
+        }
+        $s->text(38.8, $y + 35.2, ApCard::web($co), 'pop', 21.2, $c['body'], 'start', 0, 1.0, 462);
+
+        // the signature line and the verify QR
+        $s->rect(38.8, 734.5, 293, 1.8, $c['grey']);
+        $s->mixed(38.8, 765, self::lab(ApCard::NE['sign'], 'AUTHORISED SIGNATURE'), 'popB', 17.6, $c['label'], 'start', 293, 1.06);
+        $token = (string) ($m['cardToken'] ?? '');
+        ApCard::qrPlate($s, 353, 623.5, 148, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track']);
+
+        // the route foot
+        $s->rect(0, 803.2, 540, 52.8, $c['navy']);
+        $s->mixed(270, 835.8, mb_strtoupper(self::roleRoute($m)['full']), 'popB', 17.6, '#FFFFFF', 'middle', 500, 1.41);
+        return $s;
+    }
+
+    /* ---------- visiting cards: five looks ---------- */
+
+    /** Director / Admin front: classic white, the logo, name, title, red bar, number, website, navy foot. */
+    private static function vcLeadFront(array $m, array $d): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $r  = self::roleRoute($m);
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, '#FFFFFF');
+        $s->art(56.4, 121.7, 264.6, 194, ApCard::LOGO);
+        $s->textFit(370.4, 149, trim((string) ($m['name'] ?? '')), 'popB', 38.8, $c['text'], 'start', 462, 0, 1);
+        $s->text(370.4, 193, self::title($m, $d), 'popS', 24.7, $c['label'], 'start', 0, 1.0, 462);
+        $s->rect(370.4, 222.8, 84.7, 5.3, $c['red'], 2.6);
+        $phone = self::mobile($m) ?: trim((string) ($co['phone'] ?? ''));
+        $s->text(370.4, 275, $phone, 'pop', 22.9, $c['text'], 'start', 0, 1.0, 462);
+        $s->text(370.4, 317, ApCard::web($co), 'pop', 22.9, $c['text'], 'start', 0, 1.0, 462);
+        $s->rect(0, 437.4, 889, 70.6, $c['navy']);
+        $foot = self::coShort($co);
+        $way  = $r['to'] !== '' ? $r['from'] . ' ⇄ ' . $r['toLast'] : $r['from'];
+        $foot = implode(' · ', array_filter([$foot, $way], static fn(string $v): bool => $v !== ''));
+        $s->mixed(444.5, 480, mb_strtoupper($foot), 'popB', 21.2, '#FFFFFF', 'middle', 840, 1.27);
+        return $s;
+    }
+
+    /** Director / Admin back: navy, the logo on a white tile, the wordmark, red bar, service · route. */
+    private static function vcLeadBack(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        [$w1] = ApCard::proWordmark($co);
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, $c['navy']);
+        $s->rect(338.7, 91, 211.7, 155.2, '#FFFFFF', 24.7);
+        $s->art(352.8, 101.6, 183.4, 134, ApCard::LOGO);
+        $s->text(444.5, 315, $w1, 'popB', 42.3, '#FFFFFF', 'middle', 0, 1.0, 800);
+        $s->rect(388, 354.9, 112.9, 5.3, $c['red'], 2.6);
+        $line = implode(' · ', array_filter([ApCard::features($co)[0] ?? '', self::roleRoute($m)['dash']], static fn(string $v): bool => $v !== ''));
+        $s->mixed(444.5, 409, $line, 'pop', 22.9, $c['pale'], 'middle', 800);
+        return $s;
+    }
+
+    /** Office / counter front: navy panel with the logo and the OFFICE NAME, the person on the right. */
+    private static function vcOfficeFront(array $m, array $d): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, '#FFFFFF');
+        $s->rect(0, 0, 310.4, 508, $c['navy']);
+        // the office name: one line when it fits, else two (never cut short with "…")
+        $office = mb_strtoupper(self::roleExtra($m, 'office'));
+        $rows   = $office === '' ? [] : (ApCard::measure('popB', 21.2, $office, 1.7) <= 268 ? [$office] : ApCard::wrap($office, 'popB', 21.2, 250, 2));
+        $top    = $rows === [] ? 164.9 : 139.3 - (count($rows) - 1) * 13.0;
+        $s->rect(67, $top, 176.4, 130.5, '#FFFFFF', 21.2);
+        $s->art(77.6, $top + 8.8, 155.2, 112.9, ApCard::LOGO);
+        if ($rows !== []) {
+            $y = $top + 173.8;
+            foreach ($rows as $i => $ln) {
+                $s->text(155.2, $y + $i * 26.0, $ln, 'popB', 21.2, '#FFFFFF', 'middle', 1.7, 1.0, 268);
+            }
+            $by = $y + (count($rows) - 1) * 26.0 + 49.0;
+        } else {
+            $by = $top + 171.8;
+        }
+        $s->mixed(155.2, $by, self::lab(self::ROLE_NE['bookOffice'], 'Booking office'), 'pop', 19.4, $c['pale'], 'middle', 268);
+
+        $dy = self::realCode($m) === '' ? 21.5 : 0.0;   // no code yet: the code line is left out, name + title move down
+        $s->textFit(352.8, 130.6 + $dy, trim((string) ($m['name'] ?? '')), 'popB', 37, $c['text'], 'start', 494, 0, 1);
+        $s->text(352.8, 173.6 + $dy, self::title($m, $d), 'popS', 24.7, $c['blue'], 'start', 0, 1.0, 494);
+        $s->text(352.8, 216.7, self::realCode($m), 'mono', 22.9, $c['label'], 'start', 0, 1.0, 494);
+        $s->rect(352.8, 252.8, 494, 1.8, $c['rule']);
+        $lines = [];
+        $mob = self::mobile($m);
+        if ($mob !== '') {
+            $lines[] = self::lab(self::ROLE_NE['mobile'], 'Mobile') . ': ' . $mob;
+        }
+        $help = trim((string) ($co['phone'] ?? ''));
+        if ($help !== '') {
+            $lines[] = self::lab(self::ROLE_NE['help'], 'Help') . ': ' . $help;
+        }
+        $lines[] = ApCard::web($co);
+        foreach ($lines as $i => $ln) {
+            $s->mixed(352.8, 310.2 + $i * 45.85, $ln, 'pop', 22.9, $c['text'], 'start', 494);
+        }
+        return $s;
+    }
+
+    /** Office / counter back: "Book a ticket", the desk's address and hours, the desk's booking QR. */
+    private static function vcOfficeBack(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $bi = ApCard::bilingual();
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, '#FFFFFF');
+        ApCard::qrPlate($s, 599.7, 137.6, 232.8, [self::officeLink($m)], $c['track']);
+
+        $desk  = self::roleDesk($m);
+        $addr  = $desk['address'] !== '' ? $desk['address'] : trim((string) ($co['address'] ?? ''));
+        $place = $addr !== '' ? ApCard::wrap($addr, 'pop', 22.9, 494, 2) : [];
+        if ($desk['hours'] !== '') {
+            $place[] = $desk['hours'];
+        }
+        $scan = $bi ? ApCard::wrap(self::ROLE_NE['scan'], 'deva', 22.9, 494, 2) : ApCard::wrap(self::ROLE_EN['scan'], 'pop', 22.9, 494, 2);
+        if ($bi) {
+            $scan[] = self::ROLE_EN['scan'];
+        }
+        $h   = 42.3 + ($place !== [] ? 17.6 + count($place) * 35.3 : 0) + 17.6 + count($scan) * 35.3;
+        $top = max(24.0, (508 - $h) / 2);
+        $s->mixed(56.4, $top + 31.65, self::word('book'), 'popB', 30, $c['text'], 'start', 494);
+        $y = $top + 42.3;
+        foreach ([$place, $scan] as $block) {
+            if ($block === []) {
+                continue;
+            }
+            $y += 17.6;
+            foreach ($block as $i => $ln) {
+                self::say($s, 56.4, $y + $i * 35.3 + 25.7, $ln, 'pop', 22.9, $c['body'], 'start', 494);
+            }
+            $y += count($block) * 35.3;
+        }
+        return $s;
+    }
+
+    /** Agent front: navy band + AUTHORISED AGENT pill, the agent code biggest, the agent's own booking QR. */
+    private static function vcAgentFront(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $bi = ApCard::bilingual();
+        [$w1] = ApCard::proWordmark($co);
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, '#FFFFFF');
+        $s->rect(0, 0, 889, 98.8, $c['navy']);
+        $s->rect(0, 98.8, 889, 5.3, $c['red']);
+        $s->rect(35.3, 14.1, 70.6, 70.6, '#FFFFFF', 14.1);
+        $s->art(40.6, 27.3, 60, 44, ApCard::LOGO);
+        $org = !empty($m['isOrg']);
+        $ne  = self::ROLE_NE[$org ? 'authAgency' : 'authAgent'];
+        $en  = $org ? 'AUTHORISED AGENCY' : 'AUTHORISED AGENT';
+        $pw  = min(420.0, ($bi ? ApCard::measure('devaB', 19.4, $ne) + ApCard::measure('popB', 19.4, ' · ' . $en) : ApCard::measure('popB', 19.4, $en)) + 38);
+        $s->rect(853.7 - $pw, 30.5, $pw, 37.7, $c['orange'], 18.85);
+        $s->mixed(853.7 - $pw / 2, 56, self::lab($ne, $en), 'popB', 19.4, $c['text'], 'middle', $pw - 22);
+        $s->text(123.5, 59.3, $w1, 'popB', 28.2, '#FFFFFF', 'start', 0, 1.0, max(120.0, 853.7 - $pw - 123.5 - 24));
+
+        $sub  = implode(' · ', array_filter([self::roleExtra($m, 'agent'), self::mobile($m)], static fn(string $v): bool => $v !== ''));
+        $code = self::realCode($m);
+        if ($code !== '') {
+            $s->mixed(42.3, 223.4, self::lab(self::ROLE_NE['agentCode'], 'AGENT CODE'), 'popB', 19.4, $c['label'], 'start', 571, 1.55);
+            $s->text(42.3, 293.5, $code, 'monoB', 60, $c['navy'], 'start', 0, 1.0, 571);
+            $s->textFit(42.3, 358.8, trim((string) ($m['name'] ?? '')), 'popB', 31.7, $c['text'], 'start', 571, 0, 1);
+            $s->textFit(42.3, 401, $sub, 'pop', 22.9, $c['body'], 'start', 571, 0, 1);
+        } else {
+            // 3 Dec 2026 (mc2 review): no agent code yet — a customer must never be told to type "PENDING".
+            // The name takes the code's place, centred on the QR beside it.
+            $ny = $sub !== '' ? 292.0 : 318.0;
+            $s->textFit(42.3, $ny, trim((string) ($m['name'] ?? '')), 'popB', 40, $c['text'], 'start', 571, 0, 2);
+            $s->textFit(42.3, $ny + 50, $sub, 'pop', 24.7, $c['body'], 'start', 571, 0, 1);
+        }
+        $qr = array_values(array_filter([self::agentLink($m), self::agentWaUrl($m), ApCard::chatUrl($m)], static fn(string $v): bool => $v !== ''));
+        ApCard::qrPlate($s, 649.1, 207.3, 197.6, $qr, $c['track']);
+        return $s;
+    }
+
+    /** Agent back: navy, "Book with my code" — 1 open the website, 2 enter my code — and the service line. */
+    private static function vcAgentBack(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $bi = ApCard::bilingual();
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, $c['navy']);
+        $code = self::realCode($m);
+        if ($code !== '') {
+            $s->mixed(63.5, 171.3, self::word('myCode'), 'popB', 35.3, '#FFFFFF', 'start', 762);
+            $s->rect(63.5, 208.3, 370.4, 111.1, '#FFFFFF', 21.2, ['op' => 0.08]);
+            $s->rect(455.1, 208.3, 370.4, 111.1, '#FFFFFF', 21.2, ['op' => 0.08]);
+            $s->mixed(84.7, 249.9, $bi ? self::ROLE_NE['open'] . ' · Open' : self::ROLE_EN['open'], 'popB', 19.4, $c['pale'], 'start', 328);
+            $s->text(84.7, 289.6, ApCard::web($co), 'popB', 24.7, '#FFFFFF', 'start', 0, 1.0, 328);
+            $s->mixed(476.3, 249.9, $bi ? self::ROLE_NE['enter'] . ' · Enter code' : self::ROLE_EN['enter'], 'popB', 19.4, $c['pale'], 'start', 328);
+            $s->text(476.3, 289.6, $code, 'monoB', 24.7, '#FFFFFF', 'start', 0, 1.0, 328);
+        } else {
+            // 3 Dec 2026 (mc2 review): no agent code yet — "Book a ticket", one full-width "Open the website" box
+            $s->mixed(63.5, 171.3, self::word('book'), 'popB', 35.3, '#FFFFFF', 'start', 762);
+            $s->rect(63.5, 208.3, 762, 111.1, '#FFFFFF', 21.2, ['op' => 0.08]);
+            $s->mixed(84.7, 249.9, self::word('openOnly'), 'popB', 19.4, $c['pale'], 'start', 720);
+            $s->text(84.7, 289.6, ApCard::web($co), 'popB', 24.7, '#FFFFFF', 'start', 0, 1.0, 720);
+        }
+        $help = trim((string) ($co['phone'] ?? ''));
+        $foot = implode(' · ', array_filter([
+            ApCard::features($co)[0] ?? '',
+            self::roleRoute($m)['dash'],
+            $help !== '' ? self::lab(self::ROLE_NE['help'], 'Help') . ' ' . $help : '',
+        ], static fn(string $v): bool => $v !== ''));
+        $s->mixed(63.5, 366.4, $foot, 'pop', 21.2, $c['pale'], 'start', 762);
+        return $s;
+    }
+
+    /** Driver / crew front: navy, the name big, the role line, BUS and code chips. */
+    private static function vcCrewFront(array $m, array $d): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        [$w1] = ApCard::proWordmark($co);
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, $c['navy']);
+        $s->rect(49.4, 42.3, 77.6, 77.6, '#FFFFFF', 17.6);
+        $s->art(54.7, 56.4, 67, 49.4, ApCard::LOGO);
+        $s->text(144.6, 91, $w1, 'popB', 28.2, '#FFFFFF', 'start', 0, 1.0, 640);
+        $s->textFit(49.4, 321.7, trim((string) ($m['name'] ?? '')), 'popB', 42.3, '#FFFFFF', 'start', 790, 0, 1);
+        $des  = trim((string) ($m['designation'] ?? ''));
+        $line = $d['role'] !== '' ? $d['role'] : match (strtolower((string) ($m['crewRole'] ?? ''))) {
+            'driver'    => self::lab(self::ROLE_NE['driver'], $des !== '' ? $des : 'Driver'),
+            'conductor' => self::lab(self::ROLE_NE['conductor'], $des !== '' ? $des : 'Conductor'),
+            default     => $des,
+        };
+        $s->mixed(49.4, 373.1, $line, 'popS', 24.7, $c['pale'], 'start', 790);
+
+        $x   = 49.4;
+        $bus = self::crewBus($m)['no'];
+        if ($bus !== '') {
+            $t  = 'BUS ' . $bus;
+            $tw = min(460.0, ApCard::measure('monoB', 24.7, $t));
+            $s->rect($x, 409.9, $tw + 42.3, 55.7, '#FFFFFF', 14.1);
+            $s->text($x + 21.2, 446.4, $t, 'monoB', 24.7, $c['navy'], 'start', 0, 1.0, 460);
+            $x += $tw + 42.3 + 17.6;
+        }
+        $code = self::realCode($m);   // no code yet: no chip (a visiting card never prints "PENDING")
+        if ($code !== '') {
+            $cw = min(820.0 - $x - 42.3, ApCard::measure('monoB', 24.7, $code));
+            $s->rect($x, 409.9, $cw + 42.3, 55.7, $c['navy'], 14.1, ['stroke' => $c['pale'], 'sw' => 1.8]);
+            $s->text($x + 21.2, 446.4, $code, 'monoB', 24.7, '#FFFFFF', 'start', 0, 1.0, $cw);
+        }
+        return $s;
+    }
+
+    /** Driver / crew back: the route (the bus's own when known), the stops, the emergency line. */
+    private static function vcCrewBack(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $bi = ApCard::bilingual();
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, '#FFFFFF');
+        $s->mixed(56.4, 147.3, self::lab(self::ROLE_NE['route'], 'ROUTE'), 'popB', 28.2, $c['text'], 'start', 400);
+        $bus   = self::crewBus($m);
+        $r     = self::roleRoute($m);
+        $own   = $bus['from'] !== '' && $bus['to'] !== '';
+        $from  = $own ? $bus['from'] : $r['from'];
+        $to    = $own ? $bus['to'] : $r['to'];
+        $stops = trim(Settings::getString('ap_card_route_stops', ''));
+        if ($stops !== '') {
+            $s->rect(81.1, 198.65, 351, 5.3, $c['track']);
+            $s->rect(456.9, 198.65, 351, 5.3, $c['track']);
+            $s->circle(444.5, 201.3, 12.35, '#FFFFFF');
+            $s->ring(444.5, 201.3, 10.6, 3.5, $c['navy']);
+        } else {
+            $s->rect(81.1, 198.65, 726.8, 5.3, $c['track']);
+        }
+        $s->circle(68.75, 201.3, 12.35, $c['navy']);
+        $s->circle(820.25, 201.3, 12.35, $c['red']);
+        // 3 Dec 2026 (mc2 review): each name keeps to its own box — the stops in the middle (up to 236 wide),
+        // from / to beside them — shrinking, then two lines, then "…": long names never run into each other
+        $gap  = 18.0;
+        $mid  = $stops !== '' ? min(236.0, ApCard::measure('popS', 22.9, $stops)) : 0.0;
+        $side = $stops !== '' ? 444.5 - $mid / 2 - $gap - 56.4 : 380.0;
+        $s->textFit(56.4, 269.4, $from, 'popB', 22.9, $c['text'], 'start', $side, 0, 2, 0.55);
+        if ($stops !== '') {
+            $s->textFit(444.5, 269.4, $stops, 'popS', 22.9, $c['label'], 'middle', $mid, 0, 2, 0.55);
+        }
+        $s->textFit(832.6, 269.4, $to, 'popB', 22.9, $c['text'], 'end', $side, 0, 2, 0.55);
+
+        $s->rect(56.4, 309.2, 776.2, 81.1, $c['soft'], 21.2, ['stroke' => $c['rule'], 'sw' => 1.8]);
+        $phone = trim((string) ($co['phone'] ?? ''));
+        $sos   = $bi
+            ? self::ROLE_NE['sos'] . ' · ' . self::ROLE_EN['sos'] . ':'
+              . ($phone !== '' ? ' ' . self::ROLE_NE['office'] . ' ' . $phone . ' ·' : '') . ' ' . self::ROLE_NE['app']
+            : self::ROLE_EN['sos'] . ':' . ($phone !== '' ? ' ' . self::ROLE_EN['office'] . ' ' . $phone . ' ·' : '') . ' ' . self::ROLE_EN['app'];
+        self::say($s, 81.1, 357.8, $sos, 'pop', 22.9, $c['text'], 'start', 727);
+        return $s;
+    }
+
+    /** Nepal desk / customer care front: white, "Customer care", the Nepal WhatsApp number big. */
+    private static function vcNepalFront(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, '#FFFFFF');
+        $s->rect(0, 0, 889, 14.1, $c['navy']);
+        $s->rect(0, 14.1, 889, 5.3, $c['red']);
+        $s->art(56.4, 108.1, 134, 98.8, ApCard::LOGO);
+        $s->mixed(211.7, 153.8, self::word('care'), 'popB', 35.3, $c['text'], 'start', 620);
+        $care = self::isCare($m);
+        $sub  = implode(' · ', array_filter([
+            $care ? trim((string) ($m['designation'] ?? '')) : self::lab(self::ROLE_NE['npDesk'], 'Nepal desk'),
+            self::roleExtra($m, 'nepal'),
+        ], static fn(string $v): bool => $v !== ''));
+        $s->mixed(211.7, 190.2, $sub, 'popS', 22.9, $c['label'], 'start', 620);
+        $s->rect(56.4, 238.7, 776.2, 1.8, $c['rule']);
+
+        $name = trim((string) ($m['name'] ?? ''));
+        $mob  = self::mobile($m);
+        [, $np] = self::npWa();
+        $help = trim((string) ($co['phone'] ?? '')) ?: Settings::officePhone();
+        if ($care) {
+            // 3 Dec 2026 (mc2 review): an India customer-care member's headline is their own number (else the
+            // company help line), never the Nepal desk's +977 — that one goes small on the line below
+            $npLine = $np !== '' ? self::lab(self::ROLE_NE['npWa'], 'Nepal WhatsApp') . ' ' . $np : '';
+            if ($mob !== '') {
+                [$label, $big, $foot] = [self::lab(self::ROLE_NE['mobile'], 'MOBILE'), $mob, [$name, $npLine]];
+            } else {
+                [$label, $big, $foot] = [self::lab(self::ROLE_NE['help'], 'HELP'), $help, [$name, $npLine]];
+            }
+        } elseif ($np !== '') {
+            [$label, $big, $foot] = [self::lab(self::ROLE_NE['wa'], 'WHATSAPP'), $np, [$name, $mob]];
+        } elseif ($mob !== '') {
+            [$label, $big, $foot] = [self::lab(self::ROLE_NE['mobile'], 'MOBILE'), $mob, [$name]];
+        } else {
+            [$label, $big, $foot] = [self::lab(self::ROLE_NE['help'], 'HELP'), $help, [$name]];
+        }
+        if ($big !== '') {
+            $s->mixed(56.4, 294.4, $label, 'popB', 21.2, $c['label'], 'start', 400, 1.27);
+            $s->text(56.4, 360.5, $big, 'popB', 45.9, $c['navy'], 'start', 0, 1.0, 776);
+        }
+        $s->mixed(56.4, 411.3, implode(' · ', array_filter($foot, static fn(string $v): bool => $v !== '')), 'pop', 22.9, $c['body'], 'start', 776);
+        return $s;
+    }
+
+    /** Nepal desk / customer care back: pale sky, "How we help" — four things — and the India line. */
+    private static function vcNepalBack(array $m): ApScene
+    {
+        $c  = self::RC;
+        $co = (array) $m['company'];
+        $s  = new ApScene(889, 508, 18);
+        $s->rect(0, 0, 889, 508, $c['sky']);
+        $s->mixed(56.4, 175, self::word('how'), 'popB', 31.7, $c['text'], 'start', 776);
+        foreach ([[56.4, 238.8, 'i1'], [458.6, 238.8, 'i2'], [56.4, 298.8, 'i3'], [458.6, 298.8, 'i4']] as [$x, $y, $k]) {
+            $s->circle($x + 5.3, $y - 8.8, 4.4, $c['navy']);
+            $s->mixed($x + 21.2, $y, self::word($k), 'popS', 24.7, $c['text'], 'start', 360);
+        }
+        $india = Settings::officePhone();
+        $line  = implode(' · ', array_filter([
+            $india !== '' ? self::lab(self::ROLE_NE['india'], 'India') . ': ' . $india : '',
+            ApCard::web($co),
+        ], static fn(string $v): bool => $v !== ''));
+        $s->mixed(56.4, 358.3, $line, 'pop', 22.9, $c['body'], 'start', 776);
         return $s;
     }
 }

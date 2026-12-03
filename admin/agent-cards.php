@@ -200,7 +200,8 @@ if ($allowed && Security::isPost()) {
             case 'save':
                 $d = ApTpl::save($id, $_POST, $me);
                 AgentPro::warmCards($id);
-                $msg = '✓ बचत भयो · Saved — ' . ApTpl::label($d['tpl']) . ' · ' . ApTpl::PALETTES[$d['pal']] . '.';
+                // 3 Dec 2026 (mc2): a role card keeps its own colours, so no palette name for it
+                $msg = '✓ बचत भयो · Saved — ' . ApTpl::label($d['tpl']) . (ApTpl::isRole($d['tpl']) ? '' : ' · ' . ApTpl::PALETTES[$d['pal']]) . '.';
                 if ($ajax) {
                     $json(true, $msg);
                 }
@@ -281,44 +282,44 @@ admin_header('Card Studio', 'agent-cards');
 .cs-grid{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;align-items:start}
 .cs-box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px}
 .cs-box h2{margin:0 0 12px;font-size:15px;display:flex;gap:8px;align-items:center}
-.cs-step{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--navy);color:#fff;font-size:12px;font-weight:800;flex:none}
+.cs-step{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:14px;font-weight:800;flex:none}
 .cs-f{display:block;margin:0 0 12px}
-.cs-f>span{display:block;font-size:12px;font-weight:700;color:var(--mut);margin-bottom:5px}
+.cs-f>span{display:block;font-size:14px;font-weight:700;color:var(--mut);margin-bottom:5px}
 .cs-f input[type=text],.cs-f input[type=tel],.cs-f input[type=search],.cs-f select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:var(--card);color:var(--ink)}
 .cs-f input[type=file]{width:100%;font:inherit;padding:10px;border:1px dashed #b9c3d6;border-radius:10px;background:var(--head)}
 .cs-row{display:flex;gap:8px;flex-wrap:wrap}
 .cs-chip{position:relative;display:inline-flex}
 .cs-chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.cs-chip span{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:7px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13px;font-weight:700;background:var(--card);color:var(--ink)}
+.cs-chip span{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:7px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:14px;font-weight:700;background:var(--card);color:var(--ink)}
 .cs-chip input:checked+span{border-color:var(--blue);box-shadow:0 0 0 3px rgba(46,95,168,.16)}
 .cs-chip input:focus-visible+span{outline:2px solid var(--orange);outline-offset:2px}
 .cs-sw{width:22px;height:22px;border-radius:6px;border:1px solid rgba(0,0,0,.14);flex:none}
 .cs-tpls{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
-.cs-tpl i{display:block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--blue)}
+.cs-tpl i{display:block;font-style:normal;font-size:14px;font-weight:700;color:var(--blue)}
 .cs-more{margin-top:14px;border-top:1px solid var(--line)}
 .cs-more>summary{cursor:pointer;font-size:14px;font-weight:700;padding:12px 4px;min-height:44px;box-sizing:border-box}
 .cs-more>summary:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
-.cs-more h3{margin:8px 0;font-size:12.5px;color:var(--mut)}
-.cs-old{font-size:12.5px;font-weight:700;color:#b45309;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 10px;margin:0 0 10px}
+.cs-more h3{margin:8px 0;font-size:14px;color:var(--mut)}
+.cs-old{font-size:14px;font-weight:700;color:#b45309;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:8px 10px;margin:0 0 10px}
 .cs-tpl{position:relative;display:block;text-align:center}
 .cs-tpl input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1}
 .cs-tpl img{display:block;width:100%;aspect-ratio:540/856;border-radius:9px;border:2px solid var(--line);background:#e9edf5}
 .cs-tpl input:checked~img{border-color:var(--orange);box-shadow:0 0 0 3px rgba(240,124,31,.25)}
 .cs-tpl input:focus-visible~img{outline:2px solid var(--blue);outline-offset:2px}
-.cs-tpl b{display:block;font-size:11.5px;margin-top:5px;line-height:1.25}
-.cs-tpl small{display:block;font-size:10.5px;color:var(--mut)}
-.cs-range{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center;margin-bottom:8px;font-size:12.5px;font-weight:700;color:var(--mut)}
+.cs-tpl b{display:block;font-size:14px;margin-top:5px;line-height:1.25}
+.cs-tpl small{display:block;font-size:14px;color:var(--mut)}
+.cs-range{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center;margin-bottom:8px;font-size:14px;font-weight:700;color:var(--mut)}
 .cs-range input{width:100%;min-height:32px}
 .cs-prev{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .cs-prev>.cs-face{max-width:300px;width:100%;justify-self:center}
 .cs-face{margin:0}
 .cs-face img{display:block;width:100%;border-radius:12px;box-shadow:0 6px 22px rgba(18,38,78,.16);background:#e9edf5;transition:opacity .15s}
 .cs-face img.busy{opacity:.45}
-.cs-face figcaption{font-size:12px;font-weight:700;color:var(--mut);margin:7px 2px 0;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.cs-face figcaption{font-size:14px;font-weight:700;color:var(--mut);margin:7px 2px 0;display:flex;justify-content:space-between;gap:8px;align-items:center}
 .cs-vc{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .cs-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .cs-acts .btn{min-height:42px;display:inline-flex;align-items:center}
-.cs-state{font-size:12.5px;font-weight:700;color:var(--mut)}
+.cs-state{font-size:14px;font-weight:700;color:var(--mut)}
 .cs-state.dirty{color:#b45309}
 .cs-who{display:flex;gap:12px;align-items:center}
 .cs-who img,.cs-who .cs-ini{width:56px;height:56px;border-radius:50%;object-fit:cover;background:var(--hover);display:grid;place-items:center;font-weight:800;color:var(--navy);flex:none}
@@ -328,7 +329,10 @@ admin_header('Card Studio', 'agent-cards');
 .cs-list a{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;text-decoration:none;color:var(--ink);min-height:44px}
 .cs-list a:hover,.cs-list a:focus-visible{background:var(--hover)}
 .cs-list small{color:var(--mut);margin-left:auto;white-space:nowrap}
-.cs-hint{font-size:12px;color:var(--mut);margin:6px 0 0;line-height:1.45}
+.cs-hint{font-size:14px;color:var(--mut);margin:6px 0 0;line-height:1.45}
+/* 3 Dec 2026 (mc2): no staff text under 14px (owner rule); hidden really hides a block label */
+.cs-wrap small{font-size:14px}
+.cs-f[hidden],#csColours[hidden],#csFixed[hidden]{display:none}
 @media (max-width:900px){.cs-grid{grid-template-columns:1fr}.cs-tpls{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:560px){.cs-vc{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.cs-face img{transition:none}}
@@ -480,7 +484,6 @@ admin_header('Card Studio', 'agent-cards');
         <p class="cs-old" id="csOld">पुरानो डिजाइन · Old design (<?= $e(ApTpl::label($design['tpl'])) ?>) — बदल्न तलबाट एउटा छान्नुहोस् · tap one below to change it.</p>
         <?php endif; ?>
         <div class="cs-tpls" style="grid-template-columns:repeat(3,1fr)">
-          <?php if ($oldDesign): ?><input type="radio" name="tpl" value="<?= $e($design['tpl']) ?>" checked hidden><?php endif; ?>
           <?php foreach (ApTpl::ROLE_DESIGNS as $rk => $rd): $td = $roleTiles[$rk]; ?>
             <label class="cs-tpl"><input type="radio" name="tpl" value="<?= $e($td['tpl']) ?>" data-pal="<?= $e($td['pal']) ?>" data-bg="<?= $e($td['bg']) ?>" <?= !$oldDesign && $design['tpl'] === $td['tpl'] ? 'checked' : '' ?>>
               <img alt="<?= $e($rd['ne'] . ' · ' . $rd['en']) ?>" width="270" height="428" loading="lazy"
@@ -488,8 +491,23 @@ admin_header('Card Studio', 'agent-cards');
               <b><?= $e($rd['ne']) ?></b><small><?= $e($rd['en']) ?></small><?php if ($rk === $myRole): ?><i>आफ्नो भूमिका · Own role</i><?php endif; ?></label>
           <?php endforeach; ?>
         </div>
+        <?php /* 3 Dec 2026 (mc2 review): the older designs stay one tap away — each with its own colours, background and tag line */ ?>
+        <details class="cs-more" id="csOlder"<?= $oldDesign ? ' open' : '' ?>>
+          <summary>पुराना डिजाइन (रङ छान्न मिल्ने) · Older designs (colours to choose)</summary>
+          <div class="cs-tpls" style="grid-template-columns:repeat(3,1fr)">
+            <?php foreach (ApTpl::TEMPLATES as $tk => $tv): if (ApTpl::isRole($tk)) { continue; } ?>
+              <label class="cs-tpl"><input type="radio" name="tpl" value="<?= $e($tk) ?>" data-defpal="<?= $e($tv[2]) ?>" <?= $design['tpl'] === $tk ? 'checked' : '' ?>>
+                <img alt="<?= $e($tv[1] . ' · ' . $tv[0]) ?>" width="270" height="428" loading="lazy"
+                     src="/admin/agent-cards.php?<?= $q(['img' => 'id-front', 'th' => 1, 'id' => $id, 'tpl' => $tk, 'pal' => $design['tpl'] === $tk ? $design['pal'] : $tv[2], 'bg' => $design['tpl'] === $tk ? $design['bg'] : 'plain', 'zoom' => $design['zoom'], 'fx' => $design['fx'], 'fy' => $design['fy'], 't' => $t]) ?>">
+                <b><?= $e($tv[1]) ?></b><small><?= $e($tv[0]) ?></small></label>
+            <?php endforeach; ?>
+          </div>
+        </details>
         <div class="cs-acts" style="margin:12px 0 4px"><button class="btn ghost sm" type="button" id="csAuto">🪄 आफैं छान · Pick for me</button></div>
 
+        <?php $isRoleTpl = ApTpl::isRole($design['tpl']); /* 3 Dec 2026 (mc2): the role cards keep their own colours */ ?>
+        <p class="cs-hint" id="csFixed"<?= $isRoleTpl ? '' : ' hidden' ?>>भूमिका कार्डको रङ आफ्नै हुन्छ (भूमिकाको पट्टी) · Role cards keep their own colours (the role ribbon). रङ छान्न माथि «पुराना डिजाइन» खोल्नुहोस् · To choose colours, open «Older designs» above.</p>
+        <div id="csColours"<?= $isRoleTpl ? ' hidden' : '' ?>>
         <details class="cs-more">
           <summary>रङ बदल्ने (ऐच्छिक) · Change colours (optional)</summary>
           <h3>रङ · Colours</h3>
@@ -506,6 +524,7 @@ admin_header('Card Studio', 'agent-cards');
             <?php endforeach; ?>
           </div>
         </details>
+        </div>
 
         <h2 style="margin-top:16px"><span class="cs-step">2</span> फोटो मिलाउने · Photo fit</h2>
         <label class="cs-range">ठूलो · Zoom <input type="range" name="zoom" min="1" max="2.5" step="0.05" value="<?= $e($design['zoom']) ?>"></label>
@@ -516,7 +535,7 @@ admin_header('Card Studio', 'agent-cards');
         <h2 style="margin-top:16px"><span class="cs-step">3</span> अक्षर · Text</h2>
         <label class="cs-f"><span>नाम मुनिको लाइन · Line under the name (खाली = आफैं · empty = automatic)</span>
           <input type="text" name="role" maxlength="40" value="<?= $e($design['role']) ?>" placeholder="<?= $e(ApCard::classLine($m)) ?>"></label>
-        <label class="cs-f"><span>ट्याग लाइन · Tag line (भिजिटिङ कार्ड · visiting card)</span>
+        <label class="cs-f" id="csTag"<?= $isRoleTpl ? ' hidden' : '' ?>><span>ट्याग लाइन · Tag line (भिजिटिङ कार्ड · visiting card)</span>
           <input type="text" name="tag" maxlength="60" value="<?= $e($design['tag']) ?>" placeholder="<?= $e((string) (($m['company']['cardTagline'] ?? '') ?: 'Your Trusted Travel Partner')) ?>"></label>
 
         <?php if ($mayEdit): ?>
@@ -619,12 +638,21 @@ admin_header('Card Studio', 'agent-cards');
           if (state) { state.textContent = j.msg; state.classList.remove('dirty'); }
         });
     }
+    // 3 Dec 2026 (mc2): a role card (rolelead … rolenepal) keeps its own colours and has no tag line
+    function roleBits() {
+      var role = /^role/.test(f.elements.tpl.value);
+      ['csColours', 'csTag'].forEach(function (k) { var el = document.getElementById(k); if (el) { el.hidden = role; } });
+      var fx = document.getElementById('csFixed'); if (fx) { fx.hidden = !role; }
+    }
     f.querySelectorAll('input[type=radio]').forEach(function (r) {
       r.addEventListener('change', function () {
         if (r.name === 'tpl' && r.dataset.pal) {           // a role design brings its own colours and background
           f.elements.pal.value = r.dataset.pal; f.elements.bg.value = r.dataset.bg || 'plain';
           if (old) { old.hidden = true; }
+        } else if (r.name === 'tpl' && r.dataset.defpal) {  // an older design starts from its own colours (as its picture shows)
+          f.elements.pal.value = r.dataset.defpal; f.elements.bg.value = 'plain';
         }
+        roleBits();
         changed(true);
       });
     });
@@ -632,6 +660,7 @@ admin_header('Card Studio', 'agent-cards');
     document.getElementById('csAuto').addEventListener('click', function () {
       ['tpl', 'pal', 'bg'].forEach(function (k) { f.elements[k].value = auto[k]; });
       if (old) { old.hidden = true; }
+      roleBits();
       changed(true);
     });
     document.getElementById('csFit').addEventListener('click', function () {

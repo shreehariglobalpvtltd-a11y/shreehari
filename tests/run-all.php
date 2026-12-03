@@ -419,6 +419,7 @@ const HTTP_SUITES = [
     'mod1-modules-api-test.php'   => 'API v2 Part 5: modules_on OFF = 404 API_OFF, MODULE_OFF, rates / terms missing, quote maths, order create + idempotency, UTR proof never confirms, tracking needs the right last 4 digits, office moves audited, cancel = manager only, bus untouched (mod1)',
     // sec1 (3 Dec 2026): base URL = argv / SHG_V2_BASE / APP_URL like av1
     'sec1-security-http-test.php' => 'Part 6 (sec1): new routes OFF = 404, v2 OTP obeys the global ceiling, staff door neutral for unknown numbers, office roles never get an OTP-door token, office token only after a second step (15 min, switch OFF kills it), unproven quick session gets no points / tickets',
+    'mc2-role-cards-test.php'     => 'role card family: 5 role keys, ID front/back + 5 visiting looks from the canvas, no PENDING on customer cards, no typed numbers (mc2)',
 ];
 
 /* ---------------------------------------------------------------------
