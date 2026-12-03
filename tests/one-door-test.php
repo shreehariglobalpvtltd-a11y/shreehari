@@ -91,6 +91,7 @@ $PHONES = [$PH, $PHS, $PHM, $PHX, $PHN, $PHNP, $PHT, $PHL, $PHU];
 
 $keep = [];
 foreach (['whatsapp_driver' => ['click_to_chat', 'string'], 'login_one_door_on' => ['1', 'bool'], 'login_one_door_hi_on' => ['1', 'bool'], 'sell_first_home' => ['0', 'bool'], 'login_code_first_on' => ['0', 'bool'], 'login_pin_required' => ['0', 'bool'], 'login_easy_on' => ['0', 'bool'],   /* 25 Nov 2026: this suite tests the one door, behind the easy door */
+          'device_limit_counter' => ['0', 'int'],   /* 3 Dec 2026 (mc3): a hand-set limit of 1 held the counter at the device step */
           'admin_2fa_ids' => [null, 'json']] as $k => [$v, $type]) {
     $keep[$k] = Database::fetch('SELECT svalue, stype, sgroup, is_public FROM settings WHERE skey = :k', ['k' => $k]);
     if ($v !== null) {

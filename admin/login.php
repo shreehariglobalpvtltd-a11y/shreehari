@@ -886,6 +886,9 @@ body.lock .apk-note a{color:#B9C9E6}
   body.cu.lock .box:not(.lk-main) .lk-bar{display:none}
   body.cu.lock .msg{font-size:14px}
 }
+/* 3 Dec 2026 (mc3): the lock's notice and the WhatsApp 'hi' button line keep the 14px floor on every phone height */
+body.lock .msg{font-size:14px}
+body.lock .lk-otp .btn small{font-size:14px}
 @media (max-width:899px){
   body.lock .lk-main{display:flex;flex-direction:column;min-height:calc(100vh - 32px);min-height:calc(100dvh - 32px)}
   body.lock .lk-main .lk-brand img{width:48px;height:48px;padding:8px 3px;border-radius:12px}

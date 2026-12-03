@@ -889,7 +889,7 @@ $tabLabel = ['approvals' => ['Approvals', $counts['applications']], 'agents' => 
 <?php elseif ($tab === 'cards'):
     $active = array_values(array_filter($roster, static fn(array $r): bool => $r['active'] && !isset($archivedIds[$r['id']])));
     ?>
-  <a class="btn" href="/admin/card-print.php" style="display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 12px;max-width:100%;white-space:normal"><svg class="a-ic"><use href="#a-printer"/></svg> नयाँ: कार्ड प्रिन्ट लाइन — क्रम मिलाएर छाप्नुहोस् →</a>
+  <a class="btn" href="/admin/card-print.php" style="display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 12px;max-width:100%;white-space:normal"><svg class="a-ic"><use href="#a-printer"/></svg> नयाँ: कार्ड प्रिन्ट लाइन — क्रम मिलाएर छाप्नुहोस् · New: card print queue, print in your order →</a>
   <form method="get" action="/admin/team-print.php" target="_blank" class="panel">
     <h2><svg class="a-ic"><use href="#a-printer"/></svg> Print cards on A4 — true size, cut lines, backs lined up for two-sided printing</h2>
     <div class="panel-body">

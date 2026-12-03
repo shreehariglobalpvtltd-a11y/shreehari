@@ -123,6 +123,11 @@ final class ApScene
                 $size = max($min, $size * 0.98);
                 $w = ApCard::measure($font, $size, $text, $tracking);
             }
+            // 3 Dec 2026 (mc3): still too wide at the smallest size (a long designation) - end in "…", never off the card.
+            if ($w > $maxWidth) {
+                $text = self::ellipsis($text, $font, $size, $tracking, $maxWidth);
+                $w = ApCard::measure($font, $size, $text, $tracking);
+            }
         }
         $this->ops[] = ['t' => 'text', 'x' => $x, 'y' => $y, 'text' => $text, 'font' => $font, 'size' => $size,
                         'color' => $color, 'anchor' => $anchor, 'tr' => $tracking, 'op' => $opacity, 'w' => $w, 'max' => $maxWidth];
@@ -233,7 +238,7 @@ final class ApScene
             }
             if ($tail > 0) { $runs[] = ['gap', '']; }
         }
-        $width = static function (float $sz, float $tr) use ($runs): float {
+        $width = static function (float $sz, float $tr) use (&$runs): float {
             $w = 0.0;
             foreach ($runs as [$k, $t]) {
                 $w += match ($k) {
@@ -254,6 +259,27 @@ final class ApScene
             while ($w > $maxWidth && $size > $min) {
                 $size = max($min, $size * 0.97);
                 $tracking *= 0.97;
+                $w = $width($size, $tracking);
+            }
+            // 3 Dec 2026 (mc3): still too wide at 60 % - cut the last words and end in "…", never off the card.
+            $ell = false;   // the "…" is its own Latin run: the Nepali face may not carry it
+            while ($w > $maxWidth) {
+                if (!$ell) {
+                    $ell = true;
+                    $runs[] = [$font, '…'];
+                } else {
+                    $i = count($runs) - 2;   // the run just before the "…"
+                    if ($i < 0) {
+                        break;
+                    }
+                    [$k, $t] = $runs[$i];
+                    $base = ($k === 'gap' || $k === 'arrow') ? '' : rtrim(mb_substr($t, 0, -1));
+                    if ($base === '') {
+                        array_splice($runs, $i, 1);
+                    } else {
+                        $runs[$i] = [$k, $base];
+                    }
+                }
                 $w = $width($size, $tracking);
             }
         }
@@ -3433,7 +3459,7 @@ final class ApCard
     }
 
     /** Bump when a design changes, so every cached picture is drawn again. */
-    private const RENDER_VER = 'mc2-20261203';            // 3 Dec 2026 (mc2): the role card family
+    private const RENDER_VER = 'mc3-20261203';            // 3 Dec 2026 (mc3): long titles end in "…" (was mc2: the role card family)
 
     /** Where rendered card pictures are kept (under tickets/, which nginx never serves). */
     private static function cacheDir(): string

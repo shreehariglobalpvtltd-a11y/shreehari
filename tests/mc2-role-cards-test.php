@@ -168,6 +168,42 @@ try {
     check('print size: the ID front at 300 dpi is 638 px wide (54 mm)', $print !== false && abs($print[0] - 638) <= 2);
     check('ApCard::scene() draws a role key asked by name', ApCard::sceneHash(ApCard::scene($base, 'id-front', 'roleagent'), 1.0) === ApCard::sceneHash($sc($base, 'id-front', 'roleagent'), 1.0));
 
+    // 3 Dec 2026 (mc3): a designation can be 80 characters (Security::clean(.., 80)) - it ends in "…", never off the card
+    echo "\n  Long designations stay on the card (mc3)\n";
+    $offOf = static function (ApScene $s): array {
+        $off = [];
+        foreach ($s->ops as $op) {
+            if ($op['t'] !== 'text') {
+                continue;
+            }
+            $x0 = match ($op['anchor']) { 'middle' => $op['x'] - $op['w'] / 2, 'end' => $op['x'] - $op['w'], default => $op['x'] };
+            if (($op['max'] > 0 && $op['w'] > $op['max'] + 0.5) || $x0 < -0.5 || $x0 + $op['w'] > $s->w + 0.5) {
+                $off[] = $op['text'] . ' (x1=' . round($x0 + $op['w'], 1) . ')';
+            }
+        }
+        return $off;
+    };
+    $longEn = 'Accounts and Ticketing Supervisor, Head Office, Mehsana, Gujarat, India Region';
+    $longNe = 'लेखा तथा टिकट सुपरिवेक्षक, मुख्य कार्यालय, मेहसाणा, गुजरात, भारत क्षेत्र';
+    foreach (['en' => $longEn, 'ne' => $longNe] as $lang => $ds) {
+        $longPeople = [
+            'rolelead'   => array_merge($people['lead'], ['designation' => $ds]),
+            'roleoffice' => array_merge($people['office'], ['designation' => $ds]),
+            'rolenepal'  => array_merge($staff, ['role' => 'support', 'designation' => $ds]),
+        ];
+        foreach ($longPeople as $tpl => $m) {
+            foreach (ApCard::SIDES as $side) {
+                $off = $offOf($sc($m, $side, $tpl));
+                check("$tpl $side, $lang designation of " . mb_strlen($ds) . ' letters: every text inside its box', $off === [], implode(' | ', $off));
+            }
+        }
+    }
+    $lf = $sc(array_merge($people['lead'], ['designation' => $longEn]), 'vc-front', 'rolelead');
+    $ell = array_filter($lf->ops, static fn(array $o): bool => $o['t'] === 'text' && str_ends_with((string) $o['text'], '…') && str_starts_with((string) $o['text'], 'Accounts and Ticketing'));
+    check('the Director card ends a too-long designation in "…"', $ell !== []);
+    $shortOk = array_filter($sc($people['lead'], 'vc-front', 'rolelead')->ops, static fn(array $o): bool => $o['t'] === 'text' && (string) $o['text'] === 'Managing Director');
+    check('a normal designation is drawn whole (no "…")', $shortOk !== []);
+
     echo "\n  The ID card\n";
     foreach ($people as $rk => $m) {
         $L = ApTpl::ROLE_LOOK[$rk];

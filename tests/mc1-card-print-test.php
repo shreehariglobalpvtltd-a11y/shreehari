@@ -363,8 +363,8 @@ try {
     $t = $child(['admin' => $super, 'page' => 'team.php', 'get' => ['tab' => 'cards']]);
     $link = strpos($t, 'href="/admin/card-print.php"');
     $form = strpos($t, 'action="/admin/team-print.php"');
-    $ok($link !== false && str_contains($t, 'नयाँ: कार्ड प्रिन्ट लाइन — क्रम मिलाएर छाप्नुहोस् →') && $form !== false && $link < $form,
-        'Team -> Cards: "नयाँ: कार्ड प्रिन्ट लाइन — क्रम मिलाएर छाप्नुहोस् →" at the top, before the old form', 'HTTP ' . $httpOf($t));
+    $ok($link !== false && str_contains($t, 'नयाँ: कार्ड प्रिन्ट लाइन — क्रम मिलाएर छाप्नुहोस् · New: card print queue, print in your order →') && $form !== false && $link < $form,
+        'Team -> Cards: the bilingual "नयाँ: कार्ड प्रिन्ट लाइन · New: card print queue" link at the top, before the old form', 'HTTP ' . $httpOf($t));
     $ok(str_contains($t, 'Print cards on A4') && str_contains($t, 'name="ids[]"') && !$phpErr($t), '…the old print form is still there, no PHP warning');
 
     echo "\n5. The page's own JS (node)\n";
