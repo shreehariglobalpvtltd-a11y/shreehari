@@ -134,6 +134,9 @@ $ES_NEW = [
         'ap_vc_back_qr'           => ['🔳 Visiting card पछाडिको QR · Visiting card back QR', 'enum', 'web = the website; webref = the website with the agent\'s code; wa = WhatsApp chat.', ['def' => 'web', 'opts' => ['web' => 'Website', 'webref' => 'Website + agent code', 'wa' => 'WhatsApp']]],
         'ap_card_route_np'        => ['🛣 कार्डमा रुट (नेपाली सदस्य) · Card route (Nepal member)', 'text', 'The route line printed on a Nepal member\'s card.', ['def' => 'नेपालगञ्ज/Rupaidiha → Surat', 'max' => 60]],
         'ap_card_route_in'        => ['🛣 कार्डमा रुट (भारतीय सदस्य) · Card route (India member)', 'text', 'The route line printed on an India member\'s card.', ['def' => 'Surat → Rupaidiha / Nepalgunj', 'max' => 60]],
+        // 3 Dec 2026 (mc2): the role cards' own route (ID back foot, Director / Agent visiting cards, crew card)
+        'ap_card_route_role'      => ['🛣 भूमिका कार्डको रुट · Role card route', 'text', 'The route on the 5 role cards. Put ⇄ (or →) between the two ends. A Nepal member\'s card shows the ends turned round.', ['def' => 'Gujarat ⇄ Rupaidiha / Nepalgunj', 'max' => 60]],
+        'ap_card_route_stops'     => ['🛣 बीचका ठाउँ · Route stops (driver card)', 'text', 'The town(s) in the middle of the route on the driver & crew card. Blank = no middle stop.', ['def' => '', 'max' => 60]],
         'ap_card_nepal_first'     => ['🇳🇵 नेपाली सदस्यको card मा नेपाल पहिले · Nepal flag + company first', 'bool', 'A +977 member\'s card puts the Nepal flag and the Nepal company first.', ['def' => true]],
         'ap_card_bilingual'       => ['🔤 नेपाली · English labels', 'bool', 'Card labels in Nepali and English.', ['def' => true]],
         'ap_card_signature_np'    => ['✍️ नेपाल कार्डको हस्ताक्षर नाम · Nepal card signature line', 'text', 'The name under the signature on Nepal cards. Blank = the default.', ['def' => '', 'max' => 40]],

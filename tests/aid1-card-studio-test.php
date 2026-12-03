@@ -55,7 +55,9 @@ $scene = static fn(array $m, string $side, array $d): ApScene => ApCard::scene($
 
 try {
     echo "\n  The catalogue\n";
-    check('six templates (five + Filigree)', count(ApTpl::TEMPLATES) === 6 && isset(ApTpl::TEMPLATES['filigree']));
+    // 3 Dec 2026 (mc2): + the five role cards (rolelead … rolenepal) = eleven
+    check('eleven templates (five + Filigree + the five role cards)', count(ApTpl::TEMPLATES) === 11 && isset(ApTpl::TEMPLATES['filigree'])
+        && array_diff(['rolelead', 'roleoffice', 'roleagent', 'rolecrew', 'rolenepal'], array_keys(ApTpl::TEMPLATES)) === []);
     check('every template has a palette that exists', array_filter(ApTpl::TEMPLATES, static fn(array $t): bool => !isset(ApTpl::PALETTES[$t[2]])) === []);
     check('every template key is an ID style the card API accepts', array_diff_key(ApTpl::TEMPLATES, ApCard::ID_STYLES) === []);
     check('the three old designs are still the only prerendered ones', ApCard::VARIANTS === ['royal', 'modern', 'heritage']);
@@ -63,9 +65,9 @@ try {
     check('clean(): unknown keys fall back, numbers are clamped, text is plain and short',
         $c['tpl'] === 'trust' && $c['pal'] === 'brand' && $c['bg'] === 'plain' && $c['zoom'] === 2.5 && $c['fx'] === 0.0 && $c['fy'] === 0.3
         && $c['role'] === 'Senior Agent' && mb_strlen($c['tag']) === 60);
-    // 3 Dec 2026 (mc1): five role designs — an agency is still an agent (the S Hari card)
-    check('auto(): a person agent gets the S Hari card, an agency too (mc1 role design), Nepal its own colours',
-        ApTpl::auto($base)['tpl'] === 'trust' && ApTpl::auto(['isOrg' => true] + $base)['tpl'] === 'trust'
+    // 3 Dec 2026 (mc1): five role designs — an agency is still an agent; (mc2) the agent role card
+    check('auto(): a person agent gets the agent role card, an agency too (mc2 role design), Nepal its own colours',
+        ApTpl::auto($base)['tpl'] === 'roleagent' && ApTpl::auto(['isOrg' => true] + $base)['tpl'] === 'roleagent'
         && ApTpl::auto(['countryCode' => '977'] + $base)['pal'] === 'nepal');
 
     echo "\n  Every template x side\n";
@@ -115,6 +117,13 @@ try {
     echo "\n  What the sides say\n";
     $web = (string) preg_replace('~^(https?://)?(www\.)?~i', '', (string) (Settings::company()['web'] ?? 'shreehariglobal.in'));
     foreach (array_keys(ApTpl::TEMPLATES) as $tpl) {
+        if (ApTpl::isRole($tpl)) {                       // 3 Dec 2026 (mc2): the role cards say other things (tests/mc2-role-cards-test.php)
+            $back = $texts($scene($base, 'id-back', ['tpl' => $tpl]));
+            check("$tpl id-back: whose card, the office number, the website", str_contains($back, 'S Hari Global') && str_contains($back, (string) Settings::company()['phone']) && str_contains($back, $web));
+            $vf = $texts($scene($base, 'vc-front', ['tpl' => $tpl]));
+            check("$tpl vc-front: the name", str_contains($vf, 'Ramu Sawon'));
+            continue;
+        }
         $back = $texts($scene($base, 'id-back', ['tpl' => $tpl]));
         check("$tpl id-back: company half (WhatsApp · Booking, office number, website) + agent half (scan to chat, code, own number)",
             str_contains($back, 'WhatsApp · Booking') && str_contains($back, (string) Settings::company()['phone']) && str_contains($back, 'www.' . $web)

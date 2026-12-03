@@ -170,6 +170,15 @@ check('a new photo replaces the old file (no orphans)', !is_file(UPLOAD_PATH . '
 
 /* =================================================================== */
 section('cards: four sides, PNG + SVG, fit, QR, print');
+/* 3 Dec 2026 (mc2): this section checks the office default designs. Another test may have the
+   role cards (ap_card_role_auto) switched on in the shared database while this one loads the
+   settings, so pin it OFF in memory only — nothing is written. */
+Settings::getString('ap_card_role_auto', '');
+$rpRole = new ReflectionProperty('Settings', 'cache');
+$rpRole->setAccessible(true);
+$cacheRole = $rpRole->getValue();
+$cacheRole['ap_card_role_auto'] = ['value' => '0', 'type' => 'bool', 'public' => false];
+$rpRole->setValue(null, $cacheRole);
 $m = AgentPro::member($agentId);
 foreach (ApCard::SIDES as $side) {
     $sc = ApCard::scene($m, $side);
@@ -224,6 +233,20 @@ if ($zbar !== '') {
     check('…a wordy greeting would make the code too dense — the bare number is printed instead', $b === [], $b === [] ? '' : 'fails at ×' . implode(', ×', $b));
     $b = $bad($m, 'vc-front', 'https://wa.me/' . $m['wa']);
     check('the small front QR opens the chat too, at every size', $b === [], $b === [] ? '' : 'fails at ×' . implode(', ×', $b));
+    // 3 Dec 2026 (mc2): the role cards — the ID QR is the verify link, the agent's front QR its own booking link
+    $readTpl = static function (array $mm, string $side, string $tpl, float $k): string {
+        $tmp = sys_get_temp_dir() . '/aptest-card-role.png';
+        file_put_contents($tmp, ApCard::png(ApTpl::scene($mm, $side, ['tpl' => $tpl]), $k));
+        return trim((string) shell_exec('zbarimg -q --raw -Sdisable -Sqrcode.enable ' . escapeshellarg($tmp) . ' 2>/dev/null'));
+    };
+    $roleBad = static fn(array $mm, string $side, string $tpl, string $want): array => array_values(array_filter([1.0, 1.6, 2.5], static fn(float $k): bool => $readTpl($mm, $side, $tpl, $k) !== $want));
+    $pm   = ApCard::prepare($m);
+    $want = (string) ($pm['cardToken'] ?? '') !== '' ? ApCard::verifyUrl($pm) : 'https://' . ApCard::web((array) $pm['company']);
+    $b = $roleBad($m, 'id-front', 'roleagent', $want);
+    check('role card: the ID front QR decodes to the verify link', $b === [], $b === [] ? '' : 'fails at ×' . implode(', ×', $b));
+    $want = ApTpl::agentLink($pm) ?: (ApTpl::agentWaUrl($pm) ?: ApCard::chatUrl($pm));
+    $b = $roleBad($m, 'vc-front', 'roleagent', $want);
+    check('role card: the agent visiting card QR opens the agent\'s own booking link', $b === [], $b === [] ? '' : 'fails at ×' . implode(', ×', $b));
 } else {
     echo "  (zbarimg not installed — QR decoding not checked)\n";
 }

@@ -298,6 +298,11 @@ $pairs = [
     ['#FFADB9', '#30161B', 'error message'],
     ['#8CE4B8', '#0F271B', 'ok message'],
     ['#FFD48A', '#2E2410', 'warning message'],
+    // 3 Dec 2026 (mc2): the lock's "other ways" bottom sheet on the gold look (sheet = --card #13223F)
+    ['#EEF2FA', '#13223F', 'text on the lock\'s other-ways sheet'],
+    ['#B3BFD4', '#13223F', 'English second line on the sheet'],
+    ['#E2B650', '#13223F', 'gold icons and Close button on the sheet'],
+    ['#FFADB9', '#13223F', '"remove from this phone" row on the sheet'],
 ];
 foreach ($pairs as [$fg, $bg, $what]) {
     $r = contrast($fg, $bg);

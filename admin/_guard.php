@@ -1006,7 +1006,8 @@ function admin_header(string $title, string $active = ''): void
     // search results screen when the input is submitted with Enter.
     // Guarded on bookings.view — agents can search too, they just see
     // scoped results (bookings/passengers/tickets they themselves sold).
-    if (Auth::can('bookings.view')) {
+    // mc2 (3 Dec 2026, the owner's Home canvas): Home has its own big search field, so its bar shows the brand instead
+    if (Auth::can('bookings.view') && admin_current_href() !== 'home.php') {
         $q0 = Security::e((string) ($_GET['q'] ?? ''));
         echo '<form class="tb-search" role="search" method="get" action="' . $base . '/admin/search.php">'
            . '<svg class="a-ic tb-ic"><use href="#a-search"/></svg>'
@@ -1493,6 +1494,7 @@ function admin_ai_link_bars(): array
         '.ap-save',                             // agreement-points.php save bar (always pinned)
         '.co-save',                             // company.php save bar (always pinned)
         '.ct-save',                             // places.php / tours.php save bar (includes/contentpages.php)
+        '.cp-act',                              // card-print.php Print / PDF footer (mc2, sticky on desktop)
     ];
 }
 
