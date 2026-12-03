@@ -30,10 +30,33 @@ final class SajiloHome
 {
     public const ROLES = ['agent', 'quick', 'admin', 'driver'];
 
-    /** Is the Sajilo screen on for this request? (?classic=1 = the old page) */
+    /** Is the Sajilo screen on for this request? (?classic=1 = the old page)
+     *  sj2 (3 Dec 2026, owner: "मेरो लागि मात्र"): sajilo_ui_users = a comma list of staff
+     *  ids. Empty = everyone while the switch is ON; with ids, only those signed-in staff. */
     public static function on(): bool
     {
-        return empty($_GET['classic']) && Settings::getBool('sajilo_ui_on', false);
+        if (!empty($_GET['classic']) || !Settings::getBool('sajilo_ui_on', false)) {
+            return false;
+        }
+        $only = self::only();
+        if ($only === []) {
+            return true;
+        }
+        $admin = Auth::admin();
+        return $admin !== null && in_array((int) ($admin['id'] ?? 0), $only, true);
+    }
+
+    /** sj2: the staff ids in sajilo_ui_users ([] = no list = everyone). */
+    public static function only(): array
+    {
+        preg_match_all('/\d{1,9}/', Settings::getString('sajilo_ui_users', ''), $m);
+        return array_values(array_unique(array_filter(array_map('intval', $m[0]))));
+    }
+
+    /** sj2: on for EVERYONE (customer site, drivers) - the switch with no staff list. */
+    public static function forEveryone(): bool
+    {
+        return Settings::getBool('sajilo_ui_on', false) && self::only() === [];
     }
 
     /** @return array<string, mixed> */

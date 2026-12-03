@@ -332,6 +332,8 @@ const CORE_SUITES = [
     'fx5-push-host-test.php'          => 'push only to real browser push services (no SSRF through any subscribe door)',
     'av1-contract-test.php'           => 'API v2: every route in api/v2/routes.php is an operation in docs/api-v2/openapi.yaml and back (Part 2 drafts excepted), handlers exist, every thrown error code is in ApiV2::ERRORS + ERRORS.md, examples are envelopes (av1, 2 Dec)',
     'av1-sajilo-host-test.php'        => 'Sajilo host: OFF / ?classic=1 print nothing (home, agent-home, smartbook byte-identical), ON = #sjHome + B assets + SJ_HOME == /api/v2/home data + csrf/more, no company figure for an agent (av1 k)',
+    'sajilo1-cust-test.php'           => 'Sajilo customer home: index.php gate (OFF = no key, <!--sajilo--> blocks stripped, never for staff / the staff door), 41-sajilo.js mount + budget (sj1)',
+    'sajilo2-users-gate-test.php'     => 'Sajilo for named staff only: sajilo_ui_users list = only those signed-in staff, everyone else / customer site / drivers keep the old page; blank list = everyone; OFF = nobody (sj2)',
     'av1-send-kill-test.php'          => 'staging kill switch SHG_SEND_DISABLED: absent = senders reach their HTTP layer as before; defined (child process) = every Meta / AiSensy / SMS sender holds with a skipped row, no HTTP call (av1 g)',
     'av1-contacts-test.php'           => 'Nepal contacts: firstDial on "a / b", nepal.tel never empty with 1 or 2 numbers, no dead tel:+, office row from nepal_phone, no old 986-6201375 in code (av1 j)',
 ];
