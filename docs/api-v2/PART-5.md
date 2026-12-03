@@ -24,7 +24,9 @@ Bus booking never reads `service_modules`; closing the bus row changes nothing (
 
 `awaiting_payment` (created) → `paid` (office only: `payments.verify` + a transaction number) → `in_transit`
 (repeatable with a place / lat,lng = tracking updates) → `delivered`. `cancel_requested` = the customer's request
-(from awaiting_payment / paid) or the office's; `cancelled` = super-admin / manager only, with a reason, **moves no
+(from awaiting_payment / paid) or the office's. From `cancel_requested` the office may only go back where the order came from
+(an unpaid one: `awaiting_payment`, or `paid` through the same gate; a paid one: `paid` only - never `awaiting_payment`)
+or to `cancelled` - never straight to `in_transit` (`ModuleOrders::nextFor`, read from `order_events`). `cancelled` = super-admin / manager only, with a reason, **moves no
 money** (refunds are settled by hand). `delivered` and `cancelled` are final. Every move = one `order_events` row +
 `audit_logs` (`order.create`, `order.payment_proof`, `order.cancel_request`, `order.status`, `module.toggle`, `settings.parcel`).
 
@@ -47,7 +49,7 @@ money** (refunds are settled by hand). `delivered` and `cancelled` are final. Ev
 | `GET /me/orders`, `GET /me/orders/{order_no}` | customer | own orders only (another's = 404); detail has events + payment block |
 | `POST /me/orders/{order_no}/payment` | customer | `Idempotency-Key` |
 | `POST /me/orders/{order_no}/cancel-request` | customer | request only |
-| `POST /orders/track` | public | `{order_no, phone_last4}`; wrong digits = same 404 as unknown; no names / phones / UTR; 20 per 10 min per IP |
+| `POST /orders/track` | public | `{order_no, phone_last4}`; wrong digits = same 404 as unknown; no names / phones / UTR, no free-text notes (only fixed words: Order placed, Payment proof sent); 20 per 10 min per IP |
 | `GET /staff/orders`, `POST /staff/orders/{id}/status` | staff `bookings.edit` | manager, operations, counter, super-admin |
 
 Office web pages: `admin/modules.php` (super-admin / manager; rates + terms super-admin only), `admin/orders.php` (`bookings.edit`).

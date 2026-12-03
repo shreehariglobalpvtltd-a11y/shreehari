@@ -147,6 +147,8 @@ check('every move goes to a known status', $okTargets);
 check('delivered and cancelled are final', ModuleOrders::TRANSITIONS['delivered'] === [] && ModuleOrders::TRANSITIONS['cancelled'] === []);
 check('nothing moves back to draft; cancel is super-admin / manager only', !in_array('draft', array_merge(...array_values(ModuleOrders::TRANSITIONS)), true)
     && ModuleOrders::CANCEL_ROLES === ['superadmin', 'manager']);
+check('cancel_requested never goes straight to in_transit / delivered (the paid gate cannot be skipped)',
+    !in_array('in_transit', ModuleOrders::TRANSITIONS['cancel_requested'], true) && !in_array('delivered', ModuleOrders::TRANSITIONS['cancel_requested'], true));
 
 /* ---------------- admin pages ---------------- */
 $KEYS = ['modules_on', 'upi_id', 'upi_name', 'npr_per_inr', 'parcel_rate_base_inr', 'parcel_rate_per_kg_inr', 'parcel_rate_vol_divisor',
@@ -250,6 +252,42 @@ try {
     page(['admin' => $A['counter'], 'page' => 'orders.php', 'post' => ['act' => 'status', 'id' => (int) $o['id'], 'to' => 'cancelled', 'note' => 'x']]);
     check('counter cannot cancel (a forged post)', (string) ModuleOrders::byId((int) $o['id'])['status'] === 'cancel_requested');
     check('one tracking event per move (placed, paid, cancel request)', (int) Database::scalar('SELECT COUNT(*) FROM order_events WHERE order_id = :o', ['o' => (int) $o['id']]) === 3);
+
+    /* review fix: a cancel request must not let an unpaid order skip the paid gate, nor drop a verified payment */
+    $newOrder = static function () use ($uid): array {
+        return ModuleOrders::createParcel(['from_place' => 'Ahmedabad', 'to_place' => 'Nepalgunj', 'receiver_name' => 'Sita Test', 'receiver_phone' => '9812300085',
+            'contents' => 'Books', 'weight_kg' => 1, 'pay_country' => 'IN', 'accept_terms' => true], ['id' => $uid, 'phone' => '9812300084', 'name' => 'Mod Admin Test']);
+    };
+    $ops = ['id' => $A['counter'], 'role' => 'operations', 'can_verify' => false];
+    $ver = ['id' => $A['counter'], 'role' => 'counter', 'can_verify' => true];
+    $err = static function (callable $f): string { try { $f(); return ''; } catch (ModuleError $e) { return $e->errCode; } };
+    $u = $newOrder(); $uidO = (int) $u['id'];
+    check('unpaid: a staff member without payments.verify cannot mark paid', $err(static fn() => ModuleOrders::setStatus($uidO, 'paid', $ops, ['payment_ref' => '712345678901'])) === 'FORBIDDEN');
+    check('unpaid -> cancel_requested (office, with a reason)', $err(static fn() => ModuleOrders::setStatus($uidO, 'cancel_requested', $ops, ['note' => 'customer phoned'])) === '');
+    check('… then in_transit is refused (ORDER_STATUS_INVALID)', $err(static fn() => ModuleOrders::setStatus($uidO, 'in_transit', $ops, ['place' => 'Rupaidiha'])) === 'ORDER_STATUS_INVALID');
+    check('… and delivered is refused', $err(static fn() => ModuleOrders::setStatus($uidO, 'delivered', $ops, ['place' => 'Nepalgunj'])) === 'ORDER_STATUS_INVALID');
+    $nx = ModuleOrders::nextFor(ModuleOrders::byId($uidO) ?? []);
+    check('… next moves = back to awaiting_payment, paid (gated), cancelled', $nx === ['awaiting_payment', 'paid', 'cancelled'], json_encode($nx));
+    check('… paid from the request still needs payments.verify', $err(static fn() => ModuleOrders::setStatus($uidO, 'paid', $ops, ['payment_ref' => '712345678902'])) === 'FORBIDDEN');
+    check('… back to awaiting_payment works', $err(static fn() => ModuleOrders::setStatus($uidO, 'awaiting_payment', $ops)) === ''
+        && (string) ModuleOrders::byId($uidO)['status'] === 'awaiting_payment' && ModuleOrders::byId($uidO)['payment_ref'] === null);
+    $p = $newOrder(); $pidO = (int) $p['id'];
+    $utrP = '7' . str_pad((string) random_int(0, 99999999999), 11, '4', STR_PAD_LEFT);
+    ModuleOrders::setStatus($pidO, 'paid', $ver, ['payment_ref' => $utrP]);
+    check('paid -> cancel_requested', $err(static fn() => ModuleOrders::setStatus($pidO, 'cancel_requested', $ops, ['note' => 'customer phoned'])) === '');
+    $nx = ModuleOrders::nextFor(ModuleOrders::byId($pidO) ?? []);
+    check('… a paid order may only go back to paid or be cancelled', $nx === ['paid', 'cancelled'], json_encode($nx));
+    check('… awaiting_payment refused (a verified payment is never dropped)', $err(static fn() => ModuleOrders::setStatus($pidO, 'awaiting_payment', $ops)) === 'ORDER_STATUS_INVALID'
+        && (string) ModuleOrders::byId($pidO)['status'] === 'cancel_requested');
+    check('… staff view next moves match', ModuleOrders::staffView(ModuleOrders::byId($pidO) ?? [])['next'] === ['paid', 'cancelled']);
+    check('… back to paid keeps the verified UTR, then in_transit is fine', $err(static fn() => ModuleOrders::setStatus($pidO, 'paid', $ver)) === ''
+        && (string) ModuleOrders::byId($pidO)['payment_ref'] === $utrP
+        && $err(static fn() => ModuleOrders::setStatus($pidO, 'in_transit', $ops, ['place' => 'Rupaidiha', 'note' => 'Call Ram 9812300099'])) === '');
+    $tv = (string) json_encode(ModuleOrders::trackView(ModuleOrders::byId($pidO) ?? []), JSON_UNESCAPED_UNICODE);
+    check('public tracking: no office note, no cancel reason, no UTR; place kept', !str_contains($tv, '9812300099') && !str_contains($tv, 'customer phoned')
+        && !str_contains($tv, $utrP) && str_contains($tv, 'Rupaidiha') && str_contains($tv, 'Order placed'), $tv);
+    $sv = (string) json_encode(ModuleOrders::staffView(ModuleOrders::byId($pidO) ?? [], true), JSON_UNESCAPED_UNICODE);
+    check('office view still has the notes', str_contains($sv, '9812300099') && str_contains($sv, 'customer phoned'));
 
     setS('modules_on', '0', 'bool');
     page(['admin' => $A['super'], 'page' => 'orders.php', 'post' => ['act' => 'status', 'id' => (int) $o['id'], 'to' => 'cancelled', 'note' => 'x']]);

@@ -697,7 +697,7 @@
   /orders/track:
     post:
       operationId: trackOrder
-      summary: "Public tracking: order number + last 4 digits of the sender's mobile. A wrong number or a wrong order give the same 404. No names, phones or payment reference."
+      summary: "Public tracking: order number + last 4 digits of the sender's mobile. A wrong number or a wrong order give the same 404. No names, phones, payment reference or free-text notes."
       tags:
         - part-5
       x-switch: modules_on

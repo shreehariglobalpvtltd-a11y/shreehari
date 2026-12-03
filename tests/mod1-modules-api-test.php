@@ -89,7 +89,15 @@ function bearer(string $t, string $idem = ''): array {
 function errCode(?array $j): string { return (string) ($j['error']['code'] ?? ''); }
 function setS(string $k, string $v, string $t = 'string'): void { Settings::set($k, $v, $t, $t === 'bool' ? 'api_v2' : 'modules', false); Settings::flush(); }
 function setModule(string $code, int $on): void { Database::run('UPDATE service_modules SET enabled = :e WHERE code = :c', ['e' => $on, 'c' => $code]); }
-function clearLimits(): void { Database::run("DELETE FROM rate_limits WHERE bucket LIKE 'v2\\_%'"); }
+/** Only this test's own budgets: the Part 5 routes + GET /routes (the bucket name ApiV2::rate builds). */
+function clearLimits(): void {
+    static $buckets = null;
+    if ($buckets === null) {
+        $keys = array_merge(array_keys((array) require dirname(__DIR__) . '/api/v2/routes.d/p5-modules.php'), ['GET /routes']);
+        $buckets = array_map(static fn(string $k): string => 'v2_' . substr(trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower($k)), '_'), 0, 60), $keys);
+    }
+    foreach ($buckets as $b) { Database::run('DELETE FROM rate_limits WHERE bucket = :b', ['b' => $b]); }
+}
 
 if (!ServiceModules::ready()) {
     echo "  FAIL  tables missing - apply database/upgrade-2026-12-03-mod1-modules-orders.sql\n\nFAILED: 1\n";
@@ -358,6 +366,16 @@ try {
     $st = static function (string $who, int $id, array $body) use (&$staff): array { [$c, , $j] = v2('POST', "/staff/orders/$id/status", $body, bearer($staff[$who]['tok'])); return [$c, $j]; };
     [$c, $j] = $st('counter', $id1, ['status' => 'delivered']);
     check('awaiting_payment -> delivered refused 409 ORDER_STATUS_INVALID', $c === 409 && errCode($j) === 'ORDER_STATUS_INVALID', "$c " . json_encode($j));
+    /* review fix: an unpaid order must not reach in_transit through a cancel request, and office notes stay private */
+    [$c, $j] = $st('counter', $id1, ['status' => 'cancel_requested', 'note' => 'Ram called from 9812300099']);
+    check('office: awaiting_payment -> cancel_requested', $c === 200 && ($j['data']['order']['status'] ?? '') === 'cancel_requested'
+        && ($j['data']['order']['next'] ?? null) === ['awaiting_payment', 'paid', 'cancelled'], "$c " . json_encode($j));
+    [$c, $j] = $st('counter', $id1, ['status' => 'in_transit', 'place' => 'Rupaidiha border']);
+    check('cancel_requested -> in_transit on an unpaid order refused 409 (no skipping the paid gate)', $c === 409 && errCode($j) === 'ORDER_STATUS_INVALID', "$c " . json_encode($j));
+    [$c, $raw] = v2('POST', '/orders/track', ['order_no' => $no1, 'phone_last4' => substr(C1, -4)]);
+    check('public tracking hides the office note', $c === 200 && !str_contains($raw, '9812300099') && !str_contains($raw, 'Ram called'), "$c $raw");
+    [$c, $j] = $st('counter', $id1, ['status' => 'awaiting_payment']);
+    check('back to awaiting_payment', $c === 200 && ($j['data']['order']['status'] ?? '') === 'awaiting_payment', "$c " . json_encode($j));
     [$c, $j] = $st('counter', $id1, ['status' => 'paid', 'note' => 'UPI seen in bank app']);
     check('counter (payments.verify) marks paid with the customer\'s proof', $c === 200 && ($j['data']['order']['status'] ?? '') === 'paid', "$c " . json_encode($j));
     $a = Database::fetch("SELECT old_value, new_value, actor_id FROM audit_logs WHERE action = 'order.status' AND entity_id = :n ORDER BY id DESC LIMIT 1", ['n' => $no1]);
@@ -375,8 +393,8 @@ try {
     [$c, $j] = $st('counter', $id1, ['status' => 'delivered', 'place' => 'Nepalgunj office']);
     check('in_transit -> delivered', $c === 200 && ($j['data']['order']['status'] ?? '') === 'delivered');
     [$c, , $j] = v2('POST', '/orders/track', ['order_no' => $no1, 'phone_last4' => substr(C1, -4)]);
-    check('tracking shows delivered + the trail', ($j['data']['order']['status'] ?? '') === 'delivered' && count((array) ($j['data']['order']['events'] ?? [])) >= 5, json_encode($j));
-    check('events in order_events (one per move)', (int) Database::scalar('SELECT COUNT(*) FROM order_events WHERE order_id = :o', ['o' => $id1]) === 5);
+    check('tracking shows delivered + the trail', ($j['data']['order']['status'] ?? '') === 'delivered' && count((array) ($j['data']['order']['events'] ?? [])) >= 7, json_encode($j));
+    check('events in order_events (one per move)', (int) Database::scalar('SELECT COUNT(*) FROM order_events WHERE order_id = :o', ['o' => $id1]) === 7);
 
     if ($NP_OK) {
         $id2 = (int) (ModuleOrders::byNo($no2)['id'] ?? 0);
@@ -385,6 +403,8 @@ try {
         [$c, , $j] = v2('POST', '/me/orders/' . $no2 . '/cancel-request', ['reason' => 'changed my mind'], bearer($t1));
         check('customer cancel = a request only (cancel_requested)', $c === 200 && ($j['data']['order']['status'] ?? '') === 'cancel_requested', "$c " . json_encode($j));
         check('audit order.cancel_request', Database::exists("SELECT 1 FROM audit_logs WHERE action = 'order.cancel_request' AND entity_id = :n", ['n' => $no2]));
+        [$c, $raw] = v2('POST', '/orders/track', ['order_no' => $no2, 'phone_last4' => substr(C1, -4)]);
+        check('public tracking hides the customer\'s cancel reason', $c === 200 && str_contains($raw, 'cancel_requested') && !str_contains($raw, 'changed my mind'), "$c $raw");
         [$c, $j] = $st('counter', $id2, ['status' => 'cancelled', 'note' => 'asked']);
         check('counter may not cancel -> 403 FORBIDDEN', $c === 403 && errCode($j) === 'FORBIDDEN', "$c " . json_encode($j));
         [$c, $j] = $st('manager', $id2, ['status' => 'cancelled']);

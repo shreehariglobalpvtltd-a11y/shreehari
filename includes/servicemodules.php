@@ -299,7 +299,9 @@ final class ModuleOrders
         'awaiting_payment' => ['paid', 'cancel_requested', 'cancelled'],
         'paid'             => ['in_transit', 'cancel_requested'],
         'in_transit'       => ['in_transit', 'delivered'],
-        'cancel_requested' => ['awaiting_payment', 'paid', 'in_transit', 'cancelled'],
+        /* back to where it came from (nextFor narrows this), or cancelled. Never straight to in_transit:
+           a request on an unpaid order must not skip the paid gate (payments.verify + a transaction number). */
+        'cancel_requested' => ['awaiting_payment', 'paid', 'cancelled'],
         'delivered'        => [],
         'cancelled'        => [],
     ];
@@ -321,6 +323,32 @@ final class ModuleOrders
             $s .= self::NO_ALPHABET[random_int(0, strlen(self::NO_ALPHABET) - 1)];
         }
         return $p . '-' . date('ymd') . '-' . $s;
+    }
+
+    /**
+     * The moves the office may make from this order's status now. TRANSITIONS, except
+     * cancel_requested: an order that was paid may only go back to paid (or be cancelled) -
+     * never to awaiting_payment, which would drop a payment the office already verified.
+     * An unpaid one may go back to awaiting_payment, or to paid through the usual gate.
+     *
+     * @param array<string, mixed> $o the orders row
+     * @return list<string>
+     */
+    public static function nextFor(array $o): array
+    {
+        $st = (string) ($o['status'] ?? '');
+        $next = self::TRANSITIONS[$st] ?? [];
+        if ($st === 'cancel_requested' && self::statusBeforeCancel((int) ($o['id'] ?? 0)) === 'paid') {
+            $next = array_values(array_diff($next, ['awaiting_payment']));
+        }
+        return $next;
+    }
+
+    /** The status the order had before its cancel request: the last tracking event that is not a cancel request. */
+    public static function statusBeforeCancel(int $orderId): string
+    {
+        return $orderId > 0 ? (string) Database::scalar("SELECT status FROM order_events WHERE order_id = :o AND status <> 'cancel_requested' ORDER BY id DESC LIMIT 1",
+            ['o' => $orderId], '') : '';
     }
 
     /** @return array<string, mixed>|null */
@@ -659,7 +687,7 @@ final class ModuleOrders
             throw new ModuleError('NOT_FOUND', 'अर्डर भेटिएन · Order not found.');
         }
         $from = (string) $o['status'];
-        if (!isset(self::STATUSES[$to]) || !in_array($to, self::TRANSITIONS[$from] ?? [], true)) {
+        if (!isset(self::STATUSES[$to]) || !in_array($to, self::nextFor($o), true)) {
             throw new ModuleError('ORDER_STATUS_INVALID', 'यो अवस्थाबाट त्यो अवस्थामा लैजान मिल्दैन · That status change is not allowed (' . $from . ' -> ' . $to . ').',
                 ['status' => $from . ' -> ' . $to]);
         }
@@ -702,6 +730,9 @@ final class ModuleOrders
                 /* row lock: a second tab / double click finds the status already moved and writes nothing */
                 if ((string) Database::scalar('SELECT status FROM orders WHERE id = :i FOR UPDATE', ['i' => $orderId], '') !== $from) {
                     return 0;
+                }
+                if ($from === 'cancel_requested' && !in_array($to, self::nextFor(['id' => $orderId, 'status' => $from]), true)) {
+                    return 0;   // the order went round and came back with another 'before' status: look again
                 }
                 Database::update('orders', $set, 'id = :i', ['i' => $orderId]);
                 self::addEvent($orderId, $to, $note, $by, $place, $lat, $lng);
@@ -814,7 +845,7 @@ final class ModuleOrders
         return $out;
     }
 
-    /** Public tracking answer: no names, no phones, no payment reference. @return array<string, mixed> */
+    /** Public tracking answer: no names, no phones, no payment reference, no free-text notes. @return array<string, mixed> */
     public static function trackView(array $o): array
     {
         $st = (string) $o['status'];
@@ -832,7 +863,7 @@ final class ModuleOrders
         $out = self::customerView($o, false, false) + [
             'id' => (int) $o['id'], 'customer_user_id' => $o['customer_user_id'] !== null ? (int) $o['customer_user_id'] : null,
             'details' => self::details($o), 'updated_at' => (string) ($o['updated_at'] ?? ''),
-            'next' => self::TRANSITIONS[(string) $o['status']] ?? [],
+            'next' => self::nextFor($o),
         ];
         if ($withEvents) {
             $out['events'] = self::eventView(self::events((int) $o['id']), false);
@@ -853,8 +884,10 @@ final class ModuleOrders
                 'place' => (string) ($e['place'] ?? ''), 'at' => (string) $e['created_at'],
                 'lat' => $e['lat'] !== null ? (float) $e['lat'] : null, 'lng' => $e['lng'] !== null ? (float) $e['lng'] : null];
             $note = (string) ($e['note'] ?? '');
-            if ($public && str_starts_with($note, 'Payment proof sent')) {
-                $note = 'Payment proof sent';   // the transaction number is never public
+            if ($public) {
+                /* only fixed words are public: the transaction number, the customer's cancel reason and
+                   anything the office typed (names, phone numbers) stay out of the tracking answer */
+                $note = str_starts_with($note, 'Payment proof sent') ? 'Payment proof sent' : ($note === 'Order placed' ? $note : '');
             }
             $row['note'] = $note;
             if (!$public) {
