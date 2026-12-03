@@ -73,6 +73,11 @@ function v2_p2_canSee(array $booking, ?array $s): bool
         if (!Auth::can('bookings.view')) {
             return false;
         }
+        // A counter agent opens only the tickets he sold (admin/booking-view.php's rule).
+        $scope = Auth::bookingScopeAdminId();
+        if ($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) {
+            return false;
+        }
         $desk = Auth::deskScopeCode();
         return $desk === null || strtoupper((string) ($booking['counter_code'] ?? '')) === strtoupper($desk);
     }
