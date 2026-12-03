@@ -83,12 +83,15 @@ final class OpsPhoto
         return is_file($f) ? $f : null;
     }
 
-    /** Stream a stored photo and stop (private cache, nosniff). */
+    /**
+     * Stream a stored photo and stop (private cache, nosniff). A stored file that is not a
+     * webp / jpeg picture throws OpsError 404 (nothing is sent): callers answer a plain 404.
+     */
     public static function send(string $abs, string $name): never
     {
         $mime = (new finfo(FILEINFO_MIME_TYPE))->file($abs) ?: 'application/octet-stream';
         if (!in_array($mime, ['image/webp', 'image/jpeg'], true)) {
-            throw new OpsError('Unsupported file.', 415, 'photo');
+            throw new OpsError('भेटिएन · Photo not found.', 404, 'photo');
         }
         if (!headers_sent()) {
             header('Content-Type: ' . $mime);

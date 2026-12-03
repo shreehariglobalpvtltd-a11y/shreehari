@@ -17,6 +17,9 @@
  *    f  crew assign through the admin pages' rule (audited, put back)
  *    g  maintenance add / list / photo / remove (soft, audited)
  *    h  admin/easy-settings.php shows the three switches
+ *    i  review fixes: an 'official' (payments.view only) is refused the day account (the
+ *       api/day-close.php door); an agent GRANTED chalani.export / refunds.view / drivers.view
+ *       still gets 403 on the whole-bus lists; a stored file that is not a picture = 404, not 500
  *
  *     php -c .claude/php-dev.ini -d extension=php_sodium.dll tests/op1-ops-api-test.php [base-url]
  * =====================================================================
@@ -141,7 +144,7 @@ $restore = static function () use (&$saved, &$T): void {
         Database::run('UPDATE drivers SET bus_id = :b WHERE id = :i', ['b' => $bus, 'i' => $did]);
     }
     $ids = array_map('intval', $T['admins']);
-    foreach (Database::fetchAll("SELECT id FROM admins WHERE username IN ('op1_mgr', 'op1_agent', 'op1_counter', 'op1_acct')") as $r) {
+    foreach (Database::fetchAll("SELECT id FROM admins WHERE username IN ('op1_mgr', 'op1_agent', 'op1_counter', 'op1_acct', 'op1_official', 'op1_agent2')") as $r) {
         $ids[] = (int) $r['id'];
     }
     $ids = array_values(array_unique($ids));
@@ -181,7 +184,7 @@ if (!VehicleMaint::ready() || !OpsExpense::ready()) {
     exit(1);
 }
 clearLimits();
-foreach (Database::fetchAll("SELECT id FROM admins WHERE username IN ('op1_mgr', 'op1_agent', 'op1_counter', 'op1_acct')") as $r) { $T['admins'][] = (int) $r['id']; }
+foreach (Database::fetchAll("SELECT id FROM admins WHERE username IN ('op1_mgr', 'op1_agent', 'op1_counter', 'op1_acct', 'op1_official', 'op1_agent2')") as $r) { $T['admins'][] = (int) $r['id']; }
 (static function () use (&$T): void {
     foreach ($T['admins'] as $i) {
         Database::run('DELETE ph FROM ops_expense_photos ph JOIN counter_day_lines l ON l.id = ph.line_id WHERE l.created_by = :i', ['i' => $i]);
@@ -204,11 +207,18 @@ $mgrId = $mk('op1_mgr', 'manager');
 $agId  = $mk('op1_agent', 'agent');
 $coId  = $mk('op1_counter', 'counter');
 $acId  = $mk('op1_acct', 'accountant');
+$ofId  = $mk('op1_official', 'official');
+$ag2Id = $mk('op1_agent2', 'agent');
+/* the super-admin's per-admin grant (admins.permissions): the agent now HOLDS the routes' permissions */
+Database::run('UPDATE admins SET permissions = :p WHERE id = :i',
+    ['p' => json_encode(['chalani.export', 'refunds.view', 'drivers.view', 'buses.view']), 'i' => $ag2Id]);
 $tok = [
     'mgr'     => ApiTokens::issue('staff', $mgrId, 'manager', 0, 'staff')['access_token'],
     'agent'   => ApiTokens::issue('staff', $agId, 'agent', 0, 'staff')['access_token'],
     'counter' => ApiTokens::issue('staff', $coId, 'counter', 0, 'staff')['access_token'],
     'acct'    => ApiTokens::issue('staff', $acId, 'accountant', 0, 'staff')['access_token'],
+    'official' => ApiTokens::issue('staff', $ofId, 'official', 0, 'staff')['access_token'],
+    'agent2'  => ApiTokens::issue('staff', $ag2Id, 'agent', 0, 'staff')['access_token'],
 ];
 
 $sched = Database::fetch(
@@ -404,7 +414,8 @@ try {
     [$c, , $j] = v2('POST', '/ops/expenses', $tok['counter'], ['category' => 'tea', 'amount' => '55', 'client_uuid' => $u1,
         'photo' => new CURLFile($bad, 'image/png', 'bill.png')]);
     check('a file that is not an image = 422 (field photo)', $c === 422 && isset($j['error']['fields']['photo']), "$c " . json_encode($j));
-    check('... and no line was written', (int) Database::scalar('SELECT COUNT(*) FROM counter_day_lines WHERE created_by = :i', ['i' => $coId], 0) === $lines0);
+    check('... and no line was written', $c === 422 && errCode($j) === 'VALIDATION'
+        && (int) Database::scalar('SELECT COUNT(*) FROM counter_day_lines WHERE created_by = :i', ['i' => $coId], 0) === $lines0, "$c " . json_encode($j));
     [$c, , $j] = v2('POST', '/ops/expenses', $tok['counter'], ['category' => 'tea', 'amount' => '55', 'note' => 'op1 test tea',
         'photo' => new CURLFile($png, 'image/png', 'bill.png')]);
     check('no client_uuid = 422 (field client_uuid)', $c === 422 && isset($j['error']['fields']['client_uuid']), "$c " . json_encode($j));
@@ -502,7 +513,8 @@ try {
     $h = page(['admin' => $mgrId, 'page' => 'maintenance.php']);
     check('admin/maintenance.php ON: form + the entry', str_contains($h, 'id="vm-add"') && str_contains($h, 'op1 test oil') && !str_contains($h, 'id="vm-off"'), mb_substr(strip_tags($h), 0, 300));
     $h = page(['admin' => $agId, 'page' => 'maintenance.php']);
-    check('admin/maintenance.php: an agent never sees the log', !str_contains($h, 'op1 test oil') && !str_contains($h, 'id="vm-add"'), mb_substr(strip_tags($h), 0, 200));
+    check('admin/maintenance.php: an agent never sees the log (the role refusal page)', str_contains($h, 'This page is not for your role')
+        && !str_contains($h, 'op1 test oil') && !str_contains($h, 'id="vm-add"'), mb_substr(strip_tags($h), 0, 200));
     [$c, , $j] = v2('DELETE', '/ops/maintenance/' . $mid, $tok['mgr']);
     check('remove = 200 (soft) + audited', $c === 200 && ($j['data']['changed'] ?? false) === true
         && Database::scalar('SELECT deleted_at FROM vehicle_maintenance WHERE id = :i', ['i' => $mid]) !== null
@@ -510,9 +522,10 @@ try {
     [$c, , $j] = v2('DELETE', '/ops/maintenance/' . $mid, $tok['mgr']);
     check('remove again = 200, changed false', $c === 200 && ($j['data']['changed'] ?? true) === false, "$c " . json_encode($j));
     [$c, , $j] = v2('GET', '/ops/maintenance/' . $mid . '/photo', $tok['mgr']);
-    check('a removed entry\'s photo = 404', $c === 404, "$c");
+    check('a removed entry\'s photo = 404 NOT_FOUND', $c === 404 && errCode($j) === 'NOT_FOUND', "$c " . json_encode($j));
     [$c, , $j] = v2('GET', '/ops/maintenance?bus_id=' . $busId, $tok['mgr']);
-    check('a removed entry leaves the list', array_filter($j['data']['items'] ?? [], static fn(array $r): bool => (int) $r['id'] === $mid) === [], json_encode($j['data']['items'] ?? []));
+    check('a removed entry leaves the list', $c === 200 && is_array($j['data']['items'] ?? null)
+        && array_filter($j['data']['items'], static fn(array $r): bool => (int) $r['id'] === $mid) === [], "$c " . json_encode($j['data']['items'] ?? $j));
     [$c, , $j] = v2('DELETE', '/ops/maintenance/999999999', $tok['mgr']);
     check('remove unknown = 404', $c === 404 && errCode($j) === 'NOT_FOUND', "$c " . json_encode($j));
     @unlink($png2);
@@ -528,6 +541,55 @@ try {
     } else {
         echo "  SKIP  no super-admin in this DB for the easy-settings page\n";
     }
+
+    /* ================================================================ i */
+    section('i  review fixes: the day account door, agent scope, a bad stored file');
+    setS('api_v2_ops_on', '1'); setS('ops_maintenance_on', '1'); setS('ops_expense_photo_on', '1');
+    clearLimits();
+    /* an official holds payments.view (the routes' permission) but not the day account (api/day-close.php: bookings.view or a checker) */
+    $png3 = (string) tempnam(sys_get_temp_dir(), 'op1png');
+    $im = imagecreatetruecolor(20, 20);
+    imagefilledrectangle($im, 0, 0, 19, 19, (int) imagecolorallocate($im, 90, 160, 60));
+    imagepng($im, $png3);
+    imagedestroy($im);
+    $ofLines = static fn(): int => (int) Database::scalar('SELECT COUNT(*) FROM counter_day_lines WHERE created_by = :i', ['i' => $ofId], 0);
+    [$c, , $j] = v2('POST', '/ops/expenses', $tok['official'], ['category' => 'tea', 'amount' => '40', 'note' => 'op1 official tea', 'client_uuid' => uuid4(),
+        'photo' => new CURLFile($png3, 'image/png', 'bill.png')]);
+    check('official (payments.view only): POST /ops/expenses = 403 FORBIDDEN', $c === 403 && errCode($j) === 'FORBIDDEN', "$c " . json_encode($j));
+    check('... and no line was written for the official', $c === 403 && $ofLines() === 0);
+    [$c, , $j] = v2('GET', '/ops/expenses', $tok['official']);
+    check('official: GET /ops/expenses = 403 FORBIDDEN', $c === 403 && errCode($j) === 'FORBIDDEN', "$c " . json_encode($j));
+    if ($lid > 0) {
+        [$c, , $j] = v2('GET', '/ops/expenses/' . $lid . '/photo', $tok['official']);
+        check('official: GET /ops/expenses/{id}/photo = 403 FORBIDDEN', $c === 403 && errCode($j) === 'FORBIDDEN', "$c " . json_encode($j));
+    }
+    [$c, , $j] = v2('GET', '/ops/expenses', $tok['counter']);
+    check('counter (bookings.view) still reads its own day account = 200', $c === 200 && is_array($j['data']['lines'] ?? null), "$c " . json_encode($j));
+    @unlink($png3);
+
+    /* an agent the super-admin GRANTED the permissions: the grant works (maintenance = 200) but the whole-bus lists stay closed */
+    [$c, , $j] = v2('GET', '/ops/maintenance', $tok['agent2']);
+    check('agent with a buses.view grant: GET /ops/maintenance = 200 (the grant is real)', $c === 200 && is_array($j['data']['items'] ?? null), "$c " . json_encode($j));
+    foreach (['/ops/departures?date=' . $SDAY, '/ops/manifest?schedule_id=' . $SID, '/ops/manifest?schedule_id=' . $SID . '&format=pdf',
+              '/ops/manifest?schedule_id=' . $SID . '&format=csv', '/ops/refunds', '/ops/refunds?kind=requests', '/ops/crew?date=' . $SDAY] as $p) {
+        [$c, $body, $j] = v2('GET', $p, $tok['agent2']);
+        check("agent granted the permission: GET $p = 403 FORBIDDEN (no passengers)", $c === 403 && errCode($j) === 'FORBIDDEN', "$c " . mb_substr($body, 0, 200));
+    }
+
+    /* a stored file that is not a picture: a plain 404, never a 500 (API and page) */
+    $junkRel = 'uploads/' . OpsPhoto::DIR . '/mnt-' . bin2hex(random_bytes(12)) . '-' . bin2hex(random_bytes(4)) . '.jpg';
+    $junkAbs = rtrim(defined('UPLOAD_PATH') ? UPLOAD_PATH : ROOT_PATH . '/uploads', '/\\') . '/' . substr($junkRel, strlen('uploads/'));
+    @mkdir(dirname($junkAbs), 0775, true);
+    file_put_contents($junkAbs, "this is not a picture\n");
+    $T['files'][] = $junkRel;
+    $jid = (int) Database::insert('vehicle_maintenance', ['bus_id' => $busId, 'service_date' => todayISO(), 'type' => 'other', 'cost' => 1, 'currency' => 'INR',
+        'note' => 'op1 junk photo', 'photo' => $junkRel, 'created_by' => $mgrId, 'created_at' => date('Y-m-d H:i:s')]);
+    check('the junk file is one of ours by name', OpsPhoto::file($junkRel) !== null, $junkRel);
+    [$c, , $j] = v2('GET', '/ops/maintenance/' . $jid . '/photo', $tok['mgr']);
+    check('a stored file that is not a picture: GET photo = 404 NOT_FOUND (not 500)', $c === 404 && errCode($j) === 'NOT_FOUND', "$c " . json_encode($j));
+    $h = page(['admin' => $mgrId, 'page' => 'maintenance.php', 'get' => ['photo' => (string) $jid]]);
+    check('admin/maintenance.php?photo=<junk>: "Photo not found", no uncaught error', str_contains($h, 'Photo not found.') && stripos($h, 'Uncaught') === false
+        && stripos($h, 'Fatal') === false, mb_substr($h, 0, 300));
 } finally {
     $restore();
 }
@@ -539,7 +601,7 @@ foreach ($saved as $k => $row) {
     $ok = $ok && (($row === null && $now === null) || ($row !== null && $now !== null && (string) $now['svalue'] === (string) $row['svalue']));
 }
 check('every setting put back', $ok);
-check('test people removed', !Database::exists("SELECT 1 FROM admins WHERE username IN ('op1_mgr', 'op1_agent', 'op1_counter', 'op1_acct')"));
+check('test people removed', !Database::exists("SELECT 1 FROM admins WHERE username IN ('op1_mgr', 'op1_agent', 'op1_counter', 'op1_acct', 'op1_official', 'op1_agent2')"));
 if ($SID > 0 && $sched !== null) {
     check('departure driver put back', (string) Database::scalar('SELECT COALESCE(driver_id, 0) FROM schedules WHERE id = :i', ['i' => $SID]) === (string) (int) ($sched['driver_id'] ?? 0));
 }

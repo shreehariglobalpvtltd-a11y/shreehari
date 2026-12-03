@@ -53,6 +53,44 @@ function p4_admin(): array
     return $a;
 }
 
+/**
+ * Whole-bus / every-booking lists (departures, manifest, crew, refunds) are never for a login
+ * whose bookings are scoped to its own sales (an agent), even if a role or per-admin grant
+ * gives it the route's permission: admin/manifest.php filters such a login to its own rows,
+ * and these lists do not filter. Refused instead (review op1 fix).
+ */
+function p4_unscoped(): void
+{
+    if (Auth::bookingScopeAdminId() !== null) {
+        ApiV2::fail('FORBIDDEN', [], 'Your own sales only - open them on the bookings page.', 'आफ्नै बिक्री मात्र - बुकिङ पेजमा हेर्नुहोस्।');
+    }
+}
+
+/**
+ * The day account door of api/day-close.php: only people who take money (bookings.view) or a
+ * checker (BranchCash::mayCheck) may read or write expense lines. payments.view alone (an
+ * 'official') is not enough (review op1 fix).
+ *
+ * @param array<string,mixed> $a
+ */
+function p4_day_account(array $a): void
+{
+    require_once INCLUDE_PATH . '/branchcash.php';
+    if (!Auth::can('bookings.view') && !BranchCash::mayCheck($a)) {
+        ApiV2::fail('FORBIDDEN', [], 'The day account is not for your role.', 'तपाईंको भूमिकाले मिल्दैन।');
+    }
+}
+
+/** Stream a stored photo; a file that is not a picture of ours is a plain 404, never a 500. */
+function p4_send_photo(string $abs, string $name): never
+{
+    try {
+        OpsPhoto::send($abs, $name);
+    } catch (OpsError $e) {
+        ApiV2::fail('NOT_FOUND');
+    }
+}
+
 /** ?date= (YYYY-MM-DD), default today; a bad one is a 422. */
 function p4_day(array $q, string $key = 'date', bool $upToToday = false): string
 {
@@ -125,6 +163,7 @@ function p4_body(): array
 function v2_opsDepartures(array $ctx): array
 {
     p4_on();
+    p4_unscoped();
     $day = p4_day($ctx['query']);
     $rows = Database::fetchAll(
         "SELECT s.id, s.travel_date, s.status, s.slot, r.route_code, r.from_city, r.to_city,
@@ -158,6 +197,7 @@ function p4_place(string $label): string
 function v2_opsManifest(array $ctx): array
 {
     p4_on();
+    p4_unscoped();
     require_once INCLUDE_PATH . '/chalanipng.php';
     require_once INCLUDE_PATH . '/chalanistrip.php';
     $q = $ctx['query'];
@@ -411,6 +451,7 @@ function v2_opsDayClose(array $ctx): array
 function v2_opsRefunds(array $ctx): array
 {
     p4_on();
+    p4_unscoped();
     $q      = $ctx['query'];
     $fmt    = p4_format($q);
     $kind   = (string) ($q['kind'] ?? 'refunds') === 'requests' ? 'requests' : 'refunds';
@@ -456,6 +497,7 @@ function v2_opsExpenses(array $ctx): array
     p4_on();
     require_once INCLUDE_PATH . '/branchcash.php';
     $a   = p4_admin();
+    p4_day_account($a);
     $q   = $ctx['query'];
     $day = p4_day($q, 'date', true);
     $fmt = p4_format($q);
@@ -496,6 +538,7 @@ function v2_opsExpenseAdd(array $ctx): array
     p4_on();
     require_once INCLUDE_PATH . '/branchcash.php';
     $a = p4_admin();
+    p4_day_account($a);
     $in = p4_body();
     try {
         $line = OpsExpense::addWithPhoto($a, $in, isset($_FILES['photo']) && is_array($_FILES['photo']) ? $_FILES['photo'] : null);
@@ -510,11 +553,12 @@ function v2_opsExpensePhoto(array $ctx): array
 {
     p4_on();
     $a = p4_admin();
+    p4_day_account($a);
     $f = OpsExpense::photoFile($a, (int) ($ctx['params']['id'] ?? 0));
     if ($f === null) {
         ApiV2::fail('NOT_FOUND');
     }
-    OpsPhoto::send($f, 'expense-' . (int) $ctx['params']['id']);
+    p4_send_photo($f, 'expense-' . (int) $ctx['params']['id']);
 }
 
 /* ---------------------------------------------------------------- crew */
@@ -522,6 +566,7 @@ function v2_opsExpensePhoto(array $ctx): array
 function v2_opsCrew(array $ctx): array
 {
     p4_on();
+    p4_unscoped();
     $q   = $ctx['query'];
     $day = p4_day($q);
     $fmt = p4_format($q);
@@ -641,5 +686,5 @@ function v2_opsMaintPhoto(array $ctx): array
     if ($f === null) {
         ApiV2::fail('NOT_FOUND');
     }
-    OpsPhoto::send($f, 'maintenance-' . (int) $ctx['params']['id']);
+    p4_send_photo($f, 'maintenance-' . (int) $ctx['params']['id']);
 }

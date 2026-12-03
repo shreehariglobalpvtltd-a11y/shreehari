@@ -40,7 +40,12 @@ if (isset($_GET['photo'])) {
         http_response_code(404);
         exit('Photo not found.');
     }
-    OpsPhoto::send($f, 'maintenance-' . (int) $_GET['photo']);
+    try {
+        OpsPhoto::send($f, 'maintenance-' . (int) $_GET['photo']);
+    } catch (OpsError $e) {
+        http_response_code(404);   // a stored file that is not a picture of ours: never an uncaught error
+        exit('Photo not found.');
+    }
 }
 
 $buses = VehicleMaint::buses();

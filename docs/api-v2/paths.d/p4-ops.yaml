@@ -11,6 +11,7 @@
       x-switch: api_v2_ops_on
       x-roles:
         - office (chalani.export) - manager, operations, counter, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
       x-auth: staff
       x-perm: chalani.export
       x-example-ne: "आज ३ बस: JAE-01 ३४ यात्री"
@@ -56,6 +57,7 @@
       x-switch: api_v2_ops_on
       x-roles:
         - office (chalani.export) - manager, operations, counter, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
       x-auth: staff
       x-perm: chalani.export
       x-example-ne: "चलानी: ३४ यात्री, नगद ₹२०,०००, बाँकी ₹४,०००"
@@ -364,6 +366,7 @@
       x-switch: api_v2_ops_on
       x-roles:
         - office (refunds.view) - manager, accountant, operations, support, counter, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
       x-auth: staff
       x-perm: refunds.view
       x-example-ne: "फिर्ता बाँकी: ४ टिकट, ₹९,२००"
@@ -468,6 +471,7 @@
       x-switch: api_v2_ops_on
       x-roles:
         - office (payments.view) - every desk with reports.view, else own desk
+        - and bookings.view or a day-close checker (the api/day-close.php door) - payments.view alone (official) = 403
       x-auth: staff
       x-perm: payments.view
       x-example-ne: "आजको खर्च ₹३,४५०"
@@ -542,6 +546,7 @@
       x-switch: ops_expense_photo_on
       x-roles:
         - office + counter (payments.view)
+        - and bookings.view or a day-close checker (the api/day-close.php door) - payments.view alone (official) = 403
       x-auth: staff
       x-perm: payments.view
       x-example-ne: "चिया ₹१५० फोटोसहित लेखियो"
@@ -601,6 +606,7 @@
       x-switch: ops_expense_photo_on
       x-roles:
         - office + counter (payments.view)
+        - and bookings.view or a day-close checker (the api/day-close.php door) - payments.view alone (official) = 403
       x-auth: staff
       x-perm: payments.view
       x-example-ne: "बिलको फोटो"
@@ -626,6 +632,7 @@
       x-switch: api_v2_ops_on
       x-roles:
         - office (drivers.view) - manager, operations, superadmin
+        - never a login scoped to its own sales (agent), whatever it is granted = 403
       x-auth: staff
       x-perm: drivers.view
       x-example-ne: "JAE-01: चालक Shyam (बसको)"
