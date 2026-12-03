@@ -1185,7 +1185,9 @@ function defaultContactNumbers() {
       { label: 'Rajkot Office',    num: '+91 94268 27507', wa: false, show: true },
       { label: 'CEO · Director',   num: '+91 97264 01507', wa: true,  show: true },
       { label: '24×7 Support',     num: '+91 91734 01507', wa: true,  show: true },
-      { label: 'Lok Bahadur Sunar · Nepalgunj', num: '+977 986-6201375', wa: false, show: true }
+      /* sj0 (2 Dec 2026, owner-confirmed numbers): labelled by place, not by a person. */
+      { label: 'Nepalgunj Counter', num: '+977 971-7980844', wa: false, show: true },
+      { label: 'Nepal Office',      num: '+977 982-5788450', wa: false, show: true }
     );
   }
   while (list.length > NUM_SLOTS) list.pop();
@@ -1777,7 +1779,7 @@ function initQuickTicket() {
     var autoTag = function (k) { return (p.ladder === 'highlight' && (qt.missing || []).indexOf(k) >= 0) ? ' <i class="qt-auto">' + esc(t('qtAuto')) + '</i>' : ''; };
     var html = askHtml + sameHtml
       + '<div class="qt-plan-head"><b>' + esc(t('qtPlanT')) + '</b><span>' + esc(p.seatsLeft != null ? tf('qtLeft', { n: p.seatsLeft }) : '') + '</span></div>'
-      + (p.from && p.to ? '<div class="qt-route" aria-hidden="true"><span>' + esc(p.boardingCode || p.from) + '</span><i><b><img src="/assets/img/bus-side.svg?v=20261202n" alt="" width="640" height="200" decoding="async"></b></i><span>' + esc(p.to) + '</span></div>' : '')
+      + (p.from && p.to ? '<div class="qt-route" aria-hidden="true"><span>' + esc(p.boardingCode || p.from) + '</span><i><b><img src="/assets/img/bus-side.svg?v=20261203a" alt="" width="640" height="200" decoding="async"></b></i><span>' + esc(p.to) + '</span></div>' : '')
       + '<div class="qt-plan-facts">'
       + '<div><small>' + esc(t('qtDateLbl')) + '</small><b>' + esc(when) + autoTag('date') + '</b><em>' + esc(p.dateLabel) + '</em></div>'
       + '<div><small>' + esc(t('qtBoardLbl')) + '</small><b>' + esc(p.boardingCode) + ' · ' + esc(p.boardingName) + autoTag('boarding') + '</b><em>' + esc(p.boardingTime || p.depTime || '') + ' · ' + esc(p.from) + ' → ' + esc(p.to) + '</em></div>'

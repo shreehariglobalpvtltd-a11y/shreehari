@@ -142,7 +142,7 @@
       beacon('install_prompt', { source: deferred ? 'android' : 'ios' });
     }
     function head() {
-      return '<div class="pwa-head"><img src="/assets/img/icon-192.png?v=20261202n" alt="" width="52" height="52">'
+      return '<div class="pwa-head"><img src="/assets/img/icon-192.png?v=20261203a" alt="" width="52" height="52">'
         + '<div><b>' + E(T('pwaInstallT')) + '</b><small>' + E(T('pwaInstallP')) + '</small></div></div>';
     }
     // force = the passenger asked (menu Install, the iOS alerts card): no quiet rule applies.
@@ -329,7 +329,7 @@
         document.head.appendChild(st);
       }
       var n = document.createElement('div'); n.id = 'pwaInvite'; n.setAttribute('role', 'region'); n.setAttribute('aria-label', T('pwaInstallT'));
-      n.innerHTML = '<img src="/assets/img/icon-192.png?v=20261202n" alt="" width="36" height="36"><b>' + E(T('pwaInstallT')) + '</b>'
+      n.innerHTML = '<img src="/assets/img/icon-192.png?v=20261203a" alt="" width="36" height="36"><b>' + E(T('pwaInstallT')) + '</b>'
         + '<button type="button" id="pwaInviteGo">' + E(T('pwaInstallBtn')) + '</button>'
         + '<button type="button" id="pwaInviteNo">' + E(T('pwaContinue')) + '</button>';
       document.body.appendChild(n);
@@ -826,7 +826,9 @@
   if (!(on === true || on === 1 || on === '1')) return;
   fab.hidden = false;
   var waFab = document.getElementById('waFab'); if (waFab) waFab.hidden = true;
-  var phone = String(contact.phone || '').trim(), wa = String(contact.wa || '').replace(/\D/g, '');
+  /* sj0 (2 Dec 2026): the WhatsApp help row goes to the Director (fact ceo.wa) first. */
+  var ceoWa = ''; try { ceoWa = String((typeof fact === 'function' && fact('ceo.wa', '')) || ''); } catch (e) { ceoWa = ''; }
+  var phone = String(contact.phone || '').trim(), wa = String(ceoWa || contact.wa || '').replace(/\D/g, '');
   try { if (typeof t === 'function') fab.setAttribute('aria-label', t('ctFabLbl')); } catch (e) {}
   var callA = document.getElementById('ctCall'), waA = document.getElementById('ctWa');
   if (callA) { if (phone) callA.href = 'tel:' + phone.replace(/[^0-9+]/g, ''); else callA.hidden = true; }
