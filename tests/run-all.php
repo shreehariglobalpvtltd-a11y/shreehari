@@ -334,6 +334,7 @@ const CORE_SUITES = [
     'av1-sajilo-host-test.php'        => 'Sajilo host: OFF / ?classic=1 print nothing (home, agent-home, smartbook byte-identical), ON = #sjHome + B assets + SJ_HOME == /api/v2/home data + csrf/more, no company figure for an agent (av1 k)',
     'av1-send-kill-test.php'          => 'staging kill switch SHG_SEND_DISABLED: absent = senders reach their HTTP layer as before; defined (child process) = every Meta / AiSensy / SMS sender holds with a skipped row, no HTTP call (av1 g)',
     'av1-contacts-test.php'           => 'Nepal contacts: firstDial on "a / b", nepal.tel never empty with 1 or 2 numbers, no dead tel:+, office row from nepal_phone, no old 986-6201375 in code (av1 j)',
+    'cb1-p2-safety-test.php'          => 'API v2 Part 2 review fixes: steps after a booking is made never 5xx (PNR always returned), agent held to own sales, COD claim DB fault = 500 not PAY_NOT_OPEN (cb1)',
 ];
 
 /**
@@ -405,6 +406,8 @@ const HTTP_SUITES = [
     'mc1-home-test.php'           => 'staff home launcher: SVG icons, 3 big columns on phones, 14px floor kept, dock 4 items (mc1)',
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
+    // cb1 (3 Dec 2026): needs the dev server at APP_URL, switches api_v2_book_on + api_v2_loyalty_on flipped and restored by the test
+    'cb1-p2-booking-test.php'     => 'API v2 Part 2 booking: OFF = 404, search, hold + SEAT_TAKEN, quote + coupon, book with Idempotency-Key replay + 409 mismatch, no double booking, UTR submit + UTR_USED, ticket gate, cancel request only, loyalty + referral (cb1)',
 ];
 
 /* ---------------------------------------------------------------------

@@ -152,6 +152,9 @@ $ES_NEW = [
         'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
         'sajilo_ui_on'   => ['✨ सजिलो स्टाफ गृह · Sajilo staff home screens', 'bool', 'The simple agent / counter / admin / driver home screens. OFF = the pages exactly as before.', ['def' => false]],
         'door_check_on'  => ['🚪 दुवै ढोका जाँच · Check both doors (.in / .network)', 'bool', 'The heartbeat opens the customer site and the staff login every run and shows a card on the Health page; a door that does not answer opens a health incident (no WhatsApp).', ['def' => false]],
+        // cb1 (3 Dec 2026): API v2 Part 2 - customer booking + payment + ticket, referral / loyalty
+        'api_v2_book_on'    => ['🎫 API v2 टिकट बुकिङ · API v2 customer booking + payment', 'bool', 'Search, seat hold, booking, Fonepay QR / UPI UTR, ticket links and the cancel REQUEST through /api/v2 for the website and the app. Uses the same booking engine as the website; refunds and cancellations stay by hand. Needs api_v2_on.', ['def' => false]],
+        'api_v2_loyalty_on' => ['🎁 API v2 पोइन्ट र साथी-कोड · API v2 points + friend code', 'bool', 'My points and their history, my friend code and points spent at booking time through /api/v2. No new money rule. Needs api_v2_on.', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],

@@ -92,8 +92,10 @@ foreach ($ops as $key => $o) {
     if ($o['draft']) { continue; }
     check("yaml $key is routed", isset($routes[$key]));
 }
-$drafts = array_keys(array_filter($ops, static fn(array $o): bool => $o['draft']));
-check('Part 2 drafts are in the yaml (' . count($drafts) . ')', count($drafts) >= 10);
+/* cb1 (3 Dec 2026): counted in openapi.yaml itself - a paths.d fragment that routes a draft
+   replaces its entry above, so counting after the fragments would fail as Part 2 gets built. */
+$drafts = preg_match_all('/^      x-status:\s*draft/m', $yaml);
+check('Part 2 drafts are in the yaml (' . $drafts . ')', $drafts >= 10);
 
 /* error codes */
 $errMd = (string) @file_get_contents($ROOT . '/docs/api-v2/ERRORS.md');

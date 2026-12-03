@@ -86,6 +86,15 @@ final class ApiV2
         'UNSUPPORTED_ENCODING'     => [415, 'यो ढाँचा मिलेन।', 'Send this without gzip.'],
         'UNAVAILABLE'              => [503, 'सेवा अहिले उपलब्ध छैन।', 'Service unavailable.'],
         'INTERNAL'                 => [500, 'हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्।', 'Something went wrong at our end. Please try again.'],
+        // cb1 (3 Dec 2026, Part 2 booking + payment)
+        'BOOKING_RULE'             => [409, 'बुकिङको नियमले यो मिलेन।', 'A booking rule refused this. Read the message.'],
+        'UTR_USED'                 => [409, 'यो UTR पहिले नै प्रयोग भइसकेको छ।', 'This UTR has already been used.'],
+        'PAY_NOT_OPEN'             => [409, 'यो बुकिङमा अहिले भुक्तानी लिन मिल्दैन।', 'This booking takes no payment now (paid, cancelled or expired).'],
+        'WRONG_PAY_METHOD'         => [409, 'यो बुकिङका लागि यो भुक्तानी तरिका होइन।', 'This way to pay is not for this booking (Nepal = Fonepay QR, India = UPI).'],
+        'GATEWAY_OFF'              => [503, 'कार्ड / नेट बैंकिङ अहिले बन्द छ।', 'Card / net banking is switched off.'],
+        'TICKET_NOT_READY'         => [409, 'बुकिङ पक्का भएपछि मात्र टिकट आउँछ।', 'The ticket is ready once the booking is confirmed.'],
+        'REQUEST_REFUSED'          => [409, 'यो अनुरोध अहिले पठाउन मिलेन।', 'This request cannot be sent now. Read the message.'],
+        'COD_OTP_REQUIRED'         => [409, 'बसमा तिर्न पहिले मोबाइल कोड चाहिन्छ।', 'Pay at boarding needs the mobile code first.'],
     ];
 
     /** Origins a native shell runs on. Bearer only, never Allow-Credentials. */
