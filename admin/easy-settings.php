@@ -152,7 +152,7 @@ $ES_NEW = [
         'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
         'sajilo_ui_on'   => ['✨ सजिलो स्टाफ गृह · Sajilo staff home screens', 'bool', 'The simple agent / counter / admin / driver home screens. OFF = the pages exactly as before.', ['def' => false]],
         // sj2 (3 Dec 2026, owner: "मेरो लागि मात्र"): try the Sajilo screens on named staff first
-        'sajilo_ui_users' => ['👤 सजिलो कसलाई मात्र · Sajilo only for these staff', 'text', 'Comma list of staff ID numbers (Admin -> Team). Blank = everyone while the switch above is ON. With numbers, only those signed-in staff see it; the customer site and drivers keep the old screens.', ['def' => '', 're' => '/^\d{1,9}(\s*,\s*\d{1,9}){0,49}$/', 'max' => 200]],
+        'sajilo_ui_users' => ['👤 सजिलो कसलाई मात्र · Sajilo only for these staff', 'text', 'Comma list of staff ID numbers (Admin -> Team). Blank = everyone while the switch above is ON. With numbers, only those signed-in staff see it; the customer site and drivers keep the old screens.', ['def' => '', 're' => '/^[1-9]\d{0,8}(\s*,\s*[1-9]\d{0,8}){0,49}$/', 'max' => 200]],
         'door_check_on'  => ['🚪 दुवै ढोका जाँच · Check both doors (.in / .network)', 'bool', 'The heartbeat opens the customer site and the staff login every run and shows a card on the Health page; a door that does not answer opens a health incident (no WhatsApp).', ['def' => false]],
     ],
     '🔐 Login' => [

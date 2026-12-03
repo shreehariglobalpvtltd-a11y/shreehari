@@ -276,7 +276,7 @@ try {
         $crew += $netCfg();   // wc1: netBackoff, parkSec, gzipIn, batterySave
         // av1 k: the web driver page shows the Sajilo screen (key absent while off).
         // sj2 (3 Dec): not while sajilo_ui_users limits it to named staff (drivers are not on that list).
-        if (Settings::getBool('sajilo_ui_on', false) && preg_match('/\d/', Settings::getString('sajilo_ui_users', '')) !== 1) {
+        if (Settings::getBool('sajilo_ui_on', false) && trim(Settings::getString('sajilo_ui_users', '')) === '') {
             $crew['sajiloUi'] = true;
         }
         Response::success([

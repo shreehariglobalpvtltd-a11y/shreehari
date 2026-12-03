@@ -408,6 +408,7 @@ check('…keyInfo() hands the same labels to the preview / apply line', ($ki['la
 
 /* ================= 1. static: the PNR and every gradient-text rule ================= */
 $tpl = (string) file_get_contents($ROOT . '/app.template.html');
+$tpl = (string) (preg_replace('~<!--sajilo-->.*?<!--/sajilo-->~s', '', $tpl) ?? $tpl);   // sj2: the Sajilo blocks ship only while sajilo_ui_on is ON (index.php strips them)
 preg_match_all('~<link rel="stylesheet" href="/assets/css/([a-z0-9_.-]+\.css)~', $tpl, $lm);
 $order = $lm[1];
 $pos   = array_flip($order);

@@ -64,12 +64,12 @@ try {
     $idx = (string) file_get_contents($ROOT . '/index.php');
     $drv = (string) file_get_contents($ROOT . '/api/driver.php');
     $es  = (string) file_get_contents($ROOT . '/admin/easy-settings.php');
-    check('index.php: customer flag needs an EMPTY sajilo_ui_users', str_contains($idx, "Settings::getBool('sajilo_ui_on', false) && preg_match('/\\d/', Settings::getString('sajilo_ui_users', '')) !== 1"));
-    check('api/driver.php: crew.sajiloUi needs an EMPTY sajilo_ui_users', str_contains($drv, "Settings::getBool('sajilo_ui_on', false) && preg_match('/\\d/', Settings::getString('sajilo_ui_users', '')) !== 1"));
-    check('easy-settings lists sajilo_ui_users (text, digits + commas)', str_contains($es, "'sajilo_ui_users' => [") && str_contains($es, "'re' => '/^\\d{1,9}(\\s*,\\s*\\d{1,9}){0,49}$/'"));
+    check('index.php: customer flag needs a BLANK sajilo_ui_users', str_contains($idx, "Settings::getBool('sajilo_ui_on', false) && trim(Settings::getString('sajilo_ui_users', '')) === ''"));
+    check('api/driver.php: crew.sajiloUi needs a BLANK sajilo_ui_users', str_contains($drv, "Settings::getBool('sajilo_ui_on', false) && trim(Settings::getString('sajilo_ui_users', '')) === ''"));
+    check('easy-settings lists sajilo_ui_users (text, digits + commas)', str_contains($es, "'sajilo_ui_users' => [") && str_contains($es, "'re' => '/^[1-9]\\d{0,8}(\\s*,\\s*[1-9]\\d{0,8}){0,49}$/'"));
 
     $qk = (string) file_get_contents($ROOT . '/assets/js/42-sajilo-quick.js');
-    check('quick ticket hides the old #sbBar only while its card is on screen', str_contains($qk, "getElementById('sbBar')") && str_contains($qk, 'IntersectionObserver') && str_contains($qk, "rootMargin:'-90px 0px 0px 0px'"));
+    check('quick ticket hides the old #sbBar only while its card is on screen', str_contains($qk, "getElementById('sbBar')") && str_contains($qk, 'IntersectionObserver') && str_contains($qk, "rootMargin:'-90px 0px 0px 0px'") && str_contains($qk, "getComputedStyle(sb).position==='fixed'"));
     check('quick ticket JS within budget (<= 15 KB)', strlen($qk) <= 15360, (string) strlen($qk));
 
     /* only() parsing */
@@ -77,6 +77,23 @@ try {
     check('only(): " 1, 22 ,1 " -> [1, 22]', SajiloHome::only() === [1, 22], json_encode(SajiloHome::only()));
     setSj(true, '');
     check('only(): blank -> []', SajiloHome::only() === []);
+
+    $re = '/^[1-9]\d{0,8}(\s*,\s*[1-9]\d{0,8}){0,49}$/';
+    check('easy-settings regex: "1" and "1, 22" ok; "0", "01", "hari", "1,,2" refused',
+        preg_match($re, '1') === 1 && preg_match($re, '1, 22') === 1
+        && preg_match($re, '0') === 0 && preg_match($re, '01') === 0 && preg_match($re, 'hari') === 0 && preg_match($re, '1,,2') === 0);
+
+    /* review fix: a list with no valid id = NOBODY (a list never opens the screen wider) */
+    foreach (['0', '0, 00', 'hari', ' me only '] as $bad) {
+        setSj(true, $bad);
+        asStaff($owner, 'superadmin');
+        $a = SajiloHome::on();
+        asStaff($agent, 'agent');
+        check('ON + list "' . $bad . '": nobody (owner, agent), not for everyone', !$a && !SajiloHome::on() && render('agent') === '' && SajiloHome::listed() && !SajiloHome::forEveryone());
+    }
+    setSj(true, '   ');
+    check('ON + list of spaces only = blank = everyone', !SajiloHome::listed() && SajiloHome::forEveryone());
+    $_SESSION = [];
 
     /* switch OFF: nothing for anyone */
     setSj(false, (string) $owner);

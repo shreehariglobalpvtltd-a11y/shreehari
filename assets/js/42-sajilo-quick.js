@@ -83,6 +83,6 @@ P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pn
 (x.viewUrl||x.adminUrl)&&E('a','btn','🎫 '+t('view'),{href:x.viewUrl||x.adminUrl}),K.cta(t('again'),function(){
 F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';if(!own)s.ag='';go(1);}));}
 P(root,p);draw();
-/* sj2: the old SmartBook book bar (#sbBar, a different seat) hides while this card is on screen; scroll to the old form and it is back */
-var sb=d.getElementById('sbBar');if(sb&&w.IntersectionObserver)new IntersectionObserver(function(es){sb.style.display=es[0].isIntersecting?'none':'';},{rootMargin:'-90px 0px 0px 0px'}).observe(root);});
+/* sj2: the old SmartBook book bar (#sbBar, a different seat) hides while this card is on screen (phones: there it is a fixed bar; on desktop it is a plain row and stays); scroll to the old form and it is back */
+var sb=d.getElementById('sbBar');if(sb&&w.IntersectionObserver)new IntersectionObserver(function(es){sb.style.display=es[0].isIntersecting&&getComputedStyle(sb).position==='fixed'?'none':'';},{rootMargin:'-90px 0px 0px 0px'}).observe(root);});
 }(window,document));

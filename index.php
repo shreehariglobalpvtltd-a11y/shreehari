@@ -234,7 +234,7 @@ $boot['settings']['ticket_bus_line_on']  = Settings::getBool('ticket_bus_line_on
    sajilo_ui_on is ON does the feed carry the flag; OFF = no key, and the <!--sajilo--> blocks are stripped below. */
 /* sj2 (3 Dec 2026): a staff list in sajilo_ui_users keeps the switch to those staff only - the customer
    site stays the old page (same rule as SajiloHome::forEveryone, inline so this page loads nothing more). */
-$sjOn = Settings::getBool('sajilo_ui_on', false) && preg_match('/\d/', Settings::getString('sajilo_ui_users', '')) !== 1;
+$sjOn = Settings::getBool('sajilo_ui_on', false) && trim(Settings::getString('sajilo_ui_users', '')) === '';
 if ($sjOn) {
     $boot['settings']['sajilo_ui_on'] = true;
 } else {
