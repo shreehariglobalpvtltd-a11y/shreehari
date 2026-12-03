@@ -172,6 +172,8 @@ function v2_agentQuickSell(array $ctx): array
         'infantCount'   => (int) (is_numeric($v = p3_in($in, 'infant_count', 'infantCount')) ? $v : 0),
         'cashNote'      => is_array($cashNote) ? $cashNote : null,
         'expect'        => is_array($expect) ? $expect : null,
+        /* chosen berths: sell() sells exactly these or refuses (no re-pick on a clash) */
+        'exactSeats'    => $ch !== null ? ['scheduleId' => $ch['sid'], 'seats' => $ch['seats']] : null,
     ];
 
     $token = ApiV2::lockToken();
@@ -211,6 +213,9 @@ function v2_agentQuickSell(array $ctx): array
     } catch (PDOException $e) {
         throw $e;
     } catch (RuntimeException $e) {
+        if ($ch !== null && QuickTicket::isSeatClash($e->getMessage())) {
+            ApiV2::fail('SEAT_TAKEN', ['seat_numbers' => implode(', ', $ch['seats'])]);
+        }
         p3_refuse('SALE_REFUSED', $e);
     } finally {
         if ($ch !== null && $held) {

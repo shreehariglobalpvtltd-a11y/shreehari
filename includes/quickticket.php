@@ -932,10 +932,17 @@ final class QuickTicket
         // Only the WhatsApp assistant's staff sale sends a pin (29 Oct 2026);
         // every desk screen sells exactly as before.
         $expect  = is_array($input['expect'] ?? null) ? $input['expect'] : null;
+        // 3 Dec 2026 (ag1): the staff app's CHOSEN berths ({scheduleId, seats}) are sold exactly
+        // as chosen or not at all - no re-pick on a clash. Only /api/v2 sends it; every other
+        // caller sells exactly as before.
+        $exact   = is_array($input['exactSeats'] ?? null) ? $input['exactSeats'] : null;
         for ($attempt = 1; $attempt <= 2; $attempt++) {
             $plan    = self::plan($opts + ['exclude' => $exclude]);
             if ($attempt === 1 && $expect !== null) {
                 self::assertPlanAsShown($plan, $expect);
+            }
+            if ($exact !== null) {
+                self::assertExactSeats($plan, $exact);
             }
             $request = self::requestFor($plan, $name, $phone, $gender, $idType, $given, $deskAgent, $country);
             try {
@@ -945,7 +952,7 @@ final class QuickTicket
                 // Lost the berth between plan and claim (another desk, an
                 // online checkout): pick again once, skipping those seats.
                 // Anything else is a real refusal and goes to the desk as is.
-                if ($attempt === 1 && self::isSeatClash($e->getMessage())) {
+                if ($attempt === 1 && $exact === null && self::isSeatClash($e->getMessage())) {
                     $exclude = $plan['seats'];
                     continue;
                 }
@@ -1303,9 +1310,30 @@ final class QuickTicket
         }
     }
 
-    private static function isSeatClash(string $message): bool
+    public static function isSeatClash(string $message): bool
     {
         return preg_match('/just been taken|booked by someone else|currently booking these seats/i', $message) === 1;
+    }
+
+    /**
+     * ag1 (3 Dec 2026): the plan must be exactly the chosen bus + berths, else nothing is sold.
+     *
+     * @param array<string, mixed> $plan
+     * @param array<string, mixed> $exact scheduleId, seats[]
+     * @throws QuickTicketPlanChanged
+     */
+    private static function assertExactSeats(array $plan, array $exact): void
+    {
+        $got  = array_map('strval', (array) ($plan['seats'] ?? []));
+        $want = array_map('strval', (array) ($exact['seats'] ?? []));
+        sort($got);
+        sort($want);
+        if ($want === [] || $got !== $want || (int) ($plan['scheduleId'] ?? 0) !== (int) ($exact['scheduleId'] ?? 0)) {
+            throw new QuickTicketPlanChanged(
+                'The chosen seats can no longer be sold as chosen (' . implode(', ', $want) . ') — pick the seats again. / छानेको सिट अब मिलेन — फेरि सिट छान्नुहोस्।',
+                $plan
+            );
+        }
     }
 
     /** The exact request shape api/book.php hands BookingService::create(). */
