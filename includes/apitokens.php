@@ -31,6 +31,9 @@ final class ApiTokens
     public const ACCESS_TTL   = 3600;
     public const PREV_GRACE   = 60;
     public const HANDOFF_TTL  = 60;
+    /** sec1 (3 Dec 2026): office tokens (door 'admin2fa', POST /auth/admin/token) live shorter. */
+    public const ADMIN_ACCESS_TTL  = 900;
+    public const ADMIN_REFRESH_TTL = 43200;
 
     public static function ready(): bool
     {
@@ -66,7 +69,7 @@ final class ApiTokens
      *
      * @return array{access_token:string, refresh_token:string, token_type:string, expires_in:int, refresh_expires_in:int, token_id:int}
      */
-    public static function issue(string $kind, int $subjectId, string $role, int $trustedDeviceId, string $door): array
+    public static function issue(string $kind, int $subjectId, string $role, int $trustedDeviceId, string $door, int $accessTtl = 0, int $refreshTtl = 0): array
     {
         if (!in_array($kind, ['customer', 'staff'], true) || $subjectId <= 0) {
             throw new InvalidArgumentException('bad subject');
@@ -74,7 +77,8 @@ final class ApiTokens
         $access  = self::newToken();
         $refresh = self::newToken();
         $now = time();
-        $refreshTtl = self::refreshDays() * 86400;
+        $accessTtl  = $accessTtl > 0 ? $accessTtl : self::ACCESS_TTL;
+        $refreshTtl = $refreshTtl > 0 ? $refreshTtl : self::refreshDays() * 86400;
         require_once __DIR__ . '/trusteddevices.php';
         $id = Database::insert('api_tokens', [
             'subject_kind' => $kind,
@@ -82,19 +86,19 @@ final class ApiTokens
             'role' => $role !== '' ? mb_substr($role, 0, 20) : null,
             'trusted_device_id' => $trustedDeviceId > 0 ? $trustedDeviceId : null,
             'access_hash' => hash('sha256', $access),
-            'access_expires_at' => date('Y-m-d H:i:s', $now + self::ACCESS_TTL),
+            'access_expires_at' => date('Y-m-d H:i:s', $now + $accessTtl),
             'refresh_hash' => hash('sha256', $refresh),
             'refresh_expires_at' => date('Y-m-d H:i:s', $now + $refreshTtl),
             'lock_token' => bin2hex(random_bytes(24)),
             'app' => TrustedDevices::appName((string) ($_SERVER['HTTP_USER_AGENT'] ?? '')),
-            'door' => $door === 'staff' ? 'staff' : 'customer',
+            'door' => in_array($door, ['staff', 'admin2fa'], true) ? $door : 'customer',
             'ip' => mb_substr(Security::clientIp(), 0, 45),
             'user_agent' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255) ?: null,
             'created_at' => date('Y-m-d H:i:s', $now),
             'last_seen_at' => date('Y-m-d H:i:s', $now),
         ]);
         return ['access_token' => $access, 'refresh_token' => $refresh, 'token_type' => 'Bearer',
-            'expires_in' => self::ACCESS_TTL, 'refresh_expires_in' => $refreshTtl, 'token_id' => $id];
+            'expires_in' => $accessTtl, 'refresh_expires_in' => $refreshTtl, 'token_id' => $id];
     }
 
     /**
@@ -168,9 +172,10 @@ final class ApiTokens
             $access  = self::newToken();
             $refresh = self::newToken();
             $now = time();
+            $ttl = (string) ($row['door'] ?? '') === 'admin2fa' ? self::ADMIN_ACCESS_TTL : self::ACCESS_TTL;   // sec1
             Database::update('api_tokens', [
                 'access_hash' => hash('sha256', $access),
-                'access_expires_at' => date('Y-m-d H:i:s', $now + self::ACCESS_TTL),
+                'access_expires_at' => date('Y-m-d H:i:s', $now + $ttl),
                 // a retry with the previous one keeps working for 60 s; the one before that is dead
                 'prev_refresh_hash' => $isPrev ? $row['prev_refresh_hash'] : $row['refresh_hash'],
                 'prev_valid_until' => date('Y-m-d H:i:s', $now + self::PREV_GRACE),
@@ -179,8 +184,9 @@ final class ApiTokens
             ], 'id = :id', ['id' => (int) $row['id']]);
             $left = max(0, (int) strtotime((string) $row['refresh_expires_at']) - $now);
             return ['access_token' => $access, 'refresh_token' => $refresh, 'token_type' => 'Bearer',
-                'expires_in' => self::ACCESS_TTL, 'refresh_expires_in' => $left, 'token_id' => (int) $row['id'],
-                'subject_kind' => (string) $row['subject_kind'], 'subject_id' => (int) $row['subject_id'], 'role' => (string) ($row['role'] ?? '')];
+                'expires_in' => $ttl, 'refresh_expires_in' => $left, 'token_id' => (int) $row['id'],
+                'subject_kind' => (string) $row['subject_kind'], 'subject_id' => (int) $row['subject_id'], 'role' => (string) ($row['role'] ?? ''),
+                'door' => (string) ($row['door'] ?? '')];
         });
         if (isset($out['fail'])) {
             if (!empty($out['revoke'])) {

@@ -41,6 +41,8 @@ Source of truth: `ApiV2::ERRORS` in `includes/apiv2.php` (tests/av1-contract-tes
 | `UNSUPPORTED_ENCODING` | 415 | यो ढाँचा मिलेन। | Send this without gzip. |
 | `UNAVAILABLE` | 503 | सेवा अहिले उपलब्ध छैन। | Service unavailable. |
 | `INTERNAL` | 500 | हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्। | Something went wrong at our end. Please try again. |
+| `ADMIN_2FA_REQUIRED` | 403 | एपको लागि दोस्रो जाँच चाहिन्छ (WhatsApp कोड वा पासकी)। | Office accounts need a second step (WhatsApp code or passkey) for an app token. (sec1) |
+| `ASSISTANT_UNAVAILABLE` | 503 | सहायक अहिले जवाफ दिन सक्दैन। | The assistant cannot answer right now. (sec1) |
 
 ## Notes for app builders
 

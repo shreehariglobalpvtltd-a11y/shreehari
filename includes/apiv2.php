@@ -86,7 +86,13 @@ final class ApiV2
         'UNSUPPORTED_ENCODING'     => [415, 'यो ढाँचा मिलेन।', 'Send this without gzip.'],
         'UNAVAILABLE'              => [503, 'सेवा अहिले उपलब्ध छैन।', 'Service unavailable.'],
         'INTERNAL'                 => [500, 'हाम्रो तर्फबाट समस्या भयो, फेरि प्रयास गर्नुहोस्।', 'Something went wrong at our end. Please try again.'],
+        // sec1
+        'ADMIN_2FA_REQUIRED'       => [403, 'एपको लागि दोस्रो जाँच चाहिन्छ (WhatsApp कोड वा पासकी)।', 'Office accounts need a second step (WhatsApp code or passkey) for an app token.'],
+        'ASSISTANT_UNAVAILABLE'    => [503, 'सहायक अहिले जवाफ दिन सक्दैन।', 'The assistant cannot answer right now.'],
     ];
+
+    /** sec1 (3 Dec 2026): office roles that get an app token only after a second step, behind api_v2_admin_bearer_on. */
+    public const ADMIN_BEARER_ROLES = ['superadmin', 'manager', 'accountant'];
 
     /** Origins a native shell runs on. Bearer only, never Allow-Credentials. */
     public const CORS_ORIGINS = ['https://localhost', 'capacitor://localhost'];
@@ -547,7 +553,7 @@ final class ApiV2
                 ApiTokens::revoke((int) $row['id'], $a === null ? 'account deleted' : 'account inactive');
                 self::fail('ACCOUNT_INACTIVE', [], '', '', 401);
             }
-            if (!in_array((string) $a['role'], Auth::otpDoorRoles(), true)) {
+            if (!self::tokenRoleOk((string) $a['role'], (string) ($row['door'] ?? ''))) {
                 self::fail('ROLE_NOT_ALLOWED');
             }
             /* Deliberately no 'checked_at': Auth::admin() then skips its own 30 s re-check
@@ -573,6 +579,21 @@ final class ApiV2
         ];
         return ['kind' => 'customer', 'id' => (int) $u['id'], 'role' => 'customer', 'perms' => [],
             'name' => (string) ($u['full_name'] ?? ''), 'carrier' => 'bearer'];
+    }
+
+    /**
+     * sec1 (3 Dec 2026): may a staff token of this role (still) be used / refreshed?
+     * superadmin / manager / accountant: only a token minted by POST /auth/admin/token
+     * (door 'admin2fa', after a second step) and only while api_v2_admin_bearer_on is on -
+     * even when login_password_free_on puts them in Auth::otpDoorRoles(). Every other
+     * staff role: Auth::otpDoorRoles(), exactly as before.
+     */
+    public static function tokenRoleOk(string $role, string $door): bool
+    {
+        if (in_array($role, self::ADMIN_BEARER_ROLES, true)) {
+            return $door === 'admin2fa' && Settings::getBool('api_v2_admin_bearer_on', false);
+        }
+        return in_array($role, Auth::otpDoorRoles(), true);
     }
 
     /** The seat-hold owner of this caller (session token or the bearer row's). */
@@ -725,7 +746,8 @@ final class ApiV2
     public static function switchesOn(): array
     {
         $on = [];
-        foreach (['api_v2_on', 'api_v2_auth_on', 'api_v2_home_on', 'sajilo_ui_on', 'api_etag_on', 'api_stateless_on'] as $k) {
+        foreach (['api_v2_on', 'api_v2_auth_on', 'api_v2_home_on', 'sajilo_ui_on', 'api_etag_on', 'api_stateless_on',
+                  'api_v2_admin_bearer_on', 'ai_agent_on', 'wa_campaign_on', 'api_v2_monitor_on'] as $k) {
             if (Settings::getBool($k, false)) {
                 $on[] = $k;
             }

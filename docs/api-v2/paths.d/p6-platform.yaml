@@ -1,0 +1,80 @@
+  /auth/admin/token:
+    post:
+      operationId: authAdminToken
+      summary: "Office app token for superadmin / manager / accountant after a second step (WhatsApp code or passkey). Access 15 min, refresh 12 h."
+      tags:
+        - core
+      x-switch: api_v2_admin_bearer_on
+      x-roles:
+        - superadmin
+        - manager
+        - accountant
+      x-auth: staff
+      x-example-ne: "WhatsApp मा कोड पठाइयो - कोड हालेपछि १५ मिनेटको एप टोकन"
+      x-rate: 10 / 600 s
+      x-errors:
+        - ADMIN_2FA_REQUIRED
+        - ACCOUNT_INACTIVE
+        - OTP_INVALID
+        - OTP_UNAVAILABLE
+        - BAD_REQUEST
+      security:
+        - cookieSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "Empty body = send a WhatsApp code (only after a password / PIN / pattern sign-in). {code} = check it and issue the token. {passkey:{...}} = a passkey assertion (challenge from GET /api/team-passkey.php?op=login-options). Header X-SHG-Device binds the token to the phone."
+              properties:
+                code:
+                  type: string
+                  example: "123456"
+                passkey:
+                  type: object
+      responses:
+        "200":
+          description: "OK: {step:code, sent, to, resend_in} or a token pair {access_token, refresh_token, expires_in:900, refresh_expires_in, role}"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                ok: true
+                data:
+                  step: code
+                  sent: true
+                  to: "98******71"
+                  resend_in: 60
+                req_id: 0123456789abcdef
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope (ADMIN_2FA_REQUIRED, ACCOUNT_INACTIVE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope (API_OFF while api_v2_admin_bearer_on is off)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"

@@ -152,6 +152,11 @@ $ES_NEW = [
         'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
         'sajilo_ui_on'   => ['✨ सजिलो स्टाफ गृह · Sajilo staff home screens', 'bool', 'The simple agent / counter / admin / driver home screens. OFF = the pages exactly as before.', ['def' => false]],
         'door_check_on'  => ['🚪 दुवै ढोका जाँच · Check both doors (.in / .network)', 'bool', 'The heartbeat opens the customer site and the staff login every run and shows a card on the Health page; a door that does not answer opens a health incident (no WhatsApp).', ['def' => false]],
+        // sec1 (3 Dec 2026, Part 6)
+        'api_v2_admin_bearer_on' => ['🔐 अफिस एप टोकन (२ चरण) · Office app token after a 2nd step', 'bool', 'superadmin / manager / accountant may get a 15-minute app token, only after a WhatsApp code or passkey on top of the password. OFF = office accounts stay cookie-only (as before).', ['def' => false]],
+        'ai_agent_on'            => ['🤖 भूमिका अनुसार AI सहायक · Read-only AI helper per role', 'bool', 'POST /api/v2/assistant: answers only from the asker own own home screen data with the cheapest AI model; never books, cancels, pays or sends. 40 a day per person, 300 a day in all.', ['def' => false]],
+        'wa_campaign_on'         => ['💬 ह्वाट्सएप अभियान (निःशुल्क) · WhatsApp campaigns (free window only)', 'bool', 'admin/wa-campaigns.php may put a campaign into the WhatsApp outbox, only for people whose free 24 h window is open and who never said STOP. OFF = drafts and dry runs only, nothing queued.', ['def' => false]],
+        'api_v2_monitor_on'      => ['📈 API v2 निगरानी · API v2 error + slow watch', 'bool', 'cron/api-monitor.php reads the API v2 request log every 5 minutes and opens a Health incident when errors or slow answers pass the limit; GET /api/v2/admin/monitor. OFF = nothing checked.', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],
