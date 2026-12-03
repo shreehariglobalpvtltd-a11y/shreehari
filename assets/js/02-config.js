@@ -433,20 +433,25 @@ function fact(path, dflt) {
    (FACTS.offices, country NP, .wa = Company details -> nepal_whatsapp) holds
    the one that is. The team's office row, or any row that dials a Nepal
    office's own line, chats there; everyone else keeps their own number.
+   The office is the one that OWNS the line (its tel = this number, else the
+   Nepal office line F.nepal.tel), never just the first Nepal desk listed;
+   an office whose wa is only its own call line gives no better number.
    Calls never change. No number is typed here. */
 function nepalWa(tel, key) {
-  var d = String(tel || '').replace(/\D/g, '');
+  var dig = function (v) { return String(v || '').replace(/\D/g, ''); };
+  var d = dig(tel);
   var F = window.FACTS || null;
   var offs = (F && Array.isArray(F.offices)) ? F.offices : [];
-  var npTel = String((F && F.nepal && F.nepal.tel) || '').replace(/\D/g, '');
-  for (var i = 0; i < offs.length; i++) {
-    var o = offs[i];
-    if (!o || o.country !== 'NP') continue;
-    var w = String(o.wa || '').replace(/\D/g, '');
-    if (w.length < 10) continue;
-    if (key === 'office' || !d || d === npTel || d === String(o.tel || '').replace(/\D/g, '')) return w;
-  }
-  return d;
+  var npTel = dig(F && F.nepal && F.nepal.tel);
+  var isOffice = key === 'office' || !d || (npTel !== '' && d === npTel);
+  var np = [], i, o = null;
+  for (i = 0; i < offs.length; i++) { if (offs[i] && offs[i].country === 'NP') np.push(offs[i]); }
+  for (i = 0; i < np.length && !o; i++) { if (d !== '' && dig(np[i].tel) === d) o = np[i]; }
+  for (i = 0; i < np.length && !o && isOffice; i++) { if (npTel !== '' && dig(np[i].tel) === npTel) o = np[i]; }
+  if (!o && isOffice && np.length === 1) o = np[0];
+  if (!o) return d;
+  var w = dig(o.wa);
+  return (w.length >= 10 && w !== dig(o.tel)) ? w : d;
 }
 /* "+977 98257 88450" for a WhatsApp number that is not the one shown for calls */
 function waDisplay(w) {

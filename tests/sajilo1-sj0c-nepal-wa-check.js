@@ -63,6 +63,17 @@ check('CEO row keeps his own number', run(LIVE, '919726401507', 'ceo') === '9197
 check('another Nepal person keeps their own number', run(LIVE, '9779812345678', 'ops') === '9779812345678');
 check('no NP office wa -> the call line (old behaviour)', run({ nepal: LIVE.nepal, offices: [{ country: 'NP', tel: '9779717980844', wa: '' }] }, '9779717980844', 'office') === '9779717980844');
 check('no FACTS at all -> the call line', run(null, '9779717980844', 'office') === '9779717980844');
+/* review (3 Dec): the office that OWNS the line, never just the first Nepal desk listed */
+const TWO = { nepal: LIVE.nepal, offices: [
+  { code: 'GDH', country: 'NP', tel: '9779800000001', wa: '9779800000002' },
+  { code: 'NPJ', country: 'NP', tel: '9779717980844', wa: '9779825788450' },
+] };
+check('two Nepal desks: office row -> NPJ wa, not the first desk', run(TWO, '9779717980844', 'office') === '9779825788450');
+check('two Nepal desks: the other desk line -> its own wa', run(TWO, '9779800000001', 'extra1') === '9779800000002');
+check('two Nepal desks, office row on an unknown line -> NPJ (owns F.nepal.tel)', run(TWO, '9779811111111', 'office') === '9779825788450');
+const SELF = { nepal: LIVE.nepal, offices: [{ code: 'NPJ', country: 'NP', tel: '9779717980844', wa: '9779717980844' }] };
+check('office wa = its own call line -> keep the row number', run(SELF, '9779811111111', 'office') === '9779811111111');
+check('office wa = its own call line, row on that line -> that line', run(SELF, '9779717980844', 'office') === '9779717980844');
 check('waDisplay formats a Nepal mobile', show_('9779825788450') === '+977 98257 88450');
 check('waDisplay formats an India mobile', show_('919726401507') === '+91 97264 01507');
 
