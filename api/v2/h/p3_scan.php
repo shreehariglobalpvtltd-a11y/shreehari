@@ -82,6 +82,8 @@ function p3_scan_booking(array $b, array $chk): array
             'gender' => (string) ($p['gender'] ?? ''), 'boarded' => !empty($p['boarded_at'])];
     }
     $pnr = (string) $b['pnr'];
+    /* the printed security code + live code only on a green / amber verdict, as the scanner page shows them */
+    $show = (string) ($chk['tone'] ?? 'red') !== 'red';
     return [
         'pnr' => $pnr, 'ticket_number' => (string) ($b['ticket_number'] ?? ''), 'status' => (string) ($b['status'] ?? ''),
         'travel_date' => (string) ($leg['travel_date'] ?? ''), 'dep_time' => (string) ($leg['dep_time'] ?? ''),
@@ -89,8 +91,8 @@ function p3_scan_booking(array $b, array $chk): array
         'schedule_id' => (int) ($leg['schedule_id'] ?? 0), 'boarding' => (string) ($leg['boarding_stop'] ?? ''),
         'seats' => (array) ($leg['seats'] ?? ($b['seats'] ?? [])), 'passengers' => $names,
         'scanned_at' => $b['ticket']['scanned_at'] ?? null, 'scan_count' => (int) ($b['ticket']['scan_count'] ?? 0),
-        'security_code' => TicketLive::securityCode($pnr),
-        'live_code' => TicketLive::on() ? TicketLive::code($pnr) : null, 'live_valid_for' => TicketLive::validFor(),
+        'security_code' => $show ? TicketLive::securityCode($pnr) : null,
+        'live_code' => ($show && TicketLive::on()) ? TicketLive::code($pnr) : null, 'live_valid_for' => TicketLive::validFor(),
     ];
 }
 
@@ -103,7 +105,9 @@ function v2_agentScan(array $ctx): array
     $me = p3_scan_who($admin);
 
     $b = ($pnr !== '' && Security::isValidPnr($pnr) && $qrState !== 'forged') ? BookingService::detail($pnr) : null;
-    if ($b !== null && $via !== 'qr' && !p3_scan_agent_may($admin, $b, $qrState)) {
+    /* fix (review, 3 Dec): an UNSIGNED code is just the PNR text (anyone can type "SHG-2026-…" into `code`),
+       so for an agent it proves nothing: only its own sale or a SIGNED code gets a verdict. */
+    if ($b !== null && !p3_scan_agent_may($admin, $b, $qrState)) {
         /* an agent typed someone else's PNR: no verdict, no bell, no audit row (admin/scan.php) */
         ApiV2::fail('FORBIDDEN', ['pnr' => 'Scan the ticket\'s code instead.'],
             'Agents check tickets they sold. For any other ticket, scan its QR / barcode.',

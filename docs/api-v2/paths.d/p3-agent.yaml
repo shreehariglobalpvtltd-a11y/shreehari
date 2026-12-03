@@ -996,7 +996,7 @@
               properties:
                 code:
                   type: string
-                  description: "the QR / barcode text read by the camera"
+                  description: "the QR / barcode text read by the camera (an agent: an unsigned code counts as a typed PNR = own sales only; security_code / live_code only on a non-red verdict)"
                 pnr:
                   type: string
                   description: "typed (an agent: own sales only)"
