@@ -364,7 +364,7 @@
   /me/orders:
     get:
       operationId: listMyOrders
-      summary: "My orders, newest first (keyset paging)"
+      summary: "My orders, newest first (keyset paging). Every /me/orders* route and POST /orders need a session that proved the number (bearer or WhatsApp code), else 403 FORBIDDEN."
       tags:
         - part-5
       x-switch: modules_on

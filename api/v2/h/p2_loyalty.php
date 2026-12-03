@@ -27,6 +27,20 @@ function v2_loyalty(array $ctx): array
     if ($u === null) {
         ApiV2::fail('NOT_FOUND');
     }
+    /* ap26 (3 Dec 2026): the sec1 F4 rule - a cookie session that never proved the number
+       (api/otp.php "quick" = any mobile, no code) sees nothing the account holds */
+    require_once INCLUDE_PATH . '/customerprofile.php';
+    $verified = ApiV2::$carrier === 'bearer' || CustomerProfile::verifiedUserId() === $uid;
+    if (!$verified) {
+        $t0 = Fare::tierForPoints(0);
+        return [
+            'points' => 0, 'lifetime_points' => 0,
+            'tier' => ['name' => $t0['name'], 'icon' => $t0['icon'], 'discount_pct' => $t0['discountPct']],
+            'redeem' => ['block_points' => max(1, Settings::getInt('loyalty_redeem_points', 100)), 'block_value_inr' => Settings::getFloat('loyalty_redeem_rupees', 10.0)],
+            'earn_per_100_inr' => Settings::getInt('loyalty_points_per_100', 1),
+            'history' => [], 'verified' => false,
+        ];
+    }
     $tier = Fare::tierForPoints((int) $u['lifetime_points']);
     $limit = ApiV2::limit(20);
     $after = ApiV2::afterId();
@@ -54,6 +68,7 @@ function v2_loyalty(array $ctx): array
         'redeem' => ['block_points' => max(1, Settings::getInt('loyalty_redeem_points', 100)), 'block_value_inr' => Settings::getFloat('loyalty_redeem_rupees', 10.0)],
         'earn_per_100_inr' => Settings::getInt('loyalty_points_per_100', 1),
         'history' => $history,
+        'verified' => true,
     ];
 }
 
@@ -63,7 +78,10 @@ function v2_referral(array $ctx): array
     require_once INCLUDE_PATH . '/friendref.php';
     $uid = (int) $ctx['subject']['id'];
     $u = Database::fetch('SELECT phone, ref_code FROM users WHERE id = :id', ['id' => $uid]) ?? [];
-    $out = ['on' => FriendRef::on(), 'account_ref_code' => (string) ($u['ref_code'] ?? '')];
+    require_once INCLUDE_PATH . '/customerprofile.php';
+    $proven = ApiV2::$carrier === 'bearer' || CustomerProfile::verifiedUserId() === $uid;
+    /* ap26: the account's ref code only for a proven session (sec1 F4, same as GET /me) */
+    $out = ['on' => FriendRef::on(), 'account_ref_code' => $proven ? (string) ($u['ref_code'] ?? '') : ''];
     if (!FriendRef::on()) {
         return $out;
     }

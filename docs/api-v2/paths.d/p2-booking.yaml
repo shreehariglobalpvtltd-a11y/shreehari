@@ -397,7 +397,7 @@
                   type: string
                 points:
                   type: integer
-                  description: spent only while api_v2_loyalty_on
+                  description: spent only while api_v2_loyalty_on, and only by a session that proved the number (bearer or WhatsApp code)
                 agent_code:
                   type: string
                 cod:
@@ -1072,7 +1072,7 @@
   /me/loyalty:
     get:
       operationId: getMyLoyalty
-      summary: "My points, tier and points history (keyset paging)"
+      summary: "My points, tier and points history (keyset paging). A session that never proved the number (quick sign-in) gets 0 points, the 0-point tier, no history and verified false."
       tags:
         - part-2
       x-switch: api_v2_loyalty_on

@@ -105,7 +105,7 @@ if (!ServiceModules::ready()) {
 }
 
 /* ---------------- snapshot + restore (also on a fatal) ---------------- */
-$KEYS = ['api_v2_on', 'api_v2_auth_on', 'modules_on', 'login_password_free_on', 'upi_id', 'upi_name', 'npr_per_inr',
+$KEYS = ['api_v2_on', 'api_v2_auth_on', 'modules_on', 'login_password_free_on', 'api_v2_admin_bearer_on', 'upi_id', 'upi_name', 'npr_per_inr',
     'parcel_rate_base_inr', 'parcel_rate_per_kg_inr', 'parcel_rate_vol_divisor', 'parcel_rate_max_kg', 'parcel_terms_ne', 'parcel_terms_en'];
 $SAVED = [];
 foreach ($KEYS as $k) { $SAVED[$k] = Database::fetch('SELECT svalue, stype, sgroup FROM settings WHERE skey = :k', ['k' => $k]); }
@@ -165,10 +165,13 @@ try {
         Database::run('DELETE FROM admins WHERE username = :u', ['u' => $un]);
         $id = (int) Database::insert('admins', ['username' => $un, 'password_hash' => password_hash('Mod1-Test#2026', PASSWORD_DEFAULT),
             'full_name' => 'Mod1 ' . ucfirst($role), 'role' => $role, 'phone' => '', 'is_active' => 1, 'must_change_pw' => 0]);
-        $staff[$role] = ['id' => $id, 'tok' => ApiTokens::issue('staff', $id, $role, 0, 'staff')['access_token']];
+        /* ap26 (sec1): manager / accountant / superadmin tokens come from the office door ('admin2fa') */
+        $door = in_array($role, ApiV2::ADMIN_BEARER_ROLES, true) ? 'admin2fa' : 'staff';
+        $staff[$role] = ['id' => $id, 'tok' => ApiTokens::issue('staff', $id, $role, 0, $door)['access_token']];
     }
     setS('api_v2_auth_on', '1', 'bool');
     setS('login_password_free_on', '1', 'bool');   // lets the manager's app token through (Auth::otpDoorRoles)
+    setS('api_v2_admin_bearer_on', '1', 'bool');   // ap26: sec1 - and the office-token switch
     setS('upi_id', 'mod1test@upi'); setS('upi_name', 'Mod1 Test'); setS('npr_per_inr', '1.6', 'float');
     foreach (['parcel_rate_base_inr', 'parcel_rate_per_kg_inr', 'parcel_rate_max_kg', 'parcel_terms_ne', 'parcel_terms_en'] as $k) { setS($k, ''); }
     setS('parcel_rate_vol_divisor', '5000');

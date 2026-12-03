@@ -120,8 +120,10 @@ check('every Part 5 route is behind modules_on', array_filter($routes, static fn
 check('money POSTs need an Idempotency-Key (create, payment)', !empty($routes['POST /orders']['idem']) && !empty($routes['POST /me/orders/{order_no}/payment']['idem']));
 check('office routes need bookings.edit', ($routes['GET /staff/orders']['perm'] ?? '') === 'bookings.edit' && ($routes['POST /staff/orders/{id}/status']['perm'] ?? '') === 'bookings.edit');
 $es = (string) file_get_contents($ROOT . '/admin/easy-settings.php');
+/* ap26 (3 Dec 2026): Part 6 rows follow modules_on in the group now - look inside the group, any place */
+$esGroup = preg_match("/'🧩 API v2 \/ Sajilo' => \[(.*?)\n    \],/s", $es, $esM) === 1 ? $esM[1] : '';
 check('easy-settings lists modules_on in the API v2 / Sajilo group, def false',
-    preg_match("/'🧩 API v2 \\/ Sajilo' => \\[.*?'modules_on'\\s*=>\\s*\\[[^\\n]*'def' => false\\]\\],\\n    \\],/s", $es) === 1);
+    preg_match("/'modules_on'\s*=>\s*\[[^\n]*'def' => false\]\],/", $esGroup) === 1);
 
 /* ---------------- quote maths (pure) ---------------- */
 $R = ['base_inr' => 100.0, 'per_kg_inr' => 100.0, 'vol_divisor' => 5000.0, 'max_kg' => 0.0, 'npr_per_inr' => 1.6];

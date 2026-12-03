@@ -141,6 +141,17 @@ function v2_p2_seats(mixed $raw): array
     return $out;
 }
 
+/** ap26 (3 Dec 2026): points belong to the account - spent only by a session that proved the
+ *  number (bearer, or a cookie session past the WhatsApp code), the sec1 F4 rule. */
+function v2_p2_proven(?array $s): bool
+{
+    if ($s === null || $s['kind'] !== 'customer') {
+        return false;
+    }
+    require_once INCLUDE_PATH . '/customerprofile.php';
+    return ApiV2::$carrier === 'bearer' || CustomerProfile::verifiedUserId() === (int) $s['id'];
+}
+
 function v2_p2_mode(mixed $raw): ?string
 {
     return in_array($raw, ['sharing', 'private'], true) ? (string) $raw : null;
@@ -385,7 +396,7 @@ function v2_quote(array $ctx): array
     $boarding = ApiV2::str($in, 'boarding', 191);
     $drop = ApiV2::str($in, 'drop', 191);
     $price = BookingService::priceFor($route, $sch, $seats, $mode, $cabin, $boarding, $phone, $drop);
-    $points = Settings::getBool('api_v2_loyalty_on', false) ? max(0, ApiV2::int($in, 'points')) : 0;
+    $points = Settings::getBool('api_v2_loyalty_on', false) && v2_p2_proven($s) ? max(0, ApiV2::int($in, 'points')) : 0;
     $user = $s !== null && $s['kind'] === 'customer' ? Auth::userRecord() : null;
     $quote = Fare::quote(
         (float) $price['base'], count($seats),
@@ -500,7 +511,7 @@ function v2_bookingCreate(array $ctx): array
         'originTown'      => ApiV2::str($in, 'origin_town', 80),
         'couponCode'      => ApiV2::str($in, 'coupon_code', 40),
         // points are spent only while api_v2_loyalty_on (the engine's own redemption rule)
-        'pointsRequested' => Settings::getBool('api_v2_loyalty_on', false) ? max(0, ApiV2::int($in, 'points')) : 0,
+        'pointsRequested' => Settings::getBool('api_v2_loyalty_on', false) && v2_p2_proven($ctx['subject'] ?? null) ? max(0, ApiV2::int($in, 'points')) : 0,
         'referralCode'    => strtoupper($agent) === 'OTHER' ? '' : $agent,
         'paymentMethod'   => ($in['payment_method'] ?? '') === 'esewa' ? 'esewa' : 'upi',
         'isCod'           => !empty($in['cod']),

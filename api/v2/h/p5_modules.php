@@ -30,9 +30,20 @@ function v2_p5_run(callable $fn): mixed
     }
 }
 
+/** ap26 (3 Dec 2026): orders belong to an account, so the session must have proved the number
+ *  (bearer, or a cookie session that passed the WhatsApp code) - the sec1 F4/F5 rule. */
+function v2_p5_proven(array $ctx): void
+{
+    require_once INCLUDE_PATH . '/customerprofile.php';
+    if (ApiV2::$carrier !== 'bearer' && CustomerProfile::verifiedUserId() !== (int) $ctx['subject']['id']) {
+        ApiV2::fail('FORBIDDEN', [], 'Sign in with the WhatsApp code first.', 'WhatsApp कोडले साइन इन गर्नुहोस्।');
+    }
+}
+
 /** The caller's own order by its number, else 404 (another customer's order is "not found"). */
 function v2_p5_own(array $ctx): array
 {
+    v2_p5_proven($ctx);
     $o = ModuleOrders::byNo((string) ($ctx['params']['order_no'] ?? ''));
     if ($o === null || (int) ($o['customer_user_id'] ?? 0) !== (int) $ctx['subject']['id']) {
         ApiV2::fail('NOT_FOUND');
@@ -79,6 +90,7 @@ function v2_orderCreate(array $ctx): array
     if ($mod !== '' && $mod !== 'parcel') {
         ApiV2::fail('VALIDATION', ['module' => 'Only parcel takes orders today.']);
     }
+    v2_p5_proven($ctx);
     $u = Database::fetch('SELECT phone, full_name FROM users WHERE id = :i', ['i' => (int) $s['id']]) ?? [];
     $o = v2_p5_run(static fn(): array => ModuleOrders::createParcel($in, [
         'id' => (int) $s['id'], 'phone' => (string) ($u['phone'] ?? ''), 'name' => (string) ($u['full_name'] ?? ''),
@@ -88,6 +100,7 @@ function v2_orderCreate(array $ctx): array
 
 function v2_myOrders(array $ctx): array
 {
+    v2_p5_proven($ctx);
     return v2_p5_run(static function () use ($ctx): array {
         ServiceModules::requireEnabled('parcel');
         $limit = ApiV2::limit(20);

@@ -120,7 +120,8 @@ function page(array $cfg): string {
 }
 
 /* ---------- what this test changes, and how it is put back */
-$KEYS = ['api_v2_on', 'api_v2_auth_on', 'api_v2_ops_on', 'ops_maintenance_on', 'ops_expense_photo_on', 'login_password_free_on'];
+$KEYS = ['api_v2_on', 'api_v2_auth_on', 'api_v2_ops_on', 'ops_maintenance_on', 'ops_expense_photo_on', 'login_password_free_on',
+         'api_v2_admin_bearer_on'];   // ap26: sec1 - manager / accountant app tokens only through the office door + this switch
 $saved = [];
 foreach ($KEYS as $k) { $saved[$k] = Database::fetch('SELECT * FROM settings WHERE skey = :k', ['k' => $k]); }
 $T = ['admins' => [], 'sched' => [], 'driver' => [], 'files' => [], 'audit_from' => (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM audit_logs', [], 0)];
@@ -213,10 +214,11 @@ $ag2Id = $mk('op1_agent2', 'agent');
 Database::run('UPDATE admins SET permissions = :p WHERE id = :i',
     ['p' => json_encode(['chalani.export', 'refunds.view', 'drivers.view', 'buses.view']), 'i' => $ag2Id]);
 $tok = [
-    'mgr'     => ApiTokens::issue('staff', $mgrId, 'manager', 0, 'staff')['access_token'],
+    /* ap26 (sec1): an office role's token is minted by POST /auth/admin/token = door 'admin2fa' */
+    'mgr'     => ApiTokens::issue('staff', $mgrId, 'manager', 0, 'admin2fa')['access_token'],
     'agent'   => ApiTokens::issue('staff', $agId, 'agent', 0, 'staff')['access_token'],
     'counter' => ApiTokens::issue('staff', $coId, 'counter', 0, 'staff')['access_token'],
-    'acct'    => ApiTokens::issue('staff', $acId, 'accountant', 0, 'staff')['access_token'],
+    'acct'    => ApiTokens::issue('staff', $acId, 'accountant', 0, 'admin2fa')['access_token'],
     'official' => ApiTokens::issue('staff', $ofId, 'official', 0, 'staff')['access_token'],
     'agent2'  => ApiTokens::issue('staff', $ag2Id, 'agent', 0, 'staff')['access_token'],
 ];
@@ -248,7 +250,7 @@ $LISTS = [
 try {
     /* ================================================================ a */
     section('a  switches OFF = 404 API_OFF, the page says off');
-    setS('api_v2_on', '0'); setS('api_v2_auth_on', '1'); setS('login_password_free_on', '1');
+    setS('api_v2_on', '0'); setS('api_v2_auth_on', '1'); setS('login_password_free_on', '1'); setS('api_v2_admin_bearer_on', '1');
     setS('api_v2_ops_on', '0'); setS('ops_maintenance_on', '0'); setS('ops_expense_photo_on', '0');
     [$c, , $j] = v2('GET', '/ops/refunds', $tok['mgr']);
     check('api_v2_on OFF: /ops/refunds = 404 API_OFF', $c === 404 && errCode($j) === 'API_OFF', "$c " . json_encode($j));
