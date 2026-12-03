@@ -152,6 +152,10 @@ $ES_NEW = [
         'api_v2_home_on' => ['🏠 API v2 गृह पृष्ठ · API v2 role home + today numbers', 'bool', 'GET /api/v2/home for every role and /api/v2/admin/today (dashboard.view only). Needs api_v2_on.', ['def' => false]],
         'sajilo_ui_on'   => ['✨ सजिलो स्टाफ गृह · Sajilo staff home screens', 'bool', 'The simple agent / counter / admin / driver home screens. OFF = the pages exactly as before.', ['def' => false]],
         'door_check_on'  => ['🚪 दुवै ढोका जाँच · Check both doors (.in / .network)', 'bool', 'The heartbeat opens the customer site and the staff login every run and shows a card on the Health page; a door that does not answer opens a health incident (no WhatsApp).', ['def' => false]],
+        // op1 (3 Dec 2026, Part 4): staff / admin operations in /api/v2/ops
+        'api_v2_ops_on'        => ['🧾 API v2 अफिस काम · API v2 office operations', 'bool', 'Chalani by bus / date / place, counter + HO collection reports, refund list (read only - the owner still settles by hand), expenses, crew list + assign, CSV / PDF downloads. Staff only, by permission; never an agent. Needs api_v2_on.', ['def' => false]],
+        'ops_maintenance_on'   => ['🔧 बस मर्मत लग · Bus maintenance log', 'bool', 'admin/maintenance.php and /api/v2/ops/maintenance: date, km, kind of work, cost, note, bill photo per bus. OFF = the page says it is off.', ['def' => false]],
+        'ops_expense_photo_on' => ['📸 खर्च फोटोसहित · Expense with a bill photo', 'bool', 'A desk / office expense written through the app with its bill photo (the day account line is written the usual way). Needs api_v2_ops_on.', ['def' => false]],
     ],
     '🔐 Login' => [
         'login_mobile_first_on'      => ['📱 मोबाइल पहिले login · Mobile-first login door', 'bool', 'Blocked until the shg_login_code WhatsApp template is live (approved in WhatsApp Manager); keep off till then.', ['def' => false]],
