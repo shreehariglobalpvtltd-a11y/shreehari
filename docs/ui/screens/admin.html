@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ne" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sajilo · Admin home (reference)</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../../../assets/css/fx1-fonts.css?v=sjb2">
+<link rel="stylesheet" href="../../../assets/css/fx1-tokens.css?v=sjb2">
+<link rel="stylesheet" href="../../../assets/css/ds.css?v=sjb2">
+<link rel="stylesheet" href="../../../assets/css/sajilo.css?v=sjb2">
+<style>
+/* preview only: the toolbar sits outside .sj */
+body{margin:0;padding-top:52px;background:var(--fx-bg,#F4F6FB)}
+.pv{position:fixed;top:4px;right:6px;z-index:200;display:flex;gap:4px;opacity:.92}
+.pv button,.pv select{min-width:44px;min-height:44px;padding:0 8px;border:1px solid #7D8AA0;border-radius:12px;background:#fff;color:#16233C;font:600 14px system-ui,sans-serif;cursor:pointer}
+.pv a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border:1px solid #7D8AA0;border-radius:12px;background:#fff;color:#16233C;font:600 14px system-ui,sans-serif;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="pv" role="toolbar" aria-label="Preview">
+  <a href="index.html" aria-label="All screens">☰</a>
+  <button type="button" id="pvTheme" aria-label="Light / Dark">🌓</button>
+  <select id="pvLang" aria-label="Language"><option value="ne">ने</option><option value="hi">हि</option><option value="en">EN</option></select>
+</div>
+<div id="sjHome" data-role="admin"></div>
+<script src="../../../assets/js/41-sajilo.js?v=sjb2"></script>
+<script src="../../../assets/js/42-sajilo-staff.js?v=sjb2"></script>
+<script>
+/* The page loads 41 + 42-sajilo-staff.js only; staff lazy-loads 42-sajilo-quick.js / 42-sajilo-driver.js (same ?v=).
+   ?mock=<name> loads mock-<name>.json instead (A's /api/v2/home shape + v, sj_role, csrf, more, mock:true). */
+(function () {
+  var el = document.getElementById('sjHome'), de = document.documentElement, role = el.getAttribute('data-role'),
+      m = /[?&]mock=([a-z0-9-]+)/.exec(location.search), name = m ? m[1] : role;
+  function go() { window.SHGSajilo.home(el, window.SJ_HOME); }
+  document.getElementById('pvTheme').addEventListener('click', function () { de.setAttribute('data-theme', de.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); });
+  document.getElementById('pvLang').addEventListener('change', function () { if (!window.SJ_HOME) return; window.SJ_HOME.lang = this.value; de.setAttribute('lang', this.value); go(); });
+  fetch('mock-' + name + '.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); })
+    .then(function (j) { j.mock = true; j.lang = document.getElementById('pvLang').value; window.SJ_HOME = j; go(); })
+    .catch(function (e) { el.textContent = 'mock-' + name + '.json: ' + e; });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ne" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sajilo components demo</title>
+<meta name="description" content="Every sajilo component (assets/css/sajilo.css + SHGSajilo kit) on one page: Agent home, Quick Ticket, Driver and Admin home. Demo only - nothing is sent.">
+<link rel="stylesheet" href="../../assets/css/fx1-fonts.css">
+<link rel="stylesheet" href="../../assets/css/fx1-tokens.css">
+<link rel="stylesheet" href="../../assets/css/ds.css">
+<link rel="stylesheet" href="../../assets/css/sajilo.css">
+<style>
+/* demo chrome only (outside .sj); the components themselves come from sajilo.css */
+html,body{margin:0}
+body{background:var(--fx-bg,#F4F6FB);color:var(--fx-text,#16233C);font:16px/1.5 var(--fx-font-ui,"FX Deva","FX Latin",system-ui,sans-serif)}
+:root[data-display="amoled"][data-theme="dark"] body{background:#000}
+*,*::before,*::after{box-sizing:border-box}
+.dm-bar{position:relative;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 16px;border-bottom:1px solid var(--fx-line-strong,#D5DCE8);background:var(--fx-surface,#FFF)}
+.dm-bar h1{flex:1 1 200px;margin:0;font-size:18px;line-height:1.3}
+.dm-bar h1 small{display:block;font-size:14px;font-weight:400;color:var(--fx-muted,#5C6B85)}
+.dm-g{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.dm-g>span{font-size:14px;font-weight:700;color:var(--fx-muted,#5C6B85)}
+.dm-t{min-width:44px;min-height:44px;padding:0 14px;border:2px solid var(--fx-line-control,#7D8AA0);border-radius:999px;background:var(--fx-surface,#FFF);color:var(--fx-text,#16233C);font:inherit;font-size:14px;cursor:pointer}
+.dm-t[aria-pressed="true"]{border-color:var(--fx-primary,#0054A8);background:var(--fx-primary,#0054A8);color:var(--fx-on-primary,#FFF);font-weight:700}
+.dm-t:focus-visible{outline:3px solid var(--fx-primary,#0054A8);outline-offset:2px}
+.dm-main{display:grid;gap:24px;max-width:1280px;margin:0 auto;padding:16px 12px 48px}
+.dm-col{display:flex;flex-direction:column;gap:22px;min-width:0}
+.dm-lbl{margin:0 0 6px;font-size:14px;font-weight:700;color:var(--fx-muted,#5C6B85)}
+.dm-f{width:100%;min-width:0;overflow:hidden;overflow-wrap:anywhere;border:1px solid var(--fx-line-strong,#D5DCE8);border-radius:18px}
+.dm-phone{max-width:376px;margin:0 auto;border:8px solid #10151F;border-radius:32px;box-shadow:0 14px 40px rgba(20,30,60,.18)}
+.dm-err{margin:16px;padding:14px;border:2px solid var(--fx-line-control,#7D8AA0);border-radius:14px}
+/* sajilo inside a frame: nav sits at the frame bottom, page needs no 100vh */
+.dm-f .sj-page{min-height:0;padding-bottom:20px}
+.dm-f .sj-nav{position:sticky;left:auto;right:auto;bottom:0;width:auto;transform:none;border-width:1px 0 0;border-radius:0}
+.dm-f .sj-quick4>*{overflow-wrap:normal;word-break:normal}
+.dm-desk .sj-page{max-width:none}
+.dm-two,.dm-stack{display:grid;gap:14px;min-width:0}
+@media (max-width:420px){.dm-main{padding:12px 8px 40px}.dm-phone{border-width:1px;border-radius:18px;box-shadow:none}}
+@media (max-width:359px){.dm-f .sj-quick4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:900px){
+  .dm-bar{position:sticky;top:0}
+  .dm-main{grid-template-columns:376px minmax(0,1fr);align-items:start}
+  .dm-phone{height:760px;overflow-y:auto;scrollbar-width:thin}
+}
+@media (min-width:1100px){.dm-two{grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:start}}
+</style>
+</head>
+<body>
+<header class="dm-bar">
+  <h1>Sajilo components <small>Demo — केही पठाइँदैन · nothing is sent</small></h1>
+  <div class="dm-g" role="group" aria-label="Theme"><span>Theme</span>
+    <button type="button" class="dm-t" data-g="theme" data-v="light" aria-pressed="true">Light</button>
+    <button type="button" class="dm-t" data-g="theme" data-v="dark" aria-pressed="false">Dark</button>
+    <button type="button" class="dm-t" data-g="theme" data-v="amoled" aria-pressed="false">AMOLED</button>
+  </div>
+  <div class="dm-g" role="group" aria-label="Language"><span>भाषा</span>
+    <button type="button" class="dm-t" data-g="lang" data-v="ne" aria-pressed="true" lang="ne">नेपाली</button>
+    <button type="button" class="dm-t" data-g="lang" data-v="hi" aria-pressed="false" lang="hi">हिन्दी</button>
+    <button type="button" class="dm-t" data-g="lang" data-v="en" aria-pressed="false" lang="en">English</button>
+  </div>
+  <div class="dm-g"><span>Motion</span>
+    <button type="button" class="dm-t" id="dmMotion" aria-pressed="false">Reduced</button>
+  </div>
+</header>
+
+<main class="dm-main">
+  <section class="dm-col" aria-label="Phone frames (360px)">
+    <div><p class="dm-lbl">Agent home · 360px</p><div class="dm-f dm-phone"><div id="dmAgent"></div></div></div>
+    <div><p class="dm-lbl">Quick Ticket · step 2/3</p><div class="dm-f dm-phone"><div id="dmQuick"></div></div></div>
+    <div><p class="dm-lbl">Driver · .sj--dark (always dark)</p><div class="dm-f dm-phone"><div id="dmDriver" class="sj--dark"></div></div></div>
+  </section>
+  <section class="dm-col" aria-label="Desktop frame">
+    <div><p class="dm-lbl">Admin home · desktop width</p><div class="dm-f dm-desk"><div id="dmAdmin"></div></div></div>
+  </section>
+</main>
+<p id="dmErr" class="dm-err" hidden>assets/js/41-sajilo.js did not load (window.SHGSajilo missing).</p>
+
+<script src="../../assets/js/41-sajilo.js"></script>
+<script>
+(function (w, d) {
+  'use strict';
+  var K = w.SHGSajilo, root = d.documentElement, LANG = 'ne', FARE = 2799, h;
+  if (!K) { d.getElementById('dmErr').hidden = false; return; }
+  h = K.h;
+
+  /* text in the current language (ne first) */
+  function L(ne, hi, en) { var l = K.lang(); return l === 'hi' ? (hi || ne) : l === 'en' ? (en || ne) : ne; }
+  function demo() { K.toast(K.t('demo')); }
+  function page() { return h('div', { 'class': 'sj-page' }); }
+  function title(x) { return h('h3', { 'class': 'sj-h' }, x); }
+  function head(hi, name, sub, ini, extra) {
+    return h('header', { 'class': 'sj-head' }, [
+      h('div', { 'class': 'sj-row' }, [
+        h('div', null, [h('span', { 'class': 'sj-head__hi' }, hi), h('h2', { 'class': 'sj-head__name' }, name), h('span', { 'class': 'sj-head__sub' }, sub)]),
+        h('span', { 'class': 'sj-avatar', 'aria-hidden': 'true' }, ini)
+      ]), extra]);
+  }
+  function chips(list, on, label) {
+    var g = h('div', { 'class': 'sj-chips', role: 'group', 'aria-label': label }), i;
+    function sel(e) {
+      var q = g.children, j, x;
+      for (j = 0; j < q.length; j++) { x = q[j] === e.currentTarget; q[j].className = 'sj-chip' + (x ? ' is-on' : ''); q[j].setAttribute('aria-pressed', String(x)); }
+    }
+    for (i = 0; i < list.length; i++) {
+      g.appendChild(h('button', { type: 'button', 'class': 'sj-chip' + (i === on ? ' is-on' : ''), 'aria-pressed': String(i === on), on: { click: sel } }, list[i]));
+    }
+    return g;
+  }
+  function bus(t, s, state, badge) {
+    return h('div', { 'class': 'sj-bus' }, [
+      h('span', null, [h('span', { 'class': 'sj-bus__t' }, t), h('span', { 'class': 'sj-bus__s' }, s)]),
+      h('span', { 'class': 'sj-bus__badge is-' + state }, badge)]);
+  }
+  function moreSheet() {
+    return K.sheet(K.t('more'), h('div', { 'class': 'dm-stack', style: 'padding:8px 0' }, [
+      K.btn('📋 ' + L('सबै टिकट', 'सभी टिकट', 'All bookings'), demo),
+      K.btn('🧾 ' + L('चलानी (Chalani)', 'चालान (Chalani)', 'Chalani'), demo),
+      K.btn('⚙️ ' + L('सेटिङ', 'सेटिंग', 'Settings'), demo),
+      h('p', { 'class': 'sj-muted', style: 'margin:0' }, K.t('demo'))]));
+  }
+
+  /* 1. Agent home: header + avatar + wallet, 4 tiles, buses, chips, CTA, nav + sheet */
+  K.register('dm-agent', function (R) {
+    var p = page(), tiles = h('div', { 'class': 'sj-tiles' }), more;
+    var wallet = h('a', { 'class': 'sj-wallet', href: '#', on: { click: function (e) { e.preventDefault(); demo(); } } }, [
+      h('span', { 'class': 'sj-wallet__row' }, [
+        h('span', null, [h('span', { 'class': 'sj-wallet__label' }, L('Wallet ब्यालेन्स', 'Wallet बैलेंस', 'Wallet balance')), h('b', { 'class': 'sj-wallet__big' }, K.money(18450))]),
+        h('span', { 'class': 'sj-wallet__label', style: 'text-align:right' }, [K.npr(18450), h('br'), L('आज कमिसन ', 'आज कमीशन ', 'Today commission ') + K.money(1240)])])]);
+    p.appendChild(head(L('नमस्ते 🙏', 'नमस्ते 🙏', 'Hello 🙏'), 'Demo Agent', 'Agent · SHG-0042', 'DA', wallet));
+    [['saffron', '🎫', L('नयाँ टिकट', 'नया टिकट', 'New ticket'), L('३ step मा बुक', '3 step में बुक', 'Book in 3 steps')],
+     ['blue', '📋', L('मेरा टिकट', 'मेरे टिकट', 'My tickets'), L('आज १२ वटा', 'आज 12', '12 today')],
+     ['green', '💰', L('पैसा / Wallet', 'पैसा / Wallet', 'Wallet'), 'Top-up · Payout'],
+     ['violet', '📷', L('स्क्यान', 'स्कैन', 'Scan'), L('QR टिकट जाँच', 'QR टिकट जाँच', 'Check a QR ticket')]
+    ].forEach(function (x) { tiles.appendChild(K.tile({ tone: x[0], icon: x[1], label: x[2], sub: x[3], onClick: demo })); });
+    p.appendChild(tiles);
+    p.appendChild(title(L('बस छान्नुहोस्', 'बस चुनें', 'Pick a bus')));
+    p.appendChild(chips([K.t('today'), K.t('tomorrow'), K.t('date')], 0, K.t('date')));
+    p.appendChild(h('div', { 'class': 'sj-card' }, [
+      bus('Surat → Rupaidiha', K.t('today') + ' 13:00 · GJ-02-T-5580', 'open', K.num(9) + ' ' + K.t('seats_free')),
+      bus('Rupaidiha → Surat', K.t('today') + ' 18:00 · AC Sleeper', 'filling', K.num(3) + ' ' + K.t('seats_free')),
+      bus('Surat → Rupaidiha', K.t('tomorrow') + ' 13:00 · GJ-02-T-5580', 'full', L('भरियो', 'फुल', 'Full'))]));
+    p.appendChild(K.cta('🎫 ' + L('नयाँ टिकट बुक गर्नुहोस्', 'नया टिकट बुक करें', 'Book a new ticket'), demo));
+    R.appendChild(p);
+    more = moreSheet();
+    R.appendChild(K.nav([
+      { key: 'home', icon: '🏠', label: 'Home', href: '#' },
+      { key: 'tickets', icon: '🎫', label: L('टिकट', 'टिकट', 'Tickets'), href: '#' },
+      { key: 'wallet', icon: '💰', label: 'Wallet', href: '#' },
+      { key: 'more', icon: '☰', label: K.t('more') }], 'home', function () { more.open(); }));
+  });
+
+  /* 2. Quick Ticket step 2/3: steps, route box, date chips, seat grid + legend, fields, CTA */
+  K.register('dm-quick', function (R) {
+    var p = page(), seats = [], c, np, g, a, z, sw, i, x;
+    var plan = [['L1', 0, 1], ['L2', 1, 1], null, ['A1', 0], ['A2', 1], ['A3', 0], ['A4', 0], null, ['A5', 1], ['A6', 0],
+      ['B1', 1], ['B2', 0], null, ['B3', 0], ['B4', 1], ['B5', 0], ['B6', 0], null, ['B7', 0], ['B8', 0]];
+    for (i = 0; i < plan.length; i++) { x = plan[i]; seats.push(x ? { no: x[0], state: x[1] ? 'booked' : 'free', ladies: !!x[2], price: FARE } : null); }
+    p.appendChild(h('div', { 'class': 'sj-row', style: 'padding-top:16px' }, [
+      h('h2', { style: 'margin:0;font-size:20px' }, L('छिटो टिकट', 'क्विक टिकट', 'Quick Ticket')),
+      h('span', { 'class': 'sj-muted', 'aria-hidden': 'true' }, K.t('step') + ' 2/3')]));
+    p.appendChild(K.steps(3, 2));
+    a = h('span', { 'class': 'sj-route__from' }, [h('small', null, L('कहाँबाट', 'कहाँ से', 'From')), h('b', null, 'Surat (Gujarat)')]);
+    z = h('span', { 'class': 'sj-route__to' }, [h('small', null, L('कहाँसम्म', 'कहाँ तक', 'To')), h('b', null, 'Rupaidiha')]);
+    sw = h('button', { type: 'button', 'class': 'sj-route__swap', 'aria-label': L('दिशा बदल्नुहोस्', 'दिशा बदलें', 'Swap direction'), on: { click: function () {
+      var t = a.lastChild.textContent; a.lastChild.textContent = z.lastChild.textContent; z.lastChild.textContent = t; } } }, '⇄');
+    p.appendChild(h('div', { 'class': 'sj-route' }, [a, sw, z]));
+    p.appendChild(chips([K.t('today') + ' · 13:00', K.t('tomorrow') + ' · 13:00', K.t('date') + ' …'], 0, K.t('date')));
+    p.appendChild(title(L('सिट छान्नुहोस्', 'सीट चुनें', 'Pick seats') + ' · AC Sleeper'));
+    c = K.cta('', demo);
+    np = h('p', { 'class': 'sj-muted', 'aria-live': 'polite', style: 'margin:-6px 0 0;text-align:center' });
+    g = K.seatGrid(seats, 5, function (list) {
+      var s = 0, j;
+      for (j = 0; j < list.length; j++) s += +list[j].price || 0;
+      c.disabled = !list.length;
+      c.textContent = list.length ? L('बुक गर्नुहोस्', 'बुक करें', 'Book') + ' · ' + list.length + ' ' + L('सिट', 'सीट', 'seat(s)') + ' · ' + K.money(s) : L('सिट छान्नुहोस्', 'सीट चुनें', 'Pick a seat');
+      np.textContent = list.length ? K.npr(s) + ' · ' + L('सर्भरले फेरि मूल्य जाँच्छ', 'सर्वर फिर कीमत जाँचेगा', 'server re-checks the price') : '';
+    });
+    p.appendChild(h('div', { 'class': 'sj-card' }, [g.el, g.legend]));
+    p.appendChild(title(L('यात्री', 'यात्री', 'Passenger')));
+    p.appendChild(h('div', { 'class': 'sj-field' }, [h('label', { 'for': 'dmqName' }, L('यात्रीको नाम', 'यात्री का नाम', 'Passenger name')), h('input', { id: 'dmqName', type: 'text', autocomplete: 'name' })]));
+    p.appendChild(h('div', { 'class': 'sj-field' }, [h('label', { 'for': 'dmqTel' }, L('मोबाइल नं', 'मोबाइल नं', 'Mobile no')), h('input', { id: 'dmqTel', type: 'tel', inputmode: 'tel', autocomplete: 'tel' })]));
+    p.appendChild(c);
+    p.appendChild(np);
+    R.appendChild(p);
+    x = g.el.querySelector('[data-no="A3"]');
+    if (x) x.click();
+  });
+
+  /* 3. Driver (.sj--dark): strip, progress, ring, CTA, quick 4, SOS */
+  K.register('dm-driver', function (R) {
+    var p = page(), on = true, ring, gps, stops = h('div', { 'class': 'sj-progress' }), q = h('div', { 'class': 'sj-quick4' });
+    function paint() {
+      ring.className = 'sj-ring' + (on ? ' is-on' : '');
+      ring.setAttribute('aria-pressed', String(on));
+      while (ring.firstChild) ring.removeChild(ring.firstChild);
+      ring.appendChild(h('span', null, on ? L('ड्युटीमा', 'ड्यूटी पर', 'On duty') : L('ड्युटी सुरु', 'ड्यूटी शुरू', 'Start duty')));
+      ring.appendChild(h('small', null, on ? L('रोक्न थिच्नुहोस्', 'रोकने को दबाएँ', 'Tap to stop') : L('सुरु गर्न थिच्नुहोस्', 'शुरू करने को दबाएँ', 'Tap to start')));
+      gps.className = 'sj-strip__gps ' + (on ? 'is-ok' : 'is-bad');
+      gps.textContent = on ? '● GPS ' + L('ठीक', 'ठीक', 'OK') + ' · 12s' : '○ GPS ' + L('बन्द', 'बंद', 'off');
+    }
+    p.appendChild(h('div', { 'class': 'sj-row', style: 'padding-top:16px' }, [
+      h('div', null, [h('b', { style: 'display:block;font-size:20px' }, 'GJ-02-T-5580'), h('span', { 'class': 'sj-muted' }, 'Surat → Rupaidiha · Demo Driver')]),
+      h('span', { 'class': 'sj-avatar', 'aria-hidden': 'true' }, 'DD')]));
+    gps = h('span', { 'class': 'sj-strip__gps is-ok' });
+    p.appendChild(h('div', { 'class': 'sj-strip', role: 'status' }, [gps, h('span', { 'class': 'sj-strip__speed' }, '62 km/h'),
+      h('span', { 'class': 'sj-strip__next' }, L('अर्को', 'अगला', 'Next') + ': Vadodara · 80 ' + L('मिनेट', 'मिनट', 'min'))]));
+    stops.appendChild(h('div', { 'class': 'sj-progress__bar', style: '--sj-p:.35', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '35', 'aria-label': L('यात्रा', 'यात्रा', 'Trip') + ' 35%' }));
+    [['Surat', 1], ['Vadodara', 1], ['Nana Chiloda', 0], ['Bahraich', 0], ['Rupaidiha', 0]].forEach(function (s) {
+      stops.appendChild(h('span', { 'class': 'sj-progress__stop' + (s[1] ? ' is-done' : '') }, s[0]));
+    });
+    p.appendChild(h('div', { 'class': 'sj-card' }, stops));
+    ring = h('button', { type: 'button', 'class': 'sj-ring', on: { click: function () { on = !on; paint(); } } });
+    p.appendChild(ring);
+    paint();
+    p.appendChild(K.cta('🧾 ' + L('यात्री सूची (Manifest)', 'यात्री सूची (Manifest)', 'Passenger list (Manifest)'), demo));
+    [['🛞', 'पंक्चर', 'पंक्चर', 'Puncture'], ['🔧', 'बिग्रियो', 'खराबी', 'Repair'], ['👮', 'Police', 'पुलिस', 'Police'], ['🍛', 'खाना', 'खाना', 'Food']].forEach(function (x) {
+      q.appendChild(h('button', { type: 'button', on: { click: demo } }, [h('span', { 'aria-hidden': 'true', style: 'font-size:24px;line-height:1' }, x[0]), h('span', null, L(x[1], x[2], x[3]))]));
+    });
+    p.appendChild(q);
+    p.appendChild(K.sos({ onFire: function () { K.toast('🆘 ' + K.t('demo')); } }));
+    R.appendChild(p);
+  });
+
+  /* 4. Admin home (desktop): header, search, KPIs, to-do, sheet/toast/skeleton/empty, CTA, nav */
+  K.register('dm-admin', function (R) {
+    var p = page(), two = h('div', { 'class': 'dm-two' }), left = h('div', { 'class': 'dm-stack' }), right = h('div', { 'class': 'dm-stack' });
+    var kp = h('div', { 'class': 'sj-kpis' }), td = h('div', { 'class': 'sj-todo' }), inp, more, sh;
+    p.appendChild(head(L('शुभ साँझ', 'शुभ संध्या', 'Good evening'), 'Demo Admin', 'Operations · S Hari Global', 'AD', null));
+    inp = h('input', { type: 'search', name: 'q', 'aria-label': L('खोज', 'खोज', 'Search'), enterkeyhint: 'search',
+      placeholder: L('टिकट नं, मोबाइल वा Agent ID', 'टिकट नं, मोबाइल या Agent ID', 'Ticket no, mobile or Agent ID') });
+    p.appendChild(h('form', { 'class': 'sj-search', role: 'search', on: { submit: function (e) {
+      e.preventDefault(); K.toast(K.t('demo') + (inp.value ? ' · ' + inp.value : '')); } } },
+      [inp, h('button', { type: 'submit', 'aria-label': L('खोज्नुहोस्', 'खोजें', 'Search') }, '🔍')]));
+    [{ label: L('बिक्री', 'बिक्री', 'Sales'), value: 240000, format: 'money', prev: 214000 },
+     { label: L('टिकट', 'टिकट', 'Tickets'), value: 146, format: 'int', prev: 152 },
+     { label: L('चलिरहेका बस', 'चल रही बसें', 'Buses running'), value: 1, of: 1, format: 'ratio', note: L('० ढिला', '0 देरी', '0 late') },
+     { label: 'Agent active', value: 38, format: 'int', prev: 38 }
+    ].forEach(function (o) { kp.appendChild(K.kpi(o)); });
+    left.appendChild(title(L('आजको हिसाब', 'आज का हिसाब', 'Today')));
+    left.appendChild(kp);
+    [{ text: L('Agent payout स्वीकृत गर्नुहोस्', 'Agent payout मंज़ूर करें', 'Approve agent payouts'), sub: '4 · ' + K.money(31200), href: '#', tone: 'warn' },
+     { text: L('Fonepay QR भुक्तानी मिलाउनुहोस्', 'Fonepay QR भुगतान मिलाएँ', 'Match Fonepay QR payments'), sub: '2 · ' + K.money(2 * FARE) + ' ' + K.npr(2 * FARE), href: '#', tone: 'info' },
+     { text: L('भोलिको चलानी तयार छ', 'कल का चालान तैयार है', 'Tomorrow\'s chalani is ready'), sub: 'Surat → Rupaidiha · 13:00', tone: 'info' }
+    ].forEach(function (o, i) {
+      var r = K.todoRow(o, i);
+      if (o.href) r.addEventListener('click', function (e) { e.preventDefault(); demo(); });
+      td.appendChild(r);
+    });
+    left.appendChild(title(L('गर्नुपर्ने काम', 'करने के काम', 'To do')));
+    left.appendChild(td);
+    sh = K.sheet(L('रिफन्ड पक्का?', 'रिफंड पक्का?', 'Confirm refund?'), h('div', { 'class': 'dm-stack', style: 'padding:8px 0' }, [
+      h('p', { style: 'margin:0' }, 'Surat → Rupaidiha · ' + K.money(FARE) + ' (' + K.npr(FARE) + ')'),
+      h('p', { 'class': 'sj-muted', style: 'margin:0' }, L('दोस्रो पटक पक्का गरेपछि मात्र', 'दूसरी बार पक्का करने पर ही', 'Only after a second confirm')),
+      K.btn(L('हो, पक्का', 'हाँ, पक्का', 'Yes, confirm'), function () { sh.close(); demo(); }),
+      K.btn(K.t('close'), function () { sh.close(); })]));
+    right.appendChild(title('Sheet · Toast · Loading · Empty'));
+    right.appendChild(h('div', { 'class': 'sj-card dm-stack' }, [
+      h('div', { 'class': 'sj-row', style: 'flex-wrap:wrap' }, [
+        K.btn('🧾 ' + L('Sheet खोल्नुहोस्', 'Sheet खोलें', 'Open sheet'), function () { sh.open(); }),
+        K.btn('🔔 Toast', function () { K.toast(L('सेभ भयो ✓', 'सेव हो गया ✓', 'Saved ✓')); })]),
+      K.skel(3),
+      K.empty('🙌', L('आज कुनै रद्द छैन', 'आज कोई रद्द नहीं', 'No cancellations today'))]));
+    two.appendChild(left);
+    two.appendChild(right);
+    p.appendChild(two);
+    p.appendChild(K.cta('📊 ' + L('आजको रिपोर्ट हेर्नुहोस्', 'आज की रिपोर्ट देखें', 'Open today\'s report'), demo));
+    R.appendChild(p);
+    more = moreSheet();
+    R.appendChild(K.nav([
+      { key: 'home', icon: '🏠', label: 'Home', href: '#' },
+      { key: 'tickets', icon: '🎫', label: L('टिकट', 'टिकट', 'Tickets'), href: '#' },
+      { key: 'buses', icon: '🚌', label: L('बस', 'बस', 'Buses'), href: '#' },
+      { key: 'more', icon: '☰', label: K.t('more') }], 'home', function () { more.open(); }));
+  });
+
+  function $(id) { return d.getElementById(id); }
+  function renderAll() {
+    var data = { v: 1, lang: LANG, mock: true, currency: { code: 'INR', npr_per_inr: 1.6 } };
+    root.setAttribute('lang', LANG);
+    K.mount($('dmDriver'), 'dm-driver', data);
+    K.mount($('dmQuick'), 'dm-quick', data);
+    K.mount($('dmAgent'), 'dm-agent', data);
+    K.mount($('dmAdmin'), 'dm-admin', data); /* last: toasts live in this light/dark frame */
+  }
+  function press(g, v) {
+    var b = d.querySelectorAll('[data-g="' + g + '"]'), i;
+    for (i = 0; i < b.length; i++) b[i].setAttribute('aria-pressed', String(b[i].getAttribute('data-v') === v));
+  }
+  function theme(v) {
+    root.setAttribute('data-theme', v === 'light' ? 'light' : 'dark');
+    if (v === 'amoled') root.setAttribute('data-display', 'amoled'); else root.removeAttribute('data-display');
+    press('theme', v);
+  }
+  d.querySelector('.dm-bar').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-g]') : null;
+    if (!b) return;
+    if (b.getAttribute('data-g') === 'theme') theme(b.getAttribute('data-v'));
+    else { LANG = b.getAttribute('data-v'); press('lang', LANG); renderAll(); }
+  });
+  $('dmMotion').addEventListener('click', function () {
+    var on = this.getAttribute('aria-pressed') !== 'true';
+    this.setAttribute('aria-pressed', String(on));
+    if (on) root.setAttribute('data-motion', 'reduced'); else root.removeAttribute('data-motion');
+  });
+  try { if (w.matchMedia && w.matchMedia('(prefers-color-scheme: dark)').matches) theme('dark'); } catch (e) {}
+  renderAll();
+}(window, document));
+</script>
+</body>
+</html>
