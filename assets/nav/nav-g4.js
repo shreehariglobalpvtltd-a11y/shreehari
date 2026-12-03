@@ -48,6 +48,9 @@
     set: function (k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
 
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
   function L3(ne, hi, en) { return S.lang === 'en' ? en : S.lang === 'hi' ? (hi || ne) : ne; }
   function dark() { return S.styleKey !== 'light' && S.styleKey !== 'sat' && S.styleKey !== 'hyb'; }
 
@@ -86,13 +89,26 @@
                see: 2, park: 2, gov: 2, edu: 3, wc: 3, park2: 3, shop: 4, other: 5 };
   var BY_CLS = {};
   CATS.forEach(function (c) { c.cls.forEach(function (x) { BY_CLS[x] = c; }); });
-  function catOf(props) { return BY_CLS[props['class']] || OTHER; }      /* the same key the pin picture uses */
+  /* g4c: our tiles file most restaurants, banks, pharmacies, temples, police, toilets, parking under
+     class "amenity" (and bakeries under "shop") with the real kind in "subclass" - those were grey
+     "other" pins. The kind key is the subclass for these broad classes, the class otherwise. */
+  var BROAD = ['amenity', 'shop', 'tourism', 'leisure', 'historic', 'office', 'craft'];
+  var SHOP = CATS.filter(function (c) { return c.k === 'shop'; })[0];
+  function keyOf(props) {
+    var c = props['class'];
+    return BROAD.indexOf(c) !== -1 ? (props.subclass || c) : c;
+  }
+  function catOf(props) {                                                /* the same key the pin picture uses */
+    var c = BY_CLS[keyOf(props)];
+    return c || (props['class'] === 'shop' ? SHOP : OTHER);
+  }
+  var KEY = ['match', ['get', 'class'], BROAD, ['coalesce', ['get', 'subclass'], ['get', 'class']], ['get', 'class']];
 
   /* the class -> pin name expression, and the label colour (a darker / lighter shade of the pin) */
   function matchExpr(val) {
-    var e = ['match', ['get', 'class']];
+    var e = ['match', KEY];
     CATS.forEach(function (c) { e.push(c.cls, val(c)); });
-    e.push(val(OTHER));
+    e.push(['match', ['get', 'class'], 'shop', val(SHOP), val(OTHER)]);
     return e;
   }
   function shade(hex, f) {
@@ -180,9 +196,9 @@
        toilets, parking from 15.5; 3 = shops and the rest from 16.5. Added 3, 2, 1: the layer added
        last is drawn on top and placed first, so the kinds that matter on a journey win the space. */
     var top = clsIn(0, 1), mid = clsIn(2, 3);
-    [poiLayer(POI_IDS[2], 16.5, 17, ['!', ['match', ['get', 'class'], top.concat(mid), true, false]]),
-     poiLayer(POI_IDS[1], 15.5, 16, ['match', ['get', 'class'], mid, true, false]),
-     poiLayer(POI_IDS[0], 14, 15, ['match', ['get', 'class'], top, true, false])
+    [poiLayer(POI_IDS[2], 16.5, 17, ['!', ['match', KEY, top.concat(mid), true, false]]),
+     poiLayer(POI_IDS[1], 15.5, 16, ['match', KEY, mid, true, false]),
+     poiLayer(POI_IDS[0], 14, 15, ['match', KEY, top, true, false])
     ].forEach(function (l) {
       if (m.getLayer(l.id)) return;
       try { if (before) m.addLayer(l, before); else m.addLayer(l); } catch (e) {}
@@ -467,7 +483,7 @@
       var p = f.properties || {}, g = f.geometry && f.geometry.type === 'Point' ? f.geometry.coordinates : null;
       if (!g) return;
       var nm = p['name:latin'] || p['name:en'] || p.name_int || p.name, loc = p['name:nonlatin'] && p['name:nonlatin'] !== nm ? p['name:nonlatin'] : '';
-      if (cls ? cls.indexOf(p['class']) === -1 : !(hit(nm) || hit(loc) || hit(p.name))) return;
+      if (cls ? cls.indexOf(keyOf(p)) === -1 : !(hit(nm) || hit(loc) || hit(p.name))) return;
       var c = catOf(p);
       add(String(nm || L3(c.ne, c.hi, c.en)), loc, c.e + ' ' + L3(c.ne, c.hi, c.en), g, 'poi', c.e);
     });
@@ -485,9 +501,117 @@
     out.sort(function (a, b) { return a.m - b.m; });
     return out.slice(0, 15);
   }
+  /* ------------------------------------------------------------------
+     6 PLACE DETAILS (g4c) - a tapped shop / hotel / restaurant shows its
+     phone (Call), website and opening hours with "Open now / Closed", like
+     Google Maps. From our own server (api/nav-place-info.php, built from
+     OpenStreetMap). Only the PLACE's spot is sent, never the person's.
+  ------------------------------------------------------------------ */
+  var INFO = {};
+  function hm(m) { m = m % 1440; return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); }
+  /* the common opening_hours forms: "24/7", "08:00-20:00", "Mo-Fr 09:00-17:00; Sa 10:00-14:00; Su off",
+     "Mo,We 10:00-13:00,15:00-19:00", "18:00-02:00". Anything else -> null (the raw text is still shown). */
+  function hoursNow(s, now) {
+    s = String(s || '').trim().toLowerCase();
+    if (!s) return null;
+    if (s === '24/7') return { open: true, allDay: true };
+    var D = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'], plan = {}, any = false;
+    var rules = s.split(';');
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i].trim().replace(/\bph\s*,\s*/g, '').replace(/\s*,\s*ph\b/g, '');   /* "Mo-Su,PH 09:00-21:00" */
+      if (!r) continue;
+      if (/^(ph|sh)\b/.test(r)) continue;                       /* public / school holidays: not today's answer */
+      var m = r.match(/^((?:(?:mo|tu|we|th|fr|sa|su)(?:\s*-\s*(?:mo|tu|we|th|fr|sa|su))?\s*,?\s*)+)?(.*)$/);
+      var days = [], rest = (m[2] || '').trim();
+      if (m[1]) {
+        m[1].split(',').forEach(function (part) {
+          var q = part.trim().split(/\s*-\s*/), a = D.indexOf(q[0]), b = q[1] ? D.indexOf(q[1]) : a;
+          if (a < 0 || b < 0) return;
+          for (var k = a; ; k = (k + 1) % 7) { days.push(k); if (k === b) break; }
+        });
+      } else days = [0, 1, 2, 3, 4, 5, 6];
+      var spans = [];
+      if (rest === 'off' || rest === 'closed') spans = [];
+      else if (rest === '24/7' || rest === '') { if (rest === '') return null; spans = [[0, 1440]]; }
+      else {
+        var parts = rest.split(',');
+        for (var j = 0; j < parts.length; j++) {
+          var t = parts[j].trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\+?$/);
+          if (!t) return null;
+          spans.push([+t[1] * 60 + +t[2], +t[3] * 60 + +t[4]]);
+        }
+      }
+      days.forEach(function (d) { plan[d] = spans; });
+      any = true;
+    }
+    if (!any) return null;
+    var day = (now.getDay() + 6) % 7, min = now.getHours() * 60 + now.getMinutes(), y = (day + 6) % 7, nxt = null;
+    var today = plan[day] || [], yest = plan[y] || [];
+    for (var a = 0; a < yest.length; a++) {
+      if (yest[a][1] < yest[a][0] && min < yest[a][1]) return { open: true, until: hm(yest[a][1]) };
+    }
+    for (var b = 0; b < today.length; b++) {
+      var o = today[b][0], c = today[b][1];
+      if (c <= o) { if (min >= o) return { open: true, until: hm(c) }; }
+      else if (min >= o && min < c) return c >= 1440 && o === 0 ? { open: true, allDay: true } : { open: true, until: hm(c) };
+      if (o > min && (nxt === null || o < nxt)) nxt = o;
+    }
+    return { open: false, opens: nxt === null ? '' : hm(nxt) };
+  }
+  /* "Open now · closes 22:30" (green) / "Closed now · opens 09:00" (red) / null when the text is unusual */
+  function statusLine(x) {
+    var st = x.hours ? hoursNow(x.hours, new Date()) : null;
+    if (!st) return '';
+    if (st.allDay) return '<b style="color:#188038">' + esc(L3('२४ घण्टा खुला', '24 घंटे खुला', 'Open 24 hours')) + '</b>';
+    if (st.open) return '<b style="color:#188038">' + esc(L3('अहिले खुला', 'अभी खुला', 'Open now')) + '</b> · ' + esc(L3('बन्द हुने', 'बंद होगा', 'closes')) + ' ' + st.until;
+    return '<b style="color:#D93025">' + esc(L3('अहिले बन्द', 'अभी बंद', 'Closed now')) + '</b>' + (st.opens ? ' · ' + esc(L3('खुल्ने', 'खुलेगा', 'opens')) + ' ' + st.opens : '');
+  }
+  /* the buttons that go in the card's first row, next to Directions (seen without opening the card) */
+  function infoButtons(x) {
+    var h = '';
+    if (x.phone) h += '<a class="btn ghost g4-call" href="tel:' + esc(x.phone) + '">📞 ' + esc(L3('फोन', 'कॉल', 'Call')) + '</a>';
+    if (x.website) h += '<a class="btn ghost g4-web" href="' + esc(x.website) + '" target="_blank" rel="noopener noreferrer">🌐 ' + esc(L3('वेबसाइट', 'वेबसाइट', 'Website')) + '</a>';
+    return h;
+  }
+  /* the full details further down the card */
+  function infoHtml(x) {
+    var h = '';
+    if (x.phone) h += '<div class="note g4-row">📞 <a href="tel:' + esc(x.phone) + '"><b>' + esc(x.phone) + '</b></a></div>';
+    if (x.website) h += '<div class="note g4-row">🌐 <a href="' + esc(x.website) + '" target="_blank" rel="noopener noreferrer">' +
+      esc(x.website.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').slice(0, 60)) + '</a></div>';
+    if (x.hours) { var line = statusLine(x); h += '<div class="note g4-row">🕒 ' + (line ? line + '<br>' : '') + '<span style="opacity:.75">' + esc(x.hours) + '</span></div>'; }
+    return h ? '<div class="g4-info">' + h + '<div class="note" style="opacity:.6;font-size:11px">© OpenStreetMap</div></div>' : '';
+  }
+  var PEND = {};
+  function placeInfo(p) {
+    if (!p || p.ours || !p.name || !isFinite(p.lat) || !isFinite(p.lng) || p.me) return;
+    var key = String(p.name).toLowerCase() + '|' + (+p.lat).toFixed(4) + '|' + (+p.lng).toFixed(4);
+    function put(x) {
+      var t = S.to, body = $('#sheetBody'), box = $('#placeX');  /* the card may be a copy of p: compare the place */
+      if (!x || !t || S.level !== 'place' || t.name !== p.name || Math.abs(t.lat - p.lat) > 1e-6 || Math.abs(t.lng - p.lng) > 1e-6) return;
+      if (!body || !box || body.querySelector('.g4-info, .g4-status')) return;
+      var line = statusLine(x), btn = infoButtons(x), row = body.querySelector('.acts'), at = body.querySelector('.place-l') || body.querySelector('.place-s');
+      if (line && at) at.insertAdjacentHTML('afterend', '<div class="place-l g4-status">🕒 ' + line + '</div>');
+      var dir = row && row.querySelector('#pDir');                /* Call right after Directions, like Google */
+      if (btn && row) (dir || row).insertAdjacentHTML(dir ? 'afterend' : 'beforeend', btn);
+      var h = infoHtml(x);
+      if (h) box.insertAdjacentHTML('afterbegin', h);
+    }
+    if (key in INFO) { put(INFO[key]); return; }
+    if (navigator.onLine === false) return;
+    if (PEND[key]) { PEND[key].then(put); return; }       /* the card re-draws: one question per place */
+    var url = '/api/nav-place-info.php?lat=' + (+p.lat).toFixed(6) + '&lng=' + (+p.lng).toFixed(6) + '&name=' + encodeURIComponent(String(p.name).slice(0, 150));
+    PEND[key] = fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { delete PEND[key]; if (!j || !j.ok) return null; INFO[key] = j.info || null; return INFO[key]; })
+      .catch(function () { delete PEND[key]; return null; });
+    PEND[key].then(put);
+  }
+  hook('placeCard', placeInfo);
+
   function offlineWord() { return L3('📴 अफलाइन: यो फोनको नक्साबाट', '📴 ऑफ़लाइन: इस फ़ोन के नक्शे से', '📴 Offline: from the map on this phone'); }
 
   /* for tests and the console */
-  window.SHGNavG4 = { cats: CATS, catOf: catOf, aheadTiles: aheadTiles, ours: function () { return OURS; },
+  window.SHGNavG4 = { cats: CATS, catOf: catOf, keyOf: keyOf, hoursNow: hoursNow, aheadTiles: aheadTiles, ours: function () { return OURS; },
                       findLocal: findLocal, offlineWord: offlineWord };
 })();

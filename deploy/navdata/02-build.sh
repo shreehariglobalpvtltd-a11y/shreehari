@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SHARI NAV data, step 2: build what the navigator serves from OUR server.
 #
-#   bash deploy/navdata/02-build.sh [tiles|static|cover|places|valhalla|all]
+#   bash deploy/navdata/02-build.sh [tiles|static|cover|places|info|valhalla|all]
 #
 # Run it inside the guarded unit (1 CPU, capped RAM, frozen by watchdog.sh
 # whenever the website gets slow), never bare:
@@ -160,6 +160,18 @@ places() {
   log "places: $(wc -l < places.tsv) rows -> import with import-places.php"
 }
 
+# g4c (3 Dec 2026): phone / website / opening hours for the place card -> MySQL nav_place_info
+info() {
+  cd "$WORK"
+  log "info: filter"
+  osmium tags-filter "$PBF" nwr/phone nwr/contact:phone nwr/contact:mobile nwr/mobile     nwr/website nwr/contact:website nwr/url nwr/opening_hours -o info.osm.pbf --overwrite
+  osmium export info.osm.pbf -f geojsonseq -o info.geojsonseq --overwrite     -a type,id --geometry-types=point,linestring,polygon
+  python3 "$BIN/navinfo.py" info.geojsonseq info.tsv.new
+  mv info.tsv.new info.tsv
+  rm -f info.osm.pbf info.geojsonseq
+  log "info: $(wc -l < info.tsv) rows -> import with import-info.php"
+}
+
 valhalla() {
   # Builds the graph in its OWN dir + container + port, so the engine in use
   # keeps answering; switch the setting nav_engine_url once the new one routes.
@@ -179,8 +191,8 @@ valhalla() {
 }
 
 case "$STAGE" in
-  tiles) tiles ;; static) static ;; cover) cover ;; places) places ;; valhalla) valhalla ;;
-  all) static; places; tiles; valhalla ;;
-  *) echo "usage: $0 [tiles|static|cover|places|valhalla|all]"; exit 2 ;;
+  tiles) tiles ;; static) static ;; cover) cover ;; places) places ;; info) info ;; valhalla) valhalla ;;
+  all) static; places; info; tiles; valhalla ;;
+  *) echo "usage: $0 [tiles|static|cover|places|info|valhalla|all]"; exit 2 ;;
 esac
 chown -R www-data:www-data "$PUB" 2>/dev/null || true

@@ -33,6 +33,10 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
 if (($argv[1] ?? '') === '--run') {
     $req  = json_decode((string) base64_decode((string) ($argv[2] ?? ''), true), true) ?: [];
     $page = (string) ($req['page'] ?? '');
+    if (strpos($page, '?') !== false) {                       // g4c: a query string -> $_GET
+        [$page, $qs] = explode('?', $page, 2);
+        parse_str($qs, $_GET);
+    }
     $_SESSION = [];
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_SERVER['SCRIPT_NAME']    = '/' . $page;
@@ -86,7 +90,8 @@ $cleanup = static function (): void {
         Database::run('DELETE FROM route_stops WHERE route_id = :r', ['r' => (int) $r['id']]);
         Database::run('DELETE FROM routes WHERE id = :r', ['r' => (int) $r['id']]);
     }
-    try { Database::run("DELETE FROM rate_limit WHERE bucket LIKE 'nav_offices%'"); } catch (Throwable $e) {}
+    try { Database::run("DELETE FROM rate_limit WHERE bucket LIKE 'nav_offices%' OR bucket LIKE 'nav_place_info%'"); } catch (Throwable $e) {}
+    try { Database::run("DELETE FROM nav_place_info WHERE osm_ref LIKE 'm4t%'"); } catch (Throwable $e) {}
 };
 $cleanup();
 
@@ -149,8 +154,52 @@ try {
     }
     check('each stop carries only name, landmark, kind, routes, lat, lng (no ids, fares or times)', $keysOk);
     check('route_stops read through prepared SQL with the customer filter', (bool) preg_match("/FIND_IN_SET\('customer', s\.visible_to\)/", $src('api/nav-offices.php')));
+
+    /* ---------------- g4c: place details ---------------- */
+    Database::run((string) file_get_contents($root . '/database/upgrade-2026-12-03-g4c-place-info.sql'));
+    Database::run((string) file_get_contents($root . '/database/upgrade-2026-12-03-g4c-place-info.sql'));   // twice = idempotent
+    $ins = static function (string $ref, string $name, float $lat, float $lng, string $ph, string $web, string $h): void {
+        Database::run('INSERT INTO nav_place_info (osm_ref, name, lat, lng, phone, website, hours) VALUES (:o, :n, :a, :b, :p, :w, :h)',
+            ['o' => $ref, 'n' => $name, 'a' => $lat, 'b' => $lng, 'p' => $ph, 'w' => $web, 'h' => $h]);
+    };
+    $ins('m4t1', 'M4T Momo House', 10.5, 10.5, '+9779800000001', 'https://m4t.example/momo', 'Mo-Su 09:00-21:00');
+    $ins('m4t2', 'M4T Next Door', 10.5003, 10.5, '+9779800000002', '', '');                 // ~33 m away, another name
+    $ins('m4t3', 'M4T Bad Web', 11.0, 11.0, '12', 'javascript:alert(1)', '24/7');          // bad phone + bad link
+    $pi = static fn(string $q): array => (call('api/nav-place-info.php?' . $q)['json'] ?? []);
+    $a = $pi('lat=10.5001&lng=10.5&name=M4T+Momo+House');
+    check('place info: the same name nearby gives phone, website, hours', ($a['info']['phone'] ?? '') === '+9779800000001' && ($a['info']['website'] ?? '') === 'https://m4t.example/momo' && ($a['info']['hours'] ?? '') === 'Mo-Su 09:00-21:00', json_encode($a));
+    $b = $pi('lat=10.5003&lng=10.5&name=M4T+Momo+House');
+    check('place info: the name wins over a closer neighbour', ($b['info']['phone'] ?? '') === '+9779800000001', json_encode($b));
+    $c = $pi('lat=10.5009&lng=10.5&name=Some+Other+Shop');
+    check('place info: no name match and no pin within 40 m = nothing (never a neighbour\'s phone)', array_key_exists('info', $c) && $c['info'] === null, json_encode($c));
+    $d = $pi('lat=11.0&lng=11.0&name=M4T+Bad+Web');
+    check('place info: a bad phone / a non-http link are never handed out', ($d['info']['phone'] ?? 'x') === '' && ($d['info']['website'] ?? 'x') === '' && ($d['info']['hours'] ?? '') === '24/7', json_encode($d));
+    $e = call('api/nav-place-info.php?name=x');
+    check('place info: lat / lng required (400)', $e['http'] === 400, (string) $e['http']);
+    check('place info: answers JSON without a fatal', ($a['ok'] ?? false) === true);
 } finally {
     $cleanup();
+}
+
+/* ---------------- g4c: navinfo.py (the OSM -> info.tsv step) ---------------- */
+$py = trim((string) shell_exec('python -c "print(1)" 2>&1'));
+if ($py === '1') {
+    $gj = tempnam(sys_get_temp_dir(), 'm4i');
+    $tv = $gj . '.tsv';
+    file_put_contents($gj, implode("\n", [
+        json_encode(['type' => 'Feature', 'geometry' => ['type' => 'Point', 'coordinates' => [85.3, 27.7]], 'properties' => ['@type' => 'node', '@id' => 11, 'name' => 'Cafe A', 'phone' => '+977 1-4412345; 9800000000', 'website' => 'cafe-a.com.np', 'opening_hours' => 'Mo-Su 07:00-20:00']]),
+        json_encode(['type' => 'Feature', 'geometry' => ['type' => 'Polygon', 'coordinates' => [[[85, 27], [85.2, 27], [85.2, 27.2], [85, 27]]]], 'properties' => ['@type' => 'way', '@id' => 22, 'name' => 'Hotel B', 'contact:website' => 'https://b.example/']]),
+        json_encode(['type' => 'Feature', 'geometry' => ['type' => 'Point', 'coordinates' => [85.1, 27.1]], 'properties' => ['@type' => 'node', '@id' => 33, 'name' => 'Nothing useful', 'phone' => '12', 'website' => 'not a site']]),
+    ]) . "\n");
+    shell_exec('python ' . escapeshellarg($root . '/deploy/navdata/navinfo.py') . ' ' . escapeshellarg($gj) . ' ' . escapeshellarg($tv) . ' 2>&1');
+    $rows = array_map(static fn($l) => explode("\t", $l), array_values(array_filter(explode("\n", (string) @file_get_contents($tv)))));
+    @unlink($gj); @unlink($tv);
+    check('navinfo.py: 2 useful rows, the useless one dropped', count($rows) === 2, (string) count($rows));
+    check('navinfo.py: osm_ref n11, first phone cleaned, bare site gets https://, hours kept',
+        ($rows[0][0] ?? '') === 'n11' && ($rows[0][4] ?? '') === '+97714412345' && ($rows[0][5] ?? '') === 'https://cafe-a.com.np' && ($rows[0][6] ?? '') === 'Mo-Su 07:00-20:00', json_encode($rows[0] ?? null));
+    check('navinfo.py: a building (way) gets a point and ref w22', ($rows[1][0] ?? '') === 'w22' && is_numeric($rows[1][2] ?? '') && ($rows[1][5] ?? '') === 'https://b.example/');
+} else {
+    check('python is available for the navinfo.py checks', false, $py);
 }
 
 /* ---------------- module in a sandbox (node) ---------------- */
@@ -187,6 +236,14 @@ const G = r.win.SHGNavG4;
 out.loaded = !!G;
 out.hooks = Object.keys(r.hooks).sort();
 out.cat = ['restaurant', 'lodging', 'fuel', 'hospital', 'bank', 'place_of_worship', 'bus', 'shop', 'nothing'].map(c => G.catOf({ class: c }).k);
+// g4c: our tiles put most kinds under class amenity / shop with the real kind in subclass
+out.sub = [['amenity', 'restaurant'], ['amenity', 'bank'], ['amenity', 'atm'], ['amenity', 'pharmacy'], ['amenity', 'place_of_worship'], ['shop', 'bakery'], ['shop', 'travel_agency'], ['amenity', 'motorcycle_parking'], ['leisure', 'park']]
+  .map(x => G.catOf({ class: x[0], subclass: x[1] }).k);
+const T = (d, h, m) => new Date(2026, 11, d, h, m);   // 3 Dec 2026 = Thursday
+const H = (s, t) => JSON.stringify(G.hoursNow(s, t));
+out.hours = [H('24/7', T(3, 3, 0)), H('Mo-Su 09:00-21:00', T(3, 14, 0)), H('Mo-Su 09:00-21:00', T(3, 22, 0)), H('Mo-Su 09:00-21:00', T(3, 7, 0)),
+  H('Mo-We 09:00-17:00; Th off', T(3, 12, 0)), H('18:00-02:00', T(4, 1, 0)), H('Mo-Su,PH 07:00-22:00', T(3, 8, 0)), H('sunrise-sunset', T(3, 8, 0)),
+  H('Mo-Fr 10:00-13:00,15:00-19:00', T(3, 14, 0)), H('PH off; Mo-Su 10:00-20:00', T(3, 11, 0))];
 out.catsNamed = G.cats.every(c => /^#[0-9A-F]{6}$/i.test(c.c) && c.e && c.ne && c.hi && c.en && c.cls.length);
 const t = G.aheadTiles(L, 0, 60000);
 out.ahead = t.length;
@@ -230,9 +287,15 @@ JS;
     check('without the page bridge it does nothing (older page)', ($o['noBridge'] ?? false) === true);
     check('with the bridge it starts and exposes SHGNavG4', ($o['loaded'] ?? false) === true);
     check('hooks: arrive, mapReady, navFix, navStart, navStop, styleLoad',
-        ($o['hooks'] ?? []) === ['arrive', 'mapReady', 'navFix', 'navStart', 'navStop', 'styleLoad'], json_encode($o['hooks'] ?? null));
+        ($o['hooks'] ?? []) === ['arrive', 'mapReady', 'navFix', 'navStart', 'navStop', 'placeCard', 'styleLoad'], json_encode($o['hooks'] ?? null));
     check('class -> kind: food, stay, fuel, health, money, pray, bus, shop, other',
         ($o['cat'] ?? []) === ['food', 'stay', 'fuel', 'health', 'money', 'pray', 'bus', 'shop', 'other'], json_encode($o['cat'] ?? null));
+    check('class amenity / shop: the subclass decides (restaurant food, bank money, atm money, pharmacy health, temple pray, bakery food, travel agency shop, other, park)',
+        ($o['sub'] ?? []) === ['food', 'money', 'money', 'health', 'pray', 'food', 'shop', 'other', 'park'], json_encode($o['sub'] ?? null));
+    check('opening hours read like Google: 24 h, open + closes, closed + opens, day off, after midnight, PH ignored, unknown -> null',
+        ($o['hours'] ?? []) === ['{"open":true,"allDay":true}', '{"open":true,"until":"21:00"}', '{"open":false,"opens":""}', '{"open":false,"opens":"09:00"}',
+                                '{"open":false,"opens":""}', '{"open":true,"until":"02:00"}', '{"open":true,"until":"22:00"}', 'null',
+                                '{"open":false,"opens":"15:00"}', '{"open":true,"until":"20:00"}'], json_encode($o['hours'] ?? null));
     check('every kind has a colour, an emoji and all three languages', ($o['catsNamed'] ?? false) === true);
     check('map ahead: zoom 12-14 only', ($o['aheadZ'] ?? []) === [12, 13, 14], json_encode($o['aheadZ'] ?? null));
     check('map ahead: small (40-160 tiles for 60 km)', ($o['ahead'] ?? 0) >= 40 && ($o['ahead'] ?? 0) <= 160, (string) ($o['ahead'] ?? 0));
@@ -256,6 +319,9 @@ check('the phone is asked once, and only inside the Start tap (navStart)', subst
 check('no notification for a preview or the simulator', strpos($g4, 'return N && !N.preview && !N.sim && S.nav === N') !== false);
 check('map ahead never with Data Saver, 2G or offline', strpos($g4, 'c.saveData') !== false && strpos($g4, '/2g/') !== false && strpos($g4, 'navigator.onLine === false') !== false);
 check('position never leaves the phone (no fetch with coordinates)', !preg_match('/fetch\([^)]*(lat|lng|me\.)/', $g4));
+check('place details ask with the PLACE\'s spot only (p.lat / p.lng), never S.me, and skip our own stops',
+    strpos($g4, "'/api/nav-place-info.php?lat=' + (+p.lat)") !== false && !preg_match('/nav-place-info[^;]*S\.me/', $g4) && strpos($g4, 'p.ours || !p.name') !== false);
+check('a website link opens in a new tab without handing over the page (noopener noreferrer)', strpos($g4, 'target="_blank" rel="noopener noreferrer"') !== false);
 
 /* ---------------- page ---------------- */
 $nav = $src('navigate.html');
