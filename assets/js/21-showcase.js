@@ -185,6 +185,17 @@
     return '<a class="wa-row" href="https://wa.me/' + esc(wd) + '?text=' + hello + '" target="_blank" rel="noopener"><span>' + icon + '</span>'
       + '<div><b>' + esc(label) + '</b><small>' + esc(phone || ('+' + wd)) + '</small></div></a>';
   }
+  /* sj0c (3 Dec 2026): a Nepal office line chats on the office's WhatsApp
+     number (02-config nepalWa); the sheet then shows that number, not the call line */
+  function npWa(tel, key) {
+    try { if (typeof window.nepalWa === 'function') return window.nepalWa(tel, key); } catch (e) {}
+    return digits(tel);
+  }
+  function npWaShown(phone, tel, wa) {
+    if (digits(wa) === digits(tel)) return phone;
+    try { if (typeof window.waDisplay === 'function') return window.waDisplay(wa); } catch (e) {}
+    return '';
+  }
   function nepalPeople() {
     var team = [];
     try { team = (window.SHG_BOOT && Array.isArray(window.SHG_BOOT.npTeam)) ? window.SHG_BOOT.npTeam : []; } catch (e) { team = []; }
@@ -214,8 +225,8 @@
     /* contact section, Nepal card: the office people from Admin -> Company details */
     d.querySelectorAll('[data-sc-list="nepal"]').forEach(function (box) {
       var ppl = nepalPeople();
-      var html = ppl.map(function (p) { return contactRow('📞', (p.role ? p.role + ' · ' : '') + p.name, p.phone, p.tel, p.tel); }).join('');
-      if (!html && F && F.nepal && F.nepal.phone) html = contactRow('📞', w.nepal, F.nepal.phone, F.nepal.tel, F.nepal.tel);
+      var html = ppl.map(function (p) { return contactRow('📞', (p.role ? p.role + ' · ' : '') + p.name, p.phone, p.tel, npWa(p.tel, p.key)); }).join('');
+      if (!html && F && F.nepal && F.nepal.phone) html = contactRow('📞', w.nepal, F.nepal.phone, F.nepal.tel, npWa(F.nepal.tel, 'office'));
       box.innerHTML = html;
     });
 
@@ -225,9 +236,13 @@
         .map(function (o) { return waRow('🏢', officeName(o), o.phone, o.wa || o.tel, o.name); }).join('');
       var ppl = nepalPeople();
       if (ppl.length) {
-        html += ppl.map(function (p) { return waRow(npFlag(p.country), p.name + (p.role ? ' · ' + p.role : ''), p.phone, p.tel, 'Nepalgunj'); }).join('');
+        html += ppl.map(function (p) {
+          var wa = npWa(p.tel, p.key);
+          return waRow(npFlag(p.country), p.name + (p.role ? ' · ' + p.role : ''), npWaShown(p.phone, p.tel, wa), wa, 'Nepalgunj');
+        }).join('');
       } else if (F && F.nepal && F.nepal.tel) {
-        html += waRow(npFlag(), w.nepal, F.nepal.phone, F.nepal.tel, 'Nepalgunj');
+        var npw = npWa(F.nepal.tel, 'office');
+        html += waRow(npFlag(), w.nepal, npWaShown(F.nepal.phone, F.nepal.tel, npw), npw, 'Nepalgunj');
       }
       box.innerHTML = html;
     });

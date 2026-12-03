@@ -428,6 +428,35 @@ function fact(path, dflt) {
   }
   return (cur === undefined || cur === null || cur === '') ? dflt : cur;
 }
+/* sj0c (3 Dec 2026, Session A audit): the WhatsApp target for a Nepal number.
+   The Nepalgunj office line is not on WhatsApp; the Nepal office record
+   (FACTS.offices, country NP, .wa = Company details -> nepal_whatsapp) holds
+   the one that is. The team's office row, or any row that dials a Nepal
+   office's own line, chats there; everyone else keeps their own number.
+   Calls never change. No number is typed here. */
+function nepalWa(tel, key) {
+  var d = String(tel || '').replace(/\D/g, '');
+  var F = window.FACTS || null;
+  var offs = (F && Array.isArray(F.offices)) ? F.offices : [];
+  var npTel = String((F && F.nepal && F.nepal.tel) || '').replace(/\D/g, '');
+  for (var i = 0; i < offs.length; i++) {
+    var o = offs[i];
+    if (!o || o.country !== 'NP') continue;
+    var w = String(o.wa || '').replace(/\D/g, '');
+    if (w.length < 10) continue;
+    if (key === 'office' || !d || d === npTel || d === String(o.tel || '').replace(/\D/g, '')) return w;
+  }
+  return d;
+}
+/* "+977 98257 88450" for a WhatsApp number that is not the one shown for calls */
+function waDisplay(w) {
+  var d = String(w || '').replace(/\D/g, '');
+  if (d.length === 13 && d.indexOf('977') === 0) return '+977 ' + d.slice(3, 8) + ' ' + d.slice(8);
+  if (d.length === 12 && d.indexOf('91') === 0) return '+91 ' + d.slice(2, 7) + ' ' + d.slice(7);
+  return d ? '+' + d : '';
+}
+window.nepalWa = nepalWa;
+window.waDisplay = waDisplay;
 /* "₹2,200" — own copy: inr() is declared further down this file. */
 function factMoney(n) { var v = Math.round(Number(n) || 0); return '₹' + v.toLocaleString('en-IN'); }
 /* The live identity replaces the packaged fallback block above, so every

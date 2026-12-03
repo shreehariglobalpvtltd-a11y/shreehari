@@ -1284,7 +1284,7 @@ function renderNepalTeam() {
   const row = p => '<li class="np-p"><a class="np-main" href="tel:+' + esc(p.tel) + '"><span class="np-role">' + esc(p.role) + '</span><b>' + esc(p.name) + '</b>'
       + '<span class="np-num">' + esc(p.phone) + '</span></a>'
       + '<a class="np-btn np-call" href="tel:+' + esc(p.tel) + '" aria-label="Call ' + esc(p.name) + '">📞</a>'
-      + '<a class="np-btn np-wa" href="https://wa.me/' + esc(p.tel) + '?text=' + hello + '" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp ' + esc(p.name) + '">' + NP_WA_SVG + '</a></li>';
+      + '<a class="np-btn np-wa" href="https://wa.me/' + esc(nepalWa(p.tel, p.key)) + '?text=' + hello + '" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp ' + esc(p.name) + '">' + NP_WA_SVG + '</a></li>';
   /* 7 Oct 2026 (owner: "CEO lai alag desh sita najodera rakha"): the CEO
      gets a block of his own; the Nepal office list carries only the office
      people (Nepalgunj line + the extra Nepal numbers from Admin). */
