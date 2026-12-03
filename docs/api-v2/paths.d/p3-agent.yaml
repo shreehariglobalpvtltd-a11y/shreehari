@@ -1,0 +1,2035 @@
+  # Part 3 (ag1, 3 Dec 2026): agent / counter staff app. Lines shaped like those under 'paths:' in ../openapi.yaml.
+  # Switches: api_v2_agent_on (agent + counter), api_v2_offline_on (offline). Both default OFF = 404 API_OFF.
+  /agent/quick-ticket/plan:
+    post:
+      operationId: agentQuickPlan
+      summary: "Quick Ticket: plan a sale (bus, seats, fare) - read only"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+      x-auth: staff
+      x-example-ne: "बस: सिट L3, L4 · भाडा ₹४,४००"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                direction:
+                  type: string
+                  description: "toNepal | toIndia (blank = auto)"
+                date:
+                  type: string
+                  description: "YYYY-MM-DD"
+                boarding:
+                  type: string
+                  description: "pickup point"
+                seats:
+                  type: integer
+                  description: "how many"
+                gender:
+                  type: string
+                  description: "male | female"
+                prefer:
+                  type: array
+                  items:
+                    type: string
+                schedule_id:
+                  type: integer
+                  description: "with seat_numbers: the bus the seats are on"
+                seat_numbers:
+                  type: array
+                  description: "chosen berths, e.g. [L3, L4]; held first, sold only if the desk rules give exactly these"
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          plan:
+                            type: object
+                          seats_match:
+                            type: boolean
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/quick-ticket/sell:
+    post:
+      operationId: agentQuickSell
+      summary: "Quick Ticket: sell (QuickTicket::sell). Optional chosen seats. Idempotency-Key required"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+      x-auth: staff
+      x-idempotent: true
+      x-example-ne: "टिकट जारी भयो: SHG12345 · सिट L3"
+      x-rate: 60 / 300 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "8-64 of A-Z a-z 0-9 _ -; a replay answers the first result"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                direction:
+                  type: string
+                  description: "toNepal | toIndia (blank = auto)"
+                date:
+                  type: string
+                  description: "YYYY-MM-DD"
+                boarding:
+                  type: string
+                  description: "pickup point"
+                seats:
+                  type: integer
+                  description: "how many"
+                gender:
+                  type: string
+                  description: "male | female"
+                prefer:
+                  type: array
+                  items:
+                    type: string
+                schedule_id:
+                  type: integer
+                  description: "with seat_numbers: the bus the seats are on"
+                seat_numbers:
+                  type: array
+                  description: "chosen berths, e.g. [L3, L4]; held first, sold only if the desk rules give exactly these"
+                  items:
+                    type: string
+                name:
+                  type: string
+                phone:
+                  type: string
+                country:
+                  type: string
+                  description: "IN | NP"
+                pay:
+                  type: string
+                  description: "cash | upi | esewa | bank"
+                agent_code:
+                  type: string
+                  description: "compulsory unless the seller is an agent"
+                discount_type:
+                  type: string
+                  description: "flat | percent"
+                discount_value:
+                  type: number
+                note:
+                  type: string
+                passengers:
+                  type: array
+                  items:
+                    type: object
+                luggage_pieces:
+                  type: integer
+                infant_count:
+                  type: integer
+                cash_note:
+                  type: object
+                expect:
+                  type: object
+                  description: "the plan as shown (date, direction, boardingCode, seats, total); a change = PLAN_CHANGED"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          pnr:
+                            type: string
+                          ticket_number:
+                            type: string
+                          booking_id:
+                            type: integer
+                          status:
+                            type: string
+                          seats:
+                            type: array
+                          seats_as_chosen:
+                            type: boolean
+                          total:
+                            type: number
+                          pdf_url:
+                            type: string
+                          whatsapp:
+                            type: object
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/quickbot:
+    post:
+      operationId: agentQuickBot
+      summary: "QuickBot: one typed line -> a suggested sale (read only; an agent never sees another number's history)"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+      x-auth: staff
+      x-example-ne: "२ जना, भोलि, सुरत बाट"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  description: "e.g. \"2 seats Surat tomorrow Ram 98...\""
+                name:
+                  type: string
+                phone:
+                  type: string
+                seats:
+                  type: integer
+                date:
+                  type: string
+                direction:
+                  type: string
+                boarding:
+                  type: string
+                lang:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          prefill:
+                            type: object
+                          fields:
+                            type: object
+                          plan:
+                            type: object
+                          plan_error:
+                            type: string
+                          reasons:
+                            type: array
+                          missing:
+                            type: array
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/wallet:
+    get:
+      operationId: agentWallet
+      summary: "My wallet: commission due, cash held, net, what can be withdrawn, open requests"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-example-ne: "कमिसन बाँकी ₹१,२०० · नगद ₹३,५००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: agent_id
+          in: query
+          description: "office only (commissions.view): another agent"
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          commission_due:
+                            type: number
+                          cash_held:
+                            type: number
+                          net:
+                            type: number
+                          available_to_withdraw:
+                            type: number
+                          payout_requests:
+                            type: array
+                          deposits:
+                            type: array
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/wallet/ledger:
+    get:
+      operationId: agentLedger
+      summary: "My ledger rows, newest first (keyset paging)"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-example-ne: "कमिसन +₹१५० · SHG12345"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: account
+          in: query
+          description: "commission | cash"
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: "page size"
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          description: "meta.next_cursor"
+          schema:
+            type: string
+        - name: agent_id
+          in: query
+          description: "office only"
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          entries:
+                            type: array
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/commission:
+    get:
+      operationId: agentCommission
+      summary: "My commission: today, this month, a window; the earnings card while agent_earnings_on"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-example-ne: "यो महिना कमिसन ₹८,४००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: from
+          in: query
+          description: "YYYY-MM-DD"
+          schema:
+            type: string
+        - name: to
+          in: query
+          description: "YYYY-MM-DD"
+          schema:
+            type: string
+        - name: agent_id
+          in: query
+          description: "office only"
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          today:
+                            type: object
+                          month:
+                            type: object
+                          window:
+                            type: object
+                          earnings_card:
+                            type: object
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/deposits:
+    post:
+      operationId: agentDepositRequest
+      summary: "I paid the company (UTR + optional proof): a PENDING request, the office confirms by hand"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-idempotent: true
+      x-example-ne: "जम्मा पठाइयो (AGD-12) - अफिसले जाँच्छ"
+      x-rate: 12 / 3600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "8-64 of A-Z a-z 0-9 _ -; a replay answers the first result"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: number
+                utr:
+                  type: string
+                  description: "UPI / bank / Fonepay reference"
+                paid_on:
+                  type: string
+                  description: "YYYY-MM-DD, today or within 60 days"
+                note:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          ref:
+                            type: string
+                          status:
+                            type: string
+                          queue:
+                            type: string
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/payouts:
+    post:
+      operationId: agentPayoutRequest
+      summary: "Pay me my commission: an OPEN request, the office approves and pays by hand"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-idempotent: true
+      x-example-ne: "निकासी अनुरोध पठाइयो - अफिसले हातैले तिर्छ"
+      x-rate: 10 / 3600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "8-64 of A-Z a-z 0-9 _ -; a replay answers the first result"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: number
+                  description: "0 = everything due"
+                method:
+                  type: string
+                  description: "upi | bank | qr | esewa | khalti (saved details)"
+                note:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          status:
+                            type: string
+                          amount:
+                            type: number
+                          method:
+                            type: string
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/passengers:
+    get:
+      operationId: agentPassengers
+      summary: "Passenger list: one bus or a day. An agent sees only its own sales"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-permission: bookings.view
+      x-example-ne: "L3 राम थापा · सुरत · बाँकी"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: schedule_id
+          in: query
+          description: "one departure"
+          schema:
+            type: integer
+        - name: date
+          in: query
+          description: "YYYY-MM-DD"
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          date:
+                            type: string
+                          own_sales_only:
+                            type: boolean
+                          buses:
+                            type: array
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/scan:
+    post:
+      operationId: agentScan
+      summary: "Gate check of a scanned code or a PNR (admin/scan.php rules), audited ticket.scan"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-permission: tickets.scan
+      x-example-ne: "मान्य - चढ्न दिनुहोस्"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  description: "the QR / barcode text read by the camera"
+                pnr:
+                  type: string
+                  description: "typed (an agent: own sales only)"
+                trip_id:
+                  type: integer
+                  description: "my bus"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          outcome:
+                            type: string
+                          tone:
+                            type: string
+                          can_board:
+                            type: boolean
+                          need_note:
+                            type: boolean
+                          need_id:
+                            type: boolean
+                          cash_to_collect:
+                            type: number
+                          booking:
+                            type: object
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/scan/board:
+    post:
+      operationId: agentScanBoard
+      summary: "Board the ticket (BookingService::markBoarded) after the gate checks"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-permission: tickets.scan
+      x-example-ne: "चढ्यो - यो टिकट फेरि स्क्यान नगर्नुहोस्"
+      x-rate: 120 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                pnr:
+                  type: string
+                trip_id:
+                  type: integer
+                override_note:
+                  type: string
+                  description: "wrong date / bus / cancelled trip: why"
+                id_checked:
+                  type: boolean
+                cash_collected:
+                  type: boolean
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          outcome:
+                            type: string
+                          pnr:
+                            type: string
+                          boarded_at:
+                            type: string
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/kyc:
+    get:
+      operationId: agentKyc
+      summary: "My KYC status"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-example-ne: "KYC: पेश गरिएको"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          available:
+                            type: boolean
+                          status:
+                            type: string
+                          doc1:
+                            type: boolean
+                          doc2:
+                            type: boolean
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      operationId: agentKycUpload
+      summary: "Upload a KYC document (multipart: file, slot 1|2); the office verifies by hand"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-example-ne: "कागज पठाइयो - अफिसले जाँच्छ"
+      x-rate: 10 / 3600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                slot:
+                  type: string
+                  enum:
+                    - "1"
+                    - "2"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          status:
+                            type: string
+                          saved_slot:
+                            type: string
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /agent/card:
+    get:
+      operationId: agentCard
+      summary: "My ID card: signed image / PDF links (24 h), verify and share pages"
+      tags:
+        - agent
+      x-switch: api_v2_agent_on
+      x-roles:
+        - agent
+        - counter
+        - office
+        - scanner
+      x-auth: staff
+      x-example-ne: "परिचयपत्र: SHG-0027"
+      x-rate: 30 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id_no:
+                            type: string
+                          cards:
+                            type: object
+                          pdf:
+                            type: string
+                          verify_url:
+                            type: string
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /counter/shift:
+    get:
+      operationId: counterShift
+      summary: "My counter shift: open shift, live expected cash, note pad, recent shifts, today's day close"
+      tags:
+        - counter
+      x-switch: api_v2_agent_on
+      x-roles:
+        - counter
+        - office
+      x-auth: staff
+      x-permission: bookings.view
+      x-example-ne: "दराजमा हुनुपर्ने ₹१२,३००"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          shift_on:
+                            type: boolean
+                          shift:
+                            type: object
+                          live:
+                            type: object
+                          denominations:
+                            type: array
+                          day_close:
+                            type: object
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /counter/shift/open:
+    post:
+      operationId: counterShiftOpen
+      summary: "Open my shift with the opening cash (audit shift.open)"
+      tags:
+        - counter
+      x-switch: api_v2_agent_on
+      x-roles:
+        - counter
+        - office
+      x-auth: staff
+      x-permission: bookings.view
+      x-idempotent: true
+      x-example-ne: "शिफ्ट सुरु भयो"
+      x-rate: 20 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "8-64 of A-Z a-z 0-9 _ -; a replay answers the first result"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                opening_cash:
+                  type: number
+                note:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          already_open:
+                            type: boolean
+                          shift:
+                            type: object
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /counter/shift/close:
+    post:
+      operationId: counterShiftClose
+      summary: "Close my shift with the signed cash count (audit shift.close)"
+      tags:
+        - counter
+      x-switch: api_v2_agent_on
+      x-roles:
+        - counter
+        - office
+      x-auth: staff
+      x-permission: bookings.view
+      x-idempotent: true
+      x-example-ne: "शिफ्ट बन्द · फरक ₹०"
+      x-rate: 20 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "8-64 of A-Z a-z 0-9 _ -; a replay answers the first result"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shift_id:
+                  type: integer
+                  description: "blank = my open shift"
+                counted_cash:
+                  type: number
+                denominations:
+                  type: object
+                  description: "note => count; when given it IS the counted cash"
+                paid_out:
+                  type: number
+                sign_name:
+                  type: string
+                  description: "full name, 3+ letters"
+                handover_to:
+                  type: string
+                note:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          shift:
+                            type: object
+                          office_sent:
+                            type: integer
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /counter/day-close:
+    post:
+      operationId: counterDayClose
+      summary: "File the day's count for my desk (today or yesterday; the office any desk)"
+      tags:
+        - counter
+      x-switch: api_v2_agent_on
+      x-roles:
+        - counter
+        - office
+      x-auth: staff
+      x-permission: bookings.view
+      x-idempotent: true
+      x-example-ne: "आजको हिसाब बुझाइयो"
+      x-rate: 20 / 600 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "8-64 of A-Z a-z 0-9 _ -; a replay answers the first result"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                day:
+                  type: string
+                  description: "YYYY-MM-DD"
+                counted_cash:
+                  type: number
+                counted_npr:
+                  type: number
+                expenses:
+                  type: number
+                sign_name:
+                  type: string
+                note:
+                  type: string
+                desk_key:
+                  type: string
+                  description: "office only"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          day_key:
+                            type: string
+                          expected_cash:
+                            type: number
+                          counted_cash:
+                            type: number
+                          variance:
+                            type: number
+                          status:
+                            type: string
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /offline/sync:
+    post:
+      operationId: offlineSync
+      summary: "Offline sync v2: cash desk requests seated once by uuid; a paid / online-payment item is refused"
+      tags:
+        - offline
+      x-switch: api_v2_offline_on
+      x-roles:
+        - agent
+        - counter
+        - office
+      x-auth: staff
+      x-example-ne: "अफलाइन अनुरोध: टिकट बन्यो SHG12345"
+      x-rate: 30 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    properties:
+                      uuid:
+                        type: string
+                        description: "v4 uuid made on the phone; the item's idempotency key"
+                      name:
+                        type: string
+                      phone:
+                        type: string
+                      country:
+                        type: string
+                      gender:
+                        type: string
+                      seats:
+                        type: integer
+                      direction:
+                        type: string
+                      date:
+                        type: string
+                      boarding:
+                        type: string
+                      pay:
+                        type: string
+                        description: "cash or blank only"
+                      cash:
+                        type: number
+                        description: "cash taken"
+                      note:
+                        type: string
+                      takenAt:
+                        type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          results:
+                            type: array
+                          counts:
+                            type: object
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /offline/requests:
+    get:
+      operationId: offlineRequests
+      summary: "My offline requests, newest first (keyset paging)"
+      tags:
+        - offline
+      x-switch: api_v2_offline_on
+      x-roles:
+        - agent
+        - counter
+        - office
+      x-auth: staff
+      x-example-ne: "अफलाइन: ३ टिकट बन्यो, १ बाँकी"
+      x-rate: 60 / 60 s
+      security:
+        - cookieSession: []
+        - bearer: []
+      parameters:
+        - name: status
+          in: query
+          description: "received | ticketed | failed | void"
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: "page size"
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          description: "meta.next_cursor"
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          requests:
+                            type: array
+                          offline_queue_on:
+                            type: boolean
+        "400":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
