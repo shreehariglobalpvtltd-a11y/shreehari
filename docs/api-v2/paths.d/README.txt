@@ -1,0 +1,1 @@
+OpenAPI path fragments, one per part (p2-booking.yaml ...): lines shaped exactly like those under 'paths:' in ../openapi.yaml. tests/av1-contract-test.php reads them; Session A folds them into openapi.yaml at release time.

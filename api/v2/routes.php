@@ -28,7 +28,7 @@ if (!defined('SHG_APP')) {
     exit('Forbidden');
 }
 
-return [
+$v2Base = [
     /* ---------------- system ---------------- */
     'GET /health'      => ['file' => 'system.php', 'fn' => 'health', 'op' => 'getHealth', 'auth' => 'public', 'rate' => [60, 60], 'stateless' => true],
 
@@ -66,3 +66,14 @@ return [
     'POST /driver/ping' => ['file' => 'driver.php', 'fn' => 'driverPing', 'op' => 'driverPing', 'auth' => 'driver', 'rate' => [40, 60]],
     'POST /driver/event' => ['file' => 'driver.php', 'fn' => 'driverEvent', 'op' => 'driverEvent', 'auth' => 'driver', 'rate' => [60, 600]],
 ];
+
+/* Parts 2-6 (3 Dec 2026): each part keeps its routes in api/v2/routes.d/<part>.php,
+   a file that returns the same shape as above. Loaded in name order; a key already
+   defined above is never replaced (+). */
+foreach (glob(__DIR__ . '/routes.d/*.php') ?: [] as $v2RouteFile) {
+    $v2Part = require $v2RouteFile;
+    if (is_array($v2Part)) {
+        $v2Base += $v2Part;
+    }
+}
+return $v2Base;
