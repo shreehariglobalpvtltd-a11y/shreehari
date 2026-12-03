@@ -400,6 +400,7 @@ const HTTP_SUITES = [
     // av1 (2 Dec 2026): needs the dev server at APP_URL (Session A: shg-a :9011)
     'av1-api-v2-test.php'         => 'API v2 Part 1: OFF = 404 API_OFF, envelopes, /seats == api/seats.php, sign-in (token + cookie, pick, PIN, refresh rotation + reuse revoke, removed device = 401, temp password), role home without company figures, /driver/me == action=me',
     'av1-two-doors-test.php'      => '.in <-> .network: noindex only on the staff host, door health check never leaves APP_URL off live, one-time handoff 302 + single use + expiry (av1 i)',
+    'vt1-verify-call-test.php'    => 'verify-ticket Call link dials the FIRST number of a "a / b" phone line (Nepal sale), text shows both, India one-number link unchanged (vt1)',
 ];
 
 /* ---------------------------------------------------------------------
