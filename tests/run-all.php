@@ -334,6 +334,8 @@ const CORE_SUITES = [
     'av1-sajilo-host-test.php'        => 'Sajilo host: OFF / ?classic=1 print nothing (home, agent-home, smartbook byte-identical), ON = #sjHome + B assets + SJ_HOME == /api/v2/home data + csrf/more, no company figure for an agent (av1 k)',
     'av1-send-kill-test.php'          => 'staging kill switch SHG_SEND_DISABLED: absent = senders reach their HTTP layer as before; defined (child process) = every Meta / AiSensy / SMS sender holds with a skipped row, no HTTP call (av1 g)',
     'av1-contacts-test.php'           => 'Nepal contacts: firstDial on "a / b", nepal.tel never empty with 1 or 2 numbers, no dead tel:+, office row from nepal_phone, no old 986-6201375 in code (av1 j)',
+    // ag1 (3 Dec 2026, review fix): the conductor's page and the staff app share one set of gate rules
+    'ag1-scan-page-test.php'          => 'admin/scan.php == ScanGate: GET ?pnr= / POST qr (unsigned, signed, forged, foreign) give ScanGate::check\'s tone + headline, pinned WRONG DATE / CANCELLED words, codes hidden on red, an agent typing another seller\'s PNR gets no verdict',
 ];
 
 /**
