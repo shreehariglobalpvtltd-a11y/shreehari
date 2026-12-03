@@ -34,6 +34,8 @@ function render(string $role): string {
 
 $ROOT = dirname(__DIR__);
 $saved = Database::fetch("SELECT svalue FROM settings WHERE skey = 'sajilo_ui_on'");
+$savedUs = Database::fetch("SELECT svalue, stype FROM settings WHERE skey = 'sajilo_ui_users'");   // sj2: a staff list would hide the host from this test's agent
+Settings::set('sajilo_ui_users', '', 'string', 'general', false); Settings::flush();
 Database::run("DELETE FROM admins WHERE username = 'av1_sj_agent'");
 $aid = (int) Database::insert('admins', ['username' => 'av1_sj_agent', 'password_hash' => password_hash('Av1-Sj#2026', PASSWORD_DEFAULT),
     'full_name' => 'Sajilo Agent', 'role' => 'agent', 'phone' => '+977 9812300074', 'is_active' => 1, 'must_change_pw' => 0]);
@@ -80,6 +82,11 @@ try {
         Database::run("DELETE FROM settings WHERE skey = 'sajilo_ui_on'");
     } else {
         Database::run("UPDATE settings SET svalue = :v WHERE skey = 'sajilo_ui_on'", ['v' => $saved['svalue']]);
+    }
+    if ($savedUs === null) {
+        Database::run("DELETE FROM settings WHERE skey = 'sajilo_ui_users'");
+    } else {
+        Database::run("UPDATE settings SET svalue = :v, stype = :t WHERE skey = 'sajilo_ui_users'", ['v' => $savedUs['svalue'], 't' => $savedUs['stype']]);
     }
     Settings::flush();
     Database::run('DELETE FROM admins WHERE id = :i', ['i' => $aid]);

@@ -30,10 +30,39 @@ final class SajiloHome
 {
     public const ROLES = ['agent', 'quick', 'admin', 'driver'];
 
-    /** Is the Sajilo screen on for this request? (?classic=1 = the old page) */
+    /** Is the Sajilo screen on for this request? (?classic=1 = the old page)
+     *  sj2 (3 Dec 2026, owner: "मेरो लागि मात्र"): sajilo_ui_users = a comma list of staff
+     *  ids. Blank = everyone while the switch is ON; anything written there = only those signed-in
+     *  staff (no valid id in it = nobody: a list never opens the screen wider, review fix). */
     public static function on(): bool
     {
-        return empty($_GET['classic']) && Settings::getBool('sajilo_ui_on', false);
+        if (!empty($_GET['classic']) || !Settings::getBool('sajilo_ui_on', false)) {
+            return false;
+        }
+        if (!self::listed()) {
+            return true;
+        }
+        $admin = Auth::admin();
+        return $admin !== null && in_array((int) ($admin['id'] ?? 0), self::only(), true);
+    }
+
+    /** sj2: is there a staff list at all? Any non-blank text counts (same rule as index.php / api/driver.php). */
+    public static function listed(): bool
+    {
+        return trim(Settings::getString('sajilo_ui_users', '')) !== '';
+    }
+
+    /** sj2: the staff ids in sajilo_ui_users (ids >= 1; 0 is no staff). */
+    public static function only(): array
+    {
+        preg_match_all('/\d{1,9}/', Settings::getString('sajilo_ui_users', ''), $m);
+        return array_values(array_unique(array_filter(array_map('intval', $m[0]))));
+    }
+
+    /** sj2: on for EVERYONE (customer site, drivers) - the switch with no staff list. */
+    public static function forEveryone(): bool
+    {
+        return Settings::getBool('sajilo_ui_on', false) && !self::listed();
     }
 
     /** @return array<string, mixed> */

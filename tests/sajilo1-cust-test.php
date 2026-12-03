@@ -68,7 +68,8 @@ check('OFF strip removes exactly the blocks (same line count)', strlen($tpl) - s
     && substr_count($tpl, "\n") === substr_count($off, "\n"));
 
 echo "-- 2. index.php --\n";
-$pRead  = strpos($idx, "\$sjOn = Settings::getBool('sajilo_ui_on', false);");
+/* sj2 (3 Dec): the customer flag also needs a blank sajilo_ui_users (any staff list = customer site stays old) */
+$pRead  = strpos($idx, "\$sjOn = Settings::getBool('sajilo_ui_on', false) && trim(Settings::getString('sajilo_ui_users', '')) === '';");
 $pFlag  = strpos($idx, "\$boot['settings']['sajilo_ui_on'] = true;");
 $pJson  = strpos($idx, '$bootJson = Security::jsonForHtml($boot);');
 $pStrip = strpos($idx, "preg_replace('~<!--sajilo-->.*?<!--/sajilo-->~s', '', \$html)");
