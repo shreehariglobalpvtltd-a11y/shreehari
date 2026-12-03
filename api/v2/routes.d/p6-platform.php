@@ -24,6 +24,8 @@ if (!defined('SHG_APP')) {
 return [
     'POST /auth/admin/token' => ['file' => 'p6_admin.php', 'fn' => 'adminToken', 'op' => 'authAdminToken', 'auth' => 'staff',
         'switch' => 'api_v2_admin_bearer_on', 'rate' => [10, 600]],
+    'POST /assistant'        => ['file' => 'p6_assistant.php', 'fn' => 'assistant', 'op' => 'postAssistant', 'auth' => 'any',
+        'switch' => 'ai_agent_on', 'rate' => [6, 300]],
     'GET /admin/monitor'     => ['file' => 'p6_monitor.php', 'fn' => 'monitor', 'op' => 'getAdminMonitor', 'auth' => 'staff', 'perm' => 'dashboard.view',
         'switch' => 'api_v2_monitor_on', 'rate' => [30, 60]],
 ];

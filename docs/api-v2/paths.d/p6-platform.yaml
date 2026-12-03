@@ -78,6 +78,92 @@
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /assistant:
+    post:
+      operationId: postAssistant
+      summary: "Read-only helper for the caller's role (customer / agent / counter / office): answers from the caller's own /home data, never changes or sends anything"
+      tags:
+        - core
+      x-switch: ai_agent_on
+      x-roles:
+        - customer
+        - agent
+        - counter
+        - office
+      x-auth: any
+      x-example-ne: "तपाईंको अर्को यात्रा PNR SHG123, भोलि १३:०० सुरतबाट।"
+      x-rate: 6 / 300 s
+      x-errors:
+        - FORBIDDEN
+        - VALIDATION
+        - RATE_LIMITED
+        - ASSISTANT_UNAVAILABLE
+      security:
+        - cookieSession: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                question:
+                  type: string
+                  maxLength: 500
+                  example: "मेरो अर्को बस कहिले हो?"
+              required:
+                - question
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                ok: true
+                data:
+                  answer: "तपाईंको अर्को यात्रा PNR SHG123, भोलि १३:०० सुरतबाट।"
+                  ai: true
+                  role: customer
+                req_id: 0123456789abcdef
+        "401":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Failure envelope (API_OFF while ai_agent_on is off)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Failure envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Failure envelope (ASSISTANT_UNAVAILABLE, daily cap for everyone reached)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /admin/monitor:
     get:
       operationId: getAdminMonitor

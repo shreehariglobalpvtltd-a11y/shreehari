@@ -96,9 +96,12 @@ final class AiBrain
      * One answer from the first provider that gives one.
      *
      * @param array<int, array{role:string, content:string}> $messages user / assistant turns, user last
+     * @param array{order?: list<string>, claude_model?: string} $opt sec1 (3 Dec 2026, optional): a caller's own
+     *        provider order (still only keyed providers) and Claude model - the read-only assistant asks the
+     *        cheapest first. Absent = exactly the old behaviour.
      * @return array{text:string, provider:string, model:string, ms:int}|null
      */
-    public static function text(string $system, array $messages, int $maxTokens = 700, string $tag = 'chat'): ?array
+    public static function text(string $system, array $messages, int $maxTokens = 700, string $tag = 'chat', array $opt = []): ?array
     {
         if (!function_exists('curl_init')) {
             return null;
@@ -109,7 +112,12 @@ final class AiBrain
         }
         require_once INCLUDE_PATH . '/aimeter.php';
         AiMeter::context(['channel' => 'text', 'role' => '', 'tag' => $tag]);
-        foreach (self::order() as $p) {
+        $order = self::order();
+        if (isset($opt['order']) && is_array($opt['order'])) {
+            $order = array_values(array_filter(array_map('strval', $opt['order']), static fn(string $p): bool => isset(self::PROVIDERS[$p]) && self::key($p) !== ''));
+        }
+        $claudeModel = trim((string) ($opt['claude_model'] ?? ''));
+        foreach ($order as $p) {
             if ($p === 'anthropic' && AiMeter::overBudget()) {
                 // Today's ceiling is reached: the next brain answers instead.
                 Logger::warning('AI brain: daily budget reached, Claude skipped', ['tag' => $tag], 'ai');
@@ -121,7 +129,7 @@ final class AiBrain
                 $out = match ($p) {
                     'gemini'    => self::gemini($system, $messages, $maxTokens),
                     'openai'    => self::openai($system, $messages, $maxTokens),
-                    'anthropic' => self::claude($system, $messages, $maxTokens),
+                    'anthropic' => self::claude($system, $messages, $maxTokens, $claudeModel),
                     default     => null,
                 };
             } catch (Throwable $e) {
@@ -135,7 +143,7 @@ final class AiBrain
                 AiMeter::record($p, self::model($p), [], $ms, $out !== null && trim((string) $out) !== '');
             }
             if ($out !== null && trim($out) !== '') {
-                return ['text' => trim($out), 'provider' => $p, 'model' => self::model($p) ?: (string) Settings::getString('gemini_model', ''), 'ms' => $ms];
+                return ['text' => trim($out), 'provider' => $p, 'model' => ($p === 'anthropic' && $claudeModel !== '' ? $claudeModel : self::model($p)) ?: (string) Settings::getString('gemini_model', ''), 'ms' => $ms];
             }
         }
         return null;
@@ -209,9 +217,9 @@ final class AiBrain
         return AiChat::geminiText(self::key('gemini'), $system, $messages, $max);
     }
 
-    private static function claude(string $system, array $messages, int $max): ?string
+    private static function claude(string $system, array $messages, int $max, string $model = ''): ?string
     {
-        $model = self::model('anthropic') ?: self::CLAUDE_DEFAULT;
+        $model = $model !== '' ? $model : (self::model('anthropic') ?: self::CLAUDE_DEFAULT);
         [$payload, $headers] = self::claudeShape($model, [
             'model'      => $model,
             'max_tokens' => max(64, $max),
