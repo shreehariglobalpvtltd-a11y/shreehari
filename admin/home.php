@@ -362,11 +362,11 @@ $osPaths = [
 ];
 $osSvg = static fn(string $n): string => '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
     . ($osPaths[$n] ?? $osPaths['grid']) . '</svg>';
-$osIcon = ['n' => 'book', 't' => 'ticket', 'c' => 'doc', 's' => 'seats', 'v' => 'card', 'a' => $agentV ? 'wallet' : 'people', 'q' => 'idcard',
+$osIcon = ['n' => 'book', 't' => 'ticket', 'c' => 'doc', 's' => 'seats', 'v' => 'card', 'a' => $agentV ? 'wallet' : 'people', 'q' => 'idcard', 'y' => 'idcard',
     'l' => 'pin', 'm' => 'calc', 'h' => 'chart', 'f' => 'user', 'g' => 'sliders',
     'k' => 'phone', 'b' => 'bus', 'p' => 'route', 'w' => 'chat', 'u' => 'me', 'x' => 'menu'];
 /* the tile tint (canvas): blue by default, green for money (भुक्तानी, हिसाब), warm for कार्ड प्रिन्ट */
-$osTone = static fn(string $k): string => match ($k) { 'v', 'm' => 'green', 'q' => 'warm', default => 'blue' };
+$osTone = static fn(string $k): string => match ($k) { 'v', 'm' => 'green', 'q', 'y' => 'warm', default => 'blue' };
 
 $apps = [];   // key => [icon (emoji, kept for other uses; the launcher draws $osIcon), ne, en, colour, top widget html, links html, badge]
 $apps['t'] = ['🎫', 'टिकट', 'Tickets', '#0054A8',
@@ -588,7 +588,7 @@ $apps = array_filter($apps, static fn(array $a): bool => $a[5] !== '');
  *  "सबै · All" in the bottom bar, with its badge (and the pickup-call count
  *  also rides on that सबै button and on the strip chip).
  * ===================================================================== */
-$osOrder = ['n', 't', 'c', 's', 'v', 'a', 'q', 'l', 'm', 'h', 'f', 'g'];
+$osOrder = ['n', 't', 'c', 's', 'v', 'a', 'q', 'y', 'l', 'm', 'h', 'f', 'g'];
 $osExtra = ['k', 'b', 'p', 'w', 'u'];
 /* a Nepal desk books on its own counter page - the menu's "Book ticket" rule (RoleMenu::build np_desk) */
 $npDesk = false;
@@ -605,6 +605,7 @@ $osLinks = array_filter([   // key => [href, ne, en, badge]
     'v' => isset($navOk['payments.php']) ? ['/admin/payments.php', 'भुक्तानी', 'Payments', $tkPend]
          : ($agentV && isset($navOk['agent-deposits.php']) ? ['/admin/agent-deposits.php', 'भुक्तानी', 'Pay company', 0] : null),
     'q' => isset($navOk['card-print.php']) ? ['/admin/card-print.php', 'कार्ड प्रिन्ट', 'Card print', 0] : null,
+    'y' => isset($navOk['visiting-cards.php']) ? ['/admin/visiting-cards.php', 'भिजिटिङ कार्ड', 'Visiting cards', 0] : null,   // 4 Dec 2026 (vc1)
 ]);
 $osRow = static function (string $k, array $a) use ($e, $osSvg, $osIcon, $osTone): string {   // an app row in "सबै" - opens that app's window
     return '<button type="button" class="mg-a" data-os="' . $k . '" data-tone="' . $osTone($k) . '" aria-haspopup="dialog"><i class="os-ic" aria-hidden="true">' . $osSvg($osIcon[$k] ?? 'grid') . '</i>'

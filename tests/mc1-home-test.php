@@ -90,10 +90,10 @@ $render = static function (int $id): string {
 
 echo "\n=== mc1 big easy icons + mc2 canvas home (admin/home.php) ===\n\n";
 /* mc2 (3 Dec 2026): the owner's "Home" canvas - the 12 tiles in this order, each with its tint */
-const MC2_ORDER = ['n', 't', 'c', 's', 'v', 'a', 'q', 'l', 'm', 'h', 'f', 'g'];
-const MC2_NE    = ['n' => 'नयाँ बुकिङ', 't' => 'टिकट', 'c' => 'चलानी', 's' => 'सिट चार्ट', 'v' => 'भुक्तानी', 'a' => 'एजेन्ट', 'q' => 'कार्ड प्रिन्ट',
+const MC2_ORDER = ['n', 't', 'c', 's', 'v', 'a', 'q', 'y', 'l', 'm', 'h', 'f', 'g'];
+const MC2_NE    = ['n' => 'नयाँ बुकिङ', 't' => 'टिकट', 'c' => 'चलानी', 's' => 'सिट चार्ट', 'v' => 'भुक्तानी', 'a' => 'एजेन्ट', 'q' => 'कार्ड प्रिन्ट', 'y' => 'भिजिटिङ कार्ड',
                    'l' => 'बस ट्र्याक', 'm' => 'हिसाब', 'h' => 'रिपोर्ट', 'f' => 'स्टाफ', 'g' => 'सेटिङ'];
-const MC2_TONE  = ['v' => 'green', 'm' => 'green', 'q' => 'warm'];
+const MC2_TONE  = ['v' => 'green', 'm' => 'green', 'q' => 'warm', 'y' => 'warm'];   // vc1 (4 Dec 2026): + 'y' visiting cards after card print
 try {
     $ids = ['superadmin' => $mk('superadmin'), 'agent' => $mk('agent')];
 
