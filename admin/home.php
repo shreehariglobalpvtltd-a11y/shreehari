@@ -346,8 +346,11 @@ $tripRows = static function (string $btn) use ($trips, $navOk, $e, $fmtT): strin
         if ($btn === 'chalani' && isset($navOk['manifest.php'])) {
             $h .= '<a href="/admin/manifest.php?date=' . $e($t['travel_date']) . '&amp;sid=' . (int) $t['sid'] . '">चलानी</a>';
         }
-        if ($btn === 'seat' && isset($navOk['bus-control.php'])) {
-            $h .= '<a href="/admin/bus-control.php?date=' . $e($t['travel_date']) . '">सिट</a>';
+        /* mg3-p3 (5 Dec 2026): open THIS bus - seatmap.php?sid= when allowed, else its own bus-control card */
+        if ($btn === 'seat' && isset($navOk['seatmap.php'])) {
+            $h .= '<a href="/admin/seatmap.php?sid=' . (int) $t['sid'] . '">सिट</a>';
+        } elseif ($btn === 'seat' && isset($navOk['bus-control.php'])) {
+            $h .= '<a href="/admin/bus-control.php?date=' . $e($t['travel_date']) . '#trip' . (int) $t['sid'] . '">सिट</a>';
         }
         if ($btn === 'live' && isset($navOk['map.php'])) {
             $h .= '<a href="/admin/map.php">🛰 Live</a>';

@@ -615,7 +615,7 @@ admin_header('Bus Control', 'bus-control');
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalani') ?>" target="_blank"><?= pc_icon('printer') ?>Print</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalanipdf') ?>" target="_blank"><?= pc_icon('download') ?>PDF</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalanipng') ?>" target="_blank"><?= pc_icon('image') ?>Image</a>
-        <a class="pc-btn sm" href="/admin/seatmap.php?<?= $e(http_build_query(['date' => $date, 'route' => (int) $d['route_id']])) ?>"><?= pc_icon('seat') ?>Seat map</a>
+        <a class="pc-btn sm" href="/admin/seatmap.php?<?= $e($q) ?>"><?= pc_icon('seat') ?>Seat map</a><?php /* mg3-p3 (5 Dec 2026): sid in the link, so an extra bus (slot 2) opens its own seat map, not the daily bus */ ?>
         <a class="pc-btn sm" href="/admin/map.php">🛰 Live</a>
         <span class="pc-sep"></span>
         <?php if ($canSale && !$cx): ?>
