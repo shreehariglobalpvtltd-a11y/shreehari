@@ -345,6 +345,8 @@ const CORE_SUITES = [
     'ag1-scan-page-test.php'          => 'admin/scan.php == ScanGate: GET ?pnr= / POST qr (unsigned, signed, forged, foreign) give ScanGate::check\'s tone + headline, pinned WRONG DATE / CANCELLED words, codes hidden on red, an agent typing another seller\'s PNR gets no verdict',
     'mod1-modules-admin-test.php'     => 'Part 5 modules: migration idempotent, error codes, quote maths, status table, admin/modules.php (manager toggles, super-admin rates + terms, audited) + admin/orders.php (paid needs a txn number, counter cannot cancel), modules_on OFF writes nothing (mod1)',
     'sec1-platform-test.php'          => 'Part 6 (sec1): API v2 monitor from the log (switch OFF = nothing, incidents open / resolve), read-only AI assistant (roles, caps, own facts only), WhatsApp campaign dry run + queue only with wa_campaign_on (free window, no STOP), unproven /home sees own PNRs only',
+    // hb1 (4 Dec 2026): हिसाब-किताब सहायक on Home - database only
+    'hb1-hisab-bot-test.php'      => 'accounts help: switch OFF by default, Nepali / English words -> sales / commission / cash / due / form, own figures = SellerDay + AgentWallet, own due PNRs only, agent / counter never office, office = CounterBook + DayAccount::missing, read-only (hb1)',
 ];
 
 /**

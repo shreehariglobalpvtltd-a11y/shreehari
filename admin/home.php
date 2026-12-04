@@ -140,6 +140,42 @@ foreach (admin_nav() as $n) {
     $navOk[(string) ($n['href'] ?? '')] = true;
 }
 
+/* hb1 (owner 4 Dec 2026): "हिसाब-किताब सहायक · Accounts help" - big buttons for the top questions ("आज कति
+   बिक्री?", "मेरो कमिसन कति?", "क्यास कति बुझाउनु पर्छ?", "कुन टिकट ड्यू छ?") answered from the books
+   (includes/hisabbot.php: SellerDay, AgentWallet, CounterBook, the cc1 counter form). Read-only. Each person
+   sees only their own figures, the office everyone's. Answered only when a button / the box was used, so a
+   plain Home load runs no extra query. Switch hisab_bot_on (default OFF). */
+$hbOn  = false;
+$hbWho = null;
+$hbAns = null;
+$hbQ   = '';
+$hbK   = '';
+if (is_file(INCLUDE_PATH . '/hisabbot.php')) {
+    try {
+        require_once INCLUDE_PATH . '/hisabbot.php';
+        $hbOn = HisabBot::on();
+        if ($hbOn) {
+            $hbWho = HisabBot::who($admin, HomeBoard::isOffice());
+            $hbQ   = trim(Security::clean((string) ($_GET['hisab_q'] ?? ''), 120));
+            $hbK   = (string) ($_GET['hisab'] ?? '');
+            if (isset(HisabBot::BUTTONS[$hbK])) {
+                $hbAns = HisabBot::answer($hbK, $hbWho, isset($_GET['hijo']) ? addDaysISO(todayISO(), -1) : null);
+            } elseif ($hbQ !== '') {
+                $hbAns = HisabBot::ask($hbQ, $hbWho);
+                $hbK   = (string) $hbAns['intent'];
+            }
+            /* a link goes only to a page this login's menu already offers */
+            if (is_array($hbAns) && is_array($hbAns['link'] ?? null)
+                && !isset($navOk[basename((string) parse_url((string) $hbAns['link']['href'], PHP_URL_PATH))])) {
+                $hbAns['link'] = null;
+            }
+        }
+    } catch (Throwable $ex) {
+        $hbOn = false;
+    }
+}
+$hbView = Auth::can('bookings.view');
+
 /* 12 Nov 2026 (owner: "agent, admin ra customer lai jodne — AI le sahaj, fast"):
    ONE box. A PNR, part of a mobile or a name answers right here with the
    ticket, its customer and the agent who sold it, each one tap from
@@ -958,6 +994,35 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
   .h2-go a{flex:1 1 0;padding:4px 8px;white-space:normal;text-align:center;line-height:18px}   /* 360px: three buttons share the row, a label may take 2 lines */
 }
 @media (max-width:380px){.h2-book{gap:10px;padding:12px 14px}.h2-book-tx b{font-size:22px;line-height:28px}.h2-book-ic{width:48px;height:48px}}
+/* hb1 (4 Dec 2026): हिसाब-किताब सहायक - big targets (56px+), 17px words, two buttons a row on a phone */
+.hb{margin:0 0 14px;padding:14px;border-radius:18px;border:1px solid var(--line);background:var(--card)}
+.hb-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.hb-head h2{margin:0;font-size:20px;line-height:26px}.hb-head h2 small{margin-left:4px;font-size:14px;font-weight:500;color:var(--mut)}
+.hb-head span{font-size:14px;color:var(--mut)}
+.hb-btns{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.hb-b{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:64px;padding:10px 12px;border-radius:14px;border:2px solid var(--line);color:var(--ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
+.hb-b i{font-style:normal;font-size:24px;line-height:28px}.hb-b b{font-size:17px;line-height:22px}.hb-b small{font-size:13px;color:var(--mut)}
+.hb-b.on{border-color:#F07C1F;background:rgba(240,124,31,.08)}
+.hb-ask{display:flex;gap:8px;margin:10px 0 0}
+main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;border-radius:12px;border:1px solid var(--fx-line-control,#7D8AA0);background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.hb-ask button{flex:0 0 auto;min-height:52px;padding:0 16px;border:0;border-radius:12px;background:#F07C1F;color:#fff;font:inherit;font-size:16px;font-weight:800;cursor:pointer}
+.hb-ans{scroll-margin-top:72px;margin:12px 0 0;padding:12px;border-radius:14px;background:rgba(27,58,117,.05);border:1px solid var(--line)}
+.hb-ans h3{margin:0 0 8px;font-size:18px;line-height:24px}
+.hb-rows{margin:0;display:grid;gap:6px}
+.hb-r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:var(--card)}
+.hb-r dt{font-size:16px;font-weight:700}.hb-r dt small{display:block;font-size:13px;font-weight:500;color:var(--mut)}
+.hb-r dd{margin:0;font-size:18px;font-weight:800;text-align:right;white-space:nowrap}
+.hb-r.big dd{font-size:24px}.hb-r.warn dd{color:#B54708}.hb-r.good dd{color:#067647}
+.hb-lh{margin:12px 0 4px;font-size:14px;font-weight:700;color:var(--mut)}
+.hb-list{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.hb-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:var(--card);font-size:15px}
+.hb-list li span{min-width:0}.hb-list li small{display:block;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.hb-list li a{color:inherit}.hb-list li em{font-style:normal;font-weight:800;white-space:nowrap}
+.hb-more,.hb-note{margin:8px 0 0;font-size:15px;line-height:22px}
+.hb-go{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.hb-go a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:700;font-size:15px}
+:root[data-theme="dark"] .hb-r.warn dd{color:#FDB022}:root[data-theme="dark"] .hb-r.good dd{color:#47CD89}
+@media (max-width:380px){.hb-btns{grid-template-columns:1fr 1fr}.hb-b b{font-size:16px}}
 </style>
 <?php $sjRole = (string) ($admin['role'] ?? '') === 'agent' ? 'agent' : 'admin'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo home, prints nothing while sajilo_ui_on is off */ ?>
 <div class="mg">
@@ -980,6 +1045,48 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
     <span class="h2-book-tx"><b>टिकट काट्नुहोस्</b><small>· Book ticket</small></span>
     <i class="h2-book-go" aria-hidden="true">→</i>
   </a>
+  <?php endif; ?>
+
+  <?php /* hb1 (4 Dec 2026): हिसाब-किताब सहायक - big buttons, one box, the answer in big numbers. No script needed. */ ?>
+  <?php if ($hbOn && $hbWho !== null): ?>
+  <section class="hb" id="hisab" aria-labelledby="hbH">
+    <div class="hb-head"><h2 id="hbH">📒 हिसाब-किताब <small>Accounts help</small></h2>
+      <span><?= $hbWho['office'] ? 'सबैको हिसाब · Everyone' : 'तपाईंको मात्र · Only yours' ?></span></div>
+    <nav class="hb-btns" aria-label="हिसाबका प्रश्न · Accounts questions">
+      <?php foreach (array_keys(HisabBot::BUTTONS) as $k): $bq = HisabBot::question($k, $hbWho); ?>
+      <a class="hb-b<?= $hbK === $k ? ' on' : '' ?>" href="/admin/home.php?hisab=<?= $e($k) ?>#hbAns"<?= $hbK === $k ? ' aria-current="true"' : '' ?>><i aria-hidden="true"><?= $e($bq[0]) ?></i><b><?= $e($bq[1]) ?></b><small><?= $e($bq[2]) ?></small></a>
+      <?php endforeach; ?>
+    </nav>
+    <form method="get" action="/admin/home.php#hbAns" class="hb-ask">
+      <input type="text" name="hisab_q" value="<?= $e($hbQ) ?>" maxlength="120" placeholder="लेख्नुहोस्: हिजोको बिक्री, मेरो कमिसन…" aria-label="हिसाबको प्रश्न लेख्नुहोस् · Type an accounts question" autocomplete="off" enterkeyhint="send">
+      <button type="submit">सोध्ने · Ask</button>
+    </form>
+    <?php if (is_array($hbAns)): ?>
+    <div class="hb-ans" id="hbAns" role="status" aria-live="polite">
+      <h3><?= $e($hbAns['title']) ?></h3>
+      <?php if ($hbAns['rows'] !== []): ?>
+      <dl class="hb-rows">
+        <?php foreach ($hbAns['rows'] as $r): ?><div class="hb-r <?= $e($r['tone']) ?>"><dt><?= $e($r['ne']) ?> <small><?= $e($r['en']) ?></small></dt><dd><?= $e($r['v']) ?></dd></div><?php endforeach; ?>
+      </dl>
+      <?php endif; ?>
+      <?php if ($hbAns['list'] !== []): ?>
+      <p class="hb-lh"><?= $e($hbAns['listHead']) ?></p>
+      <ul class="hb-list">
+        <?php foreach ($hbAns['list'] as $r): ?>
+        <li><span><?php if (!empty($r['href']) && $hbView): ?><a href="<?= $e($r['href']) ?>"><b><?= $e($r['a']) ?></b></a><?php else: ?><b><?= $e($r['a']) ?></b><?php endif; ?><?= $r['b'] !== '' ? '<small>' . $e($r['b']) . '</small>' : '' ?></span><em><?= $e($r['v']) ?></em></li>
+        <?php endforeach; ?>
+      </ul>
+      <?php if ((int) $hbAns['more'] > 0): ?><p class="hb-more">… र अरू <?= (int) $hbAns['more'] ?> · and <?= (int) $hbAns['more'] ?> more</p><?php endif; ?>
+      <?php endif; ?>
+      <?php if ($hbAns['note'] !== ''): ?><p class="hb-note"><?= $e($hbAns['note']) ?></p><?php endif; ?>
+      <div class="hb-go">
+        <?php if (is_array($hbAns['link'])): ?><a href="<?= $e($hbAns['link']['href']) ?>"><?= $e($hbAns['link']['label']) ?> →</a><?php endif; ?>
+        <?php if ($hbAns['ok'] && in_array($hbK, ['sales', 'commission', 'cash', 'form'], true) && $hbAns['day'] === todayISO()): ?><a href="/admin/home.php?hisab=<?= $e($hbK) ?>&amp;hijo=1#hbAns">हिजोको हेर्ने · Yesterday</a><?php endif; ?>
+        <a href="/admin/home.php">✕ बन्द · Close</a>
+      </div>
+    </div>
+    <?php endif; ?>
+  </section>
   <?php endif; ?>
 
   <?php /* 4 Dec 2026 (home2): today's tickets this login may see (bookings.view; agent = own, desk-isolated counter = own desk),
