@@ -590,7 +590,10 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
       <h1>🪪 भिजिटिङ कार्ड · Visiting cards</h1>
       <p class="vc-sub">✅ KYC Approve थिच्नासाथ कार्ड तयार · १७ डिजाइन (८ उज्यालो) · 🎨 जुनसुकै रङ · 📷 फोटो सार्ने / घुमाउने / उज्यालो · अगाडि: एउटै नम्बर (WhatsApp) + ठूलो WhatsApp QR · पछाडि: वेबसाइट QR, ५ अफिस + CEO, ४ बस · HD PNG / JPG / छाप्न PDF</p>
     </div>
-    <?php if ($office): ?><input type="search" class="vc-search" id="vcQ" placeholder="नाम / कोड / फोन खोज्नुहोस् · Search" autocomplete="off"><?php endif; ?>
+    <?php if ($office): ?><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;justify-content:flex-end">
+      <input type="search" class="vc-search" id="vcQ" placeholder="नाम / कोड / फोन खोज्नुहोस् · Search" autocomplete="off">
+      <button type="button" class="vc-btn vc-b2" id="vcAll" style="min-height:46px" title="देखिएका सबैको कार्ड एउटै ZIP मा · Every card on screen in one ZIP">⬇ सबैको कार्ड (ZIP) · All cards</button>
+    </div><?php endif; ?>
   </div>
   <?php if ($office): ?>
   <div class="vc-filt" id="vcFilt" role="group" aria-label="Filter">
