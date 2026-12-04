@@ -1810,7 +1810,8 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
   <?php /* Add a late/missed ticket straight onto this departure — the seat map
            applies the 24h counter grace, so it works even after the bus left. */ ?>
   <?php if ($trip !== null): ?>
-    <a class="btn" href="<?= $base ?>/admin/seatmap.php?<?= Security::e(http_build_query(['route' => $routeId, 'date' => $date])) ?>"><?= pc_icon('plus') ?> Add ticket</a>
+    <?php /* mg3-p3 (5 Dec 2026): sid too, so on a 2-bus date the ticket goes onto THIS bus */ ?>
+    <a class="btn" href="<?= $base ?>/admin/seatmap.php?<?= Security::e(http_build_query(['route' => $routeId, 'date' => $date, 'sid' => (int) $trip['schedule_id']])) ?>"><?= pc_icon('plus') ?> Add ticket</a>
   <?php endif; ?>
 
   <?php if ($trip !== null && $paxCount > 0): ?>
