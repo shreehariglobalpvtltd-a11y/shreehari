@@ -267,7 +267,10 @@ window.openTrackMyBus = openTrackMyBus;
    and Search. Leaving home hides the card, which clears the flag. */
 (function fabQuietOverBookingCard() {
   /* the booking card, and the two office lists full of call / WhatsApp keys */
-  const cards = [document.getElementById('searchForm'), document.querySelector('#topHero .th-brand'), document.getElementById('contact')].filter(Boolean);
+  /* mg3-p4: + the customer one-tap card (#otCard, 43-onetap.js) and the Sajilo home (#sjCust, 41-sajilo.js) -
+     the ⚡AI pill and 📞 would sit over their 📍 pickup and 👥 + keys */
+  const cards = [document.getElementById('searchForm'), document.querySelector('#topHero .th-brand'), document.getElementById('contact'),
+    document.getElementById('otCard'), document.getElementById('sjCust')].filter(Boolean);
   if (!cards.length || !('IntersectionObserver' in window)) return;
   const seen = new Set();
   const io = new IntersectionObserver((es) => {

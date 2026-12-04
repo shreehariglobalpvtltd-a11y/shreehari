@@ -94,7 +94,7 @@ function iso(x){return x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate()
 function rt(id){var r=db().routes,i;if(!(r&&r.length))try{r=fn('seedRoutes')?w.seedRoutes():[];}catch(e){r=[];}
 for(i=0;i<r.length;i++)if(r[i]&&r[i].id===id)return r[i];return null;}
 function left(x){var m=Math.max(0,Math.round((x-ist())/6e4));return Math.floor(m/60)+'h '+m%60+'m '+t('c_left');}
-function go(dir){var s=d.getElementById('smartBook'),on=d.documentElement.classList.contains('sb-on'),b;
+function go(dir,dt){if(fn('shgOneTapLand')&&w.shgOneTapLand(dir,dt))return;var s=d.getElementById('smartBook'),on=d.documentElement.classList.contains('sb-on'),b;
 if(dir){b=s&&s.querySelector('.sb-dir-b[data-dir="'+dir+'"]');if(on&&b&&!b.classList.contains('on'))b.click();
 if(fn('setSearchDir'))try{w.setSearchDir(dir==='toIndia'?'back':'go');}catch(e){}}
 if(fn('scrollHomeTarget'))w.scrollHomeTarget('smartBook');
@@ -103,14 +103,14 @@ function row(a,s,end,href){return h(href?'a':'div',{'class':'sj-bus',href:href||
 function bus(id,dir,fare,c){var r=rt(id),F=w.FACTS||B.facts||{},g=(F.fares&&F.fares.go)||[],hm=r&&r.active!==false?r.depTime:id==='r2'&&g[0]?g[0].time:'',n=ist(),x,p,s;
 if(!/^\d{1,2}:\d\d/.test(hm||''))return;p=hm.split(':');x=new Date(n.getFullYear(),n.getMonth(),n.getDate(),+p[0],+p[1]);if(x<=n)x=new Date(x.getTime()+864e5);
 s=h('span',{'class':'sj-bus__s'},left(x));L.push([s,x]);
-c.appendChild(row(r?r.from+' → '+r.to:'Surat → Rupaidiha',[h('span',{'class':'sj-bus__s'},t(iso(x)===iso(n)?'today':'tomorrow')+' '+hm+(fare?' · '+K.money(fare)+'+ ('+K.npr(fare)+')':'')),s],K.btn(t('c_seats'),function(){go(dir);})));}
+c.appendChild(row(r?r.from+' → '+r.to:'Surat → Rupaidiha',[h('span',{'class':'sj-bus__s'},t(iso(x)===iso(n)?'today':'tomorrow')+' '+hm+(fare?' · '+K.money(fare)+'+ ('+K.npr(fare)+')':'')),s],K.btn(t('c_seats'),function(){go(dir,iso(x));})));}
 function up(b){return b.date>=iso(ist())&&!/cancel|reject/.test(b.status||'');}
 function bp(x){return String(x||'').split(/\s+[·@[]/)[0].trim();}
 function dg(x){return String(x||'').replace(/\D/g,'');}
 function render(R){var P=h('div',{'class':'sj-page',style:'min-height:0;padding:12px 16px 8px'}),F=w.FACTS||B.facts||{},rg=(F.fares&&F.fares.range)||{},c=h('div',{'class':'sj-card'}),o=B.offers||[],a,u,i,k=K.lang()==='ne'?'१२३':'123';
 L=[];bus('r2','toNepal',rg.go&&rg.go.min,c);bus('r7','toIndia',rg.back&&rg.back.min,c);
 if(c.firstChild)P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🚌 '+t('c_next')),c]));
-P.appendChild(h('ol',{'class':'sj-todo',style:'margin:0;list-style:none'},['c_s1','date','c_s3'].map(function(s,j){return h('li',{'class':'sj-todo__row is-info'},[h('span',{'class':'sj-todo__n','aria-hidden':'true'},k.charAt(j)),h('b',{'class':'sj-todo__t'},t(s))]);})));
+P.appendChild(h('ol',{'class':'sj-todo',style:'margin:0;list-style:none'},(fn('shgOneTapLand')?['c_o1','c_o2','c_o3']:['c_s1','date','c_s3']).map(function(s,j){return h('li',{'class':'sj-todo__row is-info'},[h('span',{'class':'sj-todo__n','aria-hidden':'true'},k.charAt(j)),h('b',{'class':'sj-todo__t'},t(s))]);})));
 a=K.cta('🎫 '+t('c_book'),function(){go('');});P.appendChild(a);
 if(o.length){c=h('div',{'class':'sj-card'});for(i=0;i<o.length;i++)c.appendChild(row(o[i].title||o[i].code,h('span',{'class':'sj-bus__s'},o[i].code+(o[i].until?' · '+o[i].until:'')),h('span',{'class':'sj-bus__badge is-open'},'−'+(o[i].type==='percent'?o[i].value+'%':K.money(o[i].value)))));
 P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🏷 '+t('c_off')),c]));}
@@ -125,7 +125,7 @@ R.appendChild(P);}
 K.register('cust',render);
 function mount(){E.hidden=false;E.style.setProperty('display','block','important');E.style.setProperty('order','-9','important');
 K.mount(E,'cust',{lang:typeof LANG==='string'?LANG:'',currency:{npr_per_inr:+B.npr||0}});}
-mount();setTimeout(mount,2500);
+w.shgSjCust=mount;mount();setTimeout(mount,2500);
 w.addEventListener('shg:lang-ready',mount);
 w.addEventListener('hashchange',function(){if(/^(#\/?(home)?)?$/.test(location.hash))mount();});
 setInterval(function(){var i;for(i=0;i<L.length;i++){if(L[i][1]<=ist())return mount();L[i][0].textContent=left(L[i][1]);}},3e4);
