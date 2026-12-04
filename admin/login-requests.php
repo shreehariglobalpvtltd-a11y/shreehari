@@ -88,6 +88,12 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         } else {
             $flash = ['bad', 'अहिले मिलेन · Could not open it right now.'];
         }
+        /* 4 Dec 2026 (acct2): "🔓 open code login" tapped on the one-person page (admin/login-reset.php?id=)
+           goes back there with the answer - same checks, same audit above; only where the answer is shown. */
+        if ((string) ($_POST['back'] ?? '') === 'reset' && $aid > 0) {
+            $_SESSION['shg_lr_flash'] = $flash;
+            Response::redirect('admin/login-reset.php?id=' . $aid);
+        }
     } elseif ($act === 'approve' || $act === 'issue') {
         $rid  = (int) ($_POST['rid'] ?? 0);
         $req  = $act === 'approve' ? Database::fetch("SELECT * FROM login_recovery_requests WHERE id = :i AND status = 'open'", ['i' => $rid]) : null;
