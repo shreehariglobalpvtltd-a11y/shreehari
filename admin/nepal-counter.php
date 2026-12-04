@@ -210,6 +210,15 @@ if (!empty($roadLm['guide'])) {
 }
 
 $sb = static fn(string $date = ''): string => '/admin/smartbook.php?mode=counter' . ($date !== '' ? '&sbdate=' . rawurlencode($date) : '');
+/* 4 Dec 2026 (disc2, owner: "ticket aru katda discount ni add garna milos"): this home only hands
+   off - the discount itself is SmartBook's "छुट · Discount" box (the same server rule as every desk:
+   SmartBook::deskDiscountIn / withDeskDiscount, capped by counter_max_discount_pct). The tile below
+   opens SmartBook with ?disc=1, which lands on the full form with that box lit. Shown to whoever
+   SmartBook gives the box: the office and the desk's clerks; an agent only with their own agent code
+   (taken from their commission) - an agent with no code is told to ask the office instead. */
+require_once INCLUDE_PATH . '/agentwallet.php';
+$ncAgentNoCode = (string) ($admin['role'] ?? '') === 'agent' && AgentWallet::agentCodeLabel($me) === '';
+$sbDisc = $sb() . '&disc=1';
 $denoms = $desk !== '' ? CounterDesk::denominations($desk) : [1000, 500, 100, 50, 20, 10, 5];
 
 admin_header('Nepal counter', 'nepal-counter');
@@ -227,6 +236,10 @@ admin_header('Nepal counter', 'nepal-counter');
   border:1px solid var(--line,#e2e8f0);background:var(--card,#fff);color:inherit}
 .nc-acts a.main{background:#ea580c;color:#fff;border-color:#ea580c;font-size:18px}
 .nc-acts a span{font-size:26px}
+/* 4 Dec 2026 (disc2): "Ticket with discount" - orange outline beside the orange New ticket; the tip under the fares */
+.nc-acts a.disc{border:2px solid #ea580c;color:#9a3412;background:#fff7ed}
+.nc-disc-tip{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:#fff7ed;color:#7c2d12;border:1px solid #fdba74;font-size:15px;font-weight:600;line-height:1.45}
+.nc-disc-tip a{color:#c2410c;font-weight:800}
 .nc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:14px}
 .nc-card{background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:16px;padding:14px 16px}
 .nc-card h3{margin:0 0 10px;font-size:17px}
@@ -273,6 +286,9 @@ admin_header('Nepal counter', 'nepal-counter');
 
   <nav class="nc-acts" aria-label="Counter actions">
     <a class="main" href="<?= $e($sb()) ?>"><span>🎫</span>नयाँ टिकट काट्नुहोस् · New ticket</a>
+    <?php if (!$ncAgentNoCode): /* disc2: the same SmartBook, landing on its discount box */ ?>
+    <a class="disc" href="<?= $e($sbDisc) ?>"><span>🏷️</span>छुट दिएर टिकट · Ticket with discount</a>
+    <?php endif; ?>
     <?php /* fx1: "Quick ticket" only redirected to the same SmartBook as "New ticket" - the tile is the cash book now. */ ?>
     <?php /* ?desk= : the book of THIS desk, in its own money (रू with ₹ beside it); without it the page lists every desk in ₹.
              An agent's book is their own sales whatever the desk, so the plain link is theirs. */ ?>
@@ -317,6 +333,12 @@ admin_header('Nepal counter', 'nepal-counter');
         </tbody>
       </table></div>
       <p class="muted" style="font-size:12.5px;margin:8px 0 0">यो सामान्य भाडा हो। छुट, बच्चा, सामान र ५+ जनाको समूह छुट सहितको अन्तिम मूल्य SmartBook ले देखाउँछ — टिकटमा त्यही रू छापिन्छ। · Final price (discounts, children, luggage, group 5+) is what SmartBook shows.</p>
+      <?php /* disc2: where the discount is given, in one plain line */ ?>
+      <?php if ($ncAgentNoCode): ?>
+      <p class="nc-disc-tip">🏷️ छुट दिन आफ्नो agent code चाहिन्छ — कार्यालयलाई भन्नुहोस्। · A discount needs your agent code: ask the office.</p>
+      <?php else: ?>
+      <p class="nc-disc-tip">🏷️ छुट दिनु छ? <a href="<?= $e($sbDisc) ?>">छुट दिएर टिकट</a> थिच्नुहोस् — SmartBook को <b>छुट · Discount</b> बक्समा रकम लेख्नुहोस्, तिर्ने रू तुरुन्तै देखिन्छ। · To give a discount, open <b>Ticket with discount</b> and type it in SmartBook's Discount box - the amount to pay shows at once.</p>
+      <?php endif; ?>
     </section>
 
     <section class="nc-card" aria-labelledby="ncToolH">
