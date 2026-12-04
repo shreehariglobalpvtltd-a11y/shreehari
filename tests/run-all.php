@@ -62,6 +62,8 @@ const CORE_SUITES = [
     'seat-transfer-test.php'       => 'moving a seat keeps the money straight',
     'paid-pending-hold-test.php'   => 'a paid seat is never swept by expiry',
     'manifest-test.php'            => 'the boarding manifest matches the sale',
+    // chal2 (4 Dec 2026): starts its own php -S on a free port (like manifest-test.php)
+    'chal2-chalani-live-test.php' => 'live + easy-edit chalani: 20 s poll, rows redrawn in place (bar while typing), big Edit sheet (56 px boxes) saves only via booking-view edit_passenger (audited) + mf_action paid / due (CSRF), no fare / seat box (chal2)',
     'double-booking-race-test.php' => 'two racers, one seat, DB-level firewall',
     'launch-fixes-test.php'        => 'the launch-day regression set',
     // added 2026-09-06 with the fix it guards
