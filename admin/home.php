@@ -972,9 +972,9 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
 @keyframes h2Pulse{0%{box-shadow:0 0 0 0 rgba(234,88,12,.55),0 6px 18px -6px rgba(11,31,68,.6)}70%{box-shadow:0 0 0 12px rgba(234,88,12,0),0 6px 18px -6px rgba(11,31,68,.6)}100%{box-shadow:0 0 0 0 rgba(234,88,12,0),0 6px 18px -6px rgba(11,31,68,.6)}}
 @keyframes h2Shine{0%{left:-60%}60%,100%{left:130%}}
 @media (prefers-reduced-motion:reduce){.h2-book,.h2-book::after{animation:none}.h2-book::after{display:none}.h2-book:active{transform:none}}
-/* ---- mg2 (4 Dec 2026): one-click manage grid under Book - as many 150px+ columns as fit (2 on a phone); tiles pop in
+/* ---- mg2 (4 Dec 2026): one-click manage grid under Book - as many 120px+ columns as fit (2 on a 320-360px phone); tiles pop in
    one after another, lift on hover, press down on tap. Tiles >= 72px tall, text >= 14px. ---- */
-.mg2{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 16px}
+.mg2{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:0 0 16px}
 .mg2-t{--c:#0054A8;--bg:rgba(0,84,168,.07);position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:76px;padding:10px 12px;border-radius:16px;border:2px solid var(--line);border-left:5px solid var(--c);background:var(--bg);color:var(--ink);text-decoration:none;box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation;opacity:0;transform:translateY(10px) scale(.97);animation:mg2In .42s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i,0) * 55ms);transition:transform .15s,box-shadow .15s}
 .mg2-t[data-tone="teal"]{--c:#0F766E;--bg:rgba(15,118,110,.07)}
 .mg2-t[data-tone="warm"]{--c:#C2410C;--bg:rgba(234,88,12,.07)}
