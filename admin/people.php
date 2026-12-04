@@ -16,12 +16,21 @@
  *
  * Branch: an account's desk (admin_profiles.counter_code / counter_name) is
  * its location; the same picker serves an office account as its branch.
+ *
+ * 4 Dec 2026 (acct2, owner: "agent management, password management smooth, sajilo, simple,
+ * khulla"): the page opens with ONE big search box (name, code or mobile) and a big card per
+ * person with three one-tap buttons - 🔑 password / PIN (admin/login-reset.php?id=, the
+ * existing reset / open flow with every guard), ✏ details (team-member.php) and 🪪 card
+ * (visiting-cards.php?id=). The full table (commission, wallet, desk, disable) is unchanged,
+ * one tap away under "📋 पूरा तालिका · Full table". Nothing new writes on this page.
  */
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 $admin = admin_boot('staff.manage');
 require_once INCLUDE_PATH . '/agenttargets.php';
 require_once INCLUDE_PATH . '/commandcenter.php';
+require_once INCLUDE_PATH . '/codelogin.php';   // 4 Dec 2026 (acct2): the code shown on each card
+require_once INCLUDE_PATH . '/easylogin.php';   // 4 Dec 2026 (acct2): "1" / SHG-0001 / SHG-S-0003 finds the person
 
 $e       = static fn($v): string => Security::e((string) $v);
 $isSuper = Auth::isSuperadmin();
@@ -31,6 +40,7 @@ if (!isset($tabs[$tab])) { $tab = 'agents'; }
 $q       = Security::clean((string) ($_GET['q'] ?? ''), 60);
 $roleF   = Security::clean((string) ($_GET['role'] ?? ''), 20);
 $showOff = (string) ($_GET['off'] ?? '') === '1';
+$view    = (string) ($_GET['view'] ?? '') === 'table' ? 'table' : 'cards';   // 4 Dec 2026 (acct2)
 $flash   = $_SESSION['shg_people_flash'] ?? null;
 unset($_SESSION['shg_people_flash']);
 
@@ -82,14 +92,26 @@ foreach (CommandCenter::counterBoard(todayISO()) as $c) {
 $desks = CounterDesk::options(true);
 
 /* ---- The tab's slice ------------------------------------------------- */
-$list = array_values(array_filter($rows, static function (array $r) use ($tab, $q, $roleF, $showOff): bool {
+/* 4 Dec 2026 (acct2): a typed code ("1", "SHG-0001", "SHG-S-0003") finds its person too - the
+   same reading the login door uses (EasyLogin::findAdmin), agent numbering and staff numbering. */
+$codeHit = [];
+if ($q !== '' && preg_match('/^(?:SHG[\s\-]*)?(S[\s\-]*)?0*(\d{1,6})$/i', $q) === 1) {
+    foreach (['agent', 'staff'] as $ppMode) {
+        try {
+            $hit = EasyLogin::findAdmin($ppMode, $q);
+            if ($hit !== null) { $codeHit[(int) $hit['id']] = true; }
+        } catch (Throwable $ex) {
+        }
+    }
+}
+$list = array_values(array_filter($rows, static function (array $r) use ($tab, $q, $roleF, $showOff, $codeHit): bool {
     if (!$showOff && (int) $r['is_active'] !== 1 && $tab !== 'all') { return false; }
     $role = (string) $r['role'];
     if ($tab === 'agents' && $role !== 'agent') { return false; }
     if ($tab === 'counters' && $role !== 'counter') { return false; }
     if ($tab === 'staff' && in_array($role, ['agent', 'counter'], true)) { return false; }
     if ($tab === 'all' && $roleF !== '' && $role !== $roleF) { return false; }
-    if ($q !== '') {
+    if ($q !== '' && !isset($codeHit[(int) $r['id']])) {
         $hay = mb_strtolower(implode(' ', [$r['full_name'], $r['username'], $r['phone'], $r['email'], $r['counter_code'], $r['counter_name']]));
         if (!str_contains($hay, mb_strtolower($q))) { return false; }
     }
@@ -219,28 +241,116 @@ admin_header('Agents & Staff', 'people');
    buttons / desk select are finger-sized. Desktop keeps the compact 32px row. */
 :root[data-theme="dark"] .pp-acts .btn.soft{color:#9cc0ff!important;border-color:#3b5b99!important}   /* navy text on the dark card: "Edit" could not be read */
 @media(max-width:820px){.pp-acts{flex-wrap:wrap;justify-content:flex-end}.pp-acts .btn,.pp-comm input,.pp-comm .btn{min-height:40px}.pp-desk select{min-height:40px!important}}
+/* 4 Dec 2026 (acct2): big search, big cards, big buttons - text >= 14px, input 56px, buttons >= 48px, fits 360px. */
+.pp-big{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;margin:4px 0 12px}
+.pp-q{display:block;min-width:0}
+.pp-big input[type=search]{width:100%;box-sizing:border-box;min-height:56px;font-size:18px;padding:0 16px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.pp-big input[type=search]:focus{outline:3px solid #9cc0ff;border-color:var(--navy)}
+.pp-go,.pp-new{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 18px;border-radius:14px;font-size:16px;font-weight:800;text-decoration:none;white-space:nowrap;cursor:pointer;box-sizing:border-box}
+.pp-go{background:var(--navy,#0b2a6b);color:#fff;border:0}
+.pp-new{background:#0a7a3e;color:#fff!important;border:0}
+.pp-opts{grid-column:1/-1;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.pp-opts select{min-height:48px;font-size:15px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.pp-chk{font-size:15px;display:inline-flex;gap:8px;align-items:center;min-height:48px;cursor:pointer}
+.pp-chk input{width:22px;height:22px}
+.pp-clear{display:inline-flex;align-items:center;min-height:48px;font-size:15px;font-weight:700}
+.pp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pp-tabs a{font-size:15px;min-height:48px}
+.pp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px;margin:0 0 16px}
+.pp-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0;box-sizing:border-box}
+.pp-card.off{opacity:.65}
+.pp-who{display:flex;gap:12px;align-items:center;min-width:0}
+.pp-av{width:56px!important;height:56px!important;font-size:21px}
+.pp-id{min-width:0}
+.pp-nm{font-size:18px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+.pp-meta{font-size:15px;color:var(--mut);line-height:1.4;overflow-wrap:anywhere}
+.pp-meta b{color:var(--ink)}
+.pp-offtag{color:#a12a22;font-weight:700}
+.pp-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pp-b{display:flex;align-items:center;justify-content:center;text-align:center;min-height:52px;padding:6px 10px;border-radius:12px;font-size:15px;font-weight:700;text-decoration:none;border:1.5px solid var(--line);background:var(--bg,#f6f8fc);color:var(--ink)!important;box-sizing:border-box}
+.pp-b.key{grid-column:1/-1;background:#fff4e0;border-color:#e7b65c;color:#6b3f00!important;font-size:16px}
+:root[data-theme="dark"] .pp-b.key{background:#3a2a0c;color:#ffd99a!important;border-color:#8a6420}
+.pp-none{grid-column:1/-1;font-size:16px;padding:14px;margin:0;color:var(--mut)}
+.pp-more{margin:0 0 12px}
+.pp-more>summary{cursor:pointer;font-size:16px;font-weight:800;min-height:48px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0}
+.pp-more>summary .muted{font-size:14px;font-weight:500}
+@media(max-width:640px){.pp-big{grid-template-columns:1fr 1fr}.pp-q{grid-column:1/-1}.pp-go,.pp-new{padding:0 10px;font-size:15px;white-space:normal;text-align:center}}
 </style>
 
 <?php if ($flash !== null): ?><div class="flash <?= $e($flash[0]) ?>"><?= $e($flash[1]) ?></div><?php endif; ?>
 
+<?php /* 4 Dec 2026 (acct2): one big search box - name, code or mobile - and the big "new agent" door. */ ?>
+<form method="get" class="pp-find pp-big" role="search">
+  <input type="hidden" name="tab" value="<?= $e($tab) ?>">
+  <?php if ($view === 'table'): ?><input type="hidden" name="view" value="table"><?php endif; ?>
+  <label class="pp-q"><span class="pp-sr">खोज्नुहोस् · Search</span>
+    <input type="search" name="q" value="<?= $e($q) ?>" placeholder="नाम, कोड वा मोबाइल · Name, code or mobile" autocomplete="off" enterkeyhint="search" aria-label="नाम, कोड वा मोबाइल · Name, code or mobile"></label>
+  <button class="pp-go" type="submit">🔍 खोज्नुहोस् · Search</button>
+  <a class="pp-new" href="/admin/agent-quick.php">+ नयाँ एजेन्ट · New agent</a>
+  <div class="pp-opts">
+  <?php if ($tab === 'all'): ?>
+    <select name="role" aria-label="भूमिका · Role" onchange="this.form.submit()"><option value="">सबै भूमिका · Every role</option><?php foreach ($roles as $ro): ?><option value="<?= $e($ro) ?>" <?= $ro === $roleF ? 'selected' : '' ?>><?= $e(ucfirst($ro)) ?></option><?php endforeach; ?></select>
+  <?php else: ?>
+    <label class="pp-chk"><input type="checkbox" name="off" value="1" <?= $showOff ? 'checked' : '' ?> onchange="this.form.submit()"> बन्द खाता पनि · Show disabled</label>
+  <?php endif; ?>
+  <?php if ($q !== ''): ?><a class="pp-clear" href="?<?= $e(http_build_query(['tab' => $tab] + ($view === 'table' ? ['view' => 'table'] : []))) ?>">✕ खोज हटाउने · Clear</a><?php endif; ?>
+  </div>
+</form>
+
 <nav class="pp-tabs" aria-label="People">
   <?php foreach ($tabs as $key => $label):
     $n = $key === 'agents' ? $byRole['agent'] : ($key === 'counters' ? $byRole['counter'] : ($key === 'staff' ? $byRole['staff'] : array_sum($byRole))); ?>
-    <a href="?<?= $e(http_build_query(['tab' => $key])) ?>" class="<?= $key === $tab ? 'on' : '' ?>"><?= $e($label) ?> <span class="n"><?= (int) $n ?></span></a>
+    <a href="?<?= $e(http_build_query(['tab' => $key] + ($q !== '' ? ['q' => $q] : []))) /* 4 Dec 2026 (acct2): the search follows the tab */ ?>" class="<?= $key === $tab ? 'on' : '' ?>"><?= $e($label) ?> <span class="n"><?= (int) $n ?></span></a>
   <?php endforeach; ?>
 </nav>
 
-<form method="get" class="pp-find">
-  <input type="hidden" name="tab" value="<?= $e($tab) ?>">
-  <input type="search" name="q" value="<?= $e($q) ?>" placeholder="Name, login, mobile, desk…" style="flex:1 1 220px">
-  <?php if ($tab === 'all'): ?>
-    <select name="role"><option value="">Every role</option><?php foreach ($roles as $ro): ?><option value="<?= $e($ro) ?>" <?= $ro === $roleF ? 'selected' : '' ?>><?= $e(ucfirst($ro)) ?></option><?php endforeach; ?></select>
-  <?php else: ?>
-    <label style="font-size:13px;display:inline-flex;gap:6px;align-items:center;min-height:44px"><input type="checkbox" name="off" value="1" <?= $showOff ? 'checked' : '' ?> onchange="this.form.submit()"> show disabled</label>
+<?php
+/* 4 Dec 2026 (acct2): the big cards - photo / initials, name, code, role, mobile and three
+   one-tap buttons. The password button opens the existing reset / open page for THIS person
+   (admin/login-reset.php?id=), where every old guard still decides; your own account goes to
+   change-password.php (nobody resets their own through the office tool). */
+$ppRoleNe = ['agent' => 'एजेन्ट · Agent', 'counter' => 'काउन्टर · Counter', 'superadmin' => 'मालिक · Owner', 'manager' => 'म्यानेजर · Manager',
+             'accountant' => 'लेखा · Accountant', 'operations' => 'सञ्चालन · Operations', 'scanner' => 'स्क्यानर · Scanner', 'staff' => 'स्टाफ · Staff'];
+$ppMax   = 60;
+$ppCards = array_slice($list, 0, $ppMax);
+?>
+<section class="pp-cards" aria-label="मान्छेहरू · People">
+  <?php if ($list === []): ?>
+    <p class="pp-none">कोही भेटिएन<?= $q !== '' ? ' — “' . $e($q) . '”' : '' ?> · Nobody found. <a href="/admin/agent-quick.php">+ नयाँ एजेन्ट · New agent</a></p>
   <?php endif; ?>
-  <button class="btn" type="submit">Find</button>
-</form>
+  <?php foreach ($ppCards as $r):
+    $id     = (int) $r['id'];
+    $name   = (string) ($r['full_name'] ?: $r['username']);
+    $ppCode = '';
+    try { $ppCode = CodeLogin::codeFor($id); } catch (Throwable $ex) { $ppCode = (string) $r['username']; }
+    $ppSelf = $id === (int) $admin['id']; ?>
+    <article class="pp-card<?= (int) $r['is_active'] === 1 ? '' : ' off' ?>">
+      <div class="pp-who">
+        <?= StaffAvatar::html($r, 56, 'sa-av pp-av') ?>
+        <div class="pp-id">
+          <div class="pp-nm"><?= $e($name) ?></div>
+          <div class="pp-meta"><b class="mono"><?= $e($ppCode) ?></b> · <?= $e($ppRoleNe[(string) $r['role']] ?? ucfirst((string) $r['role'])) ?><?= (int) $r['is_active'] === 1 ? '' : ' · <span class="pp-offtag">बन्द · Disabled</span>' ?></div>
+          <?php if ((string) ($r['phone'] ?? '') !== ''): ?><div class="pp-meta">📱 <?= $e($r['phone']) ?></div><?php endif; ?>
+        </div>
+      </div>
+      <div class="pp-btns">
+        <?php if ($ppSelf): ?>
+          <a class="pp-b key" href="/admin/change-password.php">🔑 मेरो पासवर्ड · My password</a>
+        <?php else: ?>
+          <a class="pp-b key" href="/admin/login-reset.php?id=<?= $id ?>">🔑 पासवर्ड / PIN · Password</a>
+        <?php endif; ?>
+        <a class="pp-b" href="/admin/team-member.php?id=<?= $id ?>">✏ विवरण · Details</a>
+        <a class="pp-b" href="/admin/visiting-cards.php?id=<?= $id ?>">🪪 कार्ड · Card</a>
+      </div>
+    </article>
+  <?php endforeach; ?>
+  <?php if (count($list) > $ppMax): ?>
+    <p class="pp-none">पहिलो <?= $ppMax ?> जना मात्र देखाइयो (जम्मा <?= count($list) ?>) — नाम, कोड वा मोबाइल खोज्नुहोस् · First <?= $ppMax ?> of <?= count($list) ?> shown — search to find the others.</p>
+  <?php endif; ?>
+</section>
 
+<details class="pp-more"<?= $view === 'table' ? ' open' : '' ?>>
+<summary>📋 पूरा तालिका · Full table <span class="muted">(कमिसन, वालेट, डेस्क, बन्द/खोल्ने · commission, wallet, desk, disable)</span></summary>
 <div class="panel">
   <div class="dt-wrap"><table class="dt card-table">
     <thead><tr>
@@ -300,5 +410,6 @@ admin_header('Agents & Staff', 'people');
     </tbody>
   </table></div>
 </div>
-<p class="muted" style="font-size:12.5px">Every change here goes through <a href="/admin/staff.php">Staff Logins &amp; Passwords</a> — the same super-admin rule and the same activity log. The desk is printed on every ticket the person issues and is their location / branch in reports.</p>
+</details>
+<p class="muted" style="font-size:14px">Every change here goes through <a href="/admin/staff.php">Staff Logins &amp; Passwords</a> — the same super-admin rule and the same activity log. The desk is printed on every ticket the person issues and is their location / branch in reports.</p>
 <?php admin_footer();
