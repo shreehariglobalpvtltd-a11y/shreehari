@@ -643,7 +643,9 @@ admin_header('Agents & Organization Hub', 'agents');
       $search = strtolower(implode(' ', [$r['serial'] ?? '', $r['full_name'], $r['contact_person'] ?? '', $r['phone'], $r['wa'], $r['code'], $r['counter_name'] ?? '', $r['email'] ?? '', $r['username'], AgentWallet::kindLabel($r['kind']), $r['parent_agent_name'] ?? '']));
       $waDigits = preg_replace('/\D/', '', $r['wa']);
       if ($waDigits !== '' && strlen($waDigits) === 10) { $waDigits = '91' . $waDigits; }
-      $appRef = (string) ($r['app_ref'] ?: ('AGR-' . str_pad((string) $r['id'], 6, '0', STR_PAD_LEFT)));
+      // 5 Dec 2026 (mg3-p1): only a real agent_applications ref. A made-up 'AGR-<admins.id>'
+      // was read by IdCard as an APPLICATION id and could open another person's card.
+      $appRef = (string) ($r['app_ref'] ?? '');
     ?>
       <tr data-search="<?= $e($search) ?>" data-kind="<?= $e($r['kind']) ?>" data-status="<?= $e($r['status']) ?>" data-city="<?= $e($r['counter_name']) ?>" data-sold="<?= (int) $r['sales'] > 0 ? '1' : '0' ?>" data-kyc="<?= $kycOn ? ($r['kyc_ok'] ? '1' : '0') : '' ?>"<?= $r['status'] === 'inactive' ? ' style="opacity:.75"' : '' ?>>
         <td style="text-align:center"><input type="checkbox" class="agent-cb" value="<?= (int) $r['id'] ?>" data-name="<?= $e($r['full_name'] ?: $r['username']) ?>" style="width:16px;height:16px;cursor:pointer"></td>
@@ -674,7 +676,9 @@ admin_header('Agents & Organization Hub', 'agents');
         <td class="num" data-sort="<?= (int) ($r['pax'] ?? 0) ?>"><b><?= (int) ($r['pax'] ?? 0) ?> जना</b><div class="muted" style="font-size:11px"><?= (int) $r['sales'] ?> tickets · ₹<?= number_format((float) $r['revenue']) ?></div></td>
         <td data-sort="<?= $e($r['status']) ?>"><?php if ($r['status'] === 'active'): ?><span class="pill" style="background:#d7f4e3;color:#0a6b3b">Active</span><?php elseif ($r['status'] === 'pending'): ?><span class="pill" style="background:#fef3c7;color:#92400e">Pending</span><?php else: ?><span class="pill" style="background:#f7dcdc;color:#8a1f1f">Deactivated</span><?php endif; ?><?php if (isset($creditHeld[(int) $r['id']])): /* 25 Nov 2026 (op5-credit): Agent 360 "Stop selling" */ ?> <span class="pill" style="background:#f7dcdc;color:#8a1f1f" title="<?= $e($creditHeld[(int) $r['id']]) ?>">⛔ On hold · रोकिएको</span><?php endif; ?></td>
         <td><span class="dt-acts">
+          <?php if ($appRef !== ''): ?>
           <button type="button" class="btn ghost" onclick="openIdModal(<?= $jsq($appRef) ?>,<?= $jsq($r['full_name'] ?: $r['username']) ?>,'<?= $isOrg ? 'Master Agent (Partner)' : 'Authorized Booking Agent' ?>',<?= $jsq($r['code']) ?>,<?= $jsq($r['phone']) ?>,<?= $jsq($waDigits) ?>,<?= $jsq($r['joined_on'] ?: substr((string)$r['created_at'],0,10)) ?>,'<?= $kycOn ? ($r['kyc_ok'] ? '1' : '0') : '' ?>')" title="One-Tap ID Card &amp; Agreement Preview">🪪 ID Card</button>
+          <?php else: ?><a class="btn ghost" href="/admin/agent-cards.php?id=<?= (int) $r['id'] ?>">🪪 ID कार्ड · ID card</a><?php endif; ?>
           <button type="button" class="btn ghost" data-dt-toggle="<?= $rid ?>v">👁 View</button>
           <?php if ($canManage): ?><button type="button" class="btn ghost" data-dt-toggle="<?= $rid ?>e">✏️ Edit</button><?php endif; ?>
           <a class="btn ghost" href="agent.php?agent=<?= (int) $r['id'] ?>" title="Wallet, ledger, payouts">💼 Wallet</a>
@@ -706,7 +710,9 @@ admin_header('Agents & Organization Hub', 'agents');
           <div class="kv"><label>Joined Date</label><b><?= $e($r['joined_on'] ?: substr((string) $r['created_at'], 0, 10)) ?></b></div>
         </div>
         <div class="dt-acts" style="padding:6px 2px">
+          <?php if ($appRef !== ''): ?>
           <button type="button" class="btn" onclick="openIdModal(<?= $jsq($appRef) ?>,<?= $jsq($r['full_name'] ?: $r['username']) ?>,'<?= $isOrg ? 'Master Agent (Partner)' : 'Authorized Booking Agent' ?>',<?= $jsq($r['code']) ?>,<?= $jsq($r['phone']) ?>,<?= $jsq($waDigits) ?>,<?= $jsq($r['joined_on'] ?: substr((string)$r['created_at'],0,10)) ?>,'<?= $kycOn ? ($r['kyc_ok'] ? '1' : '0') : '' ?>')">🪪 ID Card &amp; Agreement Preview</button>
+          <?php else: ?><a class="btn" href="/admin/agent-cards.php?id=<?= (int) $r['id'] ?>">🪪 ID कार्ड · ID card</a><?php endif; ?>
           <?php if ($canSettleWallet): ?><button type="button" class="btn ghost" onclick="openSettleModal(<?= (int)$r['id'] ?>,<?= $jsq($r['full_name'] ?: $r['username']) ?>,<?= (float)$r['comm_due'] ?>,<?= (float)$r['cash_bal'] ?>)">💵 Record Wallet Settlement</button><?php endif; ?>
           <a class="btn ghost" href="agent-passengers.php?agent=<?= (int) $r['id'] ?>">🧑‍🤝‍🧑 Passengers</a>
           <a class="btn ghost" href="agent-offline.php?agent=<?= (int) $r['id'] ?>">🧾 Paper tickets</a>
@@ -787,7 +793,8 @@ admin_header('Agents & Organization Hub', 'agents');
       <tr><td colspan="8" class="muted" style="padding:22px;text-align:center">No internal company staff accounts found.</td></tr>
     <?php endif; ?>
     <?php foreach ($staffRows as $st):
-      $sRef = (string) ($st['app_ref'] ?: ('STF-' . str_pad((string) $st['id'], 6, '0', STR_PAD_LEFT)));
+      // 5 Dec 2026 (mg3-p1): only a real staff_applications ref, never one made up from admins.id
+      $sRef = (string) ($st['app_ref'] ?? '');
       $waDigits = preg_replace('/\D/', '', (string) ($st['whatsapp'] ?: $st['phone']));
       if ($waDigits !== '' && strlen($waDigits) === 10) { $waDigits = '91' . $waDigits; }
     ?>
@@ -809,7 +816,9 @@ admin_header('Agents & Organization Hub', 'agents');
           </form>
         </td>
         <td>
+          <?php if ($sRef !== ''): ?>
           <button type="button" class="btn ghost" onclick="openIdModal(<?= $jsq($sRef) ?>,<?= $jsq($st['full_name'] ?: $st['username']) ?>,<?= $jsq(ucfirst((string) $st['role']) . ' - S Hari Global') ?>,'SHG-STF-<?= str_pad((string)$st['id'],4,'0',STR_PAD_LEFT) ?>',<?= $jsq($st['phone']) ?>,<?= $jsq($waDigits) ?>,'<?= substr((string)$st['created_at'],0,10) ?>')">🪪 View Staff ID</button>
+          <?php else: ?><a class="btn ghost" href="/admin/agent-cards.php?id=<?= (int) $st['id'] ?>">🪪 ID कार्ड · ID card</a><?php endif; ?>
         </td>
       </tr>
     <?php endforeach; ?>
@@ -958,6 +967,7 @@ admin_header('Agents & Organization Hub', 'agents');
 
 <script>
 function openIdModal(ref, name, role, code, phone, waDigits, date, kyc) {
+  if (!ref) return;   // mg3-p1: no application ref = no id-card.php call (the row links to Card Studio instead)
   // kyc: '1' verified, '0' not yet (agents); undefined for company staff
   var vt = document.getElementById('mVerifyText'), vb = document.getElementById('mVerifyBox');
   if (kyc === '1') { vt.textContent = '✓ KYC प्रमाणित · KYC verified — ID card with the verification QR.'; vb.style.borderColor = '#0a8b4b'; }

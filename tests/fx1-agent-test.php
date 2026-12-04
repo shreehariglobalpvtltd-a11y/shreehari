@@ -685,8 +685,13 @@ try {
     $Q = $mk('agent', "Fxag O'Quote");
     $pq = hit($Z, 'admin/agents.php');
     $rq = $rowOf($pq['body'], $reg($Q));
-    check('E a name with an apostrophe is passed to the ID-card button as an encoded JS string',
-        $rq !== '' && str_contains($rq, 'openIdModal(&quot;') && str_contains($rq, 'Fxag O\\u0027Quote') && !str_contains($rq, "'Fxag O&#039;Quote"), substr($rq, 0, 200));
+    // 5 Dec 2026 (mg3-p1): an agent with no agent_applications row has no real ID-card ref, so the
+    // row links to Card Studio (agent-cards.php?id=) instead of openIdModal. The name must still be
+    // HTML-escaped wherever the row prints it (never a raw apostrophe inside an attribute).
+    check('E an agent with no application row links to Card Studio, and the apostrophe name stays HTML-escaped',
+        $rq !== '' && str_contains($rq, 'href="/admin/agent-cards.php?id=' . $Q . '"') && !str_contains($rq, 'openIdModal(')
+        && (str_contains($rq, 'Fxag O&#039;Quote') || str_contains($rq, 'Fxag O&#39;Quote') || str_contains($rq, 'Fxag O&apos;Quote'))
+        && !str_contains($rq, "Fxag O'Quote"), substr($rq, 0, 200));
     $pg = hit($Z, 'admin/agents.php', ['tier' => 'sub_agents']);
     check('E counter staff waiting for the office show as Pending on the sub-agent tab', $c1id > 0 && str_contains($rowOf($pg['body'], $reg($c1id)), 'data-status="pending"'));
     $pp = hit($Z, 'admin/people.php', ['tab' => 'agents']);

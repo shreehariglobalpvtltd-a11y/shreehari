@@ -2018,7 +2018,7 @@ $ckHave = array_column($badges, 'label');
         <?php if ($agrOn): ?><a class="btn ghost" href="/admin/agent-kyc-file.php?agent=<?= $viewId ?>&amp;slot=3" target="_blank" rel="noopener" style="min-height:44px;display:inline-flex;align-items:center">📄 My agreement</a><?php endif; ?>
         <a class="btn ghost" href="/admin/change-password.php" style="min-height:44px;display:inline-flex;align-items:center">🔑 Change my password</a>
       <?php else: ?>
-        <?php if (Auth::can('staff.manage') && ($agCode = AgentWallet::agentCodeLabel($viewId)) !== ''): ?><a class="btn" href="/admin/id-card.php?ref=<?= urlencode($agCode) ?>" target="_blank" rel="noopener">🪪 ID card</a><?php endif; ?>
+        <?php if (Auth::can('staff.manage')): /* 5 Dec 2026 (mg3-p1): id-card.php wants an application ref, not the agent code */ ?><a class="btn" href="/admin/agent-cards.php?id=<?= (int) $viewId ?>" target="_blank" rel="noopener">🪪 ID कार्ड · ID card</a><?php endif; ?>
         <?php if ($agrOn): ?><a class="btn ghost" href="/admin/agent-kyc-file.php?agent=<?= $viewId ?>&amp;slot=3" target="_blank" rel="noopener">📄 Signed agreement</a><?php endif; ?>
         <?php if ($ckCan360): ?><a class="btn ghost" href="/admin/agent-360.php?agent=<?= $viewId ?>&amp;tab=profile">Verify KYC in Agent 360 →</a><?php endif; ?>
       <?php endif; ?>
