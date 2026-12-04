@@ -610,7 +610,8 @@ admin_header('Bus Control', 'bus-control');
       </div>
       <div class="pc-card-f">
         <?php if (Auth::can('bookings.view')): ?><a class="pc-btn pri sm" href="/admin/quick-ticket.php"><?= pc_icon('plus') ?>टिकट काट्ने · Ticket</a><?php endif; ?>
-        <a class="pc-btn pri sm" href="/admin/manifest.php?<?= $e($q) ?>"><?= pc_icon('list') ?>Chalani</a>
+        <?php /* 4 Dec 2026 (chal2): the chalani screen is live + editable now (big Edit per passenger) */ ?>
+        <a class="pc-btn pri sm" href="/admin/manifest.php?<?= $e($q) ?>" title="नयाँ टिकट आफैं देखिन्छ, नाम / फोन / ठाउँ सच्याउन मिल्छ · New tickets appear by themselves; fix name / phone / place"><?= pc_icon('list') ?>✏️ चलानी · Chalani (live · edit)</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalani') ?>" target="_blank"><?= pc_icon('printer') ?>Print</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalanipdf') ?>" target="_blank"><?= pc_icon('download') ?>PDF</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalanipng') ?>" target="_blank"><?= pc_icon('image') ?>Image</a>

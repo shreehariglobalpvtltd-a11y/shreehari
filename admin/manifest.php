@@ -131,6 +131,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($mfAct, ['paid'
     }
 }
 
+/* 4 Dec 2026 (chal2): the big "सच्याउनुहोस् · Edit" sheet saves the paid tick through the
+   very handlers above (same CSRF check, same OpsHub::canTick gate, same audit rows) and
+   asks for a short JSON answer instead of the whole page (mf_ajax=1). Nothing new is
+   written here - only the reply's shape changes. */
+if ($mfFlash !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['mf_ajax'] ?? '') === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store');
+    echo json_encode(['ok' => $mfFlash[0] === 'ok', 'msg' => (string) $mfFlash[1]], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 /* ---- which departures run on this date ------------------------------- */
 /* 17 Sep 2026: the same facts ChallanPng::schedule() reads — the slot (daily
    bus = 1, Bus-Calendar extra buses = 2+), the per-departure coach override
@@ -315,6 +326,20 @@ $payQrSrc = static fn(string $pnr): string => $base . '/admin/manifest.php?' . h
    flips the row to PAID and the strip moves without a reload. The SAME gate as
    this page (admin_boot('bookings.view') above, an agent scoped to its own sales,
    the ?desk= filter) and the same rows ($dm). Read-only. Switch chalani_live_poll_on. */
+/* 4 Dec 2026 (chal2): 'ek' - a hash of what a desk can CORRECT on a row (name, phone,
+   pickup, drop, seat, status). 'key' only moves when a passenger is added or removed;
+   'ek' also moves when someone fixes a name or a pickup, so every open chalani screen
+   redraws its rows by itself. The page prints the same hash, from the same $rows. */
+$ceEditKey = static function (array $rows): string {
+    $sig = [];
+    foreach ($rows as $r) {
+        $sig[] = [(int) ($r['pax_id'] ?? 0), (string) ($r['full_name'] ?? ''), (string) ($r['contact_phone'] ?? ''),
+                  (string) ($r['boarding_stop'] ?? ''), (string) ($r['drop_stop'] ?? ''), (string) ($r['seat_no'] ?? ''),
+                  (string) ($r['booking_status'] ?? '')];
+    }
+    usort($sig, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+    return md5((string) json_encode($sig, JSON_UNESCAPED_UNICODE));
+};
 if ($format === 'json') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: private, no-store');
@@ -322,7 +347,9 @@ if ($format === 'json') {
         echo json_encode(['ok' => false, 'off' => !ChalaniStrip::pollOn()]);
         exit;
     }
-    echo json_encode(ChalaniStrip::livePayload($dm, $pmStaff), JSON_UNESCAPED_UNICODE);
+    $cePayload = ChalaniStrip::livePayload($dm, $pmStaff);
+    $cePayload['ek'] = $ceEditKey($rows);   // 4 Dec 2026 (chal2)
+    echo json_encode($cePayload, JSON_UNESCAPED_UNICODE);
     exit;
 }
 /* Compact "who sold this seat" for the printed waybill: the seller's SHG
@@ -1452,6 +1479,61 @@ $chPaxKey = (static function (array $rows): string {
     sort($ids);
     return md5(implode(',', $ids));
 })($rows);
+
+/* 4 Dec 2026 (chal2, owner: "chalani live hos, tyo ni edit garna milos, sajilo editable hos,
+   thulo thulo box, kam educated le chalauna sakos"): one big "सच्याउनुहोस् · Edit" button per
+   passenger. The sheet it opens SAVES THROUGH THE EXISTING AUDITED PATHS ONLY:
+     name / phone / pickup / drop / note -> admin/booking-view.php action=edit_passenger
+        (its CSRF check, bookings.edit or a counter agent's own ticket, Auth::mayEditField per
+        field, the stop-fare guard, ONE transaction + audit row booking.edit_passenger, then
+        TicketSync: new QR / REV, redrawn ticket, the passenger told what changed);
+     paid tick -> this page's mf_action=paid / due (OpsHub::markPaid / markDue, office only).
+   Fare, seats and money amounts are NOT on the sheet. The chalani PNG / PDF need no
+   bust: their cache file is named by a fingerprint of the rows (ChalaniPng::fingerprint).
+   Which boxes show = the same rule as booking-view's Quick Edit ($qeMay there).
+   Switch chalani_easy_edit_on (default ON) hides the button and the sheet. */
+$ceOn     = Settings::getBool('chalani_easy_edit_on', true) && $trip !== null && $rows !== [];
+$ceUser   = Auth::can('bookings.edit') || Auth::isCounterAgent();   // the gate edit_passenger itself applies first
+$ceMayBk  = [];   // booking id => ['name','phone','pickup','remark','paid'] => bool
+$ceBoard  = [];
+$ceDrop   = [];
+$ceKeyEd  = $ceEditKey($rows);
+if ($ceOn) {
+    $ceGate        = TripStatus::editableFor((int) $trip['schedule_id']);
+    $ceAgentLocked = Auth::isCounterAgent() && !($ceGate['editable'] ?? true);
+    /* edit_passenger moves the OUTBOUND leg's stops: on the return bus of a round trip the
+       pickup / drop boxes stay hidden (that ticket page changes them). */
+    $ceReturn = [];
+    foreach (Database::fetchAll("SELECT DISTINCT booking_id FROM booking_legs WHERE schedule_id = :s AND leg_type <> 'outbound'",
+        ['s' => (int) $trip['schedule_id']]) as $ceL) {
+        $ceReturn[(int) $ceL['booking_id']] = true;
+    }
+    foreach ($rows as $ceR) {
+        $ceBid = (int) $ceR['booking_id'];
+        if (isset($ceMayBk[$ceBid])) { continue; }
+        $ceBk   = ['sold_by_admin_id' => $ceR['sold_by_admin_id'] ?? null, 'status' => (string) ($ceR['booking_status'] ?? '')];
+        $ceLive = in_array($ceBk['status'], ['pending', 'confirmed'], true);
+        $ceCan  = static fn(string $f): bool => $ceUser && $ceLive && !$ceAgentLocked && Auth::mayEditField($ceBk, $f);
+        $ceMayBk[$ceBid] = [
+            'name'   => $ceCan('name'),
+            'phone'  => $ceCan('phone'),
+            'pickup' => $ceCan('pickup') && !isset($ceReturn[$ceBid]),
+            'remark' => $ceCan('remark'),
+            'paid'   => $mfCanTick,
+        ];
+    }
+    /* the route's own stops, "Name @ HH:MM" - the form a sale stores and booking-view offers */
+    $ceStopLabel = static fn(array $s): string => trim((string) $s['name']) . (!empty($s['time']) ? ' @ ' . substr((string) $s['time'], 0, 5) : '');
+    try {
+        $ceBoard = array_values(array_unique(array_map($ceStopLabel, Boarding::stopsFor((int) $trip['route_id']))));
+        $ceDrop  = array_values(array_unique(array_map($ceStopLabel,
+            array_filter(Boarding::allStopsFor((int) $trip['route_id'], 'drop'), static fn(array $s): bool => (bool) $s['active']))));
+    } catch (Throwable $ex) {
+        $ceBoard = []; $ceDrop = [];
+    }
+}
+/** Any box at all for this booking? (no box = no button) */
+$ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $ceMayBk[$bid], true);
 ?>
 <style>
   /* 25 Nov 2026 (release ch): money strip, Paid / Due badge, today's counter money, live note */
@@ -1472,6 +1554,47 @@ $chPaxKey = (static function (array $rows): string {
   .mf-live { font-size:12px; color:var(--mut,#555); margin-top:6px; }
   .mf-live button { margin-left:6px; min-height:32px; border-radius:8px; border:1px solid #1D4FA3; background:#EEF4FF; color:#1D4FA3; font:inherit; font-weight:700; padding:0 10px; cursor:pointer; }
   .mf-live.stale { color:#B45309; font-weight:700; }
+  /* 4 Dec 2026 (chal2): the big Edit button, the bottom sheet and the "new tickets" bar -
+     boxes 56 px tall, 18 px+ text, every tap target 48 px+, fits a 360 px phone */
+  .ce-edit { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:48px; min-width:48px; margin-top:6px; padding:0 14px; border-radius:12px; border:2px solid #1D4FA3; background:#EEF4FF; color:#0B3D91; font:inherit; font-size:16px; font-weight:750; cursor:pointer; white-space:nowrap; }
+  .ce-edit:active { transform:translateY(1px); }
+  :root[data-theme="dark"] .ce-edit { background:#1E293B; color:#BFDBFE; border-color:#60A5FA; }
+  dialog.ce-sheet { box-sizing:border-box; width:100%; max-width:560px; margin:auto auto 0; padding:0; border:0; border-radius:18px 18px 0 0; background:var(--card,#fff); color:var(--ink,#111); max-height:94vh; overflow:auto; box-shadow:0 -8px 30px rgba(0,0,0,.25); }
+  @media (min-width:700px) { dialog.ce-sheet { margin:auto; border-radius:18px; } }
+  dialog.ce-sheet::backdrop { background:rgba(10,20,40,.55); }
+  .ce-sheet form { padding:14px 16px 18px; }
+  .ce-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .ce-top h3 { margin:0; font-size:21px; }
+  .ce-x { min-width:48px; min-height:48px; border-radius:12px; border:1px solid var(--line,#ccc); background:transparent; font-size:22px; cursor:pointer; color:inherit; }
+  .ce-who { display:flex; flex-wrap:wrap; gap:6px 16px; margin:6px 0 12px; font-size:16px; }
+  .ce-f { margin:0 0 14px; }
+  .ce-f[hidden], .ce-mode[hidden], .ce-msg[hidden] { display:none; }
+  .ce-f > label { display:block; font-size:17px; font-weight:750; margin:0 0 6px; }
+  .ce-f small { font-size:14px; font-weight:500; color:var(--mut,#555); }
+  .ce-f input:not([type=checkbox]), .ce-f select { box-sizing:border-box; width:100%; min-height:56px; font-size:19px; padding:0 14px; border:2px solid #9AA8BF; border-radius:12px; background:var(--card,#fff); color:inherit; }
+  .ce-f select + input { margin-top:8px; }
+  .ce-f input:focus, .ce-f select:focus { outline:3px solid #F59E0B; border-color:#0B3D91; }
+  .ce-tick { display:flex !important; align-items:center; gap:12px; min-height:64px; padding:8px 14px; border:2px solid #16A34A; border-radius:12px; background:#F0FDF4; color:#14532D; cursor:pointer; font-size:18px !important; }
+  .ce-tick input { width:30px; height:30px; flex:0 0 auto; accent-color:#16A34A; }
+  .ce-mode { margin-top:10px; }
+  .ce-mode label { display:block; font-size:16px; font-weight:700; margin:0 0 6px; }
+  .ce-msg { font-size:16px; font-weight:700; padding:10px 12px; border-radius:10px; background:#EEF4FF; color:#0B3D91; margin:0 0 12px; }
+  .ce-msg.bad { background:#FEF2F2; color:#B91C1C; }
+  .ce-btns { display:grid; grid-template-columns:2fr 1fr; gap:10px; }
+  .ce-save, .ce-cancel { min-height:60px; border-radius:14px; font:inherit; font-size:19px; font-weight:800; cursor:pointer; }
+  .ce-save { background:#15803D; color:#fff; border:0; } .ce-save:disabled { opacity:.6; cursor:wait; }
+  .ce-cancel { background:transparent; color:inherit; border:2px solid var(--line,#bbb); }
+  .ce-hint { font-size:14px; color:var(--mut,#555); margin:12px 0 0; }
+  .ce-hint a { display:inline-flex; align-items:center; min-height:48px; font-weight:700; }
+  .ce-bar { position:fixed; left:0; right:0; bottom:0; z-index:60; padding:8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .ce-bar[hidden] { display:none; }
+  .ce-bar button { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; max-width:640px; margin:0 auto; min-height:64px; border:0; border-radius:16px; background:#F59E0B; color:#1F1300; font:inherit; font-size:19px; font-weight:800; box-shadow:0 6px 20px rgba(0,0,0,.25); cursor:pointer; }
+  .ce-bar small { font-size:15px; font-weight:700; }
+  .ce-toast { position:fixed; left:50%; transform:translateX(-50%); bottom:88px; z-index:61; box-sizing:border-box; width:max-content; max-width:min(92vw,560px); padding:12px 16px; border-radius:12px; background:#14532D; color:#fff; font-size:16px; font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,.25); }
+  .ce-toast.bad { background:#B91C1C; } .ce-toast[hidden] { display:none; }
+  tr.ce-new td { animation:ceNew 4s ease-out 1; }
+  @keyframes ceNew { 0%, 40% { background:#FEF08A; } 100% { background:transparent; } }
+  @media print { .ce-edit, .ce-bar, .ce-toast, dialog.ce-sheet { display:none !important; } }
   details.mf-ctr { border:1px solid var(--line,#dcdcdc); border-radius:12px; padding:8px 12px; margin:0 0 12px; background:var(--card,#fff); }
   details.mf-ctr summary { cursor:pointer; font-weight:750; font-size:15px; padding:4px 0; }
   .mf-ctr-scroll { overflow-x:auto; }
@@ -1725,7 +1848,7 @@ $chPaxKey = (static function (array $rows): string {
   <?php endif; ?>
 <?php else: ?>
 
-  <div class="mf-head">
+  <div class="mf-head" id="mfHead">
     <h2><?= Security::e($trip['from_city'] . ' → ' . $trip['to_city']) ?>
         · <?= Security::e(substr((string) $trip['dep_time'], 0, 5)) ?></h2>
     <div>
@@ -1768,7 +1891,7 @@ $chPaxKey = (static function (array $rows): string {
       <div class="s-other"<?= $chOther ? '' : ' hidden' ?> title="कार्यालयले तिरेको भनेको, तर नगद / अनलाइन थाहा छैन · Paid per the office, way not known"><small><?= Security::e($chL['other']) ?></small><b data-strip="other"><?= Security::e(ChalaniStrip::money($scrStrip['other'], $chCur)) ?></b></div>
     </div>
     <?php endif; ?>
-    <?php if ($chPoll): ?><div class="mf-live no-print" id="mfLive">⟳ हरेक ३० सेकेन्डमा आफैं अपडेट · Updates itself every 30 s<span data-live="at"></span></div><?php endif; ?>
+    <?php if ($chPoll): ?><div class="mf-live no-print" id="mfLive">⟳ हरेक २० सेकेन्डमा आफैं अपडेट · Updates itself every 20 s<span data-live="at"></span></div><?php endif; ?>
   </div>
 
   <?php /* 25 Nov 2026 (release ch): आजको काउन्टर हिसाब - today's money at this counter
@@ -1830,6 +1953,9 @@ $chPaxKey = (static function (array $rows): string {
 
   <?php if ($mfFlash !== null): ?><div class="flash <?= $mfFlash[0] === 'ok' ? 'ok' : 'bad' ?>"><?= Security::e($mfFlash[1]) ?></div><?php endif; ?>
 
+  <?php /* 4 Dec 2026 (chal2): everything a new ticket or a correction changes sits in ONE box
+           (#mfLiveZone) the live poll swaps in place - no page reload, nothing typed is lost. */ ?>
+  <div id="mfLiveZone" data-ce-key="<?= Security::e($chPaxKey) ?>" data-ce-ek="<?= Security::e($ceKeyEd) ?>" data-ce-n="<?= (int) $paxCount ?>">
   <?php if ($paxCount > 0): ?>
   <?php /* 6 Nov 2026: the simple chalani — place no. + name + head-count, bus + total, then the seat chart. */ ?>
   <div class="mf-places">
@@ -1866,6 +1992,7 @@ $chPaxKey = (static function (array $rows): string {
 
   <?php if ($paxCount === 0): ?>
     <p class="mf-empty">No passengers are booked on this departure yet.</p>
+  </div><?php /* #mfLiveZone */ ?>
   <?php else: ?>
     <div class="mf-scroll">
     <table class="mf">
@@ -1959,6 +2086,18 @@ $chPaxKey = (static function (array $rows): string {
               if ($pidS !== ''): ?>
               <br><small style="opacity:.8" title="Passenger ID (border)">🪪 <?= Security::e($pidS) ?></small>
             <?php endif; ?>
+            <?php /* 4 Dec 2026 (chal2): the one big Edit button - what it may change rides on it */
+              $ceBid = (int) $r['booking_id'];
+              if ($ceOn && $ceAny($ceBid)): $ceM = $ceMayBk[$ceBid]; ?>
+              <br><button type="button" class="ce-edit no-print" data-ce-edit
+                data-pax="<?= (int) $r['pax_id'] ?>" data-bid="<?= $ceBid ?>" data-pnr="<?= Security::e((string) $r['pnr']) ?>"
+                data-seat="<?= Security::e(Seats::displayLabel((string) $r['seat_no'], (string) ($trip['coach_type'] ?? 'sleeper'), (string) ($r['booking_mode'] ?? 'sharing'))) ?>"
+                data-name="<?= Security::e((string) $r['full_name']) ?>" data-phone="<?= Security::e((string) $r['contact_phone']) ?>"
+                data-board="<?= Security::e((string) ($r['boarding_stop'] ?? '')) ?>" data-drop="<?= Security::e((string) ($r['drop_stop'] ?? '')) ?>"
+                data-paid="<?= Security::e($rSt) ?>" data-total="<?= (int) round((float) $r['total_amount']) ?>"
+                data-may="<?= Security::e(implode(',', array_keys(array_filter($ceM)))) ?>"
+                aria-label="<?= Security::e('सच्याउनुहोस् · Edit ' . (string) $r['full_name']) ?>">✏️ सच्याउनुहोस् · Edit</button>
+            <?php endif; ?>
           </td>
           <td class="mono">
             <?= Security::e((string) $r['contact_phone']) ?>
@@ -2027,6 +2166,7 @@ $chPaxKey = (static function (array $rows): string {
       </tbody>
     </table>
     </div>
+  </div><?php /* #mfLiveZone */ ?>
     <?php /* 16 Nov 2026 (owner: "redirect payment lina sab suvidha hunu paryo, free wala"):
              the 💳 QR card - the passenger scans and pays on their own pay page (UPI / eSewa,
              free). Nothing here marks a payment: the office verifies it on Payments. */ ?>
@@ -2068,15 +2208,148 @@ $chPaxKey = (static function (array $rows): string {
     })();
     </script>
   <?php endif; ?>
-  <?php /* 25 Nov 2026 (release ch): the live poll - every 30 s while this tab is visible,
-           ?format=json (same gate, same rows) refreshes the row colours, Paid / Due badges and
-           the strip; a passenger added or removed offers a reload instead of jumping the page. */ ?>
-  <?php if ($chPoll): ?>
+  <?php /* 25 Nov 2026 (release ch): the live poll - while this tab is visible, ?format=json
+           (same gate, same rows) refreshes the row colours, Paid / Due badges and the strip.
+           4 Dec 2026 (chal2): every 20 s (was 30). A new / cancelled ticket or a corrected
+           name / phone / pickup ('key' / 'ek' moved) now redraws #mfHead + #mfLiveZone IN
+           PLACE from this very page (no reload, the scroll stays) - but only while nobody is
+           typing: with the Edit sheet open or a box being filled, a big "नयाँ टिकट आयो" bar
+           waits for one tap instead, so an edit in progress is never lost. */ ?>
+  <?php if ($chPoll || $ceOn): ?>
+  <div class="ce-bar no-print" id="ceBar" hidden><button type="button" id="ceBarBtn"><span data-ce-bar>🆕 नयाँ टिकट आयो · New tickets</span><small>छुनुहोस् · Tap to show</small></button></div>
+  <div class="ce-toast no-print" id="ceToast" role="status" aria-live="polite" hidden></div>
+  <?php endif; ?>
+  <?php if ($ceOn): ?>
+  <?php /* 4 Dec 2026 (chal2): the big Edit sheet - large boxes, Nepali first, one Save. */ ?>
+  <dialog class="ce-sheet no-print" id="ceSheet" aria-labelledby="ceSheetH">
+    <form id="ceForm" novalidate>
+      <div class="ce-top"><h3 id="ceSheetH">✏️ सच्याउनुहोस् · Edit</h3><button type="button" class="ce-x" data-ce-close aria-label="बन्द गर्नुहोस् · Close">✕</button></div>
+      <p class="ce-who"><span>सिट · Seat <b data-ce="seat"></b></span> <span>टिकट · Ticket <b data-ce="pnr"></b></span></p>
+      <div class="ce-f" data-ce-box="name"><label for="ceName">यात्रीको नाम · Passenger name</label>
+        <input id="ceName" maxlength="120" autocomplete="off" autocapitalize="words"></div>
+      <div class="ce-f" data-ce-box="phone"><label for="cePhone">मोबाइल नम्बर · Mobile number</label>
+        <input id="cePhone" type="tel" inputmode="tel" maxlength="15" autocomplete="off">
+        <small>पूरै टिकटको एउटै नम्बर · One number for the whole ticket</small></div>
+      <div class="ce-f" data-ce-box="pickup"><label for="ceBoard">चढ्ने ठाउँ · Pickup</label>
+        <select id="ceBoard"></select>
+        <input id="ceBoardOther" maxlength="120" autocomplete="off" placeholder="ठाउँको नाम लेख्नुहोस् · Type the place" hidden></div>
+      <div class="ce-f" data-ce-box="pickup"><label for="ceDrop">ओर्लिने ठाउँ · Drop</label>
+        <select id="ceDrop"></select>
+        <input id="ceDropOther" maxlength="120" autocomplete="off" placeholder="ठाउँको नाम लेख्नुहोस् · Type the place" hidden></div>
+      <div class="ce-f" data-ce-box="remark"><label for="ceNote">नोट · Note <small>(कार्यालय भित्र मात्र · office only)</small></label>
+        <input id="ceNote" maxlength="180" autocomplete="off" placeholder="जस्तै: झोला २ वटा · e.g. 2 bags"></div>
+      <div class="ce-f ce-paid" data-ce-box="paid">
+        <label class="ce-tick" for="cePaid"><input type="checkbox" id="cePaid"> <span>💰 पैसा आयो · Paid <small>(पूरै टिकट · whole ticket)</small></span></label>
+        <div class="ce-mode"><label for="ceMode">कसरी आयो? · How?</label>
+          <select id="ceMode"><?php foreach (OpsHub::payModes() as $pm): ?><option><?= Security::e($pm) ?></option><?php endforeach; ?></select></div>
+      </div>
+      <p class="ce-msg" id="ceMsg" role="alert" hidden></p>
+      <div class="ce-btns">
+        <button type="submit" class="ce-save" id="ceSave">💾 सेभ गर्नुहोस् · Save</button>
+        <button type="button" class="ce-cancel" data-ce-close>रद्द · Cancel</button>
+      </div>
+      <p class="ce-hint">सेभ गरेपछि टिकट आफैं नयाँ बन्छ र यात्रुलाई खबर जान्छ · After Save the ticket is redrawn and the passenger is told.
+        भाडा / सिट: <a data-ce="link" href="#">🎫 टिकट पेज · ticket page</a></p>
+    </form>
+  </dialog>
+  <script type="application/json" id="ceData"><?= json_encode([
+      'csrfName' => CSRF_TOKEN_NAME,
+      'csrf'     => Security::csrfToken(),
+      'editUrl'  => $base . '/admin/booking-view.php?pnr=',
+      'selfUrl'  => $base . '/admin/manifest.php',
+      'board'    => $ceBoard,
+      'drop'     => $ceDrop,
+  ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+  <?php endif; ?>
+  <?php if ($chPoll || $ceOn): ?>
   <script>
   (function () {
+    var POLL = <?= $chPoll ? 'true' : 'false' ?>;
     var url = <?= json_encode($chLink(['format' => 'json', 'order' => $order !== 'group' ? $order : null]), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-    var key = <?= json_encode($chPaxKey) ?>;
-    var live = document.getElementById('mfLive'), last = '', busy = false;
+    var zone = function () { return document.getElementById('mfLiveZone'); };
+    var st = { key: <?= json_encode($chPaxKey) ?>, ek: <?= json_encode($ceKeyEd) ?> };
+    var last = '', busy = false, redrawing = false;
+    var bar = document.getElementById('ceBar'), toastEl = document.getElementById('ceToast'), toastT = 0;
+    var sheet = document.getElementById('ceSheet');
+    var toast = function (txt, bad) {
+      if (!toastEl) { return; }
+      toastEl.textContent = txt; toastEl.className = 'ce-toast no-print' + (bad ? ' bad' : ''); toastEl.hidden = false;
+      clearTimeout(toastT); toastT = setTimeout(function () { toastEl.hidden = true; }, bad ? 9000 : 5000);
+    };
+    /* Is someone in the middle of something? Then the rows must not move under them. */
+    var sheetOpen = function () { return !!(sheet && sheet.open); };
+    var typing = function () {
+      if (sheetOpen()) { return true; }
+      var a = document.activeElement;
+      if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.closest && a.closest('#mfLiveZone, #mfHead')) { return true; }
+      var z = zone(), typed = false;
+      if (z) { z.querySelectorAll('input:not([type=hidden])').forEach(function (i) { if (i.value !== i.defaultValue) { typed = true; } }); }
+      return typed;
+    };
+    /* Redraw the rows + the head from this page itself (same URL, same login): new
+       tickets appear, cancelled ones go, corrections show. New rows flash yellow. */
+    var redraw = function () {
+      if (redrawing) { return Promise.resolve(-1); }
+      redrawing = true;
+      return fetch(location.href.split('#')[0], { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'text/html' } })
+        .then(function (r) { if (!r.ok) { throw new Error('http'); } return r.text(); })
+        .then(function (html) {
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          var nz = doc.getElementById('mfLiveZone'), oz = zone();
+          if (!nz || !oz) { throw new Error('zone'); }
+          /* the page opened with no passenger, so it carries no Edit sheet yet: load it whole once */
+          if (!sheet && nz.querySelector('[data-ce-edit]')) { redrawing = false; location.reload(); return 0; }
+          var before = {};
+          oz.querySelectorAll('tr[data-mf-pax]').forEach(function (tr) { before[tr.getAttribute('data-mf-pax')] = 1; });
+          var oc = oz.querySelector('details.mf-chart'), nc = nz.querySelector('details.mf-chart');
+          if (oc && nc) { nc.open = oc.open; }   // the seat chart stays as the desk left it
+          oz.replaceWith(document.importNode(nz, true));
+          var nh = doc.getElementById('mfHead'), oh = document.getElementById('mfHead');
+          if (nh && oh) { oh.replaceWith(document.importNode(nh, true)); }
+          var z = zone(), added = 0;
+          z.querySelectorAll('tr[data-mf-pax]').forEach(function (tr) {
+            if (!before[tr.getAttribute('data-mf-pax')]) { tr.classList.add('ce-new'); added++; }
+          });
+          st.key = z.getAttribute('data-ce-key') || st.key;
+          st.ek = z.getAttribute('data-ce-ek') || st.ek;
+          last = '';
+          if (bar) { bar.hidden = true; }
+          var at = document.querySelector('#mfLive [data-live="at"]');
+          if (at) { var d = new Date(); at.textContent = ' · ' + d.toTimeString().slice(0, 8); }
+          redrawing = false;
+          return added;
+        })
+        .catch(function () { redrawing = false; return -1; });
+    };
+    var showBar = function (n) {
+      if (!bar) { return; }
+      var z = zone(), was = z ? parseInt(z.getAttribute('data-ce-n') || '0', 10) : 0;
+      var t = bar.querySelector('[data-ce-bar]');
+      if (t) {
+        t.textContent = n > was ? '🆕 नयाँ टिकट आयो (+' + (n - was) + ') · New tickets'
+          : (n < was ? '🗑 टिकट रद्द भयो · A ticket was cancelled' : '✏️ चलानी बदलियो · Chalani changed');
+      }
+      bar.hidden = false;
+    };
+    var listMoved = function (d) {
+      if (!d || !d.ok) { return; }
+      if (d.key === st.key && (!d.ek || d.ek === st.ek)) { return; }
+      if (typing()) { showBar((d.rows || []).length); return; }
+      redraw().then(function (added) {
+        if (added > 0) { toast('🆕 ' + added + ' नयाँ टिकट आयो · ' + added + ' new ticket' + (added === 1 ? '' : 's')); }
+        else if (added === 0) { toast('✓ चलानी अपडेट भयो · Chalani updated'); }
+        else { showBar((d.rows || []).length); }
+      });
+    };
+    if (bar) {
+      document.getElementById('ceBarBtn').addEventListener('click', function () {
+        if (sheetOpen()) {
+          if (!window.confirm('सेभ नगरेको कुरा हराउँछ। अपडेट गर्ने? · Unsaved changes will be lost. Refresh?')) { return; }
+          sheet.close();
+        }
+        redraw().then(function (added) { if (added < 0) { location.reload(); } });
+      });
+    }
     var swap = function (el, prefix, val) {
       if (!el) { return; }
       el.className = el.className.split(' ').filter(function (c) { return c.indexOf(prefix) !== 0; }).concat([prefix + val]).join(' ');
@@ -2101,6 +2374,7 @@ $chPaxKey = (static function (array $rows): string {
         var tg = tr.querySelector('[data-mf-tag]'); if (tg) { tg.textContent = r.lbl; tg.className = 'mf-tag ' + r.cls; }
         var pm = tr.querySelector('[data-mf-pm]'); if (pm) { pm.textContent = r.pmTxt; pm.className = 'mf-pm pm-' + r.pm; }
         var pd = tr.querySelector('[data-mf-pd]'); if (pd) { pd.textContent = r.pdTxt; pd.className = 'mf-pd mf-pd-' + r.pd; }
+        var eb = tr.querySelector('[data-ce-edit]'); if (eb) { eb.setAttribute('data-paid', r.st); }
       });
       (d.groups || []).forEach(function (g) {
         var tr = document.querySelector('tr[data-mf-bid="' + g.b + '"]');
@@ -2109,27 +2383,158 @@ $chPaxKey = (static function (array $rows): string {
         var tg = tr.querySelector('[data-mf-tag]'); if (tg) { tg.textContent = g.lbl; tg.className = 'mf-tag ' + g.cls; }
         var pm = tr.querySelector('[data-mf-pm]'); if (pm) { pm.textContent = g.pmTxt; pm.className = 'mf-pm pm-' + g.pm; }
       });
-      if (live) {
-        var at = live.querySelector('[data-live="at"]'); if (at) { at.textContent = ' · ' + (d.at || ''); }
-        if (d.key !== key && !live.querySelector('button')) {
-          live.classList.add('stale');
-          live.appendChild(document.createTextNode(' — नयाँ / रद्द बुकिङ · Passenger list changed '));
-          var rb = document.createElement('button'); rb.type = 'button'; rb.textContent = 'Reload';
-          rb.addEventListener('click', function () { location.reload(); });
-          live.appendChild(rb);
-        }
-      }
+      var at = document.querySelector('#mfLive [data-live="at"]'); if (at) { at.textContent = ' · ' + (d.at || ''); }
     };
     var poll = function () {
-      if (busy || document.visibilityState !== 'visible') { return; }
+      if (busy || redrawing || document.visibilityState !== 'visible') { return; }
       busy = true;
       fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(apply, function () {})
+        .then(function (d) { listMoved(d); apply(d); }, function () {})
         .then(function () { busy = false; }, function () { busy = false; });
     };
-    setInterval(poll, 30000);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { poll(); } });
+    if (POLL) {
+      setInterval(poll, 20000);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { poll(); } });
+    }
+
+    /* ---- 4 Dec 2026 (chal2): the big Edit sheet ---------------------------------- */
+    var cfgEl = document.getElementById('ceData');
+    if (!sheet || !cfgEl || typeof sheet.showModal !== 'function') { return; }
+    var cfg = {};
+    try { cfg = JSON.parse(cfgEl.textContent || '{}'); } catch (e) { return; }
+    var $ = function (id) { return document.getElementById(id); };
+    var cur = null;
+    var OTHER = '__other__';
+    var fillStops = function (sel, other, list, val) {
+      sel.innerHTML = '';
+      var add = function (v, txt) { var o = document.createElement('option'); o.value = v; o.textContent = txt; sel.appendChild(o); return o; };
+      if (val === '') { add('', '— छैन · not set —'); }
+      else if (list.indexOf(val) < 0) { add(val, val + ' (टिकटमा · on ticket)'); }
+      list.forEach(function (s) { add(s, s); });
+      add(OTHER, 'अरू ठाउँ… · Other (type it)');
+      sel.value = val;
+      other.value = ''; other.hidden = true;
+    };
+    ['ceBoard', 'ceDrop'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        var o = $(id + 'Other'); o.hidden = this.value !== OTHER; if (!o.hidden) { o.focus(); }
+      });
+    });
+    var modeBox = sheet.querySelector('.ce-mode');
+    $('cePaid').addEventListener('change', function () { modeBox.hidden = !this.checked || (cur && cur.paid === 'paid'); });
+    var stopVal = function (id) { var v = $(id).value; return v === OTHER ? ($(id + 'Other').value || '').trim() : v; };
+    var values = function () {
+      return { name: $('ceName').value.trim(), phone: $('cePhone').value.replace(/\D/g, ''), board: stopVal('ceBoard'),
+               drop: stopVal('ceDrop'), note: $('ceNote').value.trim(), paid: $('cePaid').checked };
+    };
+    var msg = function (txt, bad) { var m = $('ceMsg'); m.textContent = txt; m.className = 'ce-msg' + (bad ? ' bad' : ''); m.hidden = txt === ''; };
+    var open = function (btn) {
+      var g = function (k) { return btn.getAttribute('data-' + k) || ''; };
+      var may = {};
+      g('may').split(',').forEach(function (k) { if (k) { may[k] = true; } });
+      cur = { pax: g('pax'), bid: g('bid'), pnr: g('pnr'), name: g('name'), phone: g('phone').replace(/\D/g, ''),
+              board: g('board'), drop: g('drop'), paid: g('paid'), may: may };
+      sheet.querySelector('[data-ce="seat"]').textContent = g('seat');
+      sheet.querySelector('[data-ce="pnr"]').textContent = cur.pnr;
+      sheet.querySelector('[data-ce="link"]').href = cfg.editUrl + encodeURIComponent(cur.pnr);
+      sheet.querySelectorAll('[data-ce-box]').forEach(function (b) { b.hidden = !may[b.getAttribute('data-ce-box')]; });
+      $('ceName').value = cur.name;
+      $('cePhone').value = cur.phone;
+      fillStops($('ceBoard'), $('ceBoardOther'), cfg.board || [], cur.board);
+      fillStops($('ceDrop'), $('ceDropOther'), cfg.drop || [], cur.drop);
+      $('ceNote').value = '';
+      $('cePaid').checked = cur.paid === 'paid';
+      modeBox.hidden = true;
+      cur.start = values();
+      msg('', false);
+      $('ceSave').disabled = false;
+      sheet.showModal();
+    };
+    var dirty = function () { return !!cur && JSON.stringify(values()) !== JSON.stringify(cur.start); };
+    var close = function () {
+      if (dirty() && !window.confirm('सेभ नगरी बन्द गर्ने? · Close without saving?')) { return; }
+      sheet.close();
+    };
+    document.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-ce-edit]') : null;
+      if (b) { ev.preventDefault(); open(b); }
+    });
+    sheet.querySelectorAll('[data-ce-close]').forEach(function (b) { b.addEventListener('click', close); });
+    sheet.addEventListener('cancel', function (ev) { if (dirty()) { ev.preventDefault(); close(); } });
+    /* booking-view.php answers with its whole page; its own flash line is the verdict
+       (the "open passenger request" note above it is skipped). */
+    var verdict = function (html) {
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var fl = [].slice.call(doc.querySelectorAll('.flash')).filter(function (el) { return !el.querySelector('a[href*="ticket-requests"]'); });
+      if (!fl.length) { return { ok: false, msg: 'सेभ भएन — फेरि लगइन गर्नुहोस् · Not saved — please sign in again.' }; }
+      return { ok: fl[0].classList.contains('ok'), msg: (fl[0].textContent || '').trim() };
+    };
+    var post = function (u, fd) {
+      fd.append(cfg.csrfName, cfg.csrf);
+      return fetch(u, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': cfg.csrf } });
+    };
+    $('ceForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!cur) { return; }
+      var v = values(), s = cur.start, m = cur.may, jobs = [];
+      if (m.pickup && ($('ceBoard').value === OTHER && v.board.length < 3 || $('ceDrop').value === OTHER && v.drop.length < 3)) {
+        msg('ठाउँको नाम लेख्नुहोस् (कम्तीमा ३ अक्षर) · Type the place (3 letters or more).', true); return;
+      }
+      if (m.phone && v.phone !== s.phone && (v.phone.length < 10 || v.phone.length > 15)) {
+        msg('मोबाइल नम्बर १० अंकको हुनुपर्छ · The mobile number needs 10 digits.', true); return;
+      }
+      var fd = new FormData(), edit = false;
+      fd.append('action', 'edit_passenger');
+      fd.append('booking_id', cur.bid);
+      fd.append('reason', 'चलानीबाट सच्याइयो · Corrected from the chalani');
+      if (m.name && v.name !== '' && v.name !== s.name) { fd.append('pax[' + cur.pax + '][name]', v.name); edit = true; }
+      if (m.phone && v.phone !== s.phone) { fd.append('contact_phone', v.phone); edit = true; }
+      if (m.pickup && v.board !== s.board && v.board !== '') {
+        if ($('ceBoard').value === OTHER) { fd.append('boarding_stop', OTHER); fd.append('boarding_other', v.board); } else { fd.append('boarding_stop', v.board); }
+        edit = true;
+      }
+      if (m.pickup && v.drop !== s.drop && v.drop !== '') {
+        if ($('ceDrop').value === OTHER) { fd.append('drop_stop', OTHER); fd.append('drop_other', v.drop); } else { fd.append('drop_stop', v.drop); }
+        edit = true;
+      }
+      if (m.remark && v.note !== '') { fd.append('remark', v.note); edit = true; }
+      if (edit) {
+        jobs.push(function () {
+          return post(cfg.editUrl + encodeURIComponent(cur.pnr), fd)
+            .then(function (r) { return r.text(); }).then(verdict);
+        });
+      }
+      if (m.paid && v.paid !== s.paid) {
+        if (!v.paid && !window.confirm(cur.pnr + ' फेरि बाँकी (due) बनाउने? · Mark this ticket DUE again?')) { return; }
+        jobs.push(function () {
+          var pd = new FormData();
+          pd.append('mf_action', v.paid ? 'paid' : 'due');
+          pd.append('booking_id', cur.bid);
+          pd.append('mode', $('ceMode').value);
+          pd.append('mf_ajax', '1');
+          return post(cfg.selfUrl, pd).then(function (r) { return r.json(); })
+            .then(function (j) { return { ok: !!(j && j.ok), msg: String((j && j.msg) || '') }; });
+        });
+      }
+      if (!jobs.length) { msg('केही बदलिएन · Nothing changed.', false); return; }
+      $('ceSave').disabled = true;
+      msg('⏳ सेभ हुँदैछ… · Saving…', false);
+      var res = [];
+      jobs.reduce(function (p, job) {
+        return p.then(function () { return job().then(function (x) { res.push(x); }, function () { res.push({ ok: false, msg: 'इन्टरनेट भएन · No connection — try again.' }); }); });
+      }, Promise.resolve()).then(function () {
+        var bad = res.filter(function (x) { return !x.ok; });
+        redraw();
+        if (bad.length) {
+          $('ceSave').disabled = false;
+          msg('✗ ' + bad.map(function (x) { return x.msg; }).join(' · '), true);
+          return;
+        }
+        sheet.close();
+        toast('✓ सेभ भयो · Saved — ' + res.map(function (x) { return x.msg; }).join(' · '));
+      });
+    });
   })();
   </script>
   <?php endif; ?>
