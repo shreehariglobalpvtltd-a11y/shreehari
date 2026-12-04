@@ -87,6 +87,7 @@ $ok(str_contains($page, 'if (!$canCo) {') && str_contains($page, "Settings::set(
 $ok(str_contains($page, "array_slice(\$in['offs'], 0, VC_OFFICES)") && str_contains($page, '$offices = array_slice($offices, 0, VC_OFFICES);'), 'office lines capped at VC_OFFICES');
 $ok(str_contains($page, 'const VC_HIDE'), 'show/hide list is fixed server-side');
 $ok(str_contains($page, "in_array(\$in['pt'], ['dhaka', 'dots', 'lines', 'waves', 'hills'], true)") && str_contains($js, "pattern(c, d, t, 'front')") && str_contains($js, "pattern(c, d, t, 'back')"), 'vc4: patterns (Dhaka...) on both sides, fixed list server-side');
+$ok(str_contains($page, 'id="vcAll"') && str_contains($js, 'function zipBlob(files)') && str_contains($js, '0x06054b50') && str_contains($js, "'image/jpeg', 0.95"), 'vc6: all cards in one ZIP (JPG, built in the browser)');
 
 echo "6. vc5: rules on every card (front one WhatsApp number + big QR, back web QR + 6 offices with CEO + 4 buses), HD / PDF\n";
 $ok(str_contains($page, 'const VC_OFFICES   = 6;') && str_contains($page, '$offices = array_slice($offices, 0, VC_OFFICES - 1);'), 'six office lines, five cities first so the CEO always fits');

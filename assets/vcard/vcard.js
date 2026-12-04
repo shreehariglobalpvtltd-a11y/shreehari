@@ -971,6 +971,78 @@
   }
   var q = $('vcQ');
   if (q) { q.addEventListener('input', applyFilter); }
+
+  /* ---------------- vc5: everyone's cards in ONE zip ("sab banayera") ----------------
+     A plain stored ZIP (JPG is already compressed), built in the browser - nothing new on the server. */
+  var CRC = (function () {
+    var t = [], c, n, k;
+    for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) { c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(u8) { var c = 0xFFFFFFFF; for (var i = 0; i < u8.length; i++) { c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); } return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zipBlob(files) {
+    var parts = [], cen = [], off = 0, now = new Date();
+    var tm = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    var dt = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    files.forEach(function (f) {
+      var nm = new TextEncoder().encode(f.name), crc = crc32(f.data), sz = f.data.length;
+      var h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, tm, true); h.setUint16(12, dt, true); h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true);
+      h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      parts.push(h, nm, f.data);
+      var e = new DataView(new ArrayBuffer(46));
+      e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint16(8, 0x0800, true); e.setUint16(10, 0, true);
+      e.setUint16(12, tm, true); e.setUint16(14, dt, true); e.setUint32(16, crc, true); e.setUint32(20, sz, true); e.setUint32(24, sz, true);
+      e.setUint16(28, nm.length, true); e.setUint32(42, off, true);
+      cen.push(e, nm);
+      off += 30 + nm.length + sz;
+    });
+    var cs = 0;
+    cen.forEach(function (x) { cs += x.byteLength; });
+    var end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cs, true); end.setUint32(16, off, true);
+    return new Blob(parts.concat(cen, [end]), { type: 'application/zip' });
+  }
+  function pngBytes(cv) {
+    return new Promise(function (res) {
+      cv.toBlob(function (b) { if (!b) { res(null); return; } b.arrayBuffer().then(function (ab) { res(new Uint8Array(ab)); }); }, 'image/jpeg', 0.95);   // 2100 px wide, press quality, ~5x smaller than PNG
+    });
+  }
+  var allBtn = $('vcAll');
+  if (allBtn) {
+    allBtn.addEventListener('click', function () {
+      var list = people.filter(function (p) { var tr = body && body.querySelector('tr[data-id="' + p.id + '"]'); return !tr || tr.style.display !== 'none'; });
+      if (!list.length || !confirm(list.length + ' जनाको कार्ड (अगाडि + पछाडि) एउटै ZIP मा बनाउने? · Make ' + list.length + ' cards in one ZIP?')) { return; }
+      var label = allBtn.textContent, files = [], seen = {}, i = 0;
+      allBtn.disabled = true;
+      (function next() {
+        if (i >= list.length) {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(zipBlob(files));
+          a.download = 'SHari-VisitingCards-' + new Date().toISOString().slice(0, 10) + '.zip';
+          document.body.appendChild(a); a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+          allBtn.disabled = false; allBtn.textContent = label;
+          return;
+        }
+        var p = list[i++];
+        allBtn.textContent = '⏳ ' + i + ' / ' + list.length;
+        cardData(p, p.edit).then(function (d) { return pngBytes(both(tplOf(p), d)).then(function (u8) { return [d, u8]; }); })
+          .then(function (r) {
+            if (r[1]) {
+              var nm = fileName(r[0], 'front-back', 'jpg');
+              if (seen[nm]) { nm = nm.replace(/\.jpg$/, '-' + p.id + '.jpg'); }
+              seen[nm] = 1;
+              files.push({ name: nm, data: r[1] });
+            }
+          })
+          .catch(function () {})
+          .then(function () { setTimeout(next, 0); });
+      })();
+    });
+  }
   var fbox = $('vcFilt');
   if (fbox) {
     fbox.addEventListener('click', function (ev) {
