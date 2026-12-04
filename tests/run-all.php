@@ -174,6 +174,7 @@ const CORE_SUITES = [
     'wa-vault-test.php'           => 'personal vault: owner / CEO numbers only, each sees only its own, encrypted, Drive from Google only',
     // 15 Nov 2026, registered with the staff / agent discount on WhatsApp and Quick Ticket it guards.
     'staff-discount-test.php'     => 'staff discount: % or ₹ read from a WhatsApp order, capped, stored; an agent discount is Cash only and from commission',
+    'disc2-discount-test.php'     => 'disc2: every staff door can add a discount (big SmartBook box, live छुट → तिर्ने line from the server quote, Nepal counter tile ?disc=1); same caps + agent-commission rule; no-code agent gets none',
     // 15 Nov 2026 (spec3 gap pass), registered with the features they guard.
     'driver-actions-test.php'     => 'driver app: stop reached / delay / breakdown / SOS stored once, office alerted, manifest without IDs, Maps hand-off',
     'fleet-watch-test.php'        => 'fleet bell: SOS open, GPS silent, over-speed over a minute, off the road line; GPS purge OFF by default; old track links expire',

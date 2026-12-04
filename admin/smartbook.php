@@ -120,6 +120,16 @@ $sbLangDef  = strtolower(trim(Settings::getString('staff_card_lang', 'ne')));
 $sbLang     = in_array($sbDeskLang, ['en', 'hi', 'ne'], true) ? $sbDeskLang : (in_array($sbLangDef, ['en', 'hi', 'ne'], true) ? $sbLangDef : 'en');
 $sbFast     = Settings::getBool('desk_fast_entry_on', true);
 $isAdmin = in_array((string) $admin['role'], ['superadmin', 'manager'], true) || Auth::isSuperadmin();
+/* 4 Dec 2026 (disc2, owner: "ticket aru katda discount ni add garna milos"): who sees the
+   desk discount box - worked out once, up here, so the Sajilo jump button below and the box
+   agree. The SAME rule as before (and as SmartBook::deskDiscountIn on the server, which
+   decides again at the sale): admin + counter; an agent with their own agent code (taken
+   from their commission, Cash only); the office selling in Agent mode for a picked agent.
+   An agent account with NO agent code gets no box - no commission to take it from. */
+$discAgent  = $mode === 'agent' && $ownAgent !== '';   // mg20: an agent's own discount, from their commission
+// 15 Nov 2026 (owner: "discount garne option harayo"): the office selling in Agent mode keeps the box
+$discOffice = $mode === 'agent' && $ownAgent === '' && (string) ($admin['role'] ?? '') !== 'agent';
+$discOn     = in_array($mode, ['admin', 'counter'], true) || $discAgent || $discOffice;
 $ver     = (string) (preg_match("/var ASSET_VER = '([^']+)'/", (string) @file_get_contents(dirname(__DIR__) . '/sw.js'), $vm) === 1 ? $vm[1] : '1');
 $F       = SiteFacts::all();
 
@@ -270,8 +280,44 @@ html.sb-one-form #smartBook #sbQMode{display:none}
 .sbx-lang{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;font-weight:700}
 .sbx-lang button{min-width:48px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#e0e8f2);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .sbx-lang button.on{background:#1a44c8;border-color:#1a44c8;color:#fff}
+/* 4 Dec 2026 (disc2, owner: "ticket aru katda discount ni add garna milos" - easy for every desk):
+   the discount box BIG - a 56px amount box with 24px digits, 56px ₹ / % buttons, 48px chips,
+   text 14px+, one live line. #sbxDesk.sbx-desk outranks the older rules above (rail, coarse
+   pointer) so every screen gets the same big box; 360px wide fits (everything wraps). */
+#sbxDesk.sbx-desk .sbx-disc{display:flex;flex-direction:column;align-items:stretch;gap:10px;width:100%;font-size:15px}
+#sbxDesk.sbx-desk .sbx-disc>.sbx-disc-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;flex-basis:auto;font-size:19px;font-weight:800;line-height:1.25}
+#sbxDesk.sbx-desk .sbx-disc>.sbx-disc-h small{font-size:14px;font-weight:600;opacity:.75;color:inherit}
+#sbxDesk.sbx-desk .sbx-disc-in{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+#sbxDesk.sbx-desk .sbx-disc-in input{flex:1 1 120px;min-width:0;width:auto;min-height:56px;padding:0 14px;border-radius:14px;border:2px solid #F07C1F;background:var(--card,#fff);color:inherit;font:inherit;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;box-sizing:border-box}
+#sbxDesk.sbx-desk .sbx-disc-in input:focus{outline:3px solid rgba(240,124,31,.35);outline-offset:1px}
+#sbxDesk.sbx-desk .sbx-disc-t{display:flex;flex:1 1 180px;gap:6px}
+#sbxDesk.sbx-desk .sbx-disc-t button{flex:1 1 0;min-height:56px;min-width:0;padding:4px 8px;border-radius:14px;border:2px solid var(--line,#e0e8f2);background:var(--card,#fff);color:inherit;font:inherit;font-size:17px;font-weight:800;line-height:1.15;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#sbxDesk.sbx-desk .sbx-disc-t button small{font-size:14px;font-weight:600;opacity:.8;color:inherit}
+#sbxDesk.sbx-desk .sbx-disc-t button[aria-pressed="true"]{background:#1a44c8;border-color:#1a44c8;color:#fff}
+#sbxDesk.sbx-desk .sbx-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;flex-basis:auto}
+#sbxDesk.sbx-desk .sbx-chips button{min-height:48px;min-width:0;padding:0 8px;border-radius:12px;border-width:2px;font-size:17px;font-weight:800}
+#sbxDesk.sbx-desk .sbx-chips button.x{min-width:0;font-size:15px;opacity:.85}
+#sbxDesk.sbx-desk .sbx-disc-live{min-height:48px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-radius:12px;background:var(--card,#fff);border:1px solid var(--line,#e0e8f2);font-size:15px;font-weight:700;line-height:1.35}
+#sbxDesk.sbx-desk .sbx-disc-live.on{background:#eefaf2;border-color:#9fdcb8;color:#11603a;font-size:20px;font-weight:800}
+#sbxDesk.sbx-desk .sbx-disc-live.warn{background:#fff8e6;border-color:#f0b429;color:#7a3d00}
+#sbxDesk.sbx-desk .sbx-disc-live small{font-size:14px;font-weight:600;opacity:.85;color:inherit}
+#sbxDiscType[hidden]{display:none!important}
+#sbxDesk.sbx-desk .sbx-disc>small{font-size:14px;font-weight:600}
+#sbxDesk.sbx-desk .sbx-disc-no{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:14px;border:2px solid #f0b429;background:#fff8e6;color:#7a3d00;font-size:16px;line-height:1.4}
+#sbxDesk.sbx-desk .sbx-disc-no b{font-size:19px}
+#sbxDesk.sbx-desk.sbx-hl{animation:sbxHl 1.2s ease-in-out 3;border-style:solid}
+@keyframes sbxHl{50%{box-shadow:0 0 0 6px rgba(240,124,31,.45)}}
+@media (prefers-reduced-motion:reduce){#sbxDesk.sbx-desk.sbx-hl{animation:none;box-shadow:0 0 0 4px rgba(240,124,31,.45)}}
+/* disc2: the Sajilo quick ticket above has no discount yet - one big button down to the full form, whose box does */
+.sbx-disc-jump{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;margin:8px 0 12px;padding:8px 14px;border-radius:14px;border:2px dashed #F07C1F;background:rgba(240,124,31,.08);color:inherit;font:inherit;font-size:16px;font-weight:800;line-height:1.3;text-align:center;cursor:pointer;box-sizing:border-box}
+@media (max-width:600px){main.wrap>.sbx-disc-jump{order:0}}
 </style>
 <?php $sjRole = 'quick'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo quick ticket, prints nothing while sajilo_ui_on is off */ ?>
+<?php /* 4 Dec 2026 (disc2): the Sajilo quick ticket (42-sajilo-quick.js) has no discount box yet - a desk
+         that may give one gets a big button down to the full form, whose box does. Nothing while Sajilo is off. */
+if ($discOn && class_exists('SajiloHome') && SajiloHome::on()): ?>
+<button type="button" class="sbx-disc-jump" id="sbxDiscJump">🏷️ छुट दिनु छ? तलको पूरा फारम भर्नुहोस् ↓ · Discount? Use the full form below</button>
+<?php endif; ?>
 <div class="sbx-top">
   <span class="sbx-badge">⚡ SmartBook · <?= $e($label) ?></span>
   <?php if ($wallet !== null): ?>
@@ -282,30 +328,41 @@ html.sb-one-form #smartBook #sbQMode{display:none}
            yei ho"): the discount + ticket note box is ONE block, moved by the script under the card
            into the summary rail, right above Book · Cash / Online (#sbRail, before #sbBar). */ ?>
   <div class="sbx-desk" id="sbxDesk">
-  <?php $discAgent = $mode === 'agent' && $ownAgent !== '';   // mg20: an agent's own discount, from their commission
-  // 15 Nov 2026 (owner: "discount garne option harayo"): the office selling in Agent mode keeps the box
-  $discOffice = $mode === 'agent' && $ownAgent === '' && (string) ($admin['role'] ?? '') !== 'agent';
-  if (in_array($mode, ['admin', 'counter'], true) || $discAgent || $discOffice):
+  <?php if ($discOn):
         $discCap = max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0));
         $capTxt  = rtrim(rtrim(number_format($discCap, 1), '0'), '.'); ?>
-  <span class="sbx-disc" title="<?= $discAgent ? 'Discount on this ticket — Cash sales only; at most ' . $e($capTxt) . '% of the fare and never more than your commission on it, which it is taken from' : 'Discount on this ticket — at most ' . $e($capTxt) . '% of the fare (Settings → Agents &amp; counter)' ?>">
-    <label for="sbxDiscVal">🏷️ छुट · Discount</label>
-    <input type="number" id="sbxDiscVal" min="0" step="1" inputmode="numeric" placeholder="0" aria-describedby="sbxDiscNote">
-    <select id="sbxDiscType" aria-label="Discount type"><option value="flat">₹</option><option value="percent">%</option></select>
-    <small id="sbxDiscNote"><?= $discAgent ? 'Cash · max ' . $e($capTxt) . '% · कमिसनबाट कट्छ' : 'max ' . $e($capTxt) . '%' ?></small>
+  <?php /* 4 Dec 2026 (disc2): the same box, made BIG and plain for every desk - a 56px amount box with
+           24px digits, two big ₹ / % buttons (the old select stays, hidden: the card script reads it),
+           48px chips, and one live line from the server's own quote: "छुट: ₹X → तिर्ने: ₹Y" (रू at a
+           Nepal desk). Display only - the cap (counter_max_discount_pct), the agent-commission rule
+           and the sum stay in SmartBook::deskDiscountIn / withDeskDiscount and BookingService::create. */ ?>
+  <div class="sbx-disc" id="sbxDisc" role="group" aria-labelledby="sbxDiscH" title="<?= $discAgent ? 'Discount on this ticket — Cash sales only; at most ' . $e($capTxt) . '% of the fare and never more than your commission on it, which it is taken from' : 'Discount on this ticket — at most ' . $e($capTxt) . '% of the fare (Settings → Agents &amp; counter)' ?>">
+    <label for="sbxDiscVal" id="sbxDiscH" class="sbx-disc-h">🏷️ छुट · Discount <small>ऐच्छिक · optional</small></label>
+    <div class="sbx-disc-in">
+      <input type="number" id="sbxDiscVal" min="0" step="1" inputmode="numeric" placeholder="0" autocomplete="off" aria-describedby="sbxDiscNote sbxDiscLive">
+      <span class="sbx-disc-t" id="sbxDiscT" role="group" aria-label="छुट कसरी · Discount in">
+        <button type="button" data-t="flat" aria-pressed="true">₹ रकम<small>Amount</small></button>
+        <button type="button" data-t="percent" aria-pressed="false">% प्रतिशत<small>Percent</small></button>
+      </span>
+      <select id="sbxDiscType" aria-label="Discount type" hidden><option value="flat">₹</option><option value="percent">%</option></select>
+    </div>
     <?php /* 15 Nov 2026 (owner: "sano amount ni discount dina milos"): one tap for the usual amounts; any
              typed amount still works (₹1 up). The server caps every one of them. */ ?>
-    <span class="sbx-chips" role="group" aria-label="Quick discount">
+    <span class="sbx-chips" role="group" aria-label="छिटो छुट · Quick discount">
       <?php foreach ([['flat', 20], ['flat', 50], ['flat', 100], ['flat', 200], ['percent', 5], ['percent', 10]] as [$ct, $cv]):
             if ($ct === 'percent' && $cv > $discCap) { continue; } ?>
       <button type="button" data-dt="<?= $ct ?>" data-dv="<?= $cv ?>"><?= $ct === 'flat' ? '₹' . $cv : $cv . '%' ?></button>
       <?php endforeach; ?>
-      <button type="button" data-dt="" data-dv="0" class="x" aria-label="Clear discount">✕</button>
+      <button type="button" data-dt="" data-dv="0" class="x" aria-label="छुट हटाउनुहोस् · Clear discount">✕ हटाउनु</button>
     </span>
-  </span>
+    <div class="sbx-disc-live" id="sbxDiscLive" aria-live="polite">रकम लेख्नुहोस् वा माथिको बटन थिच्नुहोस् · Type an amount or tap a button</div>
+    <small id="sbxDiscNote"><?= $discAgent ? 'Cash · max ' . $e($capTxt) . '% · कमिसनबाट कट्छ' : 'max ' . $e($capTxt) . '%' ?></small>
+  </div>
   <?php elseif ($mode === 'agent'): ?>
   <!-- an agent account with no agent code: no commission to take a discount from -->
-  <span class="sbx-disc"><small>🏷️ छुट दिन आफ्नो agent code चाहिन्छ — कार्यालयलाई भन्नुहोस् · A discount needs your agent code: ask the office</small></span>
+  <?php /* 4 Dec 2026 (disc2): still NO discount here (no commission to take it from) - the reason, big and plain */ ?>
+  <div class="sbx-disc sbx-disc-no" role="note"><b>🏷️ छुट दिन मिल्दैन · No discount here</b>
+    <span>छुट दिन आफ्नो agent code चाहिन्छ — कार्यालयलाई भन्नुहोस्। · A discount needs your agent code: ask the office.</span></div>
   <?php endif; ?>
   <?php /* 15 Nov 2026 (owner: "customer lai discount / note haru lekhna milos ticket ma"): a short
            note for the PASSENGER, printed on the ticket (bookings.ticket_note). Desk sales only:
@@ -365,6 +422,77 @@ window.SHG_BOOT.apiBase = '/api';
 (function () {
   var desk = document.getElementById('sbxDesk'), rail = document.getElementById('sbRail'), bar = document.getElementById('sbBar');
   if (desk && rail && bar && desk.querySelector('input')) rail.insertBefore(desk, bar);
+})();
+/* 4 Dec 2026 (disc2): the big discount box - ₹ / % buttons drive the (hidden) select the card
+   script reads, and one live line shows the SERVER's quote: "छुट: ₹X → तिर्ने: ₹Y" (रू at a Nepal
+   desk, from price.fx). Nothing is worked out here: price.desk / price.total / price.fx come from
+   SmartBook::quote (withDeskDiscount), the same sum the sale charges. */
+(function () {
+  var box = document.getElementById('sbxDisc'), dv = document.getElementById('sbxDiscVal'), dt = document.getElementById('sbxDiscType');
+  var tg = document.getElementById('sbxDiscT'), live = document.getElementById('sbxDiscLive');
+  if (!box || !dv || !dt || !live) return;
+  var hint = live.textContent, mark = null, markAt = 0, last = '';
+  function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+  function rs(n) { return 'रू ' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]; }); }
+  function pressed() {
+    if (!tg) return;
+    tg.querySelectorAll('button[data-t]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-t') === dt.value ? 'true' : 'false'); });
+  }
+  if (tg) tg.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-t]'); if (!b) return;
+    dt.value = b.getAttribute('data-t') === 'percent' ? 'percent' : 'flat';
+    try { dt.dispatchEvent(new Event('change', { bubbles: true })); } catch (x) {}   // the card re-quotes on this
+    pressed(); try { dv.focus({ preventScroll: true }); } catch (x) {}
+  });
+  /* a change -> "working it out" until the card's next quote arrives (at most 5 s) */
+  function changed() { mark = window.SmartBook && window.SmartBook.quote ? window.SmartBook.quote() : null; markAt = Date.now(); }
+  box.addEventListener('input', changed, true);
+  box.addEventListener('click', function (e) { if (e.target.closest('button')) changed(); }, true);
+  function paint() {
+    pressed();
+    var sb = window.SmartBook, q = sb && sb.quote ? sb.quote() : null, v = Number(dv.value) || 0, cls = '', html;
+    if (v <= 0) {
+      html = esc(hint);
+    } else if (q === mark && Date.now() - markAt < 5000) {
+      html = 'हिसाब हुँदैछ… · Working it out…';
+    } else if (!q || !q.price) {
+      html = 'पहिले रुट, मिति र यात्रु भर्नुहोस् · Fill route, date and passenger first'; cls = 'warn';
+    } else {
+      var p = q.price, cut = Number(p.desk) || 0, tot = Number(p.total) || 0;
+      var fx = window.SB_STAFF && window.SB_STAFF.nprFirst && p.fx && p.fx.currency === 'NPR' && Number(p.fx.rate) > 0 ? p.fx : null;
+      if (cut > 0) {
+        cls = 'on';
+        html = fx
+          ? 'छुट: ' + esc(rs(cut * Number(fx.rate))) + ' → तिर्ने: ' + esc(rs(Number(fx.amount) > 0 ? fx.amount : tot * Number(fx.rate)))
+            + ' <small>(' + esc(inr(cut)) + ' → ' + esc(inr(tot)) + ')</small>'
+          : 'छुट: ' + esc(inr(cut)) + ' → तिर्ने: ' + esc(inr(tot));
+        if (p.deskCut) html += ' <small>बढीमा ' + esc(String(Number(p.deskCap) || 0)) + '% सम्म मात्र · capped</small>';
+      } else {
+        cls = 'warn';
+        html = 'छुट लागेन — चलिरहेको अफर ठूलो छ वा सीमा पुग्यो · Not added: the running offer is bigger, or the limit is reached';
+      }
+    }
+    var key = cls + '|' + html;
+    if (key !== last) { last = key; live.className = 'sbx-disc-live' + (cls ? ' ' + cls : ''); live.innerHTML = html; }
+  }
+  setInterval(paint, 300);
+  paint();
+})();
+/* disc2: ?disc=1 (the Nepal counter's "Ticket with discount") and the Sajilo jump button land on
+   the full form with the discount box lit for a few seconds - the clerk sees where it is. */
+(function () {
+  function show() {
+    var card = document.getElementById('smartBook'), desk = document.getElementById('sbxDesk');
+    var to = card || desk;
+    if (to) { try { to.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (x) { to.scrollIntoView(); } }
+    if (desk) { desk.classList.remove('sbx-hl'); void desk.offsetWidth; desk.classList.add('sbx-hl'); setTimeout(function () { desk.classList.remove('sbx-hl'); }, 4000); }
+  }
+  var jb = document.getElementById('sbxDiscJump');
+  if (jb) jb.addEventListener('click', show);
+  if (new URLSearchParams(location.search).get('disc') === '1') {
+    window.addEventListener('load', function () { setTimeout(show, 400); });
+  }
 })();
 <?php /* px2 (20 Nov 2026, owner: "quick ra full 2 ta form - euta matra, full form default"):
    smartbook_form_mode = full (default) | quick | both. full / quick = ONE form, the switch is not drawn. */
