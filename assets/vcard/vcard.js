@@ -3,7 +3,10 @@
  * FRONT: logo, the person (photo, name, designation, code), mobile, WhatsApp, office, website + WhatsApp QR.
  * BACK : S Hari office numbers + the four buses' numbers + website QR + address.
  * vc2 (4 Dec 2026): two colours for any design (colour engine below), photo edit (move / rotate / light),
- * name font + size, show/hide front lines, editable back (8 offices, 4 buses), 6 new light designs. */
+ * name font + size, show/hide front lines, editable back (8 offices, 4 buses), 6 new light designs.
+ * vc5 (owner 4 Dec 2026, late - rules for EVERY card): front = ONE number, the person's WhatsApp, big;
+ * the WhatsApp QR big; the name big. Back = website QR, the 4 buses (a little smaller), 6 office lines
+ * with the CEO's. Export 2100x1200 (600 dpi, above Full HD) PNG / JPG + a print-ready 3.5x2 in PDF. */
 (function () {
   'use strict';
   var B = window.SHG_VC;
@@ -573,14 +576,14 @@
   var ORDER = (B.tpls && B.tpls.length) ? B.tpls : Object.keys(T);
 
   /* ---------------- the front ---------------- */
+  /* vc5: the front carries ONE number (the WhatsApp one, drawn big by numBlock); the office is the only
+     other line, and it may be hidden. Mobile / website rows are gone from the front. */
   function rows(d) {
     var r = [];
-    if (d.phone && !hid(d, 'phone')) { r.push(['phone', d.phone]); }
-    if (d.wa && !hid(d, 'wa')) { r.push(['wa', prettyWa(d.wa)]); }
     if (d.office && !hid(d, 'office')) { r.push(['pin', d.office]); }
-    if (d.web && !hid(d, 'web')) { r.push(['web', d.web]); }
     return r;
   }
+  function waNum(d) { return d.wa ? prettyWa(d.wa) : (d.phone || ''); }
   function prettyWa(w) {
     var s = String(w).replace(/\D/g, '');
     var m = s.match(/^(91|977)(\d{5})(\d{5})$/);
@@ -593,10 +596,18 @@
       txt(c, r[1], x + 48, yy, maxW - 48, size, r[0] === 'phone' || r[0] === 'wa' ? '600' : '500', p.ink, hasDeva(r[1]) ? FD : FL);
     });
   }
+  /* vc5: the ONE number on the front - the person's WhatsApp - big, with the WhatsApp mark */
+  function numBlock(c, d, p, x, y, maxW, size) {
+    var num = waNum(d);
+    if (!num) { return; }
+    var r = Math.round(size * 0.62);
+    icon(c, d.wa ? 'wa' : 'phone', x + r, y - size * 0.34, r, p.ic, p.icInk);
+    txt(c, num, x + r * 2 + 14, y, maxW - r * 2 - 14, size, '800', p.ink, FL, 'left', Math.round(size * 0.7));
+  }
+  /* vc5: the WhatsApp QR is on every card, big - it cannot be hidden */
   function qrBlock(c, d, p, x, y, size) {
-    if (hid(d, 'qr')) { return; }
-    qr(c, d.waQr, x, y, size, p.qrFg, p.qrBg, 10);
-    txt(c, d.wa ? 'Scan · WhatsApp' : 'Scan · Website', x + size / 2, y + size + 40, size + 40, 17, '600', p.sub, FL, 'center');
+    qr(c, d.waQr, x, y, size, p.qrFg, p.qrBg, 12);
+    txt(c, d.wa ? 'Scan · WhatsApp' : 'Scan · Website', x + size / 2, y + size + 40, size + 40, 21, '700', p.sub, FL, 'center');
   }
   function brandLine(c, d, p, x, y, maxW, dark) {
     var lw = logo(c, d, x, y, 62, dark ? 'dark' : '');
@@ -606,8 +617,8 @@
   function isSerif(d, t) { return d.nf === 'serif' || (d.nf !== 'sans' && !!t.serifName); }
   function nameBlock(c, d, p, x, y, maxW, serif) {
     var ns = d.ns || 1;
-    txt(c, d.name, x, y, maxW, Math.round(50 * ns), '700', p.ink, hasDeva(d.name) ? FD : (serif ? FS : FL), 'left', Math.round(28 * ns));
-    if (!hid(d, 'desig')) { txt(c, d.designation, x, y + 40, maxW, 25, '600', p.acc, hasDeva(d.designation) ? FD : FL); }
+    txt(c, d.name, x, y, maxW, Math.round(62 * ns), '800', p.ink, hasDeva(d.name) ? FD : (serif ? FS : FL), 'left', Math.round(32 * ns));
+    if (!hid(d, 'desig')) { txt(c, d.designation, x, y + 44, maxW, 25, '600', p.acc, hasDeva(d.designation) ? FD : FL); }
   }
   function front(c, t, d) {
     var p = t.p;
@@ -617,16 +628,13 @@
       var lw0 = logo(c, d, 44, 30, 70, 'white');
       txt(c, CO.name || 'S HARI GLOBAL', 44 + lw0 + 30, 78, 600, 40, '700', p.head, FS);
       txt(c, d.tagline, 44 + lw0 + 32, 108, 600, 18, '500', p.headSub, hasDeva(d.tagline) ? FD : FL);
-      photoRect(c, d, 70, 178, 268, 330, 22, p.ring, p.fb, p.fi);
-      var nx = 392, nw = W - nx - 50;
-      txt(c, d.name, nx, 270, nw, Math.round(58 * (d.ns || 1)), '800', p.ink, hasDeva(d.name) ? FD : (d.nf === 'serif' ? FS : FL), 'left', 30);
-      c.fillStyle = p.acc; c.fillRect(nx, 298, 110, 6);
-      var num = (!hid(d, 'phone') && d.phone) || (d.wa && !hid(d, 'wa') ? prettyWa(d.wa) : '');
-      if (num) {
-        icon(c, 'phone', nx + 30, 372, 30, p.ic, p.icInk);
-        txt(c, num, nx + 76, 388, nw - 76, 44, '800', p.ink, FL, 'left', 26);
-      }
-      if (d.kyc === 'verified') { chip(c, '✓ KYC Verified', nx, 440, 50, p.chipBg, p.chipInk, 22); }
+      photoRect(c, d, 56, 176, 236, 300, 22, p.ring, p.fb, p.fi);
+      var nx = 322, nw = 770 - nx;
+      txt(c, d.name, nx, 258, nw, Math.round(60 * (d.ns || 1)), '800', p.ink, hasDeva(d.name) ? FD : (d.nf === 'serif' ? FS : FL), 'left', 30);
+      c.fillStyle = p.acc; c.fillRect(nx, 286, 110, 6);
+      numBlock(c, d, p, nx, 368, nw, 46);
+      if (d.kyc === 'verified') { chip(c, '✓ KYC Verified', nx, 418, 50, p.chipBg, p.chipInk, 22); }
+      qrBlock(c, d, p, 792, 178, 210);
       return;
     }
     if (t.lay === 'left') {
@@ -638,20 +646,22 @@
       var x = 450, right = 1010;
       brandLine(c, d, p, x, 34, right - x, !!p.dark);
       c.fillStyle = p.acc; c.fillRect(x, 124, 90, 4);
-      nameBlock(c, d, p, x, 192, right - x, isSerif(d, t));
-      drawRows(c, d, p, x, 306, 54, 830 - x, 24);
-      qrBlock(c, d, p, 850, 318, 150);
+      nameBlock(c, d, p, x, 196, right - x, isSerif(d, t));
+      numBlock(c, d, p, x, 306, right - x, 44);
+      drawRows(c, d, p, x, 384, 54, 760 - x, 21);
+      qrBlock(c, d, p, 802, 334, 196);
       return;
     }
     if (t.lay === 'right') {
-      var xr = 64, rr0 = 750;
+      var xr = 64, rr0 = 760;
       brandLine(c, d, p, xr, 44, rr0 - xr, !!p.dark);
       c.fillStyle = p.acc; c.fillRect(xr, 136, 90, 4);
-      nameBlock(c, d, p, xr, 204, rr0 - xr, isSerif(d, t));
-      if (d.code && !hid(d, 'code')) { chip(c, d.code, xr, 268, 42, p.chipBg, p.chipInk, 20); }
-      drawRows(c, d, p, xr, 372, 50, rr0 - xr, 23);
-      photoRect(c, d, 795, 46, 200, 238, 20, p.ring, p.fb, p.fi);
-      qrBlock(c, d, p, 825, 322, 140);
+      nameBlock(c, d, p, xr, 212, rr0 - xr, isSerif(d, t));
+      if (d.code && !hid(d, 'code')) { chip(c, d.code, xr, 276, 42, p.chipBg, p.chipInk, 20); }
+      numBlock(c, d, p, xr, 392, rr0 - xr, 46);
+      drawRows(c, d, p, xr, 466, 50, rr0 - xr, 21);
+      photoRect(c, d, 806, 36, 188, 214, 20, p.ring, p.fb, p.fi);
+      qrBlock(c, d, p, 800, 300, 200);
       return;
     }
     /* top band */
@@ -659,10 +669,11 @@
     txt(c, CO.name || 'S HARI GLOBAL', 44 + lw + 30, 92, 560, 42, '700', p.head || '#fff', FS);
     txt(c, d.tagline, 44 + lw + 32, 124, 560, 18, '500', p.headSub || '#e2e8f0', hasDeva(d.tagline) ? FD : FL);
     if (d.code && !hid(d, 'code')) { chip(c, d.code, 1010, 56, 46, p.chipBg, p.chipInk, 21, 'right'); }
-    photoCircle(c, d, 165, 340, 112, p.ring, p.ring2, p.fb, p.fi);
-    nameBlock(c, d, p, 320, 236, 520, isSerif(d, t));
-    drawRows(c, d, p, 320, 340, 50, 820 - 320, 23);
-    qrBlock(c, d, p, 855, 236, 140);
+    photoCircle(c, d, 160, 362, 116, p.ring, p.ring2, p.fb, p.fi);
+    nameBlock(c, d, p, 310, 282, 450, isSerif(d, t));
+    numBlock(c, d, p, 310, 394, 450, 44);
+    drawRows(c, d, p, 310, 462, 50, 450, 21);
+    qrBlock(c, d, p, 788, 210, 228);
   }
 
   /* ---------------- the back ---------------- */
@@ -678,38 +689,39 @@
     var hc = p.head ? '#fff' : p.ink;
     txt(c, CO.name || 'S HARI GLOBAL', 50 + lw + 26, headY + 46, 600, 44, '700', hc, FS);
     txt(c, (d.legal || '') + (CO.service ? ' · ' + CO.service : ''), 50 + lw + 28, headY + 76, 620, 17, '500', p.head ? '#e2e8f0' : p.sub, FL);
-    var offs = (d.offs || []).slice(0, 8);
-    var buses = d.buses ? (d.bus || []).slice(0, 4) : [];
+    var offs = (d.offs || []).slice(0, 6);   // vc5: six office lines, the CEO's one of them
+    var buses = (d.bus || []).slice(0, 4);   // vc5: the 4 buses are on every card
     var top = 196;
-    /* vc2: up to 8 office lines - one column up to 4, two columns past that */
+    /* vc5: six office lines in two columns of three (one column when there are 3 or fewer) */
     function offLines(x0, colW, step, lab, num) {
-      var per = offs.length > 4 ? Math.ceil(offs.length / 2) : 4;
+      var per = offs.length > 3 ? Math.ceil(offs.length / 2) : 3;
       offs.forEach(function (o, i) {
         var col = Math.floor(i / per), row = i % per;
-        var x = x0 + col * (colW + 15), y = top + 34 + row * step;
-        txt(c, o.label, x, y, colW, lab, '500', p.sub, hasDeva(o.label) ? FD : FL);
-        txt(c, o.phone, x, y + num + 3, colW, num, '700', p.ink, FL);
+        var x = x0 + col * (colW + 18), y = top + 36 + row * step;
+        txt(c, o.label, x, y, colW, lab, '600', p.sub, hasDeva(o.label) ? FD : FL);
+        txt(c, o.phone, x, y + num + 4, colW, num, '800', p.ink, FL);
       });
     }
     if (buses.length) {
-      var two = offs.length > 4;
-      txt(c, 'कार्यालय · Offices', 50, top, two ? 470 : 380, 21, '700', p.acc, FD);
-      offLines(50, two ? 225 : 380, 64, two ? 14 : 15, two ? 21 : 25);
-      var bx = two ? 545 : 455, bw = two ? 300 : 380;
-      txt(c, 'हाम्रा बसहरू · Our buses', bx, top, bw, 21, '700', p.acc, FD);
+      txt(c, 'कार्यालय · Offices', 50, top, 470, 21, '700', p.acc, FD);
+      offLines(50, 226, 80, 16, 24);
+      var bx = 556, bw = 270;
+      /* vc5: the buses a little smaller than the offices */
+      txt(c, 'हाम्रा बसहरू · Our buses', bx, top, bw, 19, '700', p.acc, FD);
       buses.forEach(function (b, i) {
-        var y = top + 34 + i * 64;
-        var cw = b.code ? chip(c, b.code, bx, y - 18, 28, p.chipBg, p.chipInk, 14) : -10;
-        txt(c, b.name, bx + cw + 10, y, bw - cw - 10, 17, '600', p.ink, hasDeva(b.name) ? FD : FL);
-        txt(c, b.phone, bx, y + 33, bw, 22, '700', p.ink, FL);
+        var y = top + 34 + i * 60;
+        var cw = b.code ? chip(c, b.code, bx, y - 16, 24, p.chipBg, p.chipInk, 12) : -10;
+        txt(c, b.name, bx + cw + 8, y, bw - cw - 8, 14, '600', p.sub, hasDeva(b.name) ? FD : FL);
+        txt(c, b.phone, bx, y + 26, bw, 19, '700', p.ink, FL);
       });
     } else {
       txt(c, 'कार्यालय · Offices', 50, top, 780, 21, '700', p.acc, FD);
-      offLines(50, 380, offs.length > 4 ? 64 : 100, 17, offs.length > 4 ? 24 : 32);
+      offLines(50, 380, 80, 17, 28);
     }
-    qr(c, d.webQr, 870, 214, 130, p.qrFg, p.qrBg, 10);
-    txt(c, 'Book online', 935, 386, 170, 17, '600', p.sub, FL, 'center');
-    txt(c, d.web || CO.web, 935, 410, 190, 18, '700', p.ink, FL, 'center');
+    /* vc5: the website QR on every back */
+    qr(c, d.webQr, 862, 200, 150, p.qrFg, p.qrBg, 10);
+    txt(c, 'Website · Book online', 937, 396, 190, 16, '600', p.sub, FL, 'center');
+    txt(c, d.web || CO.web, 937, 422, 200, 19, '800', p.ink, FL, 'center');
     c.fillStyle = p.acc; c.globalAlpha = 0.6; c.fillRect(50, 492, W - 100, 2); c.globalAlpha = 1;
     txt(c, d.addr || '', W / 2, 526, W - 100, 16, '500', p.sub, hasDeva(d.addr) ? FD : FL, 'center');
     txt(c, [d.web || CO.web, d.email].filter(Boolean).join('  ·  '), W / 2, 556, W - 100, 17, '600', p.ink, FL, 'center');
@@ -731,10 +743,10 @@
     edit = edit || {};
     for (k in d) { if (Object.prototype.hasOwnProperty.call(edit, k) && edit[k] !== '' && edit[k] != null) { d[k] = String(edit[k]); } }
     d.zoom = edit.zoom ? Number(edit.zoom) : 1;
-    d.buses = edit.buses === 0 || edit.buses === '0' ? 0 : 1;
+    d.buses = 1;   // vc5: the 4 buses are on every card
     ['px', 'py', 'br', 'ct', 'sat', 'ns', 'rot'].forEach(function (k) { if (edit[k] != null && edit[k] !== '' && !isNaN(edit[k])) { d[k] = Number(edit[k]); } });
     ['c1', 'c2', 'nf', 'pt'].forEach(function (k) { if (typeof edit[k] === 'string' && edit[k]) { d[k] = edit[k]; } });
-    d.hide = Array.isArray(edit.hide) ? edit.hide.slice() : [];
+    d.hide = Array.isArray(edit.hide) ? edit.hide.filter(function (k) { return ['office', 'code', 'desig'].indexOf(k) >= 0; }) : [];
     d.offs = Array.isArray(edit.offs) ? edit.offs : (CO.offices || []);
     d.bus = Array.isArray(edit.bus) ? edit.bus : (CO.buses || []);
     d.legal = edit.legal || CO.legal || '';
@@ -759,32 +771,87 @@
     CMAP = null;
     c.setTransform(1, 0, 0, 1, 0, 0);
   }
-  function fileName(d, part) {
+  /* vc5: downloads at 2x = 2100x1200 px (600 dpi on a 3.5x2 inch card, above Full HD) */
+  var EX = 2;
+  function fileName(d, part, ext) {
     var n = String(d.name || 'card').replace(/[^A-Za-z0-9ऀ-ॿ]+/g, '-').replace(/^-+|-+$/g, '') || 'card';
-    return 'SHari-VisitingCard-' + n + (d.code ? '-' + String(d.code).replace(/[^A-Za-z0-9-]+/g, '') : '') + '-' + part + '.png';
+    return 'SHari-VisitingCard-' + n + (d.code ? '-' + String(d.code).replace(/[^A-Za-z0-9-]+/g, '') : '') + '-' + part + '.' + (ext || 'png');
   }
-  function download(canvas, name) {
+  function saveBlob(b, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function hiRes(tplKey, d, side) {
+    var cv = document.createElement('canvas');
+    cv.width = W * EX; cv.height = H * EX;
+    var c = cv.getContext('2d');
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, cv.width, cv.height);   // JPG / PDF have no see-through corners
+    var f = document.createElement('canvas'); f.width = cv.width; f.height = cv.height;
+    paint(f, tplKey, d, side);
+    c.drawImage(f, 0, 0);
+    return cv;
+  }
+  function download(canvas, name, jpg) {
     return new Promise(function (res) {
       canvas.toBlob(function (b) {
         if (!b) { res(false); return; }
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(b); a.download = name;
-        document.body.appendChild(a); a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-        res(true);
-      }, 'image/png');
+        saveBlob(b, name); res(true);
+      }, jpg ? 'image/jpeg' : 'image/png', jpg ? 0.95 : undefined);
     });
   }
   function both(tplKey, d) {
+    var gap = 40 * EX;
     var cv = document.createElement('canvas');
-    cv.width = W; cv.height = H * 2 + 40;
+    cv.width = W * EX; cv.height = H * EX * 2 + gap;
     var c = cv.getContext('2d');
     c.fillStyle = '#ffffff'; c.fillRect(0, 0, cv.width, cv.height);
-    var f = document.createElement('canvas'); f.width = W; f.height = H; paint(f, tplKey, d, 'front');
-    var b = document.createElement('canvas'); b.width = W; b.height = H; paint(b, tplKey, d, 'back');
-    c.drawImage(f, 0, 0); c.drawImage(b, 0, H + 40);
+    c.drawImage(hiRes(tplKey, d, 'front'), 0, 0); c.drawImage(hiRes(tplKey, d, 'back'), 0, H * EX + gap);
     return cv;
   }
+  /* vc5: a print-ready PDF - page 1 front, page 2 back, each exactly 3.5 x 2 inch (252 x 144 pt),
+     the card as a 600 dpi JPEG. Written by hand: a PDF is a few text objects + the JPEG bytes. */
+  function jpegBytes(cv) {
+    return new Promise(function (res) {
+      cv.toBlob(function (b) {
+        if (!b) { res(null); return; }
+        b.arrayBuffer().then(function (ab) { res({ bytes: new Uint8Array(ab), w: cv.width, h: cv.height }); }, function () { res(null); });
+      }, 'image/jpeg', 0.95);
+    });
+  }
+  function makePdf(imgs) {
+    var enc = new TextEncoder(), chunks = [], pos = 0, xref = [];
+    function put(x) { var b = typeof x === 'string' ? enc.encode(x) : x; chunks.push(b); pos += b.length; }
+    function obj(n, body) { xref[n] = pos; put(n + ' 0 obj\n' + body + '\nendobj\n'); }
+    put('%PDF-1.4\n%âãÏÓ\n');
+    var kids = imgs.map(function (im, i) { return (3 + i * 3) + ' 0 R'; });
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + imgs.length + ' >>');
+    imgs.forEach(function (im, i) {
+      var pg = 3 + i * 3, ct = pg + 1, ix = pg + 2, cs = 'q 252 0 0 144 0 0 cm /Im' + i + ' Do Q';
+      obj(pg, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 252 144] /TrimBox [0 0 252 144] /Resources << /XObject << /Im' + i + ' ' + ix + ' 0 R >> >> /Contents ' + ct + ' 0 R >>');
+      obj(ct, '<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream');
+      xref[ix] = pos;
+      put(ix + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.bytes.length + ' >>\nstream\n');
+      put(im.bytes); put('\nendstream\nendobj\n');
+    });
+    var info = 3 + imgs.length * 3;
+    obj(info, '<< /Title (S Hari Global - visiting card) /Creator (S Hari Global) >>');
+    var start = pos, x = 'xref\n0 ' + (info + 1) + '\n0000000000 65535 f \n';
+    for (var k = 1; k <= info; k++) { x += ('0000000000' + xref[k]).slice(-10) + ' 00000 n \n'; }
+    put(x);
+    put('trailer\n<< /Size ' + (info + 1) + ' /Root 1 0 R /Info ' + info + ' 0 R >>\nstartxref\n' + start + '\n%%EOF\n');
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+  function pdf(tplKey, d) {
+    return Promise.all([jpegBytes(hiRes(tplKey, d, 'front')), jpegBytes(hiRes(tplKey, d, 'back'))]).then(function (a) {
+      if (!a[0] || !a[1]) { return false; }
+      saveBlob(makePdf(a), fileName(d, 'print', 'pdf'));
+      return true;
+    });
+  }
+  window.SHG_VC_PDF = makePdf;   // tests
 
   /* ---------------- the table ---------------- */
   var people = B.people || [];
@@ -841,7 +908,8 @@
         '<div class="vc-rl" style="margin-top:3px">' + esc(tplName(tplOf(p))) + (p.tpl ? ' ✓' : '') + '</div></td>' +
         '<td><div style="display:flex;flex-wrap:wrap;gap:6px">' +
         '<button type="button" class="vc-btn vc-b1" data-act="edit">खोल्नुहोस् · Edit</button>' +
-        '<button type="button" class="vc-btn vc-b2" data-act="png">⬇ PNG</button>' + kycBtns(p) + '</div></td></tr>';
+        '<button type="button" class="vc-btn vc-b2" data-act="png">⬇ PNG</button>' +
+        '<button type="button" class="vc-btn vc-b1" data-act="pdf" title="छाप्न तयार PDF · print-ready PDF">🖨 PDF</button>' + kycBtns(p) + '</div></td></tr>';
     }).join('');
     Array.prototype.forEach.call(body.querySelectorAll('canvas.vc-thumb'), function (cv) {
       if (thumbObs) { thumbObs.observe(cv); } else { drawThumb(cv); }
@@ -893,9 +961,10 @@
       if ((act && act.getAttribute('data-act') === 'edit') || ev.target.classList.contains('vc-thumb')) { openEditor(p); return; }
       if (act && act.getAttribute('data-act') === 'photo' && photoIn) { photoFor = p; photoIn.click(); return; }
       if (act && act.getAttribute('data-act') === 'kyc') { approve(p, act); return; }
-      if (act && act.getAttribute('data-act') === 'png') {
+      if (act && (act.getAttribute('data-act') === 'png' || act.getAttribute('data-act') === 'pdf')) {
+        var isPdf = act.getAttribute('data-act') === 'pdf';
         act.disabled = true;
-        cardData(p, p.edit).then(function (d) { return download(both(tplOf(p), d), fileName(d, 'front-back')); })
+        cardData(p, p.edit).then(function (d) { return isPdf ? pdf(tplOf(p), d) : download(both(tplOf(p), d), fileName(d, 'front-back')); })
           .then(function () { act.disabled = false; });
       }
     });
@@ -986,7 +1055,7 @@
   /* vc2: the back-side rows (8 offices, 4 buses) */
   function buildBack() {
     var o = '', b = '', i;
-    for (i = 0; i < 8; i++) {
+    for (i = 0; i < 6; i++) {
       o += '<div class="vc-bkrow"><input type="text" id="vo_l' + i + '" maxlength="40" placeholder="' + (i + 1) + '. नाम · Label" aria-label="Office ' + (i + 1) + ' label">' +
         '<input type="tel" id="vo_p' + i + '" maxlength="30" placeholder="नम्बर · Number" aria-label="Office ' + (i + 1) + ' number"></div>';
     }
@@ -1002,13 +1071,13 @@
   function normBus(a) { return (a || []).map(function (r) { return { code: String(r.code || '').trim(), name: String(r.name || '').trim(), phone: String(r.phone || '').trim() }; }).filter(function (r) { return r.code || r.name || r.phone; }); }
   function readBack() {
     var offs = [], bus = [], i;
-    for (i = 0; i < 8; i++) { offs.push({ label: $('vo_l' + i).value, phone: $('vo_p' + i).value }); }
+    for (i = 0; i < 6; i++) { offs.push({ label: $('vo_l' + i).value, phone: $('vo_p' + i).value }); }
     for (i = 0; i < 4; i++) { bus.push({ code: $('vb_c' + i).value, name: $('vb_n' + i).value, phone: $('vb_p' + i).value }); }
     return { offs: normOffs(offs), bus: normBus(bus), legal: $('vf_legal').value.trim(), addr: $('vf_addr').value.trim(), email: $('vf_email').value.trim() };
   }
   function fillBack(src) {
     var offs = normOffs(Array.isArray(src.offs) ? src.offs : CO.offices), bus = normBus(Array.isArray(src.bus) ? src.bus : CO.buses), i;
-    for (i = 0; i < 8; i++) { $('vo_l' + i).value = offs[i] ? offs[i].label : ''; $('vo_p' + i).value = offs[i] ? offs[i].phone : ''; }
+    for (i = 0; i < 6; i++) { $('vo_l' + i).value = offs[i] ? offs[i].label : ''; $('vo_p' + i).value = offs[i] ? offs[i].phone : ''; }
     for (i = 0; i < 4; i++) { $('vb_c' + i).value = bus[i] ? bus[i].code : ''; $('vb_n' + i).value = bus[i] ? bus[i].name : ''; $('vb_p' + i).value = bus[i] ? bus[i].phone : ''; }
     $('vf_legal').value = src.legal || CO.legal || '';
     $('vf_addr').value = src.addr || CO.address || '';
@@ -1035,7 +1104,6 @@
     if (nf) { e.nf = nf; }
     var hide = qsa('[data-show]').filter(function (cb) { return !cb.checked; }).map(function (cb) { return cb.getAttribute('data-show'); });
     if (hide.length) { e.hide = hide; }
-    if (!$('vf_buses').checked) { e.buses = 0; }
     if (B.office && $('vo_l0')) {
       var bk = readBack();
       if (JSON.stringify(bk.offs) !== JSON.stringify(normOffs(CO.offices))) { e.offs = bk.offs; }
@@ -1061,7 +1129,6 @@
     if ($('vf_nf')) { $('vf_nf').value = curEdit.nf || ''; }
     var hide = Array.isArray(curEdit.hide) ? curEdit.hide : [];
     qsa('[data-show]').forEach(function (cb) { cb.checked = hide.indexOf(cb.getAttribute('data-show')) < 0; });
-    $('vf_buses').checked = !(curEdit.buses === 0 || curEdit.buses === '0');
     if ($('vo_l0')) { fillBack(curEdit); }
     markColours();
   }
@@ -1207,9 +1274,11 @@
       curEdit = {}; F.forEach(function (k) { $('vf_' + k).value = ''; });
       fillForm(); redraw(true); msg('सुरुको जानकारी · Back to the record — Save to keep');
     });
-    $('vcDlFront').addEventListener('click', function () { if (curD) { download($('vcFront'), fileName(curD, 'front')); } });
-    $('vcDlBack').addEventListener('click', function () { if (curD) { download($('vcBack'), fileName(curD, 'back')); } });
+    $('vcDlFront').addEventListener('click', function () { if (curD) { download(hiRes(curTpl, curD, 'front'), fileName(curD, 'front')); } });
+    $('vcDlBack').addEventListener('click', function () { if (curD) { download(hiRes(curTpl, curD, 'back'), fileName(curD, 'back')); } });
     $('vcDlBoth').addEventListener('click', function () { if (curD) { download(both(curTpl, curD), fileName(curD, 'front-back')); } });
+    $('vcDlJpg').addEventListener('click', function () { if (curD) { download(both(curTpl, curD), fileName(curD, 'front-back', 'jpg'), true); } });
+    $('vcDlPdf').addEventListener('click', function () { if (curD) { pdf(curTpl, curD); } });
     $('vcSave').addEventListener('click', function () {
       if (!cur) { return; }
       var btn = this; btn.disabled = true;

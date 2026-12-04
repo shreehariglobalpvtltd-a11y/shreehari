@@ -45,7 +45,8 @@ $e     = static fn($v): string => Security::e((string) ($v ?? ''));
 const VC_TEMPLATES = ['simple', 'himalaya', 'sky', 'pearl', 'mint', 'peach', 'lavender', 'champagne', 'minimal', 'corporate', 'ribbon',
                       'royal', 'sunrise', 'gold', 'emerald', 'nepal', 'night'];   // vc2: 6 new LIGHT designs, light ones first
 const VC_FIELDS    = ['name' => 80, 'designation' => 80, 'code' => 30, 'phone' => 30, 'wa' => 20, 'office' => 90, 'web' => 60, 'tagline' => 70];
-const VC_HIDE      = ['qr', 'phone', 'wa', 'office', 'web', 'code', 'desig'];   // vc2: front lines that may be hidden
+const VC_HIDE      = ['office', 'code', 'desig'];   // vc5: the WhatsApp number + its QR are on every card - never hidden
+const VC_OFFICES   = 6;   // vc5: six office lines on the back, the CEO's number one of them
 
 $office = AgentPro::available() && AgentPro::officeAllowed($admin)
     && (Auth::can('staff.manage') || Auth::can('commissions.view'));
@@ -132,13 +133,13 @@ $vcLook = static function (array $in): array {
     }
     return $o;
 };
-/** vc2: the back side lines - up to 8 offices, 4 buses, the legal line, address, e-mail. */
+/** vc2/vc5: the back side lines - up to 6 offices (CEO included), 4 buses, the legal line, address, e-mail. */
 $vcBack = static function (array $in): array {
     $o = [];
     $cut = static fn($v, int $max): string => is_string($v) || is_numeric($v) ? trim(Security::clean((string) $v, $max)) : '';
     if (isset($in['offs']) && is_array($in['offs'])) {
         $o['offs'] = [];
-        foreach (array_slice($in['offs'], 0, 8) as $r) {
+        foreach (array_slice($in['offs'], 0, VC_OFFICES) as $r) {
             $l = $cut($r['label'] ?? '', 40);
             $p = $cut($r['phone'] ?? '', 30);
             if ($l !== '' || $p !== '') {
@@ -338,7 +339,7 @@ $addLine = static function (string $label, string $num) use (&$offices, &$seenNo
 };
 /* vc2 (owner 4 Dec 2026): "Mehsana, Ahmedabad, Surat, Baroda, Rajkot ani CEO ko number + NPJ ko 844 wala euta"
    - the city counters come from Settings company_counters ("Mehsana +91 … · Ahmedabad +91 …"), then the CEO
-   (ceo_whatsapp), then ONE Nepalgunj number (np_office_phone, else the first of nepal_phone). Up to 8 lines. */
+   (ceo_whatsapp). vc5: the Nepalgunj line was dropped - six lines, see below. */
 foreach (preg_split('/\s*[·|\n]\s*/u', Settings::getString('company_counters', '')) ?: [] as $part) {
     if (preg_match('/^(.*?)\s*(\+?\d[\d\s\-]{7,}\d)$/u', trim($part), $mm)) {
         $city = trim($mm[1]);
@@ -349,17 +350,16 @@ if ($offices === []) {
     $addLine('Head office', (string) ($co['phone'] ?? ''));
     $addLine('India 24×7', (string) ($co['phone247'] ?? ''));
 }
+/* vc5 (owner 4 Dec 2026, late): every card's back = EXACTLY the five city offices (Mehsana head office,
+   Ahmedabad, Surat, Baroda, Rajkot - Settings company_counters, the same line the website shows) + the CEO.
+   Six lines; the CEO is always one of them. The Nepalgunj line is no longer on the card. */
+$offices = array_slice($offices, 0, VC_OFFICES - 1);
 $ceoNo = preg_replace('/\D/', '', Settings::getString('ceo_whatsapp', '')) ?? '';
 if (strlen($ceoNo) >= 10) {
     $ceoName = implode(' ', array_slice(preg_split('/\s+/', trim(Settings::getString('company_ceo', ''))) ?: [], 0, 2));
     $addLine(trim('CEO · ' . $ceoName, ' ·'), '+' . (strlen($ceoNo) === 10 ? '91' . $ceoNo : $ceoNo));
 }
-$npNo = Settings::getString('np_office_phone', '');
-if (trim($npNo) === '') {
-    $npNo = (string) (preg_split('#\s*/\s*#', Settings::getString('nepal_phone', ''))[0] ?? '');
-}
-$addLine('Nepalgunj (Nepal office)', (string) (preg_split('#\s*/\s*#', $npNo)[0] ?? ''));
-$offices = array_slice($offices, 0, 8);
+$offices = array_slice($offices, 0, VC_OFFICES);
 
 $buses = [];
 if (class_exists('CompanyRules')) {
@@ -588,7 +588,7 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
   <div class="vc-head">
     <div>
       <h1>🪪 भिजिटिङ कार्ड · Visiting cards</h1>
-      <p class="vc-sub">✅ KYC Approve थिच्नासाथ कार्ड तयार · १७ डिजाइन (८ उज्यालो) · 🎨 जुनसुकै रङ · 📷 फोटो सार्ने / घुमाउने / उज्यालो · पछाडि: सबै अफिस, CEO, नेपालगञ्ज + ४ बस · एक क्लिकमा PNG</p>
+      <p class="vc-sub">✅ KYC Approve थिच्नासाथ कार्ड तयार · १७ डिजाइन (८ उज्यालो) · 🎨 जुनसुकै रङ · 📷 फोटो सार्ने / घुमाउने / उज्यालो · अगाडि: एउटै नम्बर (WhatsApp) + ठूलो WhatsApp QR · पछाडि: वेबसाइट QR, ५ अफिस + CEO, ४ बस · HD PNG / JPG / छाप्न PDF</p>
     </div>
     <?php if ($office): ?><input type="search" class="vc-search" id="vcQ" placeholder="नाम / कोड / फोन खोज्नुहोस् · Search" autocomplete="off"><?php endif; ?>
   </div>
@@ -642,13 +642,8 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
           <div class="vc-shows">
             <label class="vc-chk"><input type="checkbox" data-show="desig" checked> पद · Designation</label>
             <label class="vc-chk"><input type="checkbox" data-show="code" checked> कोड · Code</label>
-            <label class="vc-chk"><input type="checkbox" data-show="phone" checked> मोबाइल · Mobile</label>
-            <label class="vc-chk"><input type="checkbox" data-show="wa" checked> WhatsApp</label>
             <label class="vc-chk"><input type="checkbox" data-show="office" checked> अफिस · Office</label>
-            <label class="vc-chk"><input type="checkbox" data-show="web" checked> वेबसाइट · Website</label>
-            <label class="vc-chk"><input type="checkbox" data-show="qr" checked> QR कोड</label>
           </div>
-          <label class="vc-chk"><input type="checkbox" id="vf_buses" checked> पछाडि ४ बसका नम्बर देखाउनुहोस् · Show the 4 bus numbers on the back</label>
         </div>
 
         <div class="vc-pane" data-pane="col">
@@ -701,6 +696,8 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
           <button type="button" class="vc-btn vc-b2" id="vcDlBoth">⬇ PNG (दुवै तर्फ · both)</button>
           <button type="button" class="vc-btn vc-b1" id="vcDlFront">⬇ अगाडि · Front</button>
           <button type="button" class="vc-btn vc-b1" id="vcDlBack">⬇ पछाडि · Back</button>
+          <button type="button" class="vc-btn vc-b2" id="vcDlJpg">⬇ JPG (दुवै तर्फ · both)</button>
+          <button type="button" class="vc-btn vc-b4" id="vcDlPdf">🖨 PDF (छाप्न तयार · print)</button>
           <button type="button" class="vc-btn vc-b3" id="vcReset">↺ सुरुकै · Reset</button>
         </div>
         <div class="vc-msg" id="vcMsg" role="status"></div>
@@ -715,7 +712,7 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
     </tr></thead>
     <tbody id="vcBody"></tbody>
   </table>
-  <p class="vc-sub" style="margin-top:10px">PNG = 1050×600 (3.5×2 inch, 300 dpi) — प्रेसमा सिधै छाप्न मिल्छ · ready for the printing press. धेरै जनाको A4 पाना: <a href="/admin/card-print.php">कार्ड प्रिन्ट · Card print</a></p>
+  <p class="vc-sub" style="margin-top:10px">PNG / JPG = 2100×1200 (Full HD भन्दा ठूलो · 600 dpi) · PDF = 3.5×2 inch, पाना १ अगाडि, पाना २ पछाडि — प्रेसमा सिधै छाप्न मिल्छ · ready for the printing press. धेरै जनाको A4 पाना: <a href="/admin/card-print.php">कार्ड प्रिन्ट · Card print</a></p>
 </div>
 <script>window.SHG_VC = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script src="/assets/vcard/vcard.js?v=<?= (int) $ver ?>" defer></script>
