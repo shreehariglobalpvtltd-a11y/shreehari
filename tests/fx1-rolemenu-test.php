@@ -144,7 +144,8 @@ try {
     check('counter: Buses & Chalani opens the chalani', ($c['buses'] ?? '') === 'manifest.php', (string) ($c['buses'] ?? ''));
     check('counter: no People, no Settings row', !isset($c['people']) && !isset($c['settings']));
     $a = $rowsOf('agent');
-    check('agent: Book first; money = own settlements; live bus; own ID', array_key_first($a) === 'book' && ($a['money'] ?? '') === 'settlements.php' && ($a['buses'] ?? '') === 'map.php' && ($a['people'] ?? '') === '/me/', json_encode($a));
+    $agMoney = in_array('agent-home.php', array_column(admin_nav(), 'href'), true) ? 'agent-home.php' : 'settlements.php';   // mg3-p6: own account page while agent_home_on = 1
+    check("agent: Book first; money = own account ($agMoney); live bus; own ID", array_key_first($a) === 'book' && ($a['money'] ?? '') === $agMoney && ($a['buses'] ?? '') === 'map.php' && ($a['people'] ?? '') === '/me/', json_encode($a));
     $m = $rowsOf('manager');
     check('manager: Settings is not a main row', !isset($m['settings']) && isset($m['money'], $m['people']), json_encode(array_keys($m)));
     $s = $rowsOf('superadmin');
@@ -305,8 +306,9 @@ try {
     echo "\n  fx4: agent home + ring settings in the menu\n";
     $asAdmin(999500, 'agent', 'fx1_agent');
     $agHome = array_column(RoleMenu::build(admin_nav(), 'agent')['main'], 'href', 'key');
-    if (is_file(dirname(__DIR__) . '/admin/agent-home.php')) {
-        check('agent: the Home row opens the agent\'s own wallet home (agent-home.php)', ($agHome['home'] ?? '') === 'agent-home.php', json_encode($agHome));
+    check('agent: the Home row opens the one Home (home.php, the mg2 grid) - mg3-p6', ($agHome['home'] ?? '') === 'home.php', json_encode($agHome));
+    if (in_array('agent-home.php', array_column(admin_nav(), 'href'), true)) {
+        check('agent: the Money row opens the agent\'s own account page (agent-home.php) - mg3-p6', ($agHome['money'] ?? '') === 'agent-home.php', json_encode($agHome));
     }
     $asAdmin(1, 'superadmin', 'fx1_superadmin');
     $saHrefs = array_column(admin_nav(), 'href');
