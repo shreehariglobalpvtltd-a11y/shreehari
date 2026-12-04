@@ -1023,6 +1023,12 @@ main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;b
 .hb-go a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:700;font-size:15px}
 :root[data-theme="dark"] .hb-r.warn dd{color:#FDB022}:root[data-theme="dark"] .hb-r.good dd{color:#47CD89}
 @media (max-width:380px){.hb-btns{grid-template-columns:1fr 1fr}.hb-b b{font-size:16px}}
+/* 4 Dec 2026: the jump to the हिसाब panel, under the Book button when the Sajilo home is on */
+.h2-hb{display:flex;align-items:center;gap:10px;min-height:58px;margin:0 0 14px;padding:8px 16px;border-radius:16px;border:2px solid #0B1F44;background:#fff;color:#0B1F44;text-decoration:none;box-sizing:border-box}
+.h2-hb i{font-style:normal;font-size:26px;line-height:1}.h2-hb b{font-size:20px;line-height:26px;font-weight:800}.h2-hb small{flex:1;font-size:16px;font-weight:600}
+.h2-hb em{font-style:normal;font-size:24px;font-weight:800}
+:root[data-theme="dark"] .h2-hb{background:transparent;color:#fff;border-color:#93c5fd}
+#hisab{scroll-margin-top:72px}
 </style>
 <?php $sjRole = (string) ($admin['role'] ?? '') === 'agent' ? 'agent' : 'admin'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo home, prints nothing while sajilo_ui_on is off */ ?>
 <div class="mg">
@@ -1053,7 +1059,15 @@ main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;b
     function put() {
       var h = sj.querySelector('.sj-head');
       if (!h) { return false; }
-      b.style.margin = '14px 0'; h.parentNode.insertBefore(b, h.nextSibling); return true;
+      b.style.margin = '14px 0'; h.parentNode.insertBefore(b, h.nextSibling);
+      /* the हिसाब-किताब panel sits far below the Sajilo card - one big jump button under Book */
+      if (document.getElementById('hisab') && !document.getElementById('h2Hb')) {
+        var a = document.createElement('a');
+        a.id = 'h2Hb'; a.className = 'h2-hb'; a.href = '#hisab';
+        a.innerHTML = '<i aria-hidden="true">📒</i><b>हिसाब-किताब</b><small>· Accounts help</small><em aria-hidden="true">↓</em>';
+        b.parentNode.insertBefore(a, b.nextSibling);
+      }
+      return true;
     }
     if (put() || !('MutationObserver' in window)) { return; }
     var mo = new MutationObserver(function () { if (put()) { mo.disconnect(); } });
