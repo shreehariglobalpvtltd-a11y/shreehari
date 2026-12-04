@@ -904,10 +904,13 @@ admin_header('Seat Map · सिट नक्सा', 'seatmap');
 <?php
 
 if ($flash !== null) {
-    // 5 Dec 2026 (mg3-p2): after a POST (a seat action) the page lands back on
-    // the map (#smMap), so the result shows as a toast above the bottom bar
-    // instead of at the page top where nobody is looking. A GET flash keeps its place.
-    $smToast = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+    // 5 Dec 2026 (mg3-p2): after a popover seat action (#seatActForm, sm_from=map)
+    // the page lands back on the map (#smMap), so the result shows as a toast above
+    // the bottom bar instead of at the page top where nobody is looking. Every other
+    // POST (counter booking with its PNR, Block/Transfer quick forms, table rows,
+    // assign-agent with its skip list) and every GET flash keep their place at the top.
+    $smToast = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
+        && (string) ($_POST['sm_from'] ?? '') === 'map';
     echo '<div class="flash ' . Security::e((string) $flash[0])
         . ($smToast ? ' sm-toast" role="status" aria-live="polite" id="smToast" data-kind="' . Security::e((string) $flash[0]) . '"' : '"')
         . '>' . Security::e($flash[1]) . '</div>';
@@ -1358,6 +1361,7 @@ if ($legendStops !== []): ?>
   <input type="hidden" name="action" id="seatActAction" value="">
   <input type="hidden" name="to_seat" id="seatActTo" value="">
   <input type="hidden" name="on" id="seatActOn" value="">
+  <input type="hidden" name="sm_from" value="map">
 </form>
 <?php /* Tap-to-move banner (mg3-p2): shown after "सिट सार्ने" in a booked seat's popover. */ ?>
 <div class="sm-move-bar" id="smMoveBar" role="status" aria-live="polite" hidden>

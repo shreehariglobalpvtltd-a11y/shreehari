@@ -4,7 +4,8 @@
  *  mg3-p2-test.php — 5 Dec 2026 (mg3 pick p2): admin/seatmap.php popover pass.
  *
  *   (A) after a seat action the page lands back on the map (#smMap) and the
- *       result shows as a bottom toast (POST only; GET flashes keep their place);
+ *       result shows as a bottom toast (popover POST only, sm_from=map; quick
+ *       forms, assign-agent and GET flashes keep their place at the top);
  *   (B) tap-to-move: "सिट सार्ने" in a booked seat's popover, then tap the new
  *       free seat — posts the SAME 'transfer' action (seat + to_seat);
  *   (C) ♀ women seat toggle in the popover, only for routes.edit (SM_POLICY);
@@ -43,6 +44,8 @@ if (($argv[1] ?? '') === '--render') {
         // A stale token: the page refuses the action ("Session expired"), so
         // nothing in the database moves - but the flash is a POST flash.
         $_POST = [CSRF_TOKEN_NAME => 'stale-mg3p2', 'action' => 'transfer', 'seat' => 'L1', 'to_seat' => 'L2'];
+        // 'map' = posted by the popover (#seatActForm); anything else = a quick form.
+        if (($argv[5] ?? '') === 'map') { $_POST['sm_from'] = 'map'; }
     }
     $_REQUEST = $_GET + $_POST;
     register_shutdown_function(static function (): void { $o = (string) ob_get_clean(); echo $o; });
@@ -68,7 +71,8 @@ echo "\n=== mg3-p2: seat map popover pass ===\n\n";
 section('A · land back on the map + toast');
 check('map wrapper carries id="smMap"', str_contains($src, '<div class="seatmap-visual" id="smMap">'));
 check("submitSeatAction posts back to the same URL + '#smMap'", str_contains($src, "f.action = location.pathname + location.search + '#smMap';"));
-check('toast class only after a POST', (bool) preg_match("~\\\$smToast = \(\\\$_SERVER\['REQUEST_METHOD'\] \?\? 'GET'\) === 'POST';~", $src)
+check('toast class only after a POST from the popover (sm_from=map)', str_contains($src, "\$smToast = (\$_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'\n        && (string) (\$_POST['sm_from'] ?? '') === 'map';")
+    && str_contains($src, '<input type="hidden" name="sm_from" value="map">')
     && str_contains($src, "(\$smToast ? ' sm-toast\" role=\"status\" aria-live=\"polite\" id=\"smToast\""));
 check('toast: fixed above the bottom bar, 15px, >= 48px tall, z 90', (bool) preg_match('~\.flash\.sm-toast\{position:fixed;left:12px;right:12px;bottom:calc\(76px \+ env\(safe-area-inset-bottom,0px\)\);z-index:90;~', $css)
     && (bool) preg_match('~\.flash\.sm-toast\{[^}]*font-size:15px;min-height:48px~', $css));
@@ -133,10 +137,10 @@ $mk = static function (string $role) use ($tag): int {
     return (int) Database::insert('admins', ['username' => $tag . $role, 'password_hash' => password_hash('Mg3p2#' . $role . '2026x', PASSWORD_DEFAULT),
         'full_name' => 'Mg3p2 ' . ucfirst($role), 'phone' => null, 'role' => $role, 'is_active' => 1, 'must_change_pw' => 0]);
 };
-$render = static function (int $id, int $sid, string $method): string {
+$render = static function (int $id, int $sid, string $method, string $from = ''): string {
     $ini = (string) php_ini_loaded_file();
     return (string) shell_exec(escapeshellarg(PHP_BINARY) . ($ini !== '' ? ' -c ' . escapeshellarg($ini) : '') . ' ' . escapeshellarg(__FILE__)
-        . ' --render ' . $id . ' ' . $sid . ' ' . $method . ' 2>&1');
+        . ' --render ' . $id . ' ' . $sid . ' ' . $method . ($from !== '' ? ' ' . $from : '') . ' 2>&1');
 };
 $node = '';
 foreach (['node', 'node.exe'] as $nb) {
@@ -173,11 +177,16 @@ if ($sid <= 0) {
                 check("$role: seat-map script parses (node --check)", $js !== '' && trim($res) === '', trim($res));
             }
         }
-        section('seatmap.php POST (stale token) as superadmin');
-        $out = $render($ids['superadmin'], $sid, 'POST');
+        section('seatmap.php POST from the popover (stale token) as superadmin');
+        $out = $render($ids['superadmin'], $sid, 'POST', 'map');
         $bad = preg_match('/Application error|Warning:|Notice:|Deprecated:|Fatal error|Uncaught/i', $out) === 1;
         check('POST: renders, no PHP warning', !$bad && str_contains($out, 'id="smMap"'), $bad ? mb_substr(strip_tags($out), 0, 300) : '');
         check('POST: the flash is a bottom toast (role=status, aria-live)', (bool) preg_match('~<div class="flash bad sm-toast" role="status" aria-live="polite" id="smToast" data-kind="bad">[^<]+</div>~', $out));
+        section('seatmap.php POST from a quick form (stale token) as superadmin');
+        $out = $render($ids['superadmin'], $sid, 'POST');
+        $bad = preg_match('/Application error|Warning:|Notice:|Deprecated:|Fatal error|Uncaught/i', $out) === 1;
+        check('quick-form POST: renders, no PHP warning', !$bad && str_contains($out, 'id="smMap"'), $bad ? mb_substr(strip_tags($out), 0, 300) : '');
+        check('quick-form POST: the flash stays at the top (no toast, no auto-hide)', !str_contains($out, 'id="smToast"') && (bool) preg_match('~<div class="flash bad">[^<]+</div>~', $out));
     } catch (Throwable $ex) {
         check('no exception', false, get_class($ex) . ': ' . $ex->getMessage());
     }
