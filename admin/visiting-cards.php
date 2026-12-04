@@ -560,16 +560,18 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
 .vc-dot-org{background:conic-gradient(#0f2557 0 50%,#ea580c 0);font-size:0}
 .vc-pick{position:relative;width:40px;height:40px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px #cbd5e1;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}
 .vc-pick input{position:absolute;inset:-8px;width:56px;height:56px;opacity:0;cursor:pointer}
-.vc-pairs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.vc-pair{min-height:48px;border-radius:10px;border:2px solid #e2e8f0;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600;color:#334155;padding:4px}
-.vc-pair i{width:18px;height:18px;border-radius:50%;display:inline-block}
+.vc-pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.vc-pair{min-height:54px;border-radius:12px;border:2px solid #e2e8f0;background:#fff;cursor:pointer;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#0f172a;padding:6px 10px;text-align:left}
+.vc-pc{display:inline-flex;flex:none;width:44px;height:30px;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px #cbd5e1}
+.vc-pc i{flex:1;display:block}.vc-pc i.vc-dot-org{background:conic-gradient(#0f2557 0 50%,#ea580c 0)}
+.vc-pn{display:flex;flex-direction:column;line-height:1.2}.vc-pn small{font-weight:500;font-size:11px;color:#64748b}
 .vc-pair.on{border-color:#ea580c;background:#fff7ed}
 .vc-bkrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 6px}
 .vc-bkrow.b3{grid-template-columns:70px 1fr 1fr}
 .vc-bkrow input{min-height:40px!important;font-size:14px!important}
 .vc-faces canvas#vcFront.vc-drag{cursor:grab}
 .vc-actions{position:sticky;bottom:0;background:#fff;padding:8px 0;border-top:1px solid #eef2f7}
-@media (max-width:600px){.vc-pairs{grid-template-columns:repeat(2,minmax(0,1fr))}.vc-shows{grid-template-columns:1fr}}
+@media (max-width:600px){.vc-pairs{grid-template-columns:1fr}.vc-shows{grid-template-columns:1fr}}
 </style>
 <div class="vc-wrap">
   <div class="vc-head">
@@ -639,7 +641,7 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
         </div>
 
         <div class="vc-pane" data-pane="col">
-          <p class="vc-hint">एक थिचाइमा रङ जोडी · One tap colour pair</p>
+          <p class="vc-hint"><b>⭐ टप १० भिजिटिङ कार्ड रङ</b> — एक थिचाइमा · The 10 colour pairs the best cards use, one tap</p>
           <div class="vc-pairs" id="vcPairs"></div>
           <label>मुख्य रङ · Main colour</label>
           <div class="vc-sw" id="vcSw1" data-k="c1"></div>

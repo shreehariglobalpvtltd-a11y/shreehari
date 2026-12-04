@@ -109,7 +109,11 @@
     if (Math.min(dm, da) > 60) { return s; }
     var fam = dm <= da ? 'm' : 'a', u = CMAP[fam], ref = fam === 'm' ? CMAP.hm : CMAP.ha;
     if (!u) { return s; }
-    return fromHsl(x.h + (u.h - ref.h), clamp(x.s + (u.s - ref.s), 0, 1), x.l, c.a);
+    /* vc3: the SECOND colour also follows the chosen lightness (coral, rose gold, sky look like themselves),
+       but only for mid-tone paint and kept within 0.25-0.72, so white text on it stays readable */
+    var l = x.l;
+    if (fam === 'a' && l > 0.25 && l < 0.75) { l = clamp(l + (u.l - ref.l), 0.25, 0.72); }
+    return fromHsl(x.h + (u.h - ref.h), clamp(x.s + (u.s - ref.s), 0, 1), l, c.a);
   }
   /** The 2D context with every fill / stroke / gradient colour passed through mapCol. */
   function wrapCtx(c) {
@@ -863,10 +867,21 @@
   function msg(t, ok) { var m = $('vcMsg'); m.textContent = t; m.style.color = ok === false ? '#b91c1c' : '#15803d'; }
 
   /* vc2: the colour swatches */
-  var MAIN = ['#0f2557', '#1d4ed8', '#0369a1', '#047857', '#0f766e', '#7f1d1d', '#b91c1c', '#6d28d9', '#9d174d', '#92400e', '#334155'];
-  var SECOND = ['#ea580c', '#d4af37', '#f59e0b', '#16a34a', '#0284c7', '#db2777', '#dc2626', '#9333ea', '#0d9488'];
-  var PAIRS = [['मूल · Original', '', ''], ['नीलो + सुन्तला', '#0f2557', '#ea580c'], ['हरियो + सुन', '#047857', '#d4af37'], ['मरुन + सुन', '#7f1d1d', '#d4af37'],
-    ['बैजनी + गुलाबी', '#6d28d9', '#db2777'], ['नीलो + पहेँलो', '#1d4ed8', '#f59e0b'], ['टिल + सुन्तला', '#0f766e', '#ea580c'], ['खैरो + सुन', '#334155', '#d4af37']];
+  /* vc3 (owner 4 Dec 2026: "color haru ekdam ramro top 10 visiting card bata"): the ten colour pairs the best
+     business cards use - each = main colour + second colour, with a name. Swatches = the same family of shades. */
+  var MAIN = ['#0b2545', '#1d4ed8', '#0c4a6e', '#065f46', '#0f766e', '#800020', '#4c1d95', '#1f2937', '#111111', '#7c2d12', '#334155'];
+  var SECOND = ['#c9a227', '#d4af37', '#f97316', '#ff6b5b', '#14b8a6', '#38bdf8', '#b76e79', '#eab308', '#c0c0c0', '#16a34a', '#db2777'];
+  var PAIRS = [['मूल', 'Original', '', ''],
+    ['नेभी + सुन', 'Navy & Gold', '#0b2545', '#c9a227'],
+    ['कालो + सुन', 'Black & Gold', '#111111', '#d4af37'],
+    ['नीलो + सुन्तला', 'Royal & Orange', '#1d4ed8', '#f97316'],
+    ['पन्ना + सुन', 'Emerald & Gold', '#065f46', '#d4af37'],
+    ['बर्गन्डी + सुन', 'Burgundy & Gold', '#800020', '#c9a227'],
+    ['टिल + कोरल', 'Teal & Coral', '#0f766e', '#ff6b5b'],
+    ['चारकोल + टिल', 'Charcoal & Teal', '#1f2937', '#14b8a6'],
+    ['बैजनी + सुन', 'Royal Purple & Gold', '#4c1d95', '#eab308'],
+    ['मध्यरात + आकाश', 'Midnight & Sky', '#0c4a6e', '#38bdf8'],
+    ['स्लेट + रोज गोल्ड', 'Slate & Rose gold', '#334155', '#b76e79']];
   function buildColours() {
     var sw = function (k, list) {
       return '<button type="button" class="vc-dot vc-dot-org" data-c="" data-k="' + k + '" title="मूल रङ · Original">orig</button>' +
@@ -877,13 +892,15 @@
     if ($('vcSw2')) { $('vcSw2').innerHTML = sw('c2', SECOND); }
     if ($('vcPairs')) {
       $('vcPairs').innerHTML = PAIRS.map(function (q, i) {
-        return '<button type="button" class="vc-pair" data-pair="' + i + '">' + (q[1] ? '<i style="background:' + q[1] + '"></i><i style="background:' + q[2] + '"></i>' : '') + esc(q[0]) + '</button>';
+        var chip = q[2] ? '<span class="vc-pc"><i style="background:' + q[2] + '"></i><i style="background:' + q[3] + '"></i></span>'
+                        : '<span class="vc-pc"><i class="vc-dot-org"></i></span>';
+        return '<button type="button" class="vc-pair" data-pair="' + i + '">' + chip + '<span class="vc-pn">' + (i ? i + '. ' : '') + esc(q[0]) + '<small>' + esc(q[1]) + '</small></span></button>';
       }).join('');
     }
   }
   function markColours() {
     qsa('.vc-dot').forEach(function (b) { b.classList.toggle('on', (col[b.getAttribute('data-k')] || '') === b.getAttribute('data-c')); });
-    qsa('.vc-pair').forEach(function (b) { var q = PAIRS[+b.getAttribute('data-pair')]; b.classList.toggle('on', q[1] === col.c1 && q[2] === col.c2); });
+    qsa('.vc-pair').forEach(function (b) { var q = PAIRS[+b.getAttribute('data-pair')]; b.classList.toggle('on', q[2] === col.c1 && q[3] === col.c2); });
     var t = T[curTpl] || {};
     var note = $('vcColNote');
     if (note) {
@@ -1049,7 +1066,7 @@
       var dot = ev.target.closest('.vc-dot');
       if (dot) { col[dot.getAttribute('data-k')] = dot.getAttribute('data-c'); markColours(); redraw(true); return; }
       var pr = ev.target.closest('.vc-pair');
-      if (pr) { var q = PAIRS[+pr.getAttribute('data-pair')]; col.c1 = q[1]; col.c2 = q[2]; markColours(); redraw(true); }
+      if (pr) { var q = PAIRS[+pr.getAttribute('data-pair')]; col.c1 = q[2]; col.c2 = q[3]; markColours(); redraw(true); msg(q[2] ? '🎨 ' + q[0] + ' · ' + q[1] + ' — 💾 सेभ थिच्नुहोस् · press Save' : ''); }
     });
     qsa('input[type=color]', form).forEach(function (inp) {
       var t2 = null;
