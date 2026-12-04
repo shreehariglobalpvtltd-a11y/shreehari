@@ -741,7 +741,7 @@ admin_header('Seat Map · सिट नक्सा', 'seatmap');
   color:var(--ink,#1f2937);position:relative;top:1px}
 .qa-panel .qa-tab-body{padding:16px 18px}
 /* 14 Nov 2026 (staff 360px audit): the three tabs were 36px on a touch phone */
-@media(max-width:820px) and (pointer:coarse){.qa-panel .qa-tab{min-height:40px}}
+@media(max-width:820px) and (pointer:coarse){.qa-panel .qa-tab{min-height:44px}}
 .qa-panel .qa-pane{display:flex;flex-direction:column;gap:8px;max-width:520px}
 
 /* ── Bookings-on-this-trip panel ─────────────────────────────────── */
@@ -777,7 +777,7 @@ admin_header('Seat Map · सिट नक्सा', 'seatmap');
 .seat-menu .sm-item:hover{background:var(--hover,#eef2fa)}
 .seat-menu .sm-item.sm-danger{color:#b02a2a}
 .seat-menu .sm-item .sm-ic{width:20px;text-align:center;flex-shrink:0}
-.seat-menu .sm-note{padding:8px 12px;font-size:12.5px;color:var(--mut,#666)}
+.seat-menu .sm-note{padding:8px 12px;font-size:14px;color:var(--mut,#666)}
 @media(pointer:coarse){.seat-menu .sm-item{min-height:44px}}
 .sm-dates{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 10px;margin:0 0 6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .sm-day{flex:0 0 auto;min-width:54px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 8px;border:1.5px solid var(--line,#dde3ee);border-radius:12px;background:var(--card,#fff);color:inherit;text-decoration:none;scroll-snap-align:start}
@@ -872,11 +872,45 @@ admin_header('Seat Map · सिट नक्सा', 'seatmap');
 .seat-menu .sm-item .sm-ic:empty{display:none}
 .stop-legend b{border-radius:6px}
 .sm-owned{border-radius:6px}
+/* 5 Dec 2026 (mg3-p2): popover pass - Nepali-first labels, 14px text, 44px rows on every screen. */
+.seat-menu .sm-item{font-size:14px;min-height:44px}
+.qa-panel .qa-tab{font-size:14px}
+/* Land back on the map after a seat action: the browser jumps to #smMap, clear of the sticky top bar. */
+#smMap{scroll-margin-top:72px}
+/* The result of a seat action, as a toast above the phone's bottom bar (POST only). */
+.flash.sm-toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:90;
+  margin:0 auto;font-size:15px;min-height:48px;display:flex;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.22);cursor:pointer;
+  max-width:640px;animation:none}
+.flash.sm-toast.warn{background:#fff4d1;color:#7a4b00}
+.flash.sm-toast.sm-toast-out{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  html:not([data-motion="reduced"]) .flash.sm-toast{transition:opacity .35s ease}
+}
+/* Tap-to-move: free seats outlined green while the office picks the new berth. */
+.sm-moving .seat-open{outline:3px solid #16a34a;outline-offset:-2px}
+@keyframes smMovePulse{0%,100%{outline-color:#16a34a}50%{outline-color:rgba(22,163,74,.35)}}
+@media (prefers-reduced-motion:no-preference){
+  html:not([data-motion="reduced"]) .sm-moving .seat-open{animation:smMovePulse 1.4s ease-in-out infinite}
+}
+.sm-move-bar{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:91;
+  max-width:640px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;
+  background:#0f5132;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:15px;font-weight:700}
+.sm-move-bar[hidden]{display:none}
+.sm-move-bar .sm-move-msg{flex:1 1 180px;min-width:0}
+.sm-move-bar button{min-height:48px;min-width:48px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.6);
+  background:rgba(255,255,255,.12);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.sm-move-bar.sm-move-warn{background:#8a1f1f}
 </style>
 <?php
 
 if ($flash !== null) {
-    echo '<div class="flash ' . $flash[0] . '">' . Security::e($flash[1]) . '</div>';
+    // 5 Dec 2026 (mg3-p2): after a POST (a seat action) the page lands back on
+    // the map (#smMap), so the result shows as a toast above the bottom bar
+    // instead of at the page top where nobody is looking. A GET flash keeps its place.
+    $smToast = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+    echo '<div class="flash ' . Security::e((string) $flash[0])
+        . ($smToast ? ' sm-toast" role="status" aria-live="polite" id="smToast" data-kind="' . Security::e((string) $flash[0]) . '"' : '"')
+        . '>' . Security::e($flash[1]) . '</div>';
 }
 // Live sync (2 Oct 2026): the tiles already repaint every 15 s; the tables
 // below (bookings on this trip, all seats, the quick-action seat lists) are
@@ -978,7 +1012,7 @@ $smToday = todayISO();
 </form>
 <?php endif; ?>
 <?php if ($hasVisual): ?>
-<div class="seatmap-visual">
+<div class="seatmap-visual" id="smMap">
   <?php foreach ($layout['decks'] as $deck):
     // Per-deck seat-id range for the header (e.g. "L1–L36") — computed
     // from the layout's own seatIds rather than hard-coded, so a coach
@@ -1072,11 +1106,11 @@ if ($legendStops !== []): ?>
            when they only need three. Default = Counter booking (most used).
            Fields, names and action values are unchanged. */ ?>
   <div class="qa-tabs" role="tablist">
-    <button type="button" class="qa-tab"        data-qa-tab="counter"  role="tab" aria-selected="true">Counter booking</button>
+    <button type="button" class="qa-tab"        data-qa-tab="counter"  role="tab" aria-selected="true">टिकट काट्ने · Counter</button>
     <?php if ($canSeatOps): ?>
-    <button type="button" class="qa-tab"        data-qa-tab="block"    role="tab" aria-selected="false">Block seat</button>
+    <button type="button" class="qa-tab"        data-qa-tab="block"    role="tab" aria-selected="false">सिट बन्द · Block</button>
     <?php endif; ?>
-    <button type="button" class="qa-tab"        data-qa-tab="transfer" role="tab" aria-selected="false">Transfer</button>
+    <button type="button" class="qa-tab"        data-qa-tab="transfer" role="tab" aria-selected="false">सिट सार्ने · Transfer</button>
   </div>
   <div class="qa-tab-body">
 
@@ -1322,7 +1356,15 @@ if ($legendStops !== []): ?>
   <input type="hidden" name="seat"   id="seatActSeat"   value="">
   <input type="hidden" name="reason" id="seatActReason" value="">
   <input type="hidden" name="action" id="seatActAction" value="">
+  <input type="hidden" name="to_seat" id="seatActTo" value="">
+  <input type="hidden" name="on" id="seatActOn" value="">
 </form>
+<?php /* Tap-to-move banner (mg3-p2): shown after "सिट सार्ने" in a booked seat's popover. */ ?>
+<div class="sm-move-bar" id="smMoveBar" role="status" aria-live="polite" hidden>
+  <span class="sm-move-msg" id="smMoveMsg">नयाँ खाली सिट थिच्नुहोस् · Tap the new free seat</span>
+  <button type="button" id="smMoveList">सूची · List</button>
+  <button type="button" id="smMoveCancel">✕ रद्द · Cancel</button>
+</div>
 
 <script>
 (function(){
@@ -1346,6 +1388,8 @@ if ($legendStops !== []): ?>
      inherits their CSRF + schedules.edit guards and adds no new backend. */
   var SM_CAN_EDIT  = <?= $canEdit ? 'true' : 'false' ?>;
   var SM_SEAT_OPS  = <?= $canSeatOps ? 'true' : 'false' ?>;   // block / unblock / release: office staff only
+  var SM_POLICY    = <?= $canPolicy ? 'true' : 'false' ?>;    // ♀ women seat = company-wide policy (routes.edit)
+  var smMove       = null;   // tap-to-move: {seat, label} while the office picks the new free seat
   // The company's own "Other" code — a berth carrying it is free to re-credit.
   var SM_COMPANY_CODE = <?= json_encode($smCompanyId !== null ? AgentWallet::agentCodeLabel((int) $smCompanyId) : '') ?>;
   var seatMenu     = document.getElementById('seatMenu');
@@ -1381,11 +1425,42 @@ if ($legendStops !== []): ?>
     var f = document.getElementById('seatActForm'); if(!f) return;
     if(opts.confirm && !confirm(opts.confirm)) return;
     var reason = '';
-    if(action==='block'){ reason = prompt('Reason for taking seat '+(opts.label||seat)+' out of service? (optional)',''); if(reason===null) return; }
+    if(action==='block'){ reason = prompt((opts.label||seat)+' — सिट किन बन्द? · Reason (optional)',''); if(reason===null) return; }
     document.getElementById('seatActSeat').value   = seat;
     document.getElementById('seatActReason').value = reason;
     document.getElementById('seatActAction').value = action;
+    document.getElementById('seatActTo').value     = opts.to || '';
+    document.getElementById('seatActOn').value     = opts.on || '';
+    // Land back on the map (same URL, so ?sid= for an extra bus is kept).
+    f.action = location.pathname + location.search + '#smMap';
     f.submit();
+  }
+
+  /* ── Tap-to-move (mg3-p2): "सिट सार्ने" → tap the new free seat ── */
+  var smMapEl = document.getElementById('smMap');
+  var smMoveBar = document.getElementById('smMoveBar'), smMoveMsg = document.getElementById('smMoveMsg'), smMoveT = 0;
+  var SM_MOVE_HINT = 'नयाँ खाली सिट थिच्नुहोस् · Tap the new free seat';
+  function smMoveSay(text, warn){
+    if(!smMoveMsg) return;
+    smMoveMsg.textContent = text;
+    smMoveBar.classList.toggle('sm-move-warn', !!warn);
+    clearTimeout(smMoveT);
+    if(warn) smMoveT = setTimeout(function(){ if(smMove) smMoveSay(smMove.label+' → ? · '+SM_MOVE_HINT, false); }, 3000);
+  }
+  function smMoveStart(seat, label){
+    smMove = {seat:seat, label:label};
+    if(smMapEl) smMapEl.classList.add('sm-moving');
+    if(smMoveBar){ smMoveBar.hidden = false; smMoveSay(label+' → ? · '+SM_MOVE_HINT, false); }
+  }
+  function smMoveStop(){
+    smMove = null; clearTimeout(smMoveT);
+    if(smMapEl) smMapEl.classList.remove('sm-moving');
+    if(smMoveBar){ smMoveBar.hidden = true; smMoveBar.classList.remove('sm-move-warn'); }
+  }
+  if(smMoveBar){
+    document.getElementById('smMoveCancel').addEventListener('click', smMoveStop);
+    // Fallback: the dropdown form (also reaches the EX extra seats, which are not on the map).
+    document.getElementById('smMoveList').addEventListener('click', function(){ var s = smMove ? smMove.seat : ''; smMoveStop(); if(s) prefillTransfer(s); });
   }
 
   function smBtn(icon,label,fn,danger){
@@ -1406,7 +1481,7 @@ if ($legendStops !== []): ?>
     var seatLbl=el.dataset.seatLabel||seat;   // display id (LA1); seat stays canonical for every action/POST
     seatMenu.innerHTML='';
     var head=document.createElement('div'); head.className='sm-head';
-    var bMap={open:['Open','#e7f6ee','#0a6b3b'],booked:['Booked','#fee2e2','#991b1b'],held:['Held','#fef3c7','#92400e'],blocked:['Out of service','#e5e7eb','#4b5563'],staff:['Emergency','#fef9c3','#713f12']};
+    var bMap={open:['खाली · Open','#e7f6ee','#0a6b3b'],booked:['बुक · Booked','#fee2e2','#991b1b'],held:['होल्ड · Held','#fef3c7','#92400e'],blocked:['बन्द · Blocked','#e5e7eb','#4b5563'],staff:['स्टाफ · Staff','#fef9c3','#713f12']};
     var bm=bMap[status]||[status,'#eee','#333'];
     head.innerHTML='<span class="sm-seat">'+smEsc(seatLbl)+'</span><span class="sm-badge" style="background:'+bm[1]+';color:'+bm[2]+'">'+smEsc(bm[0])+'</span>';
     seatMenu.appendChild(head);
@@ -1421,28 +1496,39 @@ if ($legendStops !== []): ?>
       if(status==='booked') seatMenu.classList.add('has-detail');
       loadSeatDetail(seat, det, el);
     }
+    // ♀ women seat: company-wide policy for this coach type (routes.edit), so it
+    // is offered only to the office that may change it, on a free or blocked berth.
+    function smFemaleBtn(){
+      if(!(SM_POLICY && SM_CAN_EDIT)) return;
+      var isF = el.classList.contains('seat-female');
+      seatMenu.appendChild(smBtn('♀', isF ? 'महिला सिट हटाउने · Remove women seat' : 'महिला सिट बनाउने · Make women seat', function(){
+        submitSeatAction('female', seat, {on: isF ? '0' : '1', confirm: seatLbl+' ♀ — यो सबै बसमा लागू हुन्छ · This applies to EVERY bus of this coach type. Continue?'});
+      }));
+    }
     if(status==='open'){
       if(SM_CAN_EDIT){
-        seatMenu.appendChild(smBtn('','Book walk-in / cash',function(){prefillCounter(seat);}));
-        seatMenu.appendChild(smLink('','Book in app (multi-seat / UPI)',ctrBase+'&seat='+encodeURIComponent(seat)+'#/'));
-        if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('','Take out of service',function(){submitSeatAction('block',seat,{label:seatLbl});},true));
-      } else { seatMenu.appendChild(smNote('Available · view only')); }
+        seatMenu.appendChild(smBtn('🎫','टिकट काट्ने · Book walk-in',function(){prefillCounter(seat);}));
+        seatMenu.appendChild(smLink('📱','एपमा बुक · Book in app (multi-seat / UPI)',ctrBase+'&seat='+encodeURIComponent(seat)+'#/'));
+        if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('⛔','सिट बन्द गर्ने · Block seat',function(){submitSeatAction('block',seat,{label:seatLbl});},true));
+        smFemaleBtn();
+      } else { seatMenu.appendChild(smNote('खाली · हेर्न मात्र · Available · view only')); }
     } else if(status==='booked'){
       if(mine && pnr){
-        seatMenu.appendChild(smLink('','View / manage ticket',bvBase+encodeURIComponent(pnr)));
-        if(SM_CAN_EDIT) seatMenu.appendChild(smBtn('','Change seat',function(){prefillTransfer(seat);}));
-        if(window.smAssignSeat && document.getElementById('smAssign')) seatMenu.appendChild(smBtn('','Change agent'+(el.dataset.agent?' ('+el.dataset.agent+')':' (none)'),function(){window.smAssignSeat(seat);}));
-        seatMenu.appendChild(smLink('','Edit passenger',bvBase+encodeURIComponent(pnr)));
-        seatMenu.appendChild(smLink('','Cancel booking',bvBase+encodeURIComponent(pnr),true));
-      } else { seatMenu.appendChild(smNote('Sold by another agent')); }
+        seatMenu.appendChild(smLink('🎫','टिकट हेर्ने · View ticket',bvBase+encodeURIComponent(pnr)));
+        if(SM_CAN_EDIT) seatMenu.appendChild(smBtn('🔁','सिट सार्ने · Change seat',function(){smMoveStart(seat, seatLbl);}));
+        if(window.smAssignSeat && document.getElementById('smAssign')) seatMenu.appendChild(smBtn('👤','एजेन्ट फेर्ने · Change agent'+(el.dataset.agent?' ('+el.dataset.agent+')':' (none)'),function(){window.smAssignSeat(seat);}));
+        seatMenu.appendChild(smLink('✏️','यात्रु सच्याउने · Edit passenger',bvBase+encodeURIComponent(pnr)));
+        seatMenu.appendChild(smLink('❌','टिकट रद्द · Cancel booking',bvBase+encodeURIComponent(pnr),true));
+      } else { seatMenu.appendChild(smNote('अर्को एजेन्टको बिक्री · Sold by another agent')); }
     } else if(status==='held'){
-      if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('','Release hold',function(){submitSeatAction('release',seat,{confirm:'Release the hold on '+seatLbl+'?'});}));
-      else seatMenu.appendChild(smNote('Held · view only'));
+      if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('🔓','होल्ड छोड्ने · Release hold',function(){submitSeatAction('release',seat,{confirm:seatLbl+' — होल्ड छोड्ने? · Release the hold?'});}));
+      else seatMenu.appendChild(smNote('होल्ड · हेर्न मात्र · Held · view only'));
     } else if(status==='blocked'){
-      if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('','Put back in service',function(){submitSeatAction('unblock',seat,{confirm:'Put '+seatLbl+' back in service?'});}));
-      else seatMenu.appendChild(smNote('Out of service'));
+      if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('✅','सिट खोल्ने · Unblock',function(){submitSeatAction('unblock',seat,{confirm:seatLbl+' — फेरि खोल्ने? · Put back in service?'});}));
+      else seatMenu.appendChild(smNote('सेवा बाहिर · Out of service'));
+      smFemaleBtn();
     } else if(status==='staff'){
-      seatMenu.appendChild(smNote('Staff / emergency reserved'));
+      seatMenu.appendChild(smNote('स्टाफ / आपतकालीन सिट · Staff / emergency reserved'));
     }
   }
   /* ── Seat detail card (2 Oct 2026) ─────────────────────────────── */
@@ -1544,6 +1630,7 @@ if ($legendStops !== []): ?>
   }
   function smSetMode(on){
     smOn = on;
+    if (on && smMove) smMoveStop();
     if (smVisual) smVisual.classList.toggle('sm-selecting', on);
     if (!smForm) return;
     smForm.querySelector('.sm-assign-tools').hidden = !on;
@@ -1595,6 +1682,19 @@ if ($legendStops !== []): ?>
     el.addEventListener('click', function(e){
       e.stopPropagation();
       if (smOn) { if (smPickable(this)) { this.classList.toggle('sm-picked'); smCount(); } return; }
+      if (smMove) {
+        if (this.dataset.status === 'open') {
+          var toLbl = this.dataset.seatLabel || this.dataset.seat;
+          if (confirm('सिट सार्ने · Move ' + smMove.label + ' → ' + toLbl + ' ?')) {
+            var from = smMove.seat;
+            smMoveStop();
+            submitSeatAction('transfer', from, {to: this.dataset.seat});
+          }
+        } else {
+          smMoveSay('खाली सिट मात्र · Free seats only', true);
+        }
+        return;
+      }
       openSeatMenu(this);
     });
     // The tiles are role="button" tabindex="0" — Enter / Space open them too.
@@ -1603,7 +1703,26 @@ if ($legendStops !== []): ?>
     });
   });
   if(seatBackdrop) seatBackdrop.addEventListener('click', closeSeatMenu);
-  document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeSeatMenu(); });
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape'){ closeSeatMenu(); if(smMove) smMoveStop(); } });
+
+  /* ── Toast after a seat action (mg3-p2): hide after a few seconds; tap to close.
+     The fade runs only when motion is welcome (OS setting + the app's own switch). */
+  (function(){
+    var t = document.getElementById('smToast'); if (!t) return;
+    var calm = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)
+            || document.documentElement.getAttribute('data-motion') === 'reduced';
+    try { if (localStorage.getItem('shg:motion') === 'reduced') calm = true; } catch (e) {}
+    var done = false;
+    function hide(){
+      if (done) return; done = true;
+      if (calm) { t.remove(); return; }
+      t.classList.add('sm-toast-out');
+      setTimeout(function(){ t.remove(); }, 400);
+    }
+    t.addEventListener('click', hide);
+    // A problem stays up longer than a success, so it is not missed.
+    setTimeout(hide, t.getAttribute('data-kind') === 'ok' ? 5000 : 10000);
+  })();
 
   /* ── Auto-refresh every 15 s via lightweight poll ─────────────── */
   var _pollRoute = <?= (int) $routeId ?>;
