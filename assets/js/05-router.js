@@ -175,6 +175,8 @@ function scrollHomeTarget(target) {
      hidden one would be taken for a folded section and open "+ थप" instead. */
   if (target === 'search-anchor' || target === 'quick-ticket' || target === 'smartBook') {
     if (document.getElementById('sbDesk')) target = 'sbDesk';
+    /* ot1c: the one-tap card stands in SmartBook's place until "🪑 सिट आफैँ छान्नुहोस्" */
+    else if (document.documentElement.classList.contains('ot-cust-on') && !document.documentElement.classList.contains('ot-full')) target = 'quick-ticket';
     else if (document.documentElement.classList.contains('sb-on')) target = 'smartBook';
     else if (target === 'smartBook') target = 'search-anchor';
   }
@@ -1483,9 +1485,44 @@ function initBookMode() {
   }
 }
 
+/* ot1c (4 Dec 2026, owner: "customer app ma same one click ticket"): the customer home shows the SAME
+   one-tap card as every desk (43-onetap.js, #otCard) instead of this QuickBot form. Off with the public
+   setting onetap_cust_on = 0, and never for a selling staff session (their door to the desk stays below). */
+function shgOneTapCust() {
+  try {
+    var B = window.SHG_BOOT || {}, s = B.settings || {}, v = s.onetap_cust_on;
+    if (v === false || v === 0 || v === '0') return false;
+    if (B.staff && B.staff.canSell) return false;
+    return !!document.getElementById('otCard') && !!document.getElementById('quickTicket');
+  } catch (e) { return false; }
+}
+/* ot1c: what the QuickBot card did after a customer_sell, for the one-tap card: the booking joins this
+   phone's list (bookingFromServer), the free-undo window and the "next ticket" state are kept. */
+function shgQtAdopt(d, phone) {
+  try {
+    var b = d && d.customer ? bookingFromServer(d.customer, phone) : null;
+    if (b) {
+      b.ownBrowser = true;
+      var at = -1;
+      for (var i = 0; i < DB.bookings.length; i++) { if (DB.bookings[i] && DB.bookings[i].id === b.id) { at = i; break; } }
+      if (at >= 0) DB.bookings[at] = Object.assign({}, DB.bookings[at], b); else DB.bookings.unshift(b);
+      persist('bookings');
+    }
+  } catch (e1) {}
+  try {
+    if (d && d.undoMin > 0) sessionStorage.setItem('shg_qt_undo', JSON.stringify({ pnr: d.pnr, until: Date.now() + d.undoMin * 60000 }));
+    else sessionStorage.removeItem('shg_qt_undo');
+  } catch (e2) {}
+  try {
+    var jr = ((d && d.route) || '').split(/\s*→\s*/);
+    window.SHG_JUST_BOOKED = { pnr: d.pnr, at: Date.now(), from: jr[0] || '', to: jr[1] || '', date: d.date || '', agent: false };
+    if (typeof shgNextPassengerReset === 'function') shgNextPassengerReset();
+  } catch (e3) {}
+}
 function initQuickTicket() {
   var form = document.getElementById('qtForm');
   if (!form || form._wired) return;
+  if (shgOneTapCust()) return;   // ot1c: the one-tap card owns the customer home
   form._wired = true;
   var $id = function (i) { return document.getElementById(i); };
   var staff = (window.SHG_BOOT && window.SHG_BOOT.staff && window.SHG_BOOT.staff.canSell) ? window.SHG_BOOT.staff : null;

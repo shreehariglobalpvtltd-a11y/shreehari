@@ -251,6 +251,7 @@ html,body{margin:0;background:#F4F6FB}
   <link rel="stylesheet" href="/assets/css/showcase.css?v=20261203d">
   <link rel="stylesheet" href="/assets/css/homeinfo.css?v=20261203d">
   <link rel="stylesheet" href="/assets/css/smartbook.css?v=20261203d">
+  <link rel="stylesheet" href="/assets/css/onetap.css?v=20261203d"><!-- ot1c: the one-tap ticket card (after smartbook.css: it folds SmartBook behind the card) -->
   <!-- 10 Oct 2026: the owner's HD visual pack in the page (hero coach, illustrations,
        live-tracking section, sprite-icon sizes). Before depth.css, which stays last. -->
   <link rel="stylesheet" href="/assets/css/hd.css?v=20261203d">
@@ -529,6 +530,7 @@ html,body{margin:0;background:#F4F6FB}
 <script defer src="/assets/js/39-voice-remind.js?v=20261203d"></script>
 <script defer src="/assets/js/40-promo.js?v=20261203d"></script>
 <script defer src="/assets/js/wa-direct.js?v=20261203d"></script><!--sajilo--><script src="/assets/js/41-sajilo.js?v=20261203d" defer></script><!--/sajilo-->
+<script defer src="/assets/js/43-onetap.js?v=20261203d"></script>
 <meta property="og:title" content="Surat to Nepal Bus (Rupaidiha / Nepalgunj) — AC Sleeper | S Hari Global">
 <meta property="og:description" content="Direct AC Sleeper coach from Gujarat (India) to the Rupaidiha (India–Nepal) border. Boarding at Surat, Kamrej, Ankleshwar, Bharuch, Vadodara, Anand, Nadiad, Emli Bhupal, Rajkot &amp; Ahmedabad (S Hari Parking, Nana Chiloda). Book online, on WhatsApp or by phone. Private &amp; sharing cabins.">
 <meta property="og:type" content="website">
@@ -1780,6 +1782,11 @@ s.addEventListener('click',function(e){e.preventDefault();
         <span class="qt-badge" id="qtBadge" data-i18n="qtBadge">🤖 QuickBot Ticket — १० सेकेन्डमा booking</span>
         <button type="button" class="bk-switch" data-bkmode="regular" title="Seat-map booking"><span data-i18n="bkRegular">🪑 सिट छान्नुहोस्</span></button>
       </div>
+      <!-- ot1c (owner 4 Dec 2026): the SAME एक क्लिक टिकट card as the admin / agent / counter desk
+           (43-onetap.js, customer mode): name + mobile, S Hari AI picks the bus, ♂/♀, seat and the
+           pickup (tap 📍 to change), one button, the ticket prints with an animation. While it runs
+           (onetap_cust_on, default on) the QuickBot form below is hidden (onetap.css). -->
+      <section class="ot ot--cust" id="otCard" hidden aria-label="एक क्लिक टिकट · One-tap ticket"></section>
       <!-- What the AI does for the passenger, in one scrolling line, plus a
            real counter (SHG_BOOT.stats.tickets, counted by index.php). -->
       <div class="qt-ai" id="qtAi" aria-label="AI assistance">

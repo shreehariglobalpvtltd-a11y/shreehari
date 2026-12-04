@@ -166,3 +166,26 @@ html.ot-on.ot-full #otCard{display:none}
   .ot-tk::after{display:none}
 }
 html.dark .ot-in,html[data-theme="dark"] .ot-in{background:#0f172a;color:#f1f5f9}
+
+/* ot1c: 📍 pickup - the AI's choice, one tap opens every stop still ahead */
+button.ot-fact{font:inherit;text-align:left;color:inherit;border:0;cursor:pointer}
+.ot-fact--tap{border:2px dashed var(--ot-o)!important;background:rgba(255,255,255,.9)}
+.ot-fact--tap:hover,.ot-fact--tap:focus-visible{outline:0;box-shadow:0 0 0 4px rgba(240,124,31,.2)}
+.ot-fact .ot-src{margin-top:2px;font-size:11px;font-weight:800;color:var(--ot-n)}
+.ot-picks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;padding:8px;border-radius:14px;background:rgba(255,255,255,.85);border:1px solid #f3c79c;animation:otPop .18s ease-out}
+.ot-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+.ot-picks .ot-chip{min-height:44px;min-width:0;padding:6px 8px;font-size:13px;line-height:1.25;white-space:normal;text-align:center;justify-content:center}
+.ot-stamp.is-wait{border-color:#d97706;color:#b45309}
+.ot-act--main{grid-column:1/-1;background:linear-gradient(135deg,var(--ot-o),#ff9a3c);border-color:var(--ot-o);color:#fff;min-height:56px;font-size:16px}
+
+/* ot1c: the customer home - the same card inside #quickTicket replaces the old QuickBot form */
+#quickTicket.ot-cust > *:not(#otCard){display:none!important}
+#quickTicket.ot-cust{padding:0!important;margin:0!important;background:none!important;border:0!important;box-shadow:none!important;min-height:0!important}
+#quickTicket.ot-cust::before,#quickTicket.ot-cust::after{display:none!important}
+html.ot-cust-on #quick-ticket{display:block!important;margin-top:10px;margin-bottom:6px}
+html.ot-cust-on.ot-full #quick-ticket{display:none!important}
+html.ot-cust-on:not(.ot-full) #smartBook{display:none!important}
+html.ot-cust-on:not(.sb-on) #otMore{display:none}
+.ot-more--cust{width:calc(100% - 32px);max-width:1100px;margin:4px auto 14px}
+.ot--cust .ot-go{bottom:calc(10px + env(safe-area-inset-bottom,0px) + var(--shg-dock-h,0px))}
+.ot[hidden]{display:none!important}

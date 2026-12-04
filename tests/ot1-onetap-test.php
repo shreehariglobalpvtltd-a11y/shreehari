@@ -143,7 +143,7 @@ if (is_array($plan)) {
 /* ---------------- F the script ---------------- */
 echo "F the script\n";
 $js = (string) file_get_contents($root . '/assets/js/43-onetap.js');
-check('F1 asks the AI (bot) and sells (sell)', str_contains($js, "action: 'bot'") && str_contains($js, "action: 'sell'"));
+check('F1 asks the AI (bot) and sells (sell)', str_contains($js, "'customer_plan' : 'bot'") && str_contains($js, "'customer_sell' : 'sell'"));
 check('F2 sends the gender + expect{} (what the card showed)', str_contains($js, 'gender: s.gender') && str_contains($js, 'expect: {'));
 check('F3 no innerHTML (passenger names are text)', !str_contains($js, 'innerHTML'));
 check('F4 ES5: no arrow functions / let / const', !preg_match('~=>|\blet\s|\bconst\s~', $js));
@@ -158,6 +158,36 @@ echo "G customer app\n";
 $r = (string) file_get_contents($root . '/assets/js/05-router.js');
 check('G1 the card adopts the name guess (source name)', str_contains($r, "f.gender.source === 'name'") && str_contains($r, 'qt.genderAuto = true'));
 check('G2 a tapped gender wins over the guess', str_contains($r, "if (k === 'gender') qt.genderAuto = false"));
+
+/* ---------------- H ot1c: the customer home + the 📍 pickup chooser ---------------- */
+echo "H ot1c customer home + pickup\n";
+$mig = (string) @file_get_contents($root . '/database/upgrade-2026-12-04-ot1c-onetap-cust.sql');
+check('H1 migration: onetap_cust_on, public (SHG_BOOT), rollback line', str_contains($mig, "'onetap_cust_on', '1', 'bool'") && str_contains($mig, ', 1);') && str_contains($mig, 'ROLLBACK'));
+$tpl = (string) file_get_contents($root . '/app.template.html');
+$qtAt = strpos($tpl, 'id="quickTicket"'); $otAt = strpos($tpl, 'id="otCard"');
+check('H2 the template mounts the same card inside #quickTicket (hidden until the script)', $qtAt !== false && $otAt !== false && $otAt > $qtAt && str_contains($tpl, '<section class="ot ot--cust" id="otCard" hidden'));
+check('H3 the template loads onetap.css + 43-onetap.js (asset version)', str_contains($tpl, '/assets/css/onetap.css?v=') && str_contains($tpl, '/assets/js/43-onetap.js?v='));
+check('H4 customer mode: customer_plan / customer_sell, the app\'s own client + COD-OTP sheet', str_contains($js, "'customer_plan'") && str_contains($js, "'customer_sell'") && str_contains($js, 'shgApi.post(') && str_contains($js, 'ShgCodOtp.handle('));
+check('H5 customer mode: a mobile is required, no agent / discount sent', str_contains($js, '(ph.length === 0 && !C.cust)') && str_contains($js, 'if (!C.cust) {'));
+check('H6 the booking joins the phone\'s list (shgQtAdopt) + "Open my ticket"', str_contains($js, 'w.shgQtAdopt(j.data, r.ph)') && str_contains($js, "'#/ticket/'"));
+check('H7 router: shgOneTapCust gate (staff + switch), QuickBot steps aside, Book lands on the card', str_contains($r, 'function shgOneTapCust()') && str_contains($r, 'onetap_cust_on') && str_contains($r, 'if (shgOneTapCust()) return;') && str_contains($r, "classList.contains('ot-cust-on')"));
+check('H8 pickup: AI picks, tap lists the stops ahead, the choice is sent as boarding', str_contains($js, 'function pickList(') && str_contains($js, 'boarding: s.board') && str_contains($js, "a[i].ahead !== false") && str_contains($js, "s.board = o.name"));
+check('H9 pickup resets on ⇄ and on the next passenger', substr_count($js, "s.board = ''") >= 3);
+$cssC = (string) file_get_contents($root . '/assets/css/onetap.css');
+check('H10 CSS: SmartBook folds behind the card, the card stands even with sb-on', str_contains($cssC, 'html.ot-cust-on:not(.ot-full) #smartBook{display:none!important}') && str_contains($cssC, 'html.ot-cust-on #quick-ticket{display:block!important'));
+check('H11 sw cache bumped for the new home', (bool) preg_match("~^var VERSION = 'shg-v35[3-9]'~m", (string) file_get_contents($root . '/sw.js')));
+/* the server keeps a tapped pickup: ask for the plan's second stop and get it back */
+$base = TicketBot::suggest(['name' => 'Ram Bahadur', 'phone' => '', 'seats' => 1], $staff);
+$alt = null;
+foreach ((array) ($base['plan']['stops'] ?? []) as $st) {
+    if (($st['ahead'] ?? true) !== false && ($st['name'] ?? '') !== '' && $st['name'] !== ($base['plan']['boardingName'] ?? '')) { $alt = (string) $st['name']; break; }
+}
+if ($alt === null) {
+    check('H12 (skipped: the plan has one stop ahead)', true);
+} else {
+    $pick = TicketBot::suggest(['name' => 'Ram Bahadur', 'phone' => '', 'seats' => 1, 'boarding' => $alt], $staff);
+    check('H12 a tapped pickup comes back as the plan\'s pickup (' . $alt . ')', ($pick['plan']['boardingName'] ?? '') === $alt, (string) ($pick['plan']['boardingName'] ?? ($pick['planError'] ?? '')));
+}
 
 /* restore */
 if ($was === null) { $setSwitch(null); } else { $setSwitch((string) $was); }

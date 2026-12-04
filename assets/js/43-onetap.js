@@ -15,6 +15,28 @@
 (function (w, d) {
   'use strict';
   var C = w.OT_CFG, root = d.getElementById('otCard');
+  /* ot1c: the customer home (app.template.html #otCard inside #quickTicket) - the SAME card in customer
+     mode: customer_plan / customer_sell, the app's own COD-OTP sheet, booking list and ticket screen
+     (05-router.js shgOneTapCust / shgQtAdopt). No desk, agent or discount. */
+  if (!C && root && typeof w.shgOneTapCust === 'function' && w.shgOneTapCust()) {
+    var BU = (w.SHG_BOOT && w.SHG_BOOT.user) || {};
+    C = { cust: true, me: BU, cc: '', agents: [], disc: 0, dir: '', cur: 'INR', rate: 1 };
+    root.hidden = false;
+    var qsec = d.getElementById('quickTicket'), qwrap = d.getElementById('quick-ticket'), sbk = d.getElementById('smartBook');
+    if (qsec) qsec.classList.add('ot-cust');
+    d.documentElement.classList.add('ot-cust-on');
+    /* the card takes SmartBook's place on the home; SmartBook (own seat, ID, many travellers) is one tap away */
+    if (qwrap && sbk && sbk.parentNode) {
+      sbk.parentNode.insertBefore(qwrap, sbk);
+      if (!d.getElementById('otMore')) {
+        var mb = d.createElement('button');
+        mb.type = 'button'; mb.className = 'ot-more ot-more--cust'; mb.id = 'otMore'; mb.setAttribute('aria-expanded', 'false');
+        mb.appendChild(d.createTextNode('🪑 सिट आफैँ छान्नुहोस् · Choose my own seat '));
+        var ms = d.createElement('small'); ms.textContent = '(सिट-म्याप · धेरै यात्री)'; mb.appendChild(ms);
+        sbk.parentNode.insertBefore(mb, sbk);
+      }
+    }
+  }
   if (!C || !root || root.getAttribute('data-ready')) return;
   root.setAttribute('data-ready', '1');
 
@@ -74,8 +96,9 @@
   /* ---------------- state ---------------- */
   var q = (function () { try { return new URLSearchParams(w.location.search); } catch (e) { return null; } })();
   var s = {
-    name: q && q.get('cname') ? String(q.get('cname')).slice(0, 80) : '',
-    phone: q && q.get('cphone') ? digits(q.get('cphone')).slice(-10) : '',
+    name: q && q.get('cname') ? String(q.get('cname')).slice(0, 80) : (C.cust && C.me && C.me.name ? String(C.me.name).slice(0, 80) : ''),
+    phone: q && q.get('cphone') ? digits(q.get('cphone')).slice(-10) : (C.cust && C.me && C.me.phone ? digits(C.me.phone).slice(-10) : ''),
+    board: '', pickOpen: false,   // 📍 '' = the AI's pickup; a tapped stop is sent as `boarding`
     cc: store('cc') || C.cc || 'IN', ccTouched: false,
     agent: C.own || store('agent') || C.company || '',
     gender: null, gTouched: false, seats: 1, dir: C.dir || '',
@@ -86,6 +109,13 @@
 
   /* ---------------- network ---------------- */
   function post(body) {
+    if (C.cust) {   // the app's own client (CSRF, session, errors with .fields / .data)
+      return shgApi.post('/quick-ticket.php', body).then(function (data) {
+        return { status: 200, j: { ok: true, data: data } };
+      }, function (e) {
+        return { status: (e && e.status) || 0, err: e, j: { ok: false, error: (e && e.message) || 'नेट छैन · No network', fields: e && e.fields, data: e && e.data } };
+      });
+    }
     return fetch(API, {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': C.csrf || '' },
@@ -105,19 +135,22 @@
     s.loading = true; s.err = ''; paintAi();
     var ph = digits(s.phone);
     post({
-      action: 'bot', lang: 'ne',
+      action: C.cust ? 'customer_plan' : 'bot', lang: 'ne',
       name: s.name.trim(), phone: ph.length >= 8 ? ph : '', country: s.cc,
       seats: s.seats, gender: s.gTouched ? (s.gender || '') : '',
-      direction: s.dir, date: s.date, agentCode: s.agent
+      direction: s.dir, date: s.date, boarding: s.board, agentCode: C.cust ? '' : s.agent
     }).then(function (x) {
       if (my !== s.seq) return;
       s.loading = false;
       var j = x.j;
+      if (C.cust && j.ok && j.data) j.data = { plan: j.data, fields: j.data.fields || {}, prefill: j.data.prefill || {}, duplicate: null };
       if (!j.ok || !j.data) { s.data = null; s.plan = null; s.err = j.error || 'AI ले बस भेटेन · No bus found'; return paintAi(); }
       s.data = j.data; s.plan = j.data.plan || null;
       if (!s.plan) s.err = j.data.planError || 'अहिले बेच्न मिल्ने बस छैन · No bus on sale right now';
       var f = j.data.fields || {};
       if (!s.gTouched) s.gender = f.gender && f.gender.value ? f.gender.value : null;
+      /* a known number brings its name (the desk; a signed-in passenger their own) */
+      if (!s.name.trim() && f.name && f.name.source === 'history' && f.name.value && el.name) { s.name = el.name.value = String(f.name.value); paintGo(); }
       if (!s.ccTouched && f.country && f.country.source === 'history' && (f.country.value === 'NP' || f.country.value === 'IN') && f.country.value !== s.cc) {
         s.cc = f.country.value; paintCc();
       }
@@ -133,7 +166,9 @@
   function build() {
     root.textContent = '';
     var agentRow = null;
-    if (C.own) {
+    if (C.cust) {
+      agentRow = null;
+    } else if (C.own) {
       agentRow = h('div', { 'class': 'ot-agent ot-agent--own' }, ['🔒 ', h('b', { text: C.own }), ' · ', C.ownName || '']);
     } else if (!C.counter || (C.agents && C.agents.length)) {
       el.agSel = h('select', { id: 'otAgent', 'aria-label': 'एजेन्ट · Agent', on: { change: function () { s.agent = el.agSel.value; store('agent', s.agent); } } });
@@ -237,7 +272,7 @@
       ]),
       h('div', { 'class': 'ot-route' }, [
         h('b', { text: p.from }), h('span', { 'class': 'ot-arrow', 'aria-hidden': 'true', text: '→' }), h('b', { text: p.to }),
-        chip('⇄', function () { s.dir = p.direction === 'toNepal' ? 'toIndia' : 'toNepal'; s.date = ''; ask(0); }, 'ot-chip--swap')
+        chip('⇄', function () { s.dir = p.direction === 'toNepal' ? 'toIndia' : 'toNepal'; s.date = ''; s.board = ''; s.pickOpen = false; ask(0); }, 'ot-chip--swap')
       ]),
       h('div', { 'class': 'ot-row' }, [
         chip('आज · Today', function () { s.date = today; ask(0); }, p.date === today ? 'is-on' : ''),
@@ -246,9 +281,10 @@
       ]),
       h('div', { 'class': 'ot-facts' }, [
         h('div', { 'class': 'ot-fact' }, [h('small', { text: '🕐 छुट्ने' }), h('b', { text: t12(p.boardingTime || p.depTime) })]),
-        h('div', { 'class': 'ot-fact ot-fact--w' }, [h('small', { text: '📍 चढ्ने ठाउँ' }), h('b', { text: p.boardingName || '' })]),
+        pickFact(p),
         h('div', { 'class': 'ot-fact ot-fact--seat' }, [h('small', { text: '💺 सिट · Seat' }), h('b', { text: seatsTxt })])
       ]),
+      s.pickOpen ? pickList(p) : null,
       h('div', { 'class': 'ot-row ot-row--pick' }, [
         gChip,
         h('span', { 'class': 'ot-step', role: 'group', 'aria-label': 'यात्री · Passengers' }, [
@@ -264,6 +300,37 @@
     ]));
     paintDisc();
     paintGo();
+  }
+
+  /* 📍 pickup: the AI picks it (history, the desk's usual stop, the next stop still ahead of the bus);
+     one tap opens every stop still ahead, a second tap chooses - "🤖 AI" returns to the automatic one */
+  function stopsAhead(p) {
+    var o = [], a = p.stops || [];
+    for (var i = 0; i < a.length; i++) if (a[i] && a[i].ahead !== false) o.push(a[i]);
+    /* in the order the bus calls (times past midnight come last) */
+    var mins = function (x) { var m = /^(\d{1,2}):(\d{2})/.exec(String(x && x.time || '')); return m ? (+m[1]) * 60 + (+m[2]) : 9999; };
+    var t0 = mins({ time: p.depTime || (o[0] && o[0].time) });
+    if (t0 !== 9999) o.sort(function (x, y) { var a1 = mins(x), b1 = mins(y); return (a1 === 9999 ? 9e3 : (a1 - t0 + 1440) % 1440) - (b1 === 9999 ? 9e3 : (b1 - t0 + 1440) % 1440); });
+    return o;
+  }
+  function pickFact(p) {
+    var many = stopsAhead(p).length > 1;
+    var kids = [h('small', { text: '📍 चढ्ने ठाउँ' + (many ? (s.pickOpen ? ' ▴' : ' ▾ बदल्न ट्याप') : '') }), h('b', { text: p.boardingName || '' }),
+      h('small', { 'class': 'ot-src', text: s.board ? '✋ तपाईंले छान्नुभयो' : '🤖 AI ले छान्यो' })];
+    if (!many) return h('div', { 'class': 'ot-fact ot-fact--w' }, kids);
+    return h('button', { type: 'button', 'class': 'ot-fact ot-fact--w ot-fact--tap', 'aria-expanded': s.pickOpen ? 'true' : 'false',
+      on: { click: function () { s.pickOpen = !s.pickOpen; paintAi(); } } }, kids);
+  }
+  function pickList(p) {
+    var cur = String(p.boarding || '').split(' @ ')[0], box = h('div', { 'class': 'ot-picks', role: 'group', 'aria-label': 'चढ्ने ठाउँ छान्नुहोस् · Choose the pickup' });
+    add(box, chip('🤖 AI', function () { s.board = ''; s.pickOpen = false; ask(0); }, !s.board ? 'is-on' : ''));
+    var a = stopsAhead(p);
+    for (var i = 0; i < a.length; i++) {
+      (function (o) {
+        add(box, chip((o.short || o.name) + (o.time ? ' · ' + t12(o.time) : ''), function () { s.board = o.name; s.pickOpen = false; ask(0); }, o.name === cur ? 'is-on' : ''));
+      }(a[i]));
+    }
+    return box;
   }
 
   function discMax() {
@@ -299,7 +366,7 @@
 
   function ready() {
     var nm = s.name.trim().length >= 2, ph = digits(s.phone);
-    return { ok: nm && (ph.length === 0 || ph.length === 10) && !!s.plan && !s.busy, nm: nm, ph: ph };
+    return { ok: nm && (ph.length === 10 || (ph.length === 0 && !C.cust)) && !!s.plan && !s.busy, nm: nm, ph: ph };
   }
   function paintGo() {
     if (!el.go) return;
@@ -309,7 +376,7 @@
     el.go.textContent = '';
     if (s.busy) { add(el.go, ['🖨️ टिकट छापिँदै…', h('small', { text: 'Issuing ticket' })]); return; }
     if (!r.nm) { add(el.go, ['✍️ नाम लेख्नुहोस्', h('small', { text: 'Type the passenger name' })]); return; }
-    if (r.ph.length && r.ph.length !== 10) { add(el.go, ['📱 १० अंकको मोबाइल', h('small', { text: '10-digit mobile' })]); return; }
+    if ((r.ph.length || C.cust) && r.ph.length !== 10) { add(el.go, ['📱 १० अंकको मोबाइल', h('small', { text: '10-digit mobile' })]); return; }
     add(el.go, ['⚡ टिकट काट्नुहोस्' + (tot ? ' · ' + cash(tot) : ''), h('small', { text: r.ph.length ? 'One tap — ticket + WhatsApp' : 'नम्बर बिना — टिकट छापेर दिनुहोस् · no mobile, print it' })]);
   }
 
@@ -323,26 +390,36 @@
     var r = ready();
     if (!r.ok) {
       if (!r.nm) { el.name.focus(); el.name.setAttribute('aria-invalid', 'true'); }
-      else if (r.ph.length && r.ph.length !== 10) { el.phone.focus(); el.phone.setAttribute('aria-invalid', 'true'); }
+      else if ((r.ph.length || C.cust) && r.ph.length !== 10) { el.phone.focus(); el.phone.setAttribute('aria-invalid', 'true'); }
       return;
     }
     el.name.removeAttribute('aria-invalid'); el.phone.removeAttribute('aria-invalid');
-    if (!s.agent && !C.own && !C.counter) { showErr('एजेन्ट छान्नुहोस् · Select the agent'); if (el.agSel) el.agSel.focus(); return; }
+    if (!C.cust && !s.agent && !C.own && !C.counter) { showErr('एजेन्ट छान्नुहोस् · Select the agent'); if (el.agSel) el.agSel.focus(); return; }
     var p = s.plan, dc = discNow(), data = s.data || {};
     s.busy = true; showErr(''); paintGo();
-    post({
-      action: 'sell',
+    var body = {
+      action: C.cust ? 'customer_sell' : 'sell',
       name: s.name.trim(), phone: r.ph, country: s.cc,
       gender: s.gender || '', seats: p.seatCount || s.seats,
       direction: p.direction, date: p.date, boarding: String(p.boarding || '').split(' @ ')[0],
-      prefer: p.seats || [], agentCode: C.own || s.agent, pay: C.pay || 'cash',
-      discountType: dc > 0 ? 'flat' : '', discountValue: dc > 0 ? dc : 0,
-      expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 },
-      bot: data.prefill || null
-    }).then(function (x) {
+      prefer: p.seats || [],
+      expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 }
+    };
+    if (!C.cust) {
+      body.agentCode = C.own || s.agent; body.pay = C.pay || 'cash';
+      body.discountType = dc > 0 ? 'flat' : ''; body.discountValue = dc > 0 ? dc : 0;
+      body.bot = data.prefill || null;
+    }
+    post(body).then(function (x) {
       s.busy = false;
       var j = x.j;
-      if (j.ok && j.data) { s.res = j.data; done(); return; }
+      if (j.ok && j.data) {
+        s.res = j.data;
+        if (C.cust && typeof w.shgQtAdopt === 'function') w.shgQtAdopt(j.data, r.ph);
+        done(); return;
+      }
+      /* the app's WhatsApp-code sheet (cod_otp_on), then the same tap again */
+      if (C.cust && x.err && w.ShgCodOtp && w.ShgCodOtp.handle(x.err, function () { sell(); })) { paintGo(); return; }
       if (j.fields && j.fields.code === 'plan_changed' && j.fields.plan) {
         s.plan = j.fields.plan; paintAi();
         showErr('बसको विवरण बदलियो — हेरेर फेरि थिच्नुहोस् · Details changed, check and tap again');
@@ -385,9 +462,13 @@
         ])
       ]),
       h('div', { 'class': 'ot-tk-cut', 'aria-hidden': 'true' }),
-      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp', text: '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
+      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp' + (x.status && x.status !== 'confirmed' ? ' is-wait' : ''), text: x.status && x.status !== 'confirmed' ? '⏳ पैसा बाँकी' : '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
     ]);
-    var acts = h('div', { 'class': 'ot-acts' }, [
+    var tkHash = '#/ticket/' + encodeURIComponent(x.pnr || '');
+    var acts = C.cust ? h('div', { 'class': 'ot-acts' }, [
+      h('a', { 'class': 'ot-act ot-act--main', href: tkHash }, x.status && x.status !== 'confirmed' ? '💳 पैसा तिर्नुहोस् · Pay now' : '🎫 मेरो टिकट खोल्नुहोस् · Open my ticket'),
+      x.pdfUrl ? h('a', { 'class': 'ot-act', href: x.pdfUrl, target: '_blank', rel: 'noopener' }, '📄 PDF') : null
+    ]) : h('div', { 'class': 'ot-acts' }, [
       x.viewUrl ? h('a', { 'class': 'ot-act', href: x.viewUrl, target: '_blank', rel: 'noopener' }, '🎫 टिकट हेर्नुहोस्') : null,
       x.printUrl ? h('a', { 'class': 'ot-act', href: x.printUrl, target: '_blank', rel: 'noopener' }, '🖨️ Print') : null,
       !wa.sent && wa.link ? h('a', { 'class': 'ot-act ot-act--wa', href: wa.link, target: '_blank', rel: 'noopener' }, '📲 WhatsApp पठाउनुहोस्') : null,
@@ -396,7 +477,10 @@
     add(el.done, [
       h('p', { 'class': 'ot-ok', text: '✅ टिकट जारी भयो · Ticket issued' + (x.elapsedMs ? ' (' + (Math.round(x.elapsedMs / 100) / 10) + 's)' : '') }),
       h('div', { 'class': 'ot-slot' }, [h('div', { 'class': 'ot-slot-mouth', 'aria-hidden': 'true' }), h('div', { 'class': 'ot-slot-paper' }, tk), burst]),
-      h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : '') , text: x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
+      h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : ''), text: C.cust
+        ? (wa.sent ? '✅ टिकट WhatsApp मा पठाइयो · Sent on WhatsApp' : '🎫 टिकट तल खोल्नुहोस् — WhatsApp पनि आउँदैछ · Open your ticket below')
+        : x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
+      C.cust && x.undoMin > 0 ? h('p', { 'class': 'ot-why', style: 'text-align:center', text: '↩️ गल्ती भयो? ' + x.undoMin + ' मिनेटभित्र टिकट खोलेर निःशुल्क रद्द गर्न सकिन्छ' }) : null,
       acts,
       h('button', { type: 'button', 'class': 'ot-go ot-go--again', on: { click: again } }, ['➕ अर्को टिकट', h('small', { text: 'Next passenger' })])
     ]);
@@ -422,7 +506,7 @@
   }
 
   function again() {
-    s.res = null; s.name = ''; s.phone = ''; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
+    s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
     root.classList.remove('is-done');
     el.done.hidden = true; el.done.textContent = '';
     el.name.value = ''; el.phone.value = '';
@@ -437,7 +521,7 @@
       var on = !d.documentElement.classList.contains('ot-full');
       d.documentElement.classList.toggle('ot-full', on);
       more.setAttribute('aria-expanded', on ? 'true' : 'false');
-      more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : '⚙️ पूरा फारम · Full form ';
+      more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : (C.cust ? '🪑 सिट आफैँ छान्नुहोस् · Choose my own seat ' : '⚙️ पूरा फारम · Full form ');
       if (on && more.nextElementSibling) {
         try { more.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
       }
