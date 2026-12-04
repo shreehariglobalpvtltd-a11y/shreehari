@@ -92,6 +92,10 @@ $pHome = strpos($g, '<a class="tb-home"');
 $pBrand = strpos($g, "echo '<a class=\"brand\"");
 check('🏠 sits right after ☰ (before the brand / search)', $pMenu !== false && $pHome !== false && $pBrand !== false && $pMenu < $pHome && $pHome < $pBrand);
 check('agent menu row renamed to 💰 मेरो हिसाब · My account', str_contains($g, "'label' => '💰 मेरो हिसाब · My account'") && !str_contains($g, 'मेरो घर · My home'));
+// the hub menu (on by default) names rows through admin_hub_label() -> RoleMenu::pageLabel(), not the raw label
+$hubLbl = admin_hub_label(['href' => 'agent-home.php', 'label' => '💰 मेरो हिसाब · My account']);
+check('hub menu names the agent row मेरो हिसाब · My account (RoleMenu::pageLabels)', $hubLbl === 'मेरो हिसाब · My account', $hubLbl);
+check('no "मेरो घर" / "My home" left in includes/rolemenu.php', !str_contains((string) file_get_contents($ROOT . '/includes/rolemenu.php'), 'मेरो घर') && !str_contains((string) file_get_contents($ROOT . '/includes/rolemenu.php'), "'My home'"));
 
 $phone = admin_phone_css();
 $phoneOn = Settings::getBool('staff_phone_min_on', true);
@@ -166,6 +170,10 @@ try {
             check("$role $pg: header renders, no PHP warning", !$bad && $bar !== '', $bad ? mb_substr(strip_tags($out), 0, 300) : strlen($out) . ' bytes');
             $oneDoor = str_contains($out, '<!--ONEDOOR:1-->');
             $hasHome = str_contains($bar, '<a class="tb-home" href="/admin/home.php#mg2"');
+            if ($role === 'agent' && str_contains($out, 'agent-home.php')) {
+                // the rendered menu (sidebar / hub rows / search) must not show the old 'home' name beside the 🏠 key
+                check("agent $pg: menu row for agent-home.php reads मेरो हिसाब, no मेरो घर / My home", str_contains($out, 'मेरो हिसाब') && !str_contains($out, 'मेरो घर') && !str_contains($out, 'My home'));
+            }
             if ($pg === 'home.php') {
                 check("$role home.php: no 🏠 on Home itself", !str_contains($bar, 'tb-home'));
             } elseif ($oneDoor) {

@@ -122,7 +122,7 @@ final class RoleMenu
     public static function pageLabels(): array
     {
         return [
-            'home.php' => ['गृह', 'Home'], 'agent-home.php' => ['मेरो घर', 'My home'], 'alert-settings.php' => ['घण्टी र सूचना', 'Ring & alerts'],
+            'home.php' => ['गृह', 'Home'], 'agent-home.php' => ['मेरो हिसाब', 'My account'], 'alert-settings.php' => ['घण्टी र सूचना', 'Ring & alerts'],
             'index.php' => ['ड्यासबोर्ड', 'Dashboard'], 'hub.php' => ['कन्ट्रोल सेन्टर', 'Control Center'],
             'quick-ticket.php' => ['टिकट काट्ने', 'SmartBook'], 'nepal-counter.php' => ['नेपाल काउन्टर', 'Nepal counter'],
             '/index.php?counter=1#/' => ['काउन्टर बुकिङ', 'Counter booking'], 'bulk-tickets.php' => ['धेरै टिकट एकैचोटि', 'Bulk tickets (CSV)'],
