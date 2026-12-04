@@ -6,6 +6,9 @@
  *    • /api/* and /admin/* and every non-GET request are NEVER touched
  *      (pure network passthrough) — booking, payments, admin and the
  *      per-session CSRF are never cached or served stale.
+ *      (mg3-p5: on the staff door an /admin page that cannot reach the
+ *      network at all gets a built-in "no internet" card - still nothing
+ *      cached, the online answer is passed through untouched.)
  *    • The app document is NETWORK-FIRST: fresh (correct CSRF) whenever
  *      online, and only falls back to the last-good shell when offline.
  *    • Only static map assets — MapLibre's own tiles / glyphs / sprites /
@@ -16,7 +19,8 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v353';   // ot1c: the customer home opens on the same one-tap card + 📍 pickup chooser
+var VERSION = 'shg-v354';   // mg3-p5: the staff door shows a Nepali "no internet" card for /admin pages offline
+// var VERSION = 'shg-v353';   // ot1c: the customer home opens on the same one-tap card + 📍 pickup chooser
 // var VERSION = 'shg-v352';   // ot1: one-tap ticket card + the customer card adopts the AI's ♂/♀
 // shg-v351   // g4b: the navigator page is always re-asked (no-cache)
 // shg-v350   // map4: SHARI NAV opens offline (NAVPAGE_CACHE) + the driving notification tap (nav:1)
@@ -28,6 +32,23 @@ var VERSION = 'shg-v353';   // ot1c: the customer home opens on the same one-tap
    names. Only code caches move: the saved-ticket cache keeps its fixed name. */
 var STAFF_DOOR = /(^|\.)shreehariglobal\.network$/.test(self.location.hostname);
 var CACHE_NS = STAFF_DOOR ? 'shm-' : 'shg-';
+/* mg3-p5 (5 Dec 2026, owner: "net gayo bhane Chrome ko dinosaur hoina, hamro Nepali card"): what a
+   staff-door /admin page shows when the phone has no internet at all. A plain string built here -
+   nothing is cached, so an online admin page is exactly as before (see the fetch handler). */
+var OFFLINE_STAFF_HTML = '<!doctype html><html lang="ne"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<meta name="theme-color" content="#0B1220"><title>इन्टरनेट छैन · No internet</title>' +
+  '<style>html,body{margin:0;background:#0B1220;color:#fff}' +
+  'body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;' +
+  'min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}' +
+  'h1{font-size:24px;margin:0 0 8px}p{margin:0 0 24px;color:#cdd6e6}' +
+  'button{min-height:48px;min-width:200px;padding:0 24px;border:0;border-radius:24px;background:#F07C1F;color:#fff;font:inherit;font-weight:700;cursor:pointer}' +
+  'a{display:inline-block;line-height:48px;min-height:48px;margin-top:12px;padding:0 16px;color:#9ec5ff;font-size:16px}</style></head>' +
+  '<body><div style="font-size:48px" aria-hidden="true">📶</div>' +
+  '<h1>इन्टरनेट छैन · No internet</h1>' +
+  '<p>नेट आएपछि फेरि थिच्नुहोस् · Tap retry when online.</p>' +
+  '<button type="button" onclick="location.reload()">फेरि · Retry</button>' +
+  '<a href="/offline-desk.html">अफलाइन डेस्क · Offline desk</a></body></html>';
 var SHELL_CACHE = CACHE_NS + 'shell-' + VERSION;
 /* How long a returning visitor waits for a fresh document before the
    cached app shell opens instead (see the navigate handler).
@@ -555,6 +576,16 @@ self.addEventListener('fetch', function (event) {
         return netError();
       }
     })());
+    return;
+  }
+
+  /* mg3-p5: a staff-door /admin PAGE (a navigation, nothing else) with no network at all gets the
+     Nepali "no internet" card instead of the browser's own error page. Online the network answer is
+     returned untouched and nothing is stored; fetches, scripts and the customer door are unchanged. */
+  if (STAFF_DOOR && req.mode === 'navigate' && url.origin === self.location.origin && url.pathname.indexOf('/admin') === 0) {
+    event.respondWith(fetch(req).catch(function () {
+      return new Response(OFFLINE_STAFF_HTML, { status: 503, statusText: 'offline', headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    }));
     return;
   }
 

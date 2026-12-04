@@ -176,13 +176,16 @@ final class StaffAvatar
 CSS;
     }
 
-    /** Phone (<= 600px, staff_phone_min_on): one 36px slot between search and lock — still one 52px bar. */
+    /** Phone (<= 600px, staff_phone_min_on): one 36px slot between search and lock — still one 52px bar.
+        mg3-p5: plus the 🏠 column after ☰ wherever admin_header draws .tb-home (every page but home.php). */
     public static function phoneCss(): string
     {
         return <<<'CSS'
 @media(max-width:600px){
   .tb.tb-av{grid-template-columns:44px minmax(0,1fr) 36px 44px;grid-template-areas:"menu search me lock"}
   .tb.tb-av:not(:has(.tb-search)){grid-template-areas:"menu brand me lock"}
+  .tb.tb-av:has(.tb-home){grid-template-columns:44px 44px minmax(0,1fr) 36px 44px;grid-template-areas:"menu home search me lock"}
+  .tb.tb-av:has(.tb-home):not(:has(.tb-search)){grid-template-areas:"menu home brand me lock"}
   .tb.tb-av .tb-me{grid-area:me;display:flex;align-items:center;justify-content:center;width:36px;height:44px;text-decoration:none}
   .tb.tb-av .tb-me .sa-av{width:32px;height:32px;font-size:13px}
 }

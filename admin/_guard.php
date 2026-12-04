@@ -96,7 +96,7 @@ function admin_nav(): array
         ['href' => 'team.php',         'icon' => 'id-card',   'label' => 'Team & ID Cards',  'perm' => 'commissions.view', 'section' => 'Agents'],
         ['href' => '/me/',             'icon' => 'wallet',    'label' => 'My ID & Wallet',   'perm' => '', 'section' => 'Agents'],
         // 26 Nov 2026 (fx4): an agent's own wallet-style home - today's sales, commission, due, credit, one big Book button (agent_home_on)
-        ...($agentView && is_file(__DIR__ . '/agent-home.php') && admin_flag('agent_home_on') ? [['href' => 'agent-home.php', 'icon' => 'wallet', 'label' => '🏠 मेरो घर · My home', 'perm' => 'bookings.view', 'section' => 'Agents']] : []),
+        ...($agentView && is_file(__DIR__ . '/agent-home.php') && admin_flag('agent_home_on') ? [['href' => 'agent-home.php', 'icon' => 'wallet', 'label' => '💰 मेरो हिसाब · My account', 'perm' => 'bookings.view', 'section' => 'Agents']] : []),
         // 30 Nov 2026 (bank1): the agent pays the company (UPI / Nepal QR / bank) and reports the UTR; the office confirms
         ...($agentView && is_file(__DIR__ . '/agent-deposits.php') ? [['href' => 'agent-deposits.php', 'icon' => 'wallet', 'label' => '🏦 कम्पनीलाई तिर्नुहोस् · Pay the company', 'perm' => 'bookings.view', 'section' => 'Agents']] : []),
         ['href' => 'agents.php',       'icon' => 'user-cog',  'label' => 'Agents Register (CRM)', 'perm' => 'customers.view', 'section' => $S1],
@@ -995,6 +995,12 @@ function admin_header(string $title, string $active = ''): void
     // Top bar
     echo '<header class="tb' . ($av !== null && $av['phone'] ? ' tb-av' : '') . '">';
     echo '<button class="menu" onclick="document.body.classList.toggle(\'nav-open\')" aria-label="Menu">☰</button>';
+    /* mg3-p5 (5 Dec 2026, owner: "app ma jata gaye pani ek thichma ghar"): a 🏠 key beside ☰ on the
+       phone bar - every staff page except Home itself goes back to the one-click manage grid (#mg2).
+       Phones only (admin_phone_css draws it; the desktop has the sidebar). One door off = not drawn. */
+    if (admin_current_href() !== 'home.php' && Auth::oneDoorOn()) {
+        echo '<a class="tb-home" href="' . $base . '/admin/home.php#mg2" aria-label="गृह · Home" title="गृह · Home">🏠</a>';
+    }
     // 30 Oct 2026: the logo goes home — the one home page when it is on (index.php 403'd scanners and officials)
     echo '<a class="brand" href="' . $base . (Auth::oneDoorOn() ? Auth::homeUrl() : '/admin/index.php') . '">'
        . '<img class="brand-logo" src="/assets/img/logo-mark-96h-tmw.png" alt="" width="50" height="26"> '
@@ -1254,18 +1260,22 @@ function admin_phone_css(): string
        Presentation only - same links, same pages, nothing removed. */
     try {
         if (!Settings::getBool('staff_phone_min_on', true)) {
-            return '.tb-lock,.side-me{display:none}';
+            return '.tb-lock,.side-me,.tb-home{display:none}';
         }
     } catch (Throwable $e) {
-        return '.tb-lock,.side-me{display:none}';
+        return '.tb-lock,.side-me,.tb-home{display:none}';
     }
     return <<<'CSS'
-.tb-lock,.side-me{display:none}
+.tb-lock,.side-me,.tb-home{display:none}
 @media(max-width:600px){
   .tb{grid-template-columns:44px minmax(0,1fr) 44px;grid-template-rows:44px;grid-template-areas:"menu search lock";top:0;padding:4px 10px;gap:0 8px}
   .tb .brand,.tb .who{display:none}
   .tb:not(:has(.tb-search)){grid-template-rows:44px;grid-template-areas:"menu brand lock";top:0}
   .tb:not(:has(.tb-search)) .brand{display:block;line-height:44px;font-size:17px}
+  /* mg3-p5: the 🏠 key gets its own 44px column only where it is drawn (not on home.php); a browser without :has() keeps it hidden */
+  .tb:has(.tb-home){grid-template-columns:44px 44px minmax(0,1fr) 44px;grid-template-areas:"menu home search lock"}
+  .tb:has(.tb-home):not(:has(.tb-search)){grid-template-areas:"menu home brand lock"}
+  .tb:has(.tb-home) .tb-home{grid-area:home;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.10);font-size:19px;line-height:1;text-decoration:none}
   .tb-lock{grid-area:lock;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.10);font-size:19px;text-decoration:none;transition:transform .12s,background .15s}
   .tb-lock:active{transform:scale(.9);background:rgba(255,255,255,.22)}
   .tb .menu{border-radius:50%;font-size:22px;transition:transform .12s}
@@ -1294,6 +1304,8 @@ function admin_phone_css(): string
   main.wrap :where(label){font-size:15px}
   @media (prefers-reduced-motion:no-preference){
     .side{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+    html:not([data-motion=reduced]) .tb-home{transition:transform .12s,background .15s}
+    html:not([data-motion=reduced]) .tb-home:active{transform:scale(.94);background:rgba(255,255,255,.22)}
     main.wrap :where(.btn,button,.os-app):active{transform:scale(.96)}
   }
 }
