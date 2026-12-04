@@ -119,7 +119,7 @@ check('kit + staff loaded: adapt / home / u', typeof K.adapt === 'function' && t
 /* 1. agent */
 v = K.adapt(J(AGENT));
 eq('agent: 4 tiles', v.tiles.length, 4);
-eq('agent: tile hrefs', v.tiles.map(function (t) { return t.href; }), ['/admin/smartbook.php', '/admin/bookings.php?mine=1', '/admin/settlements.php', '/admin/scan.php']);
+eq('agent: tile hrefs', v.tiles.map(function (t) { return t.href; }), ['/admin/smartbook.php', '/admin/bookings.php?mine=1', '/admin/agent-home.php', '/admin/scan.php']);
 check('agent: every tile href exists in admin/', v.tiles.every(function (t) { return exists(t.href); }));
 eq('agent: my tickets sub from today.tickets', v.tiles[1].sub, 'आज 3 वटा');
 eq('agent: net > 0 -> owes the company', [v.wallet.k, v.wallet.l, v.wallet.big], ['owe', 'कम्पनीलाई तिर्न बाँकी', '₹3,200']);
@@ -137,7 +137,9 @@ eq('buses: 12h time, free / total, bus no', v.buses[2].s, '1:00 PM · 20 / 36 �
 eq('buses: delay note', [v.buses[0].late, v.buses[1].late], ['', '⏱ 25 मिनेट ढिला']);
 v = K.adapt(J(AGENT));
 eq('agent: user from name / code / role', [v.user.name, v.user.code, v.user.initials, v.user.role_label], ['Ram Bahadur', 'SHG-0042', 'RB', 'Agent']);
-eq('agent: nav 4 (Home, टिकट, Wallet, थप)', v.nav.map(function (n) { return n.href; }), ['/admin/agent-home.php', '/admin/smartbook.php', '/admin/settlements.php', '#more']);
+eq('agent: nav 4 (Home, टिकट, Wallet, थप) - one Home for all (mg2 grid), Wallet = own account page', v.nav.map(function (n) { return n.href; }), ['/admin/home.php', '/admin/smartbook.php', '/admin/agent-home.php', '#more']);
+eq('agent: nav labels Nepali first (mg3-p6)', v.nav.slice(0, 3).map(function (n) { return n.label; }), ['गृह', 'टिकट', 'पैसा / Wallet']);
+eq('agent: wallet card opens the own account page (mg3-p6)', v.wallet.href, '/admin/agent-home.php');
 eq('agent: npr rate carried', v.currency.npr_per_inr, 1.6);
 eq('agent: empty more -> classic home link', [v.more.length, v.more[0].items[0].href], [1, '/admin/home.php?classic=1']);
 check('agent: not admin', v.admin === false);

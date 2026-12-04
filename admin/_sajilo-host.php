@@ -2,8 +2,8 @@
 /**
  * =====================================================================
  *  Sajilo host snippet (2 Dec 2026, av1 item k) — Session B's contract §2.
- *  Included by admin/home.php, admin/agent-home.php and admin/smartbook.php
- *  with $sjRole set. Prints NOTHING while sajilo_ui_on is off (or ?classic=1),
+ *  Included by admin/home.php and admin/smartbook.php with $sjRole set
+ *  (mg3-p6: no longer by admin/agent-home.php - that is the agent's Wallet now). Prints NOTHING while sajilo_ui_on is off (or ?classic=1),
  *  so the old page is byte-identical (tests/av1-sajilo-host-test.php).
  *  Session B owns sajilo.css / 41-sajilo.js / 42-sajilo-staff.js; this file
  *  only places them and the data.

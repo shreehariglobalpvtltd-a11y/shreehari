@@ -58,7 +58,7 @@ final class RoleMenu
     {
         return [
             'home' => ['icon' => 'dashboard', 'ne' => 'गृह', 'en' => 'Home', 'tabs' => [
-                'home' => ['गृह', 'Home', ['home.php', 'agent-home.php']],   // agent-home.php: an agent's wallet home (fx4)
+                'home' => ['गृह', 'Home', ['home.php']],   // mg3-p6: ONE Home for every role (the mg2 grid); the agent's own account page sits in Money
             ]],
             'book' => ['icon' => 'ticket-alt', 'ne' => 'टिकट काट्ने', 'en' => 'Book ticket', 'tabs' => [
                 'sell' => ['टिकट काट्ने', 'Sell', ['quick-ticket.php', 'nepal-counter.php', '/index.php?counter=1#/']],
@@ -89,7 +89,8 @@ final class RoleMenu
             'money' => ['icon' => 'card', 'ne' => 'पैसा', 'en' => 'Money', 'tabs' => [
                 'verify'   => ['भुक्तानी जाँच', 'Verify payments', ['payments.php', 'payment-center.php']],
                 'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['day-close.php', 'counter-form.php', 'branch-cash.php', 'counter-ho-report.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
-                'agents'   => ['एजेन्टको पैसा', "Agents' money", ['settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
+                // mg3-p6: agent-home.php (an agent's own account: sales, commission, due, credit - fx4) leads the tab, so पैसा opens it
+                'agents'   => ['एजेन्टको पैसा', "Agents' money", ['agent-home.php', 'settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
                 'accounts' => ['लेखा', 'Accounts', ['accounting.php', 'ledger-check.php', 'reconcile.php', 'payroll.php']],
                 'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'ops-reports.php']],
             ]],
@@ -114,15 +115,15 @@ final class RoleMenu
     /**
      * One short name per page, Nepali first then English, used wherever the hub
      * menu names a page (tab strip, menu search, Recent, Menu setup). A page not
-     * listed keeps the label admin_nav() gave it. The agent's "My ..." pages keep
-     * admin_nav()'s own wording (see pageLabel()).
+     * listed keeps the label admin_nav() gave it. The agent's "My ..." pages get
+     * their own Nepali name and keep admin_nav()'s English (see myLabels()).
      *
      * @return array<string, array{0:string,1:string}>
      */
     public static function pageLabels(): array
     {
         return [
-            'home.php' => ['गृह', 'Home'], 'agent-home.php' => ['मेरो घर', 'My home'], 'alert-settings.php' => ['घण्टी र सूचना', 'Ring & alerts'],
+            'home.php' => ['गृह', 'Home'], 'agent-home.php' => ['मेरो हिसाब', 'My account'], 'alert-settings.php' => ['घण्टी र सूचना', 'Ring & alerts'],
             'index.php' => ['ड्यासबोर्ड', 'Dashboard'], 'hub.php' => ['कन्ट्रोल सेन्टर', 'Control Center'],
             'quick-ticket.php' => ['टिकट काट्ने', 'SmartBook'], 'nepal-counter.php' => ['नेपाल काउन्टर', 'Nepal counter'],
             '/index.php?counter=1#/' => ['काउन्टर बुकिङ', 'Counter booking'], 'bulk-tickets.php' => ['धेरै टिकट एकैचोटि', 'Bulk tickets (CSV)'],
@@ -172,9 +173,25 @@ final class RoleMenu
     }
 
     /**
+     * mg3-p6 (5 Dec 2026): the Nepali name of a page admin_nav() calls "My ..."
+     * (an agent's own pages). The English stays admin_nav()'s own "My ..." text,
+     * since the office name ("Agent sales") would be wrong for an agent.
+     *
+     * @return array<string, string>
+     */
+    public static function myLabels(): array
+    {
+        return [
+            'bookings.php' => 'मेरा टिकट', 'agent-sales.php' => 'मेरो बिक्री', 'agent-passengers.php' => 'मेरा यात्रु',
+            'settlements.php' => 'मेरो सेटलमेन्ट', 'agent-statement.php' => 'मेरो स्टेटमेन्ट', 'agent.php' => 'मेरो प्यानल',
+            '/me/' => 'मेरो ID र वालेट',
+        ];
+    }
+
+    /**
      * The name the hub menu shows for one admin_nav() item: [Nepali, English].
      * An agent's own pages ("My Tickets", "My Sales" ...) keep admin_nav()'s
-     * wording, since the office name ("Agent sales") would be wrong for them.
+     * English, Nepali first from myLabels() (else the Nepali after its "·").
      *
      * @param array<string, mixed> $item
      * @return array{0:string,1:string}
@@ -184,7 +201,8 @@ final class RoleMenu
         $raw = (string) $plain((string) ($item['label'] ?? ''));
         if (str_starts_with($raw, 'My ')) {
             $p = array_map('trim', explode('·', $raw));
-            return [count($p) > 1 ? (string) end($p) : '', $p[0]];
+            $ne = self::myLabels()[(string) ($item['href'] ?? '')] ?? (count($p) > 1 ? (string) end($p) : '');
+            return [$ne, $p[0]];
         }
         $map = self::pageLabels();
         $lbl = $map[(string) ($item['href'] ?? '')] ?? ['', $raw];
@@ -212,15 +230,18 @@ final class RoleMenu
             'accountant' => ['home', 'money', 'reports', 'tickets'],
             'support'    => ['home', 'tickets', 'people', 'settings'],
             'counter'    => ['book', 'tickets', 'buses', 'money', 'home'],
+            // mg3-p6: गृह second, so the phone bar (first 4) is बुक / गृह / टिकट / पैसा
             // reports = the agent's own ticket statement, which is also where a commission is withdrawn (one tap, as before fx1)
-            'agent'      => ['book', 'tickets', 'money', 'buses', 'people', 'reports', 'home'],
+            'agent'      => ['book', 'home', 'tickets', 'money', 'buses', 'people', 'reports'],
         ];
     }
 
     /**
      * Which page a role opens first inside a hub (else the hub's first permitted page).
+     * A list = the first of them the person may open (mg3-p6: agent-home.php is
+     * in the menu only while agent_home_on = 1, else Money opens settlements.php as before).
      *
-     * @return array<string, array<string, string>>
+     * @return array<string, array<string, string|array<int, string>>>
      */
     private static function firstPage(): array
     {
@@ -229,7 +250,7 @@ final class RoleMenu
             'accountant' => ['money' => 'payments.php'],
             'support'    => ['tickets' => 'ticket-requests.php', 'people' => 'customers.php', 'settings' => 'wa-inbox.php'],
             'counter'    => ['buses' => 'manifest.php', 'money' => 'cash-book.php'],
-            'agent'      => ['buses' => 'map.php', 'money' => 'settlements.php', 'people' => '/me/', 'home' => 'agent-home.php'],
+            'agent'      => ['buses' => 'map.php', 'money' => ['agent-home.php', 'settlements.php'], 'people' => '/me/'],
         ];
     }
 
@@ -445,8 +466,13 @@ final class RoleMenu
             $target = (string) reset($tabs)['items'][0]['href'];
             if ($hk === 'book' && $npDesk && isset($all['nepal-counter.php'])) {
                 $target = 'nepal-counter.php';
-            } elseif (isset($first[$hk], $all[$first[$hk]])) {
-                $target = $first[$hk];
+            } elseif (isset($first[$hk])) {
+                foreach ((array) $first[$hk] as $fp) {
+                    if (isset($all[$fp])) {
+                        $target = $fp;
+                        break;
+                    }
+                }
             }
             $made[$hk] = ['key' => $hk, 'icon' => $hub['icon'], 'ne' => $hub['ne'], 'en' => $hub['en'],
                 'href' => $target, 'tabs' => $tabs, 'count' => count($all)];

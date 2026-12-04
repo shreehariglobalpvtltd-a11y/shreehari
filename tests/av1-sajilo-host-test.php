@@ -4,8 +4,8 @@
  *  av1-sajilo-host-test.php — Sajilo host snippet (2 Dec 2026, av1 item k).
  *
  *  OFF (sajilo_ui_on = 0, the default) the snippet prints nothing at all, so
- *  admin/home.php, admin/agent-home.php and admin/smartbook.php are byte-
- *  identical; ?classic=1 also prints nothing; ON it prints #sjHome with the
+ *  admin/home.php and admin/smartbook.php are byte-identical (mg3-p6:
+ *  admin/agent-home.php no longer hosts it); ?classic=1 also prints nothing; ON it prints #sjHome with the
  *  role, window.SJ_HOME = HomeFeed data + v/sj_role/csrf/more, and B's three
  *  assets. An agent's SJ_HOME never carries a company figure.
  *
@@ -44,11 +44,13 @@ $_SESSION = [ADMIN_SESSION_KEY => ['id' => $aid, 'username' => 'av1_sj_agent', '
 
 echo "\n=== av1 Sajilo host ===\n\n";
 try {
-    foreach (['admin/home.php', 'admin/agent-home.php', 'admin/smartbook.php'] as $f) {
+    foreach (['admin/home.php', 'admin/smartbook.php'] as $f) {
         $src = (string) file_get_contents($ROOT . '/' . $f);
         check("$f includes _sajilo-host.php once", substr_count($src, "require __DIR__ . '/_sajilo-host.php';") === 1);
         check("$f: the include line ends in ?> + newline (PHP eats it: no stray output)", (bool) preg_match("/_sajilo-host\\.php'; \\/\\*[^*]*\\*\\/ \\?>\\r?\\n/", $src));
     }
+    // mg3-p6: agent-home.php is the agent's Wallet / account page now (Home = home.php draws the Sajilo home)
+    check('admin/agent-home.php no longer includes _sajilo-host.php (mg3-p6)', !str_contains((string) file_get_contents($ROOT . '/admin/agent-home.php'), '_sajilo-host.php'));
 
     Settings::set('sajilo_ui_on', false, 'bool', 'general', false); Settings::flush();
     foreach (['agent', 'quick', 'admin'] as $r) {
