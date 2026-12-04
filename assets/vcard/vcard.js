@@ -204,17 +204,65 @@
     var p = String(n || '?').replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/);
     return ((p[0] || '?').charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : '')).toUpperCase();
   }
+  function shadow(c, blur, dy, a) {
+    c.shadowColor = blur ? 'rgba(15,23,42,' + a + ')' : 'rgba(0,0,0,0)';
+    c.shadowBlur = blur || 0; c.shadowOffsetX = 0; c.shadowOffsetY = blur ? dy : 0;
+  }
+  /* ---------------- vc4: patterns ("tara mast banaunu parxa") - faint, in the design's own accent colour ---------------- */
+  var PATTERNS = [['', 'सादा', 'Plain'], ['dhaka', 'ढाका', 'Dhaka'], ['dots', 'थोप्ला', 'Dots'], ['lines', 'धर्का', 'Lines'], ['waves', 'छाल', 'Waves'], ['hills', 'डाँडा', 'Hills']];
+  function pattern(c, d, t, side, boost) {
+    var k = d.pt;
+    if (!k) { return; }
+    var p = side === 'back' ? t.bk : t.p, x, y, i;
+    c.save();
+    var al = (p.dark ? 0.14 : 0.09) * (boost || 1);
+    c.globalAlpha = al;
+    c.fillStyle = p.acc; c.strokeStyle = p.acc; c.lineWidth = 2;
+    if (k === 'dots') {
+      for (y = 14, i = 0; y < H; y += 26, i++) { for (x = 14 + (i % 2) * 13; x < W; x += 26) { c.beginPath(); c.arc(x, y, 2.4, 0, Math.PI * 2); c.fill(); } }
+    } else if (k === 'lines') {
+      for (x = -H; x < W; x += 22) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x + H, H); c.stroke(); }
+    } else if (k === 'waves') {
+      for (y = 18; y < H + 20; y += 32) {
+        c.beginPath();
+        for (x = 0; x <= W; x += 8) { var yy = y + Math.sin(x / 36) * 7; if (x) { c.lineTo(x, yy); } else { c.moveTo(x, yy); } }
+        c.stroke();
+      }
+    } else if (k === 'hills') {
+      [[H - 150, 0.5, 90], [H - 95, 1, 60]].forEach(function (h) {
+        c.globalAlpha = Math.min(1, al * h[1] * 1.6);
+        c.beginPath(); c.moveTo(0, H);
+        for (x = 0; x <= W; x += 15) { c.lineTo(x, h[0] + Math.sin(x / h[2]) * 26 + Math.sin(x / 23) * 6); }
+        c.lineTo(W, H); c.closePath(); c.fill();
+      });
+    } else if (k === 'dhaka') {
+      /* Nepali Dhaka: a lattice of diamonds, a solid diamond inside, small triangles between */
+      var st = 56;
+      for (y = 0, i = 0; y < H + st; y += st / 2, i++) {
+        for (x = (i % 2) * st / 2; x < W + st; x += st) {
+          c.beginPath(); c.moveTo(x, y - 24); c.lineTo(x + 24, y); c.lineTo(x, y + 24); c.lineTo(x - 24, y); c.closePath(); c.stroke();
+          c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 9, y); c.lineTo(x, y + 9); c.lineTo(x - 9, y); c.closePath(); c.fill();
+          c.beginPath(); c.arc(x + st / 2, y, 2.6, 0, Math.PI * 2); c.fill();
+        }
+      }
+    }
+    c.restore();
+  }
   function photoCircle(c, d, cx, cy, r, ring, ring2, fallBg, fallInk) {
     c.save();
-    if (ring2) { c.beginPath(); c.arc(cx, cy, r + 14, 0, Math.PI * 2); c.fillStyle = ring2; c.fill(); }
+    shadow(c, 26, 10, 0.28);   // vc4: a soft shadow lifts the photo off the card
+    if (ring2) { c.beginPath(); c.arc(cx, cy, r + 14, 0, Math.PI * 2); c.fillStyle = ring2; c.fill(); shadow(c, 0); }
     c.beginPath(); c.arc(cx, cy, r + 7, 0, Math.PI * 2); c.fillStyle = ring; c.fill();
+    shadow(c, 0);
     c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.closePath(); c.clip();
     drawPhoto(c, d, cx - r, cy - r, r * 2, r * 2, fallBg, fallInk);
     c.restore();
   }
   function photoRect(c, d, x, y, w, h, rad, ring, fallBg, fallInk) {
     c.save();
+    shadow(c, 26, 10, 0.28);
     rr(c, x - 6, y - 6, w + 12, h + 12, rad + 4); c.fillStyle = ring; c.fill();
+    shadow(c, 0);
     rr(c, x, y, w, h, rad); c.clip();
     drawPhoto(c, d, x, y, w, h, fallBg, fallInk);
     c.restore();
@@ -236,7 +284,9 @@
   }
   function qr(c, rows, x, y, size, fg, bg, pad) {
     pad = pad == null ? 10 : pad;
+    shadow(c, 16, 5, 0.18);
     rr(c, x - pad, y - pad, size + pad * 2, size + pad * 2, 12); c.fillStyle = bg; c.fill();
+    shadow(c, 0);
     if (!rows) { return; }
     var n = rows.length, m = size / n;
     c.fillStyle = fg;
@@ -562,6 +612,7 @@
   function front(c, t, d) {
     var p = t.p;
     t.bg(c, 'front');
+    pattern(c, d, t, 'front');
     if (t.lay === 'simple') {
       var lw0 = logo(c, d, 44, 30, 70, 'white');
       txt(c, CO.name || 'S HARI GLOBAL', 44 + lw0 + 30, 78, 600, 40, '700', p.head, FS);
@@ -618,6 +669,10 @@
   function back(c, t, d) {
     var p = t.bk;
     t.bg(c, 'back');
+    pattern(c, d, t, 'back');
+    /* vc4: a big faint logo behind the back side */
+    var wm = p.dark ? d.logoW : d.logo;
+    if (wm) { var wh = 230, ww = wh * wm.width / wm.height; c.save(); c.globalAlpha = p.dark ? 0.07 : 0.05; c.drawImage(wm, W - ww - 30, H - wh - 70, ww, wh); c.restore(); }
     var headY = 34;
     var lw = logo(c, d, 50, headY, 80, p.dark ? 'dark' : (p.head ? 'white' : ''));
     var hc = p.head ? '#fff' : p.ink;
@@ -678,7 +733,7 @@
     d.zoom = edit.zoom ? Number(edit.zoom) : 1;
     d.buses = edit.buses === 0 || edit.buses === '0' ? 0 : 1;
     ['px', 'py', 'br', 'ct', 'sat', 'ns', 'rot'].forEach(function (k) { if (edit[k] != null && edit[k] !== '' && !isNaN(edit[k])) { d[k] = Number(edit[k]); } });
-    ['c1', 'c2', 'nf'].forEach(function (k) { if (typeof edit[k] === 'string' && edit[k]) { d[k] = edit[k]; } });
+    ['c1', 'c2', 'nf', 'pt'].forEach(function (k) { if (typeof edit[k] === 'string' && edit[k]) { d[k] = edit[k]; } });
     d.hide = Array.isArray(edit.hide) ? edit.hide.slice() : [];
     d.offs = Array.isArray(edit.offs) ? edit.offs : (CO.offices || []);
     d.bus = Array.isArray(edit.bus) ? edit.bus : (CO.buses || []);
@@ -861,7 +916,7 @@
   var ed = $('vcEd'), cur = null, curTpl = 'royal', curEdit = {}, curD = null, seq = 0;
   var F = ['name', 'designation', 'code', 'phone', 'wa', 'office', 'web', 'tagline'];
   var NUMS = [['zoom', 1], ['px', 0], ['py', 0], ['br', 1], ['ct', 1], ['sat', 1], ['ns', 1]];
-  var col = { c1: '', c2: '' }, rot = 0;
+  var col = { c1: '', c2: '' }, rot = 0, pt = '';
   var tplBox = $('vcTpls');
   function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function msg(t, ok) { var m = $('vcMsg'); m.textContent = t; m.style.color = ok === false ? '#b91c1c' : '#15803d'; }
@@ -890,6 +945,11 @@
     };
     if ($('vcSw1')) { $('vcSw1').innerHTML = sw('c1', MAIN); }
     if ($('vcSw2')) { $('vcSw2').innerHTML = sw('c2', SECOND); }
+    if ($('vcPats')) {
+      $('vcPats').innerHTML = PATTERNS.map(function (q) {
+        return '<button type="button" class="vc-pat" data-pt="' + q[0] + '"><canvas width="96" height="56"></canvas>' + esc(q[1]) + '<small>' + esc(q[2]) + '</small></button>';
+      }).join('');
+    }
     if ($('vcPairs')) {
       $('vcPairs').innerHTML = PAIRS.map(function (q, i) {
         var chip = q[2] ? '<span class="vc-pc"><i style="background:' + q[2] + '"></i><i style="background:' + q[3] + '"></i></span>'
@@ -898,7 +958,21 @@
       }).join('');
     }
   }
+  function markPats() {
+    qsa('.vc-pat').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-pt') === pt);
+      var cv = b.querySelector('canvas'), x = cv.getContext('2d'), t = T[curTpl] || T.royal;
+      x.setTransform(0.3, 0, 0, 0.3, 0, b.getAttribute('data-pt') === 'hills' ? 56 - H * 0.3 : 0);   // a zoomed corner (hills: the bottom one)
+      x.fillStyle = t.p.dark ? '#1e293b' : '#ffffff'; x.fillRect(0, 0, W, H);
+      CMAP = buildMap(t, col.c1, col.c2);
+      var keep = t.p.dark;
+      pattern(wrapCtx(x), { pt: b.getAttribute('data-pt') }, { p: { acc: t.p.acc, dark: keep }, bk: t.bk }, 'front', 7);
+      CMAP = null;
+      x.setTransform(1, 0, 0, 1, 0, 0);
+    });
+  }
   function markColours() {
+    markPats();
     qsa('.vc-dot').forEach(function (b) { b.classList.toggle('on', (col[b.getAttribute('data-k')] || '') === b.getAttribute('data-c')); });
     qsa('.vc-pair').forEach(function (b) { var q = PAIRS[+b.getAttribute('data-pair')]; b.classList.toggle('on', q[2] === col.c1 && q[3] === col.c2); });
     var t = T[curTpl] || {};
@@ -956,6 +1030,7 @@
     if (rot) { e.rot = rot; }
     if (col.c1) { e.c1 = col.c1; }
     if (col.c2) { e.c2 = col.c2; }
+    if (pt) { e.pt = pt; }
     var nf = $('vf_nf') ? $('vf_nf').value : '';
     if (nf) { e.nf = nf; }
     var hide = qsa('[data-show]').filter(function (cb) { return !cb.checked; }).map(function (cb) { return cb.getAttribute('data-show'); });
@@ -982,6 +1057,7 @@
     NUMS.forEach(function (q) { var el = $('vf_' + q[0]); if (el) { el.value = curEdit[q[0]] != null ? curEdit[q[0]] : q[1]; } });
     rot = [90, 180, 270].indexOf(Number(curEdit.rot)) >= 0 ? Number(curEdit.rot) : 0;
     col = { c1: curEdit.c1 || '', c2: curEdit.c2 || '' };
+    pt = typeof curEdit.pt === 'string' ? curEdit.pt : '';
     if ($('vf_nf')) { $('vf_nf').value = curEdit.nf || ''; }
     var hide = Array.isArray(curEdit.hide) ? curEdit.hide : [];
     qsa('[data-show]').forEach(function (cb) { cb.checked = hide.indexOf(cb.getAttribute('data-show')) < 0; });
@@ -1065,6 +1141,8 @@
     form.addEventListener('click', function (ev) {
       var dot = ev.target.closest('.vc-dot');
       if (dot) { col[dot.getAttribute('data-k')] = dot.getAttribute('data-c'); markColours(); redraw(true); return; }
+      var pb = ev.target.closest('.vc-pat');
+      if (pb) { pt = pb.getAttribute('data-pt'); markPats(); redraw(true); return; }
       var pr = ev.target.closest('.vc-pair');
       if (pr) { var q = PAIRS[+pr.getAttribute('data-pair')]; col.c1 = q[2]; col.c2 = q[3]; markColours(); redraw(true); msg(q[2] ? '🎨 ' + q[0] + ' · ' + q[1] + ' — 💾 सेभ थिच्नुहोस् · press Save' : ''); }
     });

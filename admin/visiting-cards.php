@@ -121,6 +121,9 @@ $vcLook = static function (array $in): array {
     if (isset($in['nf']) && in_array($in['nf'], ['sans', 'serif'], true)) {
         $o['nf'] = $in['nf'];
     }
+    if (isset($in['pt']) && in_array($in['pt'], ['dhaka', 'dots', 'lines', 'waves', 'hills'], true)) {   // vc4 patterns
+        $o['pt'] = $in['pt'];
+    }
     if (isset($in['hide']) && is_array($in['hide'])) {
         $h = array_values(array_intersect(VC_HIDE, array_map('strval', $in['hide'])));
         if ($h !== []) {
@@ -529,7 +532,15 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
 .vc-ed-top h2{margin:0;font-size:1.15rem}
 .vc-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
 @media (max-width:900px){.vc-grid{grid-template-columns:1fr}}
-.vc-faces canvas{width:100%;height:auto;border-radius:10px;box-shadow:0 4px 18px rgba(15,23,42,.18);display:block;margin:0 0 12px;background:#fff}
+.vc-faces{perspective:1100px}
+.vc-faces canvas{width:100%;height:auto;border-radius:12px;box-shadow:0 6px 22px rgba(15,23,42,.2),0 1px 3px rgba(15,23,42,.12);display:block;margin:0 0 16px;background:#fff;transition:transform .4s cubic-bezier(.2,.7,.2,1),box-shadow .4s}
+.vc-faces canvas:hover{transform:rotateX(4deg) rotateY(-5deg) translateY(-4px);box-shadow:0 22px 44px rgba(15,23,42,.3),0 2px 6px rgba(15,23,42,.15)}
+@media (prefers-reduced-motion:reduce){.vc-faces canvas,.vc-faces canvas:hover{transition:none;transform:none}}
+.vc-pats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.vc-pat{border:2px solid #e2e8f0;border-radius:10px;background:#fff;padding:3px 2px 4px;cursor:pointer;font-size:12px;font-weight:700;color:#0f172a;display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.vc-pat small{font-weight:500;font-size:10px;color:#64748b}.vc-pat canvas{width:100%;height:auto;border-radius:6px;margin-bottom:3px;box-shadow:0 0 0 1px #e2e8f0}
+.vc-pat.on{border-color:#ea580c;background:#fff7ed}
+@media (max-width:600px){.vc-pats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .vc-tpls{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0 0 12px}
 @media (max-width:600px){.vc-tpls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .vc-tpl{border:2px solid transparent;border-radius:10px;padding:3px;background:#f1f5f9;cursor:pointer;text-align:center;font-size:12px;color:#334155}
@@ -647,6 +658,8 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
           <div class="vc-sw" id="vcSw1" data-k="c1"></div>
           <label>दोस्रो रङ · Second colour (बटन, धर्का · buttons, lines)</label>
           <div class="vc-sw" id="vcSw2" data-k="c2"></div>
+          <label>🧵 बुट्टा · Pattern</label>
+          <div class="vc-pats" id="vcPats"></div>
           <p class="vc-hint" id="vcColNote">रङ सबै ११ डिजाइनमा माथि देखिन्छ — मन परेको छानेर सेभ गर्नुहोस् · The colours show on all designs above.</p>
         </div>
 

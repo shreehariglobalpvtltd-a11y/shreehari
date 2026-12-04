@@ -86,6 +86,7 @@ $ok(str_contains($page, "if (\$office) {\n            \$data += \$vcBack(\$in);"
 $ok(str_contains($page, 'if (!$canCo) {') && str_contains($page, "Settings::set('vc_back', \$bk, 'json', 'company')"), 'back side for everyone: staff.manage only, Settings vc_back');
 $ok(str_contains($page, "array_slice(\$in['offs'], 0, 8)") && str_contains($page, '$offices = array_slice($offices, 0, 8);'), 'up to 8 office lines');
 $ok(str_contains($page, 'const VC_HIDE'), 'show/hide list is fixed server-side');
+$ok(str_contains($page, "in_array(\$in['pt'], ['dhaka', 'dots', 'lines', 'waves', 'hills'], true)") && str_contains($js, "pattern(c, d, t, 'front')") && str_contains($js, "pattern(c, d, t, 'back')"), 'vc4: patterns (Dhaka...) on both sides, fixed list server-side');
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail > 0 ? 1 : 0);
