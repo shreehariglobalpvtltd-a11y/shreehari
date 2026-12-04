@@ -11,6 +11,13 @@
  *   (no params)      → the table: everyone, search, template, ✏ Edit / ⬇ PNG on each row
  *   ?qr=<text>       → JSON QR matrix (the canvas draws it; text ≤ 300 chars)
  *   POST action=save → JSON; saves one person's template + edited lines (table vc_cards)
+ *   POST action=photo → JSON; a new face photo (AgentPro::setPhoto: square, 640 px, no EXIF) - office or self
+ *   POST action=kyc   → JSON; ✅ KYC approve / undo (AgentWallet::kycVerify) - office with staff.manage only
+ *
+ * kyc1 (owner 4 Dec 2026): "KYC approved admin le gardina milos, ID card generate bhai halos, photo name
+ * number matra" - the office approves KYC from this table in one tap and the card is ready at once:
+ * template 'simple' = photo + name + number on the person's side, S Hari's offices + buses on the other.
+ * A KYC-verified person with no saved design gets 'simple' by default.
  *
  * The office (staff.manage / commissions.view + AgentPro::officeAllowed) sees and edits
  * everyone; anybody else sees only their own card and may pick their template.
@@ -35,11 +42,13 @@ $admin = admin_boot();
 $me    = (int) ($admin['id'] ?? 0);
 $e     = static fn($v): string => Security::e((string) ($v ?? ''));
 
-const VC_TEMPLATES = ['royal', 'sunrise', 'minimal', 'gold', 'himalaya', 'corporate', 'emerald', 'nepal', 'ribbon', 'night'];
+const VC_TEMPLATES = ['simple', 'royal', 'sunrise', 'minimal', 'gold', 'himalaya', 'corporate', 'emerald', 'nepal', 'ribbon', 'night'];
 const VC_FIELDS    = ['name' => 80, 'designation' => 80, 'code' => 30, 'phone' => 30, 'wa' => 20, 'office' => 90, 'web' => 60, 'tagline' => 70];
 
 $office = AgentPro::available() && AgentPro::officeAllowed($admin)
     && (Auth::can('staff.manage') || Auth::can('commissions.view'));
+/* kyc1: approving KYC is the same right as on the agent's 360 page (admin/agent-360.php $canManage) */
+$canKyc = $office && Auth::can('staff.manage') && (string) ($admin['role'] ?? '') !== 'viewer' && AgentWallet::kycAvailable();
 
 /** The table, made on first use (also database/upgrade-2026-12-04-vc1-visiting-cards.sql). */
 $vcReady = static function (): bool {
@@ -108,6 +117,42 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $json(['ok' => false, 'error' => 'View-only account'], 403);
     }
     $id  = (int) ($_POST['id'] ?? 0);
+    $act = (string) ($_POST['action'] ?? 'save');
+
+    /* ---- kyc1: a face photo / the KYC verdict, one tap from the table ---- */
+    if ($act === 'photo' || $act === 'kyc') {
+        if ($id <= 0 || ($act === 'kyc' ? !$canKyc : (!$office && $id !== $me))) {
+            $json(['ok' => false, 'error' => 'अनुमति छैन · Not allowed'], 403);
+        }
+        $target = Database::fetch('SELECT id, role FROM admins WHERE id = :id', ['id' => $id]);
+        if ($target === null) {
+            $json(['ok' => false, 'error' => 'No such person'], 404);
+        }
+        if ((string) $target['role'] === 'superadmin' && $id !== $me && !Auth::isSuperadmin()) {
+            $json(['ok' => false, 'error' => 'Only a super-admin changes this person'], 403);
+        }
+        try {
+            if ($act === 'photo') {
+                if (!isset($_FILES['photo']) || (int) ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    $json(['ok' => false, 'error' => 'फोटो छान्नुहोस् · Choose a photo (JPG / PNG, max 10 MB)'], 400);
+                }
+                $path = AgentPro::setPhoto($id, $_FILES['photo'], $me);
+                $json(['ok' => true, 'photo' => '/uploads/' . $path . '?v=' . time()]);
+            }
+            $verdict = (string) ($_POST['kyc'] ?? '');
+            if (!in_array($verdict, ['verified', 'none'], true)) {
+                $json(['ok' => false, 'error' => 'Unknown KYC choice'], 400);
+            }
+            if ($verdict === 'verified' && (string) (AgentWallet::profile($id)['photo_path'] ?? '') === '') {
+                $json(['ok' => false, 'error' => 'पहिले फोटो राख्नुहोस् · Add the photo first'], 422);
+            }
+            AgentWallet::kycVerify($id, $verdict, $verdict === 'verified' ? 'Approved on the visiting-card page' : 'Approval undone on the visiting-card page', $me);
+            $json(['ok' => true, 'kyc' => $verdict]);
+        } catch (Throwable $ex) {
+            $json(['ok' => false, 'error' => $ex->getMessage()], 422);
+        }
+    }
+
     $tpl = (string) ($_POST['tpl'] ?? '');
     if (!in_array($tpl, VC_TEMPLATES, true)) {
         $json(['ok' => false, 'error' => 'Unknown template'], 400);
@@ -254,6 +299,17 @@ if (!$office || !in_array($me, $ids, true)) {
         $ids = [$me];
     }
 }
+/* kyc1: each person's KYC state, one query */
+$kycOf = [];
+if (AgentWallet::kycAvailable() && $ids !== []) {
+    try {
+        foreach (Database::fetchAll('SELECT admin_id, kyc_status FROM admin_profiles WHERE admin_id IN (' . implode(',', array_map('intval', $ids)) . ')') as $r) {
+            $kycOf[(int) $r['admin_id']] = (string) $r['kyc_status'];
+        }
+    } catch (Throwable $ex) {
+        $kycOf = [];
+    }
+}
 $people = [];
 foreach ($ids as $pid) {
     try {
@@ -283,6 +339,7 @@ foreach ($ids as $pid) {
         'photo'       => (string) ($m['photoUrl'] ?? ''),
         'office'      => (string) ($m['branch'] ?? ''),
         'np'          => (string) ($m['country'] ?? 'IN') === 'NP',
+        'kyc'         => $kycOf[(int) $m['id']] ?? 'none',
         'tpl'         => $saved[(int) $m['id']]['tpl'] ?? '',
         'edit'        => $saved[(int) $m['id']]['data'] ?? (object) [],
     ];
@@ -293,6 +350,7 @@ $title = 'भिजिटिङ कार्ड · Visiting cards';
 admin_header($title, 'visiting-cards.php');
 $boot = [
     'office'  => $office,
+    'canKyc'  => $canKyc,
     'me'      => $me,
     'csrf'    => Security::csrfToken(),
     'company' => $company,
@@ -318,6 +376,16 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
 .vc-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600;font-size:14px;text-decoration:none}
 .vc-b1{background:#0f2557;color:#fff}.vc-b2{background:#ea580c;color:#fff}.vc-b3{background:#eef2f7;color:#0f172a}.vc-b4{background:#15803d;color:#fff}
 .vc-btn:disabled{opacity:.55;cursor:wait}
+.vc-b5{background:#16a34a;color:#fff;min-height:48px;font-size:15px;padding:0 16px}.vc-b6{background:#fff;color:#0f2557;border:2px solid #0f2557}
+.vc-kyc{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border-radius:99px;padding:4px 10px;font-size:13px;font-weight:700}
+.vc-k-ok{background:#dcfce7;color:#166534}.vc-k-wait{background:#fef3c7;color:#92400e}.vc-k-no{background:#fee2e2;color:#991b1b}.vc-k-none{background:#f1f5f9;color:#475569}
+.vc-filt{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.vc-fb{min-height:44px;padding:0 14px;border-radius:99px;border:2px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;font-weight:600;cursor:pointer}
+.vc-fb.on{border-color:#ea580c;background:#fff7ed;color:#9a3412}.vc-fb b{margin-left:4px}
+.vc-ready{display:none;margin:0 0 12px;padding:12px 14px;border-radius:12px;background:#dcfce7;color:#14532d;font-size:16px;font-weight:700}
+.vc-ready.on{display:block}
+@keyframes vcPulse{0%{box-shadow:0 0 0 0 rgba(234,88,12,.6)}100%{box-shadow:0 0 0 14px rgba(234,88,12,0)}}
+.vc-pulse{animation:vcPulse 1.2s ease-out 4}
 .vc-thumb{width:120px;height:auto;border-radius:6px;box-shadow:0 1px 4px rgba(15,23,42,.18);display:block;cursor:pointer}
 .vc-ed{display:none;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:16px;margin:0 0 16px;box-shadow:0 6px 24px rgba(15,23,42,.08)}
 .vc-ed.on{display:block}
@@ -326,7 +394,7 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
 .vc-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
 @media (max-width:900px){.vc-grid{grid-template-columns:1fr}}
 .vc-faces canvas{width:100%;height:auto;border-radius:10px;box-shadow:0 4px 18px rgba(15,23,42,.18);display:block;margin:0 0 12px;background:#fff}
-.vc-tpls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.vc-tpls{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0 0 12px}
 @media (max-width:600px){.vc-tpls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .vc-tpl{border:2px solid transparent;border-radius:10px;padding:3px;background:#f1f5f9;cursor:pointer;text-align:center;font-size:12px;color:#334155}
 .vc-tpl canvas{width:100%;height:auto;border-radius:6px;display:block}
@@ -344,16 +412,26 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
   <div class="vc-head">
     <div>
       <h1>🪪 भिजिटिङ कार्ड · Visiting cards</h1>
-      <p class="vc-sub">१० प्रिमियम डिजाइन · अगाडि: फोटो, नाम, कोड, WhatsApp QR · पछाडि: S Hari अफिस नम्बर + ४ बसका नम्बर · एक क्लिकमा PNG</p>
+      <p class="vc-sub">✅ KYC Approve थिच्नासाथ कार्ड तयार (फोटो + नाम + नम्बर) · ११ डिजाइन · अगाडि: फोटो, नाम, कोड, WhatsApp QR · पछाडि: S Hari अफिस नम्बर + ४ बसका नम्बर · एक क्लिकमा PNG</p>
     </div>
     <?php if ($office): ?><input type="search" class="vc-search" id="vcQ" placeholder="नाम / कोड / फोन खोज्नुहोस् · Search" autocomplete="off"><?php endif; ?>
   </div>
+  <?php if ($office): ?>
+  <div class="vc-filt" id="vcFilt" role="group" aria-label="Filter">
+    <button type="button" class="vc-fb on" data-f="">सबै · All <b id="vcN0"></b></button>
+    <button type="button" class="vc-fb" data-f="kyc">⏳ KYC बाँकी · Pending <b id="vcN1"></b></button>
+    <button type="button" class="vc-fb" data-f="nophoto">📷 फोटो छैन · No photo <b id="vcN2"></b></button>
+    <button type="button" class="vc-fb" data-f="ok">✅ KYC भएको · Verified <b id="vcN3"></b></button>
+  </div>
+  <?php endif; ?>
+  <input type="file" id="vcPhotoIn" accept="image/jpeg,image/png,image/webp" capture="user" hidden>
 
   <section class="vc-ed" id="vcEd" aria-live="polite">
     <div class="vc-ed-top">
       <h2 id="vcEdName">—</h2>
       <button type="button" class="vc-btn vc-b3" id="vcClose">✕ बन्द · Close</button>
     </div>
+    <div class="vc-ready" id="vcReady" role="status">✅ KYC Approve भयो — कार्ड तयार छ! तल ⬇ PNG थिच्नुहोस् · KYC approved — the card is ready, press ⬇ PNG.</div>
     <div class="vc-grid">
       <div>
         <div class="vc-tpls" id="vcTpls"></div>
@@ -388,7 +466,7 @@ $ver = @filemtime(dirname(__DIR__) . '/assets/vcard/vcard.js') ?: 1;
   <table class="vc-table" id="vcTable">
     <thead><tr>
       <th>व्यक्ति · Person</th><th class="vc-hide-sm">कोड · Code</th><th class="vc-hide-sm">मोबाइल · Mobile</th>
-      <th>कार्ड · Card</th><th>काम · Action</th>
+      <th>KYC</th><th>कार्ड · Card</th><th>काम · Action</th>
     </tr></thead>
     <tbody id="vcBody"></tbody>
   </table>

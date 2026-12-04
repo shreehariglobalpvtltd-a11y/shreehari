@@ -33,7 +33,21 @@ require_once INCLUDE_PATH . '/opshub.php';
 require_once INCLUDE_PATH . '/chalanipng.php';
 
 if (!function_exists('curl_init')) { echo "curl extension not loaded\n"; exit(1); }
-define('BASE', rtrim((string) (getenv('SHG_TEST_BASE') ?: 'http://localhost:8963'), '/'));
+/* 4 Dec 2026 (fix): the dev server is SHG_TEST_BASE, else this checkout's own APP_URL when it is a local
+   address, else the old default; and no server = SKIP (exit 0), not a page of FAILs. */
+define('BASE', rtrim((string) (getenv('SHG_TEST_BASE')
+    ?: ((defined('APP_URL') && preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#', rtrim((string) APP_URL, '/'))) ? (string) APP_URL : 'http://localhost:8963')), '/'));
+(static function (): void {
+    $ch = curl_init(BASE . '/admin/login.php');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 10]);
+    curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code === 0) {
+        echo "  SKIP  no dev server at " . BASE . " - start it (launch.json) or set SHG_TEST_BASE\n\n0 passed, 0 failed (skipped)\n";
+        exit(0);
+    }
+})();
 const PHONES  = ['A' => '9000010101', 'B' => '9000010102', 'C' => '9000010103', 'D' => '9000010104', 'E' => '9000010105', 'F' => '9000010106'];
 const BOSS    = 'u10_cm_boss';
 const BOSS_PW = 'U10ChalaniMoney77';

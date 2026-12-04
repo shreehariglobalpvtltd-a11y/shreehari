@@ -175,6 +175,16 @@
   /* p = palette: ink (main text), sub (second text), acc (accent), ic (icon circle), icInk, chipBg, chipInk,
      ring (photo ring), ring2, qrFg, qrBg, dark (true = white logo/text on dark), back: same keys for the back. */
   var T = {
+    /* kyc1 (4 Dec 2026): the KYC card - ONLY photo, name and number on the person's side (owner's words) */
+    simple: { ne: 'सजिलो KYC कार्ड', en: 'Simple KYC card', lay: 'simple',
+      p: { ink: '#0f2557', sub: '#475569', acc: '#ea580c', ic: '#0f2557', icInk: '#fff', chipBg: '#16a34a', chipInk: '#fff', ring: '#0f2557', qrFg: '#0f2557', qrBg: '#fff', head: '#fff', headSub: '#fed7aa', fb: '#dbeafe', fi: '#0f2557' },
+      bk: { ink: '#0f172a', sub: '#475569', acc: '#ea580c', chipBg: '#0f2557', chipInk: '#fff', qrFg: '#0f2557', qrBg: '#fff', head: true },
+      bg: function (c, side) {
+        var hh = side === 'back' ? 150 : 132;
+        c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
+        c.fillStyle = lin(c, 0, 0, W, 0, ['#0b1d48', '#1e40af']); c.fillRect(0, 0, W, hh);
+        c.fillStyle = '#ea580c'; c.fillRect(0, hh, W, 7); c.fillRect(0, H - 14, W, 14);
+      } },
     royal: { ne: 'रोयल नेभी', en: 'Royal Navy', lay: 'left',
       p: { ink: '#0f2557', sub: '#475569', acc: '#ea580c', ic: '#0f2557', icInk: '#fff', chipBg: '#ea580c', chipInk: '#fff', ring: '#fff', ring2: '#ea580c', qrFg: '#0f2557', qrBg: '#fff', panelInk: '#fff', fb: '#1e3a8a', fi: '#fff' },
       bk: { ink: '#fff', sub: '#cbd5e1', acc: '#fb923c', chipBg: '#ea580c', chipInk: '#fff', qrFg: '#0f2557', qrBg: '#fff', dark: true },
@@ -341,6 +351,22 @@
   function front(c, t, d) {
     var p = t.p;
     t.bg(c, 'front');
+    if (t.lay === 'simple') {
+      var lw0 = logo(c, d, 44, 30, 70, 'white');
+      txt(c, CO.name || 'S HARI GLOBAL', 44 + lw0 + 30, 78, 600, 40, '700', p.head, FS);
+      txt(c, d.tagline, 44 + lw0 + 32, 108, 600, 18, '500', p.headSub, hasDeva(d.tagline) ? FD : FL);
+      photoRect(c, d, 70, 178, 268, 330, 22, p.ring, p.fb, p.fi);
+      var nx = 392, nw = W - nx - 50;
+      txt(c, d.name, nx, 270, nw, 58, '800', p.ink, hasDeva(d.name) ? FD : FL, 'left', 30);
+      c.fillStyle = p.acc; c.fillRect(nx, 298, 110, 6);
+      var num = d.phone || (d.wa ? prettyWa(d.wa) : '');
+      if (num) {
+        icon(c, 'phone', nx + 30, 372, 30, p.ic, p.icInk);
+        txt(c, num, nx + 76, 388, nw - 76, 44, '800', p.ink, FL, 'left', 26);
+      }
+      if (d.kyc === 'verified') { chip(c, '✓ KYC Verified', nx, 440, 50, p.chipBg, p.chipInk, 22); }
+      return;
+    }
     if (t.lay === 'left') {
       photoCircle(c, d, 200, 255, 138, p.ring, p.ring2, p.fb, p.fi);
       if (d.code) { chip(c, d.code, 200, 432, 46, p.chipBg, p.chipInk, 22, 'center'); }
@@ -419,7 +445,7 @@
 
   /* ---------------- card data ---------------- */
   var LOGO = '/assets/img/logo-mark-tm.png', LOGOW = '/assets/img/logo-mark-tmw.png';
-  function autoTpl(p) { return p.np ? 'nepal' : (p.agent ? 'royal' : 'corporate'); }
+  function autoTpl(p) { return p.kyc === 'verified' ? 'simple' : (p.np ? 'nepal' : (p.agent ? 'royal' : 'corporate')); }
   function defaults(p) {
     return {
       name: p.name || '', designation: p.designation || '', code: p.code || '', phone: p.phone || '',
@@ -433,6 +459,7 @@
     for (k in d) { if (Object.prototype.hasOwnProperty.call(edit, k) && edit[k] !== '' && edit[k] != null) { d[k] = String(edit[k]); } }
     d.zoom = edit.zoom ? Number(edit.zoom) : 1;
     d.buses = edit.buses === 0 || edit.buses === '0' ? 0 : 1;
+    d.kyc = p.kyc || 'none';
     var waTxt = d.wa ? 'https://wa.me/' + String(d.wa).replace(/\D/g, '') : (CO.webUrl || '');
     var webUrl = d.web ? 'https://' + String(d.web).replace(/^https?:\/\//, '') : (CO.webUrl || '');
     return Promise.all([fontsReady, loadImg(p.photo), loadImg(LOGO), loadImg(LOGOW), loadQr(waTxt), loadQr(webUrl)]).then(function (a) {
@@ -492,22 +519,85 @@
     if (!p) { return; }
     cardData(p, p.edit).then(function (d) { paint(cv, tplOf(p), d, 'front'); });
   }
+  var KYC_PILL = { verified: ['vc-k-ok', '✅ भयो · Verified'], submitted: ['vc-k-wait', '⏳ पेस · Submitted'], rejected: ['vc-k-no', '✗ फर्काइयो · Rejected'], none: ['vc-k-none', '— बाँकी · Not done'] };
+  function kycCell(p) { var k = KYC_PILL[p.kyc] || KYC_PILL.none; return '<span class="vc-kyc ' + k[0] + '">' + k[1] + '</span>'; }
+  function kycBtns(p) {
+    var h = '';
+    if (B.office || p.id === B.me) { h += '<button type="button" class="vc-btn vc-b6" data-act="photo">📷 ' + (p.photo ? 'फोटो बदल्ने · Photo' : 'फोटो राख्ने · Add photo') + '</button>'; }
+    if (B.canKyc && p.kyc !== 'verified') {
+      h += p.photo ? '<button type="button" class="vc-btn vc-b5" data-act="kyc">✅ KYC Approve</button>'
+                   : '<button type="button" class="vc-btn vc-b3" data-act="kyc" disabled title="पहिले फोटो · Photo first">✅ KYC (पहिले फोटो)</button>';
+    }
+    return h;
+  }
+  function counts() {
+    var n = [people.length, 0, 0, 0];
+    people.forEach(function (p) { if (p.kyc !== 'verified') { n[1]++; } else { n[3]++; } if (!p.photo) { n[2]++; } });
+    n.forEach(function (v, i) { var el = $('vcN' + i); if (el) { el.textContent = '(' + v + ')'; } });
+  }
+  var filt = '';
+  function shown(p) { return !filt || (filt === 'kyc' && p.kyc !== 'verified') || (filt === 'nophoto' && !p.photo) || (filt === 'ok' && p.kyc === 'verified'); }
+  function applyFilter() {
+    var s = q ? q.value.trim().toLowerCase() : '';
+    Array.prototype.forEach.call(body.querySelectorAll('tr[data-id]'), function (tr) {
+      var p = byId[tr.getAttribute('data-id')];
+      tr.style.display = p && shown(p) && (!s || tr.getAttribute('data-q').indexOf(s) >= 0) ? '' : 'none';
+    });
+  }
   function renderTable() {
     if (!body) { return; }
+    counts();
     body.innerHTML = people.map(function (p) {
       var ph = p.photo ? '<img class="vc-ph" src="' + esc(p.photo) + '" alt="" loading="lazy">' : '<span class="vc-ph">' + esc(initials(p.name)) + '</span>';
       return '<tr data-id="' + p.id + '" data-q="' + esc((p.name + ' ' + p.code + ' ' + p.phone + ' ' + p.role).toLowerCase()) + '">' +
         '<td><div style="display:flex;gap:10px;align-items:center">' + ph + '<div><div class="vc-nm">' + esc(p.name) + '</div><div class="vc-rl">' + esc(p.designation || p.role) + '</div></div></div></td>' +
         '<td class="vc-hide-sm">' + (p.code ? '<span class="vc-code">' + esc(p.code) + '</span>' : '—') + '</td>' +
         '<td class="vc-hide-sm">' + esc(p.phone || '—') + '</td>' +
+        '<td>' + kycCell(p) + '</td>' +
         '<td><canvas class="vc-thumb" width="240" height="137" data-id="' + p.id + '" title="' + esc(tplName(tplOf(p))) + '"></canvas>' +
         '<div class="vc-rl" style="margin-top:3px">' + esc(tplName(tplOf(p))) + (p.tpl ? ' ✓' : '') + '</div></td>' +
         '<td><div style="display:flex;flex-wrap:wrap;gap:6px">' +
         '<button type="button" class="vc-btn vc-b1" data-act="edit">खोल्नुहोस् · Edit</button>' +
-        '<button type="button" class="vc-btn vc-b2" data-act="png">⬇ PNG</button></div></td></tr>';
+        '<button type="button" class="vc-btn vc-b2" data-act="png">⬇ PNG</button>' + kycBtns(p) + '</div></td></tr>';
     }).join('');
     Array.prototype.forEach.call(body.querySelectorAll('canvas.vc-thumb'), function (cv) {
       if (thumbObs) { thumbObs.observe(cv); } else { drawThumb(cv); }
+    });
+    applyFilter();
+  }
+  /* kyc1: photo upload + KYC approve, straight from the row */
+  function post(fd) {
+    return fetch(location.pathname, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': B.csrf, 'Accept': 'application/json' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; }); })
+      .catch(function () { return { ok: false, error: 'नेट छैन · No connection' }; });
+  }
+  var photoIn = $('vcPhotoIn'), photoFor = null;
+  if (photoIn) {
+    photoIn.addEventListener('change', function () {
+      var p = photoFor, f = photoIn.files && photoIn.files[0];
+      photoIn.value = '';
+      if (!p || !f) { return; }
+      var fd = new FormData(); fd.append('action', 'photo'); fd.append('id', String(p.id)); fd.append('photo', f);
+      var tr = body.querySelector('tr[data-id="' + p.id + '"]'); if (tr) { tr.style.opacity = '.5'; }
+      post(fd).then(function (j) {
+        if (tr) { tr.style.opacity = ''; }
+        if (!j.ok) { alert('✗ ' + (j.error || 'Photo failed')); return; }
+        p.photo = j.photo; delete imgCache[j.photo];
+        renderTable();
+        if (cur && cur.id === p.id) { redraw(true); }
+      });
+    });
+  }
+  function approve(p, btn) {
+    if (!confirm(p.name + ' — KYC Approve गर्ने? · Approve KYC?')) { return; }
+    btn.disabled = true;
+    var fd = new FormData(); fd.append('action', 'kyc'); fd.append('id', String(p.id)); fd.append('kyc', 'verified');
+    post(fd).then(function (j) {
+      btn.disabled = false;
+      if (!j.ok) { alert('✗ ' + (j.error || 'KYC failed')); return; }
+      p.kyc = 'verified';
+      renderTable();
+      openEditor(p, true);
     });
   }
   if (body) {
@@ -518,6 +608,8 @@
       var act = ev.target.closest('[data-act]');
       if (!p) { return; }
       if ((act && act.getAttribute('data-act') === 'edit') || ev.target.classList.contains('vc-thumb')) { openEditor(p); return; }
+      if (act && act.getAttribute('data-act') === 'photo' && photoIn) { photoFor = p; photoIn.click(); return; }
+      if (act && act.getAttribute('data-act') === 'kyc') { approve(p, act); return; }
       if (act && act.getAttribute('data-act') === 'png') {
         act.disabled = true;
         cardData(p, p.edit).then(function (d) { return download(both(tplOf(p), d), fileName(d, 'front-back')); })
@@ -526,12 +618,14 @@
     });
   }
   var q = $('vcQ');
-  if (q) {
-    q.addEventListener('input', function () {
-      var s = q.value.trim().toLowerCase();
-      Array.prototype.forEach.call(body.querySelectorAll('tr[data-id]'), function (tr) {
-        tr.style.display = !s || tr.getAttribute('data-q').indexOf(s) >= 0 ? '' : 'none';
-      });
+  if (q) { q.addEventListener('input', applyFilter); }
+  var fbox = $('vcFilt');
+  if (fbox) {
+    fbox.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.vc-fb'); if (!b) { return; }
+      filt = b.getAttribute('data-f') || '';
+      Array.prototype.forEach.call(fbox.querySelectorAll('.vc-fb'), function (x) { x.classList.toggle('on', x === b); });
+      applyFilter();
     });
   }
 
@@ -589,8 +683,10 @@
       }
     });
   }
-  function openEditor(p) {
-    cur = p; curTpl = tplOf(p); curEdit = JSON.parse(JSON.stringify(p.edit || {}));
+  function openEditor(p, justApproved) {
+    cur = p; curTpl = justApproved ? 'simple' : tplOf(p); curEdit = JSON.parse(JSON.stringify(p.edit || {}));
+    var rd = $('vcReady'); if (rd) { rd.classList.toggle('on', !!justApproved); }
+    var dl = $('vcDlBoth'); if (dl) { dl.classList.toggle('vc-pulse', !!justApproved); }
     if (Array.isArray(curEdit)) { curEdit = {}; }
     $('vcEdName').textContent = '🪪 ' + p.name + (p.code ? ' · ' + p.code : '');
     fillForm(); markTpl(); msg('');

@@ -1045,6 +1045,21 @@ main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;b
     <span class="h2-book-tx"><b>टिकट काट्नुहोस्</b><small>· Book ticket</small></span>
     <i class="h2-book-go" aria-hidden="true">→</i>
   </a>
+  <?php /* 4 Dec 2026 (owner, item 8): with the Sajilo home on, this button sat BELOW the whole Sajilo card. Move it
+           up, right under the Sajilo header (name / wallet), once that header is drawn; no Sajilo = it stays here. */ ?>
+  <script>(function () {
+    var b = document.getElementById('h2Book'), sj = document.getElementById('sjHome');
+    if (!b || !sj) { return; }
+    function put() {
+      var h = sj.querySelector('.sj-head');
+      if (!h) { return false; }
+      b.style.margin = '14px 0'; h.parentNode.insertBefore(b, h.nextSibling); return true;
+    }
+    if (put() || !('MutationObserver' in window)) { return; }
+    var mo = new MutationObserver(function () { if (put()) { mo.disconnect(); } });
+    mo.observe(sj, { childList: true, subtree: true });
+    setTimeout(function () { mo.disconnect(); }, 8000);
+  })();</script>
   <?php endif; ?>
 
   <?php /* hb1 (4 Dec 2026): हिसाब-किताब सहायक - big buttons, one box, the answer in big numbers. No script needed. */ ?>

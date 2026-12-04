@@ -29,7 +29,21 @@ require_once INCLUDE_PATH . '/chalanipng.php';
 require_once INCLUDE_PATH . '/smartbook.php';
 
 if (!function_exists('curl_init')) { echo "curl extension not loaded — re-run with -d extension=php_curl.dll\n"; exit(1); }
-define('BASE', rtrim((string) (getenv('SHG_TEST_BASE') ?: 'http://localhost:8899'), '/'));
+/* 4 Dec 2026 (fix): the dev server is SHG_TEST_BASE, else this checkout's own APP_URL when it is a local
+   address, else the old default; and no server = SKIP (exit 0), not a page of FAILs. */
+define('BASE', rtrim((string) (getenv('SHG_TEST_BASE')
+    ?: ((defined('APP_URL') && preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#', rtrim((string) APP_URL, '/'))) ? (string) APP_URL : 'http://localhost:8899')), '/'));
+(static function (): void {
+    $ch = curl_init(BASE . '/admin/login.php');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 10]);
+    curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code === 0) {
+        echo "  SKIP  no dev server at " . BASE . " - start it (launch.json) or set SHG_TEST_BASE\n\n0 passed, 0 failed (skipped)\n";
+        exit(0);
+    }
+})();
 const TD      = '2099-09-19';
 const PH_A    = '9100000991';
 const PH_B    = '9100000992';

@@ -28,7 +28,7 @@ $ok($rc === 0, 'visiting-cards.php lints');
 preg_match("/const VC_TEMPLATES = \[([^\]]+)\]/", $page, $m);
 preg_match_all("/'([a-z]+)'/", $m[1] ?? '', $tk);
 $tpls = $tk[1] ?? [];
-$ok(count($tpls) === 10 && count(array_unique($tpls)) === 10, 'ten templates server-side');
+$ok(count($tpls) === 11 && count(array_unique($tpls)) === 11 && $tpls[0] === 'simple', 'eleven templates server-side, the KYC card first (kyc1)');
 foreach ($tpls as $t) {
     $ok((bool) preg_match('/\n    ' . $t . ': \{ ne: /', $js), "JS draws template '$t'");
 }
@@ -50,7 +50,7 @@ if ($node === '') {
     exec('node -e ' . escapeshellarg("new Function(require('fs').readFileSync(process.argv[1],'utf8'))") . ' ' . escapeshellarg($root . '/assets/vcard/vcard.js') . ' 2>&1', $o2, $rc2);
     $ok($rc2 === 0, 'vcard.js parses');
 }
-$ok(substr_count($js, "bk: { ink:") === 10, 'every template has back colours');
+$ok(substr_count($js, "bk: { ink:") === 11, 'every template has back colours');
 $ok(str_contains($js, "toBlob") && str_contains($js, "'image/png'"), 'downloads PNG');
 $ok(str_contains($js, "'front-back'"), 'one-click PNG = front + back in one file');
 $ok(str_contains($js, "'https://wa.me/'"), 'front QR opens WhatsApp');
@@ -61,6 +61,18 @@ $ok(str_contains($guard, "'href' => 'visiting-cards.php'"), 'admin_nav row');
 $ok(str_contains((string) file_get_contents($root . '/includes/rolemenu.php'), "'visiting-cards.php' => ['भिजिटिङ कार्ड'"), 'People hub tab');
 $home = (string) file_get_contents($root . '/admin/home.php');
 $ok(str_contains($home, "'y' => isset(\$navOk['visiting-cards.php'])") && str_contains($home, "'q', 'y', 'l'"), "home row 'y'");
+
+echo "4. KYC approve -> card (kyc1)\n";
+$ok(str_contains($page, "\$canKyc = \$office && Auth::can('staff.manage')"), 'KYC approve = office + staff.manage (same right as agent-360)');
+$ok(str_contains($page, "(\$act === 'kyc' ? !\$canKyc : (!\$office && \$id !== \$me))"), 'photo: office or own; KYC: approvers only');
+$ok(str_contains($page, 'AgentWallet::kycVerify($id, $verdict'), 'KYC through AgentWallet::kycVerify (audited)');
+$ok(str_contains($page, "in_array(\$verdict, ['verified', 'none'], true)"), 'only approve / undo here (reject keeps its reason on agent-360)');
+$ok(str_contains($page, "'पहिले फोटो राख्नुहोस् · Add the photo first'"), 'no approval without a photo');
+$ok(str_contains($page, 'AgentPro::setPhoto($id, $_FILES'), 'photo through AgentPro::setPhoto (square, no EXIF)');
+$ok(str_contains($js, "lay: 'simple'") && str_contains($js, "p.kyc === 'verified' ? 'simple'"), 'the simple card = default once KYC is verified');
+$ok(str_contains($js, 'openEditor(p, true)') && str_contains($page, 'id="vcReady"'), 'approve opens the ready card');
+$simple = (string) strstr((string) strstr($js, "if (t.lay === 'simple') {"), "if (t.lay === 'left')", true);
+$ok($simple !== '' && !str_contains($simple, 'qrBlock') && !str_contains($simple, 'drawRows'), 'simple front: photo, name, number only - no QR, no office lines');
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail > 0 ? 1 : 0);
