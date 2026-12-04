@@ -168,7 +168,7 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
 .ah-note{font-size:12px;color:var(--mut);margin:0 0 12px}
 @media(max-width:380px){.ah-v{font-size:28px}.ah-tile{padding:12px}.ah-tile .n{font-size:21px}.ah-btn{font-size:13.5px;padding:8px}}
 </style>
-<?php $sjRole = 'agent'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo home, prints nothing while sajilo_ui_on is off */ ?>
+<?php /* mg3-p6: no Sajilo home here any more - Home (home.php) draws it, and this page is the agent's Wallet / account (Sajilo Wallet button), so it opens straight on the figures */ ?>
 
 <div class="ah">
   <p class="ah-who">

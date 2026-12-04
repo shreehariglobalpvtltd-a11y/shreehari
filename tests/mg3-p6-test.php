@@ -90,6 +90,11 @@ check('Home nav -> /admin/home.php for every role, label t(home)', str_contains(
 check('agent Wallet nav -> agent-home.php, label t(wal)', str_contains($js, "ag?{key:'wallet',icon:'💰',label:t('wal'),href:AW}") && str_contains($js, "AW=AD+'agent-home.php'"));
 check('agent wal tile + wallet card -> agent-home.php', str_contains($js, "ag?T('wal','💰',AW,t('wals'))") && str_contains($js, "rb:td.commission!=Z?M(td.commission):'',href:AW}"));
 check('no settlements.php link left in the staff screen', !str_contains($js, 'settlements.php'));
+// review fix: Wallet (agent-home.php) must not draw the Sajilo home again - else Wallet looks like a second Home
+$ah = (string) file_get_contents(dirname(__DIR__) . '/admin/agent-home.php');
+check('agent-home.php (Wallet) does not host the Sajilo home; home.php still does',
+    !str_contains($ah, '_sajilo-host.php') && str_contains((string) file_get_contents(dirname(__DIR__) . '/admin/home.php'), "require __DIR__ . '/_sajilo-host.php';"));
+check('agent-home.php: the replaced line still ends in ?> + newline (no stray output)', (bool) preg_match("~<\\?php /\\* mg3-p6: no Sajilo home[^*]*\\*/ \\?>\\r?\\n~", $ah));
 check("a 'home' key: गृह / होम / Home; 'Agent' -> एजेन्ट", str_contains($js, " old home',{") && str_contains($js, "पुरानो Home|गृह'") && str_contains($js, "पुराना Home|होम'")
     && str_contains($js, 'Classic home|Home"') && str_contains($js, '|बस|एजेन्ट|बिक्री|'));
 if (preg_match("~tb\('([^']+)',\{\nne:'([^']*)',\nhi:'([^']*)',\nen:\"([^\"]*)\"~u", $js, $tm) === 1) {
