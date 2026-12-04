@@ -92,7 +92,7 @@ html.ot-on.ot-full #otCard{display:none}
   box-shadow:0 10px 22px -8px rgba(240,124,31,.7);transition:transform .12s,filter .15s,opacity .15s;position:sticky;bottom:10px;z-index:3}
 .ot-go small{font-size:13px;font-weight:700;opacity:.92}
 .ot-go:active{transform:scale(.98)}
-.ot-go:disabled{background:#cbd5e1;color:#334155;box-shadow:none;cursor:not-allowed}
+.ot-go:disabled,.ot-go.is-wait{background:#cbd5e1;color:#334155;box-shadow:none;cursor:not-allowed}
 .ot-go.is-busy{background:linear-gradient(90deg,#F07C1F,#ffb46b,#F07C1F);background-size:200% 100%;animation:otShim 1s linear infinite;color:#fff}
 .ot-go--again{position:static;background:linear-gradient(135deg,var(--ot-n),#2c5be0);box-shadow:0 10px 22px -8px rgba(26,63,174,.6)}
 .ot-err{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:#fef2f2;color:#991b1b;font-weight:700}
@@ -162,9 +162,12 @@ html.ot-on.ot-full #otCard{display:none}
   .ot-route{font-size:18px}
 }
 @media (prefers-reduced-motion:reduce){
-  .ot *,.ot *::before,.ot *::after{animation:none!important;transition:none!important}
+  .ot,.ot *,.ot *::before,.ot *::after{animation:none!important;transition:none!important}
   .ot-tk::after{display:none}
 }
+/* mg3-p4: the in-app Motion switch (html[data-motion=reduced]) is as still as the phone's own setting */
+:root[data-motion='reduced'] .ot,:root[data-motion='reduced'] .ot *,:root[data-motion='reduced'] .ot *::before,:root[data-motion='reduced'] .ot *::after{animation:none!important;transition:none!important}
+:root[data-motion='reduced'] .ot-tk::after{display:none}
 html.dark .ot-in,html[data-theme="dark"] .ot-in{background:#0f172a;color:#f1f5f9}
 
 /* ot1c: 📍 pickup - the AI's choice, one tap opens every stop still ahead */
@@ -189,3 +192,17 @@ html.ot-cust-on:not(.sb-on) #otMore{display:none}
 .ot-more--cust{width:calc(100% - 32px);max-width:1100px;margin:4px auto 14px}
 .ot--cust .ot-go{bottom:calc(10px + env(safe-area-inset-bottom,0px) + var(--shg-dock-h,0px))}
 .ot[hidden]{display:none!important}
+
+/* mg3-p4: the customer card stands right under the Sajilo home (#sjCust order -9), not a screen below;
+   "🪑 Choose my own seat" opens SmartBook right under its button */
+html.ot-cust-on #view-home > #quick-ticket,html.ot-cust-on #view-home > #otMore{order:-8 !important}
+html.ot-cust-on.ot-full #view-home > #smartBook{order:-8 !important}
+/* a Sajilo bus row landed here: one orange ring; a tap with a box still empty: a shake; what the AI changed: one flash */
+.ot-land{animation:otLand .9s ease-out}
+.ot-shake{animation:otShake .35s}
+.ot-pop-in{animation:otStubIn .25s ease-out}
+.ot-chg{animation:otChg .6s;border-radius:6px}
+@keyframes otLand{0%{box-shadow:0 0 0 0 rgba(240,124,31,.55)}100%{box-shadow:0 0 0 14px rgba(240,124,31,0)}}
+@keyframes otShake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@keyframes otStubIn{from{opacity:.4;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
+@keyframes otChg{0%{background:#fde68a}100%{background:transparent}}

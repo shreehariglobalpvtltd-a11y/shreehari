@@ -41,7 +41,13 @@
   root.setAttribute('data-ready', '1');
 
   var API = '/api/quick-ticket.php';
-  var RM = w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /* mg3-p4: asked at each use - the in-app Motion switch (html[data-motion=reduced]) can change any time */
+  function RMf() {
+    try {
+      if (d.documentElement.getAttribute('data-motion') === 'reduced') return true;
+      return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) { return false; }
+  }
 
   function store(k, v) {
     try {
@@ -106,6 +112,20 @@
     data: null, plan: null, loading: false, err: '', seq: 0, busy: false,
     disc: 0, discOpen: !!(q && q.get('disc') === '1'), res: null   // ?disc=1 (the "ticket with discount" tiles) opens the box
   };
+  /* mg3-p4: the customer card starts from the onboarding's / last ticket's shg:pax (PaxMemory, 07-checkout.js)
+     while its own Name and Mobile are BOTH empty - as SmartBook's paxSeed (27-smartbook.js). Never on a desk. */
+  function paxSeed() {
+    if (!C.cust || s.name.trim() || digits(s.phone)) return false;
+    var r = null;
+    try { r = JSON.parse(w.localStorage.getItem('shg:pax') || 'null'); } catch (e) { r = null; }
+    var p0 = r && Object.prototype.toString.call(r.people) === '[object Array]' && r.people[0];
+    if (!p0 || !digits(r.phone)) return false;
+    s.name = String(p0.name || '').slice(0, 80);
+    s.phone = digits(r.phone).slice(-10);
+    if (r.country === 'NP' || r.country === 'IN') s.cc = r.country;
+    return true;
+  }
+  paxSeed();
 
   /* ---------------- network ---------------- */
   function post(body) {
@@ -185,13 +205,13 @@
       agentRow = h('label', { 'class': 'ot-agent', 'for': 'otAgent' }, [h('span', { text: '👤 एजेन्ट · Agent' }), el.agSel]);
     }
 
-    el.name = h('input', { id: 'otName', 'class': 'ot-in', autocomplete: 'off', autocapitalize: 'words', maxlength: '80', placeholder: 'जस्तै: Sita Sharma', enterkeyhint: 'next', value: s.name,
+    el.name = h('input', { id: 'otName', 'class': 'ot-in', autocomplete: C.cust ? 'name' : 'off', autocapitalize: 'words', maxlength: '80', placeholder: 'जस्तै: Sita Sharma', enterkeyhint: 'next', value: s.name,
       on: { input: function () { s.name = el.name.value; if (!s.gTouched) ask(); paintGo(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); el.phone.focus(); } } } });
     el.cc = h('div', { 'class': 'ot-cc', role: 'group', 'aria-label': 'देश कोड · Country code' }, [
       h('button', { type: 'button', 'data-cc': 'IN', on: { click: function () { setCc('IN'); } } }, '🇮🇳 +91'),
       h('button', { type: 'button', 'data-cc': 'NP', on: { click: function () { setCc('NP'); } } }, '🇳🇵 +977')
     ]);
-    el.phone = h('input', { id: 'otPhone', 'class': 'ot-in', type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: '10', placeholder: '98XXXXXXXX', enterkeyhint: 'go', value: s.phone,
+    el.phone = h('input', { id: 'otPhone', 'class': 'ot-in', type: 'tel', inputmode: 'numeric', autocomplete: C.cust ? 'tel-national' : 'off', maxlength: '10', placeholder: '98XXXXXXXX', enterkeyhint: 'go', value: s.phone,
       on: { input: function () { el.phone.value = digits(el.phone.value).slice(0, 10); s.phone = el.phone.value; if (s.phone.length === 10 || s.phone.length === 0) ask(250); paintGo(); },
             keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } } } });
 
@@ -240,6 +260,7 @@
   }
 
   /* the AI's live ticket stub */
+  var last = null, shownOnce = false;   // mg3-p4: what the stub showed last (fare, seats, pickup) - a change flashes once
   function paintAi() {
     var box = el.ai;
     if (!box) return;
@@ -298,8 +319,23 @@
       h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
       dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + dup.seats.join(', ') + ')' : '') }) : null
     ]));
+    flashChanges(box, p, seatsTxt);
     paintDisc();
     paintGo();
+  }
+  function flashChanges(box, p, seatsTxt) {
+    var now = { fare: String((p.fare || {}).total || ''), seats: seatsTxt, board: String(p.boardingName || '') };
+    var calm = RMf(), stub = box.querySelector('.ot-stub');
+    if (!shownOnce) { shownOnce = true; if (!calm && stub) stub.classList.add('ot-pop-in'); }
+    else if (!calm && last) {
+      var map = [['fare', '.ot-fare b'], ['seats', '.ot-fact--seat b'], ['board', '.ot-fact--w > b']];
+      for (var i = 0; i < map.length; i++) {
+        if (last[map[i][0]] === now[map[i][0]]) continue;
+        var v = box.querySelector(map[i][1]);
+        if (v) v.classList.add('ot-chg');
+      }
+    }
+    last = now;
   }
 
   /* 📍 pickup: the AI picks it (history, the desk's usual stop, the next stop still ahead of the bus);
@@ -371,8 +407,14 @@
   function paintGo() {
     if (!el.go) return;
     var r = ready(), tot = s.plan && s.plan.fare ? (+s.plan.fare.total || 0) - discNow() : 0;
-    el.go.disabled = !r.ok;
+    /* mg3-p4: no dead ⚡ - the button only locks while a sale is running; not ready = greyed but tappable,
+       and the tap shows what is missing (sell() returns before any request) */
+    el.go.disabled = !!s.busy;
+    el.go.setAttribute('aria-disabled', r.ok ? 'false' : 'true');
+    el.go.classList.toggle('is-wait', !r.ok);
     el.go.classList.toggle('is-busy', s.busy);
+    if (r.nm && el.name) el.name.removeAttribute('aria-invalid');
+    if (r.ph.length === 10 && el.phone) el.phone.removeAttribute('aria-invalid');
     el.go.textContent = '';
     if (s.busy) { add(el.go, ['🖨️ टिकट छापिँदै…', h('small', { text: 'Issuing ticket' })]); return; }
     if (!r.nm) { add(el.go, ['✍️ नाम लेख्नुहोस्', h('small', { text: 'Type the passenger name' })]); return; }
@@ -386,11 +428,26 @@
   }
 
   /* ---------------- the ONE button ---------------- */
+  function shake(x) {
+    if (!x || RMf()) return;
+    x.classList.remove('ot-shake');
+    void x.offsetWidth;   // restart the animation on a second tap
+    x.classList.add('ot-shake');
+    var off = function () { x.classList.remove('ot-shake'); x.removeEventListener('animationend', off); };
+    x.addEventListener('animationend', off);
+    setTimeout(off, 600);
+  }
   function sell() {
+    if (s.busy) return;   // one sale at a time
     var r = ready();
-    if (!r.ok) {
-      if (!r.nm) { el.name.focus(); el.name.setAttribute('aria-invalid', 'true'); }
-      else if ((r.ph.length || C.cust) && r.ph.length !== 10) { el.phone.focus(); el.phone.setAttribute('aria-invalid', 'true'); }
+    if (!r.ok) {   // mg3-p4: never a request while a field (or the AI's plan) is missing
+      var miss = null;
+      if (!r.nm) { miss = el.name; el.name.setAttribute('aria-invalid', 'true'); }
+      else if ((r.ph.length || C.cust) && r.ph.length !== 10) { miss = el.phone; el.phone.setAttribute('aria-invalid', 'true'); }
+      if (miss) { try { miss.focus(); } catch (e) { /* hidden */ } }
+      shake(miss || el.go);
+      if (!RMf() && typeof w.shgHaptic === 'function') { try { w.shgHaptic('error'); } catch (e) { /* no buzz */ } }
+      if (!s.plan && !s.loading) ask(0);
       return;
     }
     el.name.removeAttribute('aria-invalid'); el.phone.removeAttribute('aria-invalid');
@@ -440,7 +497,7 @@
     el.done.hidden = false;
     el.done.textContent = '';
     var burst = h('div', { 'class': 'ot-burst', 'aria-hidden': 'true' });
-    if (!RM) {
+    if (!RMf()) {
       var cols = ['#F07C1F', '#1a44c8', '#16a34a', '#facc15', '#e11d48', '#0ea5e9'];
       for (var i = 0; i < 18; i++) {
         var a = (i / 18) * Math.PI * 2, r = 90 + (i % 3) * 40;
@@ -484,10 +541,24 @@
       acts,
       h('button', { type: 'button', 'class': 'ot-go ot-go--again', on: { click: again } }, ['➕ अर्को टिकट', h('small', { text: 'Next passenger' })])
     ]);
-    try { if (w.navigator.vibrate) w.navigator.vibrate([30, 40, 60]); } catch (e) { /* no vibration */ }
+    try { if (!RMf() && w.navigator.vibrate) w.navigator.vibrate([30, 40, 60]); } catch (e) { /* no vibration */ }
     beep();
+    if (C.cust) paxKeep(x);
     var top = root.getBoundingClientRect().top + (w.pageYOffset || 0) - 70;
-    try { w.scrollTo({ top: Math.max(0, top), behavior: RM ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
+    try { w.scrollTo({ top: Math.max(0, top), behavior: RMf() ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
+  }
+  /* mg3-p4: the first ticket on this phone leaves the name + mobile for the next visit (PaxMemory's
+     shg:pax record) - only when there is none yet, never over a real booking's or the onboarding's record */
+  function paxKeep(x) {
+    try {
+      if (w.localStorage.getItem('shg:pax')) return;
+      var nm = String(x.name || s.name || '').trim(), ph = digits(s.phone).slice(-10);
+      if (!nm || ph.length !== 10) return;
+      w.localStorage.setItem('shg:pax', JSON.stringify({
+        people: [{ name: nm, age: '', gender: '' }], phone: ph, email: '', idType: '', idNum: '',
+        country: s.cc === 'NP' ? 'NP' : 'IN', src: 'onetap', at: Date.now()
+      }));
+    } catch (e) { /* private mode */ }
   }
 
   var actx = null;
@@ -523,9 +594,61 @@
       more.setAttribute('aria-expanded', on ? 'true' : 'false');
       more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : (C.cust ? '🪑 सिट आफैँ छान्नुहोस् · Choose my own seat ' : '⚙️ पूरा फारम · Full form ');
       if (on && more.nextElementSibling) {
-        try { more.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
+        try { more.scrollIntoView({ behavior: RMf() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
       }
     });
+  }
+
+  /* ---------------- mg3-p4: the customer home's Sajilo rows land on this card ---------------- */
+  if (C.cust) {
+    /* the onboarding saved name + mobile after the card was drawn: fill it while still empty */
+    w.addEventListener('shg:onboarded', function () {
+      if (s.busy || s.res || !paxSeed()) return;
+      if (el.name) el.name.value = s.name;
+      if (el.phone) el.phone.value = s.phone;
+      paintCc(); paintGo(); ask(0);
+    });
+    /* the bus row's direction / date (41-sajilo.js "सिट हेर्नुहोस्"): a new plan; the old one can not be sold meanwhile */
+    w.shgOneTapSet = function (o) {
+      o = o || {};
+      if (s.busy || s.res) return false;
+      var dt = /^\d{4}-\d{2}-\d{2}$/.test(o.date || '') && o.date >= ist(0) ? o.date : '';
+      if (o.dir === 'toNepal' || o.dir === 'toIndia') { s.dir = o.dir; s.date = dt; }
+      else if (dt) s.date = dt;
+      s.board = ''; s.pickOpen = false; s.plan = null; s.data = null; s.loading = true; s.err = '';
+      paintAi();
+      ask(0);
+      return true;
+    };
+    /* scroll to the card, one orange ring, the cursor in the first empty box (or on ⚡) */
+    w.shgOneTapLand = function (dir, date) {
+      /* "Choose my own seat" (html.ot-full) hides this card: false keeps 41-sajilo's SmartBook path */
+      var hc = d.documentElement.classList;
+      if (!hc.contains('ot-cust-on') || hc.contains('ot-full') || root.hidden) return false;
+      if (dir || date) w.shgOneTapSet({ dir: dir, date: date });
+      var calm = RMf(), top = root.getBoundingClientRect().top + (w.pageYOffset || 0) - 70;
+      try { w.scrollTo({ top: Math.max(0, top), behavior: calm ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
+      if (!s.res) {
+        var r = ready(), f = !r.nm ? el.name : r.ph.length !== 10 ? el.phone : el.go;
+        try { f.focus({ preventScroll: true }); } catch (e) { try { f.focus(); } catch (e2) { /* hidden */ } }
+      }
+      if (!calm) {
+        root.classList.remove('ot-land');
+        void root.offsetWidth;
+        root.classList.add('ot-land');
+        setTimeout(function () { root.classList.remove('ot-land'); }, 900);
+      }
+      return true;
+    };
+    /* the three steps on the Sajilo home read as this card: name, mobile, one tap (41-sajilo.js) */
+    if (w.SHGSajilo && typeof w.SHGSajilo.add === 'function') {
+      w.SHGSajilo.add({
+        ne: { c_o1: 'नाम · Name', c_o2: 'मोबाइल · Mobile', c_o3: '⚡ एक ट्याप · One tap' },
+        hi: { c_o1: 'नाम · Name', c_o2: 'मोबाइल · Mobile', c_o3: '⚡ एक टैप · One tap' },
+        en: { c_o1: 'Name', c_o2: 'Mobile', c_o3: '⚡ One tap' }
+      });
+      if (typeof w.shgSjCust === 'function') { try { w.shgSjCust(); } catch (e) { /* the Sajilo home redraws itself later */ } }
+    }
   }
 
   build();
