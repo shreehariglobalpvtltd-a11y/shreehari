@@ -272,7 +272,7 @@ admin_header('Easy login · सजिलो लगइन', 'login-reset.php');
         <div class="lz-stop">🔒 रिसेट मालिक (superadmin) ले मात्र गर्न मिल्छ · Only the owner can reset logins.</div>
       <?php elseif ($why === 'noname'): ?>
         <div class="lz-stop">पूरा नाम छैन, त्यसैले पासवर्ड बन्दैन — पहिले नाम राख्नुहोस् · No name to make the password from — add the name first.</div>
-        <a class="lz-big soft" href="/admin/team-member.php?id=<?= (int) $person['id'] ?>">✏ विवरण · Details</a>
+        <a class="lz-big soft" href="/admin/team-member.php?id=<?= (int) $person['id'] ?>">📝 विवरण · Details</a>
       <?php else: ?>
         <form method="post" action="?id=<?= (int) $person['id'] ?>" onsubmit="return confirm(<?= $e(json_encode($pNm . ' को पासवर्ड ' . $pDef . ' बनाउने? · Reset to ' . $pDef . '?', JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP)) ?>)">
           <?= $csrf ?><input type="hidden" name="kind" value="admin"><input type="hidden" name="id" value="<?= (int) $person['id'] ?>">
@@ -287,7 +287,7 @@ admin_header('Easy login · सजिलो लगइन', 'login-reset.php');
         </form>
         <p class="lz-note">२ · उहाँले आफ्नो कोड लेखेर आफ्नै PIN / pattern राख्नुहुन्छ — एक पटक मात्र, Office ले PIN देख्दैन · They type their code and choose their own PIN / pattern — one use; the office never sees the PIN.</p>
       <?php endif; ?>
-        <a class="lz-big soft" href="/admin/team-member.php?id=<?= (int) $person['id'] ?>">✏ विवरण · Details</a>
+        <a class="lz-big soft" href="/admin/team-member.php?id=<?= (int) $person['id'] ?>">📝 विवरण · Details</a>
       </div>
     </section>
     <?php endif; ?>

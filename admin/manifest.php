@@ -2096,7 +2096,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
                 data-board="<?= Security::e((string) ($r['boarding_stop'] ?? '')) ?>" data-drop="<?= Security::e((string) ($r['drop_stop'] ?? '')) ?>"
                 data-paid="<?= Security::e($rSt) ?>" data-total="<?= (int) round((float) $r['total_amount']) ?>"
                 data-may="<?= Security::e(implode(',', array_keys(array_filter($ceM)))) ?>"
-                aria-label="<?= Security::e('सच्याउनुहोस् · Edit ' . (string) $r['full_name']) ?>">✏️ सच्याउनुहोस् · Edit</button>
+                aria-label="<?= Security::e('सच्याउनुहोस् · Edit ' . (string) $r['full_name']) ?>">📝 सच्याउनुहोस् · Edit</button>
             <?php endif; ?>
           </td>
           <td class="mono">
@@ -2223,7 +2223,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
   <?php /* 4 Dec 2026 (chal2): the big Edit sheet - large boxes, Nepali first, one Save. */ ?>
   <dialog class="ce-sheet no-print" id="ceSheet" aria-labelledby="ceSheetH">
     <form id="ceForm" novalidate>
-      <div class="ce-top"><h3 id="ceSheetH">✏️ सच्याउनुहोस् · Edit</h3><button type="button" class="ce-x" data-ce-close aria-label="बन्द गर्नुहोस् · Close">✕</button></div>
+      <div class="ce-top"><h3 id="ceSheetH">📝 सच्याउनुहोस् · Edit</h3><button type="button" class="ce-x" data-ce-close aria-label="बन्द गर्नुहोस् · Close">✕</button></div>
       <p class="ce-who"><span>सिट · Seat <b data-ce="seat"></b></span> <span>टिकट · Ticket <b data-ce="pnr"></b></span></p>
       <div class="ce-f" data-ce-box="name"><label for="ceName">यात्रीको नाम · Passenger name</label>
         <input id="ceName" maxlength="120" autocomplete="off" autocapitalize="words"></div>
@@ -2327,7 +2327,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
       var t = bar.querySelector('[data-ce-bar]');
       if (t) {
         t.textContent = n > was ? '🆕 नयाँ टिकट आयो (+' + (n - was) + ') · New tickets'
-          : (n < was ? '🗑 टिकट रद्द भयो · A ticket was cancelled' : '✏️ चलानी बदलियो · Chalani changed');
+          : (n < was ? '🗑 टिकट रद्द भयो · A ticket was cancelled' : '📝 चलानी बदलियो · Chalani changed');
       }
       bar.hidden = false;
     };

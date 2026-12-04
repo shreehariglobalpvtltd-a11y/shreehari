@@ -1019,7 +1019,7 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
           <td class="c-st"><span class="h2-st <?= $e($bSt) ?>"><?= $e($h2St($bSt)) ?></span></td>
           <td class="c-act"><div class="h2-go">
             <a href="<?= $e($bView) ?>" aria-label="हेर्नुहोस् · View <?= $e($bPnr) ?>">👁 हेर्नुहोस् · View</a>
-            <?php if ($h2CanEdit && $bOpen): ?><a href="<?= $e($bView) ?>#edit" aria-label="बदल्नुहोस् · Edit <?= $e($bPnr) ?>">✏️ बदल्नुहोस् · Edit</a><?php endif; ?>
+            <?php if ($h2CanEdit && $bOpen): ?><a href="<?= $e($bView) ?>#edit" aria-label="बदल्नुहोस् · Edit <?= $e($bPnr) ?>">📝 बदल्नुहोस् · Edit</a><?php endif; ?>
             <?php if ($bTk !== ''): ?><a class="tk" href="<?= $e($bTk) ?>" target="_blank" rel="noopener" aria-label="टिकट · Ticket <?= $e($bPnr) ?>">🎫 टिकट · Ticket</a><?php endif; ?>
           </div></td>
         </tr>

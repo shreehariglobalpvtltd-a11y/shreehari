@@ -184,7 +184,7 @@ admin_page_head(
     'Pick the departure — the right chalan is worked out for it. Preview, download PDF / PNG, send on WhatsApp.',
     [],
     /* 4 Dec 2026 (chal2): the live, editable list is the manifest screen - say so in big plain words */
-    $trip !== null ? '<a class="btn" style="min-height:48px;font-size:15px" href="' . $hrefManifest . '"><svg class="a-ic"><use href="#a-clipboard"/></svg>✏️ चलानी हेर्ने / सच्याउने · Live chalani &amp; edit</a><a class="btn ghost" href="' . $hrefSeats . '"><svg class="a-ic"><use href="#a-seat"/></svg>Seat map</a>' : ''
+    $trip !== null ? '<a class="btn" style="min-height:48px;font-size:15px" href="' . $hrefManifest . '"><svg class="a-ic"><use href="#a-clipboard"/></svg>📝 चलानी हेर्ने / सच्याउने · Live chalani &amp; edit</a><a class="btn ghost" href="' . $hrefSeats . '"><svg class="a-ic"><use href="#a-seat"/></svg>Seat map</a>' : ''
 );
 ?>
 <style>

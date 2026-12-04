@@ -7,7 +7,9 @@ ne:'रुट र मिति|सिट छान्नुहोस्|पक�
 hi:'रूट और तारीख|सीट चुनें|||आगे बढ़ें|कहाँ से|कहाँ तक||चढ़ने की जगह||मोबाइल (टिकट WhatsApp पर)|10 अंक का मोबाइल||||कुल|WhatsApp पर भेजा|WhatsApp नहीं गया|अगला टिकट|विवरण बदला — देखकर फिर दबाएँ|नेट नहीं||सीट नक्शा नहीं — कितनी सीट?|एजेंट चुनें||SHG-… या OTHER (company)',
 en:'Route & date|Pick seats|Confirm|← Back|Continue|From|To|Swap|Boarding|Name|Mobile (ticket on WhatsApp)|10-digit mobile|Enter the name|seats|Issue ticket|Total|Sent on WhatsApp|WhatsApp not sent|Next ticket|Details changed — check and tap again|No network|Ticket issued|No seat map — how many seats?|Select the agent|Agent code|SHG-… or OTHER (company)'});
 K.register('quick',function(root,dt){var q=dt.quick||{},R=A(q.routes),ds=A(q.dates),p=D('page'),CS={'X-CSRF-Token':dt.csrf||''},AG=A(q.agents),
-own=q.agent_code||(dt.role==='agent'?dt.code:''),td=ds[0]||U.ist(),tm=ds[1]||U.ist(1),s={n:1,r:0,date:td,dm:'today',pk:[],cnt:1,nm:'',ph:'',cc:'IN',ag:'',bd:''};
+own=q.agent_code||(dt.role==='agent'?dt.code:''),td=ds[0]||U.ist(),tm=ds[1]||U.ist(1),s={n:1,r:0,date:td,dm:'today',pk:[],cnt:1,nm:'',ph:'',cc:'IN',ag:'',bd:'',dt:'flat',dv:0},
+/* 4 Dec 2026 (ux2, owner: "ticket katda discount ni"): a big discount box on the confirm step, only where SmartBook allows one (#sjDiscCfg); the server (QuickTicket::sell) caps it and takes an agent's from commission */
+DC=d.getElementById('sjDiscCfg'),DCAP=DC?+DC.getAttribute('data-cap')||0:0;
 if(!R.length){R=[{direction:'toNepal',from:'Gujarat',to:'Rupaidiha'},{direction:'toIndia',from:'Rupaidiha',to:'Gujarat'}];
 F(dt.buses,function(b){var r=R[/rupaidiha|nepal/i.test(b.to)?0:1];r.from=b.from;r.to=b.to;});}
 function rt(){return R[s.r]||{};}
@@ -69,19 +71,26 @@ if(!s.cf)return P(c,K.skel(3));
 if(s.cf.er)return P(c,K.empty('⚠️',s.cf.er),K.btn(t('retry'),function(){s.ck=0;draw();}));}
 f=s.cf&&!dt.mock?s.cf:{};v=dt.mock?sum():+(f.fare||{}).total||0;sn=A(f.seats).length?f.seats:s.pk;
 P(c,rw('🚌',r.from+' → '+r.to),rw('📅',f.dateLabel||s.date),rw('📍',J([f.boardingName||s.bd,T12(f.boardingTime)])),rw('💺',sn.join(', ')||N(n)),rw('👤',s.nm.trim()),rw('📱',(s.cc==='NP'?'+977 ':'+91 ')+s.ph),v&&rw(t('total'),M(v)),v&&D('muted',K.npr(v)));
+var dl,dvI;function dsum(){var raw=s.dt==='percent'?v*s.dv/100:s.dv,cd=Math.round(Math.max(0,Math.min(raw,v*DCAP/100,v)));return [cd,raw];}
+function dup(){var r2=dsum(),cd=r2[0];dl.textContent=cd?'🏷️ छुट · Discount '+M(cd)+'  →  तिर्ने · Pay '+M(v-cd)+(r2[1]>cd+0.5?'  (max '+DCAP+'%)':''):'छुट छैन · No discount';if(bt)bt.textContent=t('sell')+' · '+M(v-cd);}
+if(DC&&v&&DCAP>0&&!dt.mock){dvI=h('input',{id:'sjDisc',type:'number',min:'0',step:'1',inputmode:'numeric',placeholder:'0',value:s.dv?String(s.dv):'',autocomplete:'off',style:'font-size:26px;font-weight:700;min-height:58px;width:100%;box-sizing:border-box;border-radius:14px;padding:0 14px;color:#0f172a;background:#fff;border:2px solid #F07C1F'});
+dvI.oninput=function(){s.dv=Math.max(0,+dvI.value||0);dup();};dl=h('p',{style:'font-size:18px;font-weight:700;margin:8px 0 0'},'');
+var tg=D('chips');F([['flat','₹ रकम · Amount'],['percent','% प्रतिशत · Percent']],function(o){P(tg,chip(o[1],s.dt===o[0],function(){s.dt=o[0];draw();}));});
+var qc=D('chips');F([['flat',20],['flat',50],['flat',100],['flat',200],['percent',5],['percent',10],['', 0]],function(o){if(o[0]==='percent'&&o[1]>DCAP)return;P(qc,chip(o[0]?(o[0]==='flat'?'₹'+o[1]:o[1]+'%'):'✕ हटाउनु · Clear',o[0]&&s.dt===o[0]&&s.dv===o[1],function(){if(o[0])s.dt=o[0];s.dv=o[1];draw();}));});
+P(p,h('div',{'class':'card',style:'border:2px solid #F07C1F'},[h('label',{'for':'sjDisc',style:'display:block;font-size:19px;font-weight:800;margin:0 0 8px'},'🏷️ छुट · Discount (ऐच्छिक · optional)'),tg,dvI,qc,dl,DC.getAttribute('data-agent')==='1'?h('p',{'class':'muted',style:'font-size:14px;margin:6px 0 0'},'Cash मात्र · तपाईंको कमिसनबाट कट्छ · Cash only, from your commission'):null]));}
 if(!own){if(AG.length){e=h('select',{id:'sjA'},h('option',{value:''},'—'));F(AG,function(o){P(e,h('option',{value:o.code,selected:o.code===s.ag},o.name||o.code));});}
 else e=h('input',{id:'sjA',value:s.ag,autocomplete:'off',placeholder:t('agh'),style:'text-transform:uppercase'});
 e.onchange=e.oninput=function(){s.ag=e.value.trim().toUpperCase();e.removeAttribute(AI);};P(p,fld(t(AG.length?'ag':'agc'),e,'sjA'));}
 bt=K.cta(t('sell')+(v?' · '+M(v):''),function(){if(dt.mock)return TO(t('demo'));if(e&&!s.ag)return bad(e,'ag');if(bt.disabled)return;bt.disabled=true;bt.classList.add('is-busy');
 function un(){bt.disabled=false;bt.classList.remove('is-busy');}
-post(QA,{action:'sell',name:s.nm.trim(),phone:s.ph,country:s.cc,seats:n,prefer:s.pk,seatNos:s.pk,direction:r.direction,date:s.date,boarding:s.bd,agentCode:own||s.ag,pay:q.pay,
+post(QA,{action:'sell',name:s.nm.trim(),phone:s.ph,country:s.cc,seats:n,prefer:s.pk,seatNos:s.pk,direction:r.direction,date:s.date,boarding:s.bd,agentCode:own||s.ag,pay:q.pay,discountType:s.dv>0?s.dt:'',discountValue:s.dv>0?s.dv:0,
 expect:{date:f.date,direction:f.direction,boardingCode:f.boardingCode,seats:f.seatCount||n,total:v}},CS).then(function(x){
 var j=x.j,c=j.fields&&j.fields.code==='plan_changed';if(j.ok){s.res=j.data||{};return draw();}un();
-if(c){s.cf=j.fields.plan;if(!s.cf)s.ck=0;draw();}TO(c?t('chg'):msg(j));},function(){un();TO(t('net'));});});P(p,bt);}
+if(c){s.cf=j.fields.plan;if(!s.cf)s.ck=0;draw();}TO(c?t('chg'):msg(j));},function(){un();TO(t('net'));});});P(p,bt);if(dl)dup();}
 function done(){var x=s.res,wa=x.whatsapp||{},n=[];F(A(x.seats).length?x.seats:s.pk,function(z){n.push(z.no||z);});
 P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pnr),S('bus__s',J([x.route,x.dateLabel,n.join(', '),x.totalLabel])),h('p',Z,(wa.sent?'✅ ':'⚠️ ')+t(wa.sent?'sent':'nos'))]),
 (x.viewUrl||x.adminUrl)&&E('a','btn','🎫 '+t('view'),{href:x.viewUrl||x.adminUrl}),K.cta(t('again'),function(){
-F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';if(!own)s.ag='';go(1);}));}
+F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';s.dv=0;if(!own)s.ag='';go(1);}));}
 P(root,p);draw();
 /* sj2: the old SmartBook book bar (#sbBar, a different seat) hides while this card is on screen (phones: there it is a fixed bar; on desktop it is a plain row and stays); scroll to the old form and it is back */
 var sb=d.getElementById('sbBar');if(sb&&w.IntersectionObserver)new IntersectionObserver(function(es){sb.style.display=es[0].isIntersecting&&getComputedStyle(sb).position==='fixed'?'none':'';},{rootMargin:'-90px 0px 0px 0px'}).observe(root);});

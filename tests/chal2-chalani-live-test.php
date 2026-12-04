@@ -48,7 +48,7 @@ check('zone redrawn in place from the page itself (DOMParser + replaceWith)', st
 check('no silent reload while someone types: bar instead', str_contains($src, 'if (typing()) { showBar(') && str_contains($src, 'नयाँ टिकट आयो'));
 check('bar tap with an open sheet asks first', str_contains($src, 'Unsaved changes will be lost'));
 check('JSON carries ek (edit key)', str_contains($src, "\$cePayload['ek'] = \$ceEditKey(\$rows)"));
-check('one Edit button per passenger, bilingual, 48 px+', str_contains($src, '✏️ सच्याउनुहोस् · Edit') && (bool) preg_match('/\.ce-edit \{[^}]*min-height:48px/', $src));
+check('one Edit button per passenger, bilingual, 48 px+', str_contains($src, '📝 सच्याउनुहोस् · Edit') && (bool) preg_match('/\.ce-edit \{[^}]*min-height:48px/', $src));
 check('sheet boxes 56 px tall, 19 px text', (bool) preg_match('/\.ce-f input:not\(\[type=checkbox\]\), \.ce-f select \{[^}]*min-height:56px; font-size:19px/', $src));
 check('sheet labels 17 px, buttons 60 px', (bool) preg_match('/\.ce-f > label \{[^}]*font-size:17px/', $src) && (bool) preg_match('/\.ce-save, \.ce-cancel \{ min-height:60px/', $src));
 check('sheet labels are "नेपाली · English"', str_contains($src, 'यात्रीको नाम · Passenger name') && str_contains($src, 'मोबाइल नम्बर · Mobile number')

@@ -20,7 +20,7 @@
  * 4 Dec 2026 (acct2, owner: "agent management, password management smooth, sajilo, simple,
  * khulla"): the page opens with ONE big search box (name, code or mobile) and a big card per
  * person with three one-tap buttons - 🔑 password / PIN (admin/login-reset.php?id=, the
- * existing reset / open flow with every guard), ✏ details (team-member.php) and 🪪 card
+ * existing reset / open flow with every guard), 📝 details (team-member.php) and 🪪 card
  * (visiting-cards.php?id=). The full table (commission, wallet, desk, disable) is unchanged,
  * one tap away under "📋 पूरा तालिका · Full table". Nothing new writes on this page.
  */
@@ -339,7 +339,7 @@ $ppCards = array_slice($list, 0, $ppMax);
         <?php else: ?>
           <a class="pp-b key" href="/admin/login-reset.php?id=<?= $id ?>">🔑 पासवर्ड / PIN · Password</a>
         <?php endif; ?>
-        <a class="pp-b" href="/admin/team-member.php?id=<?= $id ?>">✏ विवरण · Details</a>
+        <a class="pp-b" href="/admin/team-member.php?id=<?= $id ?>">📝 विवरण · Details</a>
         <a class="pp-b" href="/admin/visiting-cards.php?id=<?= $id ?>">🪪 कार्ड · Card</a>
       </div>
     </article>

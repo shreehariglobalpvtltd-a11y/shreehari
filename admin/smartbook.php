@@ -316,6 +316,8 @@ html.sb-one-form #smartBook #sbQMode{display:none}
 <?php /* 4 Dec 2026 (disc2): the Sajilo quick ticket (42-sajilo-quick.js) has no discount box yet - a desk
          that may give one gets a big button down to the full form, whose box does. Nothing while Sajilo is off. */
 if ($discOn && class_exists('SajiloHome') && SajiloHome::on()): ?>
+<?php /* 4 Dec 2026 (ux2): the quick ticket draws its own big discount box from this (42-sajilo-quick.js); cap = counter_max_discount_pct, the server caps again */ ?>
+<span id="sjDiscCfg" hidden data-cap="<?= (float) max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)) ?>" data-agent="<?= $discAgent ? '1' : '0' ?>"></span>
 <button type="button" class="sbx-disc-jump" id="sbxDiscJump">🏷️ छुट दिनु छ? तलको पूरा फारम भर्नुहोस् ↓ · Discount? Use the full form below</button>
 <?php endif; ?>
 <div class="sbx-top">

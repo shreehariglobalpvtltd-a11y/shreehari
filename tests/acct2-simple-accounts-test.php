@@ -114,7 +114,7 @@ check('people.php: big search box (56px, 18px) with the Nepali · English label'
     && preg_match('/\.pp-big input\[type=search\]\{[^}]*min-height:56px;font-size:18px/', $pp) === 1);
 check('people.php: card buttons - password (login-reset ?id=), details (team-member), card (visiting-cards ?id=)',
     str_contains($pp, 'href="/admin/login-reset.php?id=<?= $id ?>">🔑 पासवर्ड / PIN · Password</a>')
-    && str_contains($pp, 'href="/admin/team-member.php?id=<?= $id ?>">✏ विवरण · Details</a>')
+    && str_contains($pp, 'href="/admin/team-member.php?id=<?= $id ?>">📝 विवरण · Details</a>')
     && str_contains($pp, 'href="/admin/visiting-cards.php?id=<?= $id ?>">🪪 कार्ड · Card</a>'));
 check('people.php: your own card goes to change-password.php, not the office reset', str_contains($pp, 'href="/admin/change-password.php">🔑 मेरो पासवर्ड · My password</a>'));
 check('people.php: big "+ नयाँ एजेन्ट · New agent" to agent-quick.php', str_contains($pp, '<a class="pp-new" href="/admin/agent-quick.php">+ नयाँ एजेन्ट · New agent</a>'));

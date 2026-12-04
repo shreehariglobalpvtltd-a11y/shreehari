@@ -28,6 +28,8 @@ if (SajiloHome::on()):
 <div id="sjHome" class="sj" data-role="<?= htmlspecialchars($sjRole, ENT_QUOTES, 'UTF-8') ?>"></div>
 <script>window.SJ_HOME = <?= json_encode($sjData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_PARTIAL_OUTPUT_ON_ERROR) ?>;</script>
 <script src="<?= htmlspecialchars(admin_asset_url('assets/js/41-sajilo.js'), ENT_QUOTES, 'UTF-8') ?>" defer></script>
-<script src="<?= htmlspecialchars(admin_asset_url('assets/js/42-sajilo-staff.js'), ENT_QUOTES, 'UTF-8') ?>" defer></script>
+<?php /* 4 Dec 2026 (ux2): 42-sajilo-staff.js loads 42-sajilo-<role>.js with ITS OWN query string - add the role file's time so a changed role file is fetched fresh */
+    $sjRoleJs = dirname(__DIR__) . '/assets/js/42-sajilo-' . preg_replace('/[^a-z]/', '', $sjRole) . '.js'; ?>
+<script src="<?= htmlspecialchars(admin_asset_url('assets/js/42-sajilo-staff.js') . (is_file($sjRoleJs) ? '&r=' . filemtime($sjRoleJs) : ''), ENT_QUOTES, 'UTF-8') ?>" defer></script>
 <?php
 endif;
