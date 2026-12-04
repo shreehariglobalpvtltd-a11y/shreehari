@@ -1,0 +1,450 @@
+/* =====================================================================
+ * ot1 (owner 4 Dec 2026) - एक क्लिक टिकट · ONE-TAP TICKET, the same card
+ * on every selling desk (admin, counter, agent). ES5, no dependencies.
+ *
+ *   नाम + मोबाइल  ->  api/quick-ticket.php {action:'bot'}  (TicketBot::suggest:
+ *   history, ♂/♀ from the name (NameGuess), next catchable bus, pickup, the
+ *   safest free seat, fare)  ->  ONE button  ->  {action:'sell'} (QuickTicket::
+ *   sell -> BookingService::create, every rule as before)  ->  the ticket
+ *   prints out of the slot with an animation.
+ *
+ * Everything the AI picked is a chip the desk MAY tap to change (⇄ route,
+ * today / tomorrow, ♂/♀, 👥 − +), never a field it has to fill.
+ * Config: window.OT_CFG from admin/_onetap.php.
+ * ===================================================================== */
+(function (w, d) {
+  'use strict';
+  var C = w.OT_CFG, root = d.getElementById('otCard');
+  if (!C || !root || root.getAttribute('data-ready')) return;
+  root.setAttribute('data-ready', '1');
+
+  var API = '/api/quick-ticket.php';
+  var RM = w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function store(k, v) {
+    try {
+      if (v === undefined) return w.localStorage.getItem('ot_' + k);
+      w.localStorage.setItem('ot_' + k, v);
+    } catch (e) { /* private mode */ }
+    return null;
+  }
+  function h(tag, attrs, kids) {
+    var el = d.createElement(tag), k;
+    if (attrs) for (k in attrs) if (attrs.hasOwnProperty(k) && attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== false) {
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k === 'on') { var ev; for (ev in attrs.on) if (attrs.on.hasOwnProperty(ev)) el.addEventListener(ev, attrs.on[ev]); }
+      else el.setAttribute(k, attrs[k] === true ? '' : attrs[k]);
+    }
+    add(el, kids);
+    return el;
+  }
+  function add(el, kids) {
+    if (kids === null || kids === undefined || kids === false) return el;
+    if (Object.prototype.toString.call(kids) !== '[object Array]') kids = [kids];
+    for (var i = 0; i < kids.length; i++) {
+      var c = kids[i];
+      if (c === null || c === undefined || c === false || c === '') continue;
+      if (Object.prototype.toString.call(c) === '[object Array]') add(el, c);
+      else el.appendChild(typeof c === 'object' ? c : d.createTextNode(String(c)));
+    }
+    return el;
+  }
+  function money(v) {
+    v = Math.round(+v || 0);
+    var s = String(v), x = s.length > 3 ? s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + s.slice(-3) : s;
+    return '₹' + x;
+  }
+  /* a Nepal window (OT_CFG.cur NPR) sees रू first, ₹ beside it */
+  function cash(v) {
+    if (C.cur !== 'NPR' || !(+C.rate > 0)) return money(v);
+    return money(Math.round((+v || 0) * C.rate)).replace('₹', 'रू ') + ' (' + money(v) + ')';
+  }
+  function t12(hm) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(hm || ''));
+    if (!m) return '';
+    var H = +m[1], ap = H < 12 ? 'AM' : 'PM';
+    return ((H % 12) || 12) + ':' + m[2] + ' ' + ap;
+  }
+  function ist(add) {
+    var n = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000 + (add || 0) * 86400000);
+    return n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2);
+  }
+  function digits(v) { return String(v || '').replace(/\D/g, ''); }
+
+  /* ---------------- state ---------------- */
+  var q = (function () { try { return new URLSearchParams(w.location.search); } catch (e) { return null; } })();
+  var s = {
+    name: q && q.get('cname') ? String(q.get('cname')).slice(0, 80) : '',
+    phone: q && q.get('cphone') ? digits(q.get('cphone')).slice(-10) : '',
+    cc: store('cc') || C.cc || 'IN', ccTouched: false,
+    agent: C.own || store('agent') || C.company || '',
+    gender: null, gTouched: false, seats: 1, dir: C.dir || '',
+    date: q && /^\d{4}-\d{2}-\d{2}$/.test(q.get('sbdate') || '') && q.get('sbdate') >= ist(0) ? q.get('sbdate') : '',   // Nepal counter "book this bus" (?sbdate=)
+    data: null, plan: null, loading: false, err: '', seq: 0, busy: false,
+    disc: 0, discOpen: !!(q && q.get('disc') === '1'), res: null   // ?disc=1 (the "ticket with discount" tiles) opens the box
+  };
+
+  /* ---------------- network ---------------- */
+  function post(body) {
+    return fetch(API, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': C.csrf || '' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().then(function (j) { return { status: r.status, j: j || {} }; }, function () { return { status: r.status, j: { ok: false, error: 'Server error (' + r.status + ')' } }; });
+    });
+  }
+
+  var tmr = 0;
+  function ask(delay) {
+    clearTimeout(tmr);
+    tmr = setTimeout(think, delay === undefined ? 450 : delay);
+  }
+  function think() {
+    var my = ++s.seq;
+    s.loading = true; s.err = ''; paintAi();
+    var ph = digits(s.phone);
+    post({
+      action: 'bot', lang: 'ne',
+      name: s.name.trim(), phone: ph.length >= 8 ? ph : '', country: s.cc,
+      seats: s.seats, gender: s.gTouched ? (s.gender || '') : '',
+      direction: s.dir, date: s.date, agentCode: s.agent
+    }).then(function (x) {
+      if (my !== s.seq) return;
+      s.loading = false;
+      var j = x.j;
+      if (!j.ok || !j.data) { s.data = null; s.plan = null; s.err = j.error || 'AI ले बस भेटेन · No bus found'; return paintAi(); }
+      s.data = j.data; s.plan = j.data.plan || null;
+      if (!s.plan) s.err = j.data.planError || 'अहिले बेच्न मिल्ने बस छैन · No bus on sale right now';
+      var f = j.data.fields || {};
+      if (!s.gTouched) s.gender = f.gender && f.gender.value ? f.gender.value : null;
+      if (!s.ccTouched && f.country && f.country.source === 'history' && (f.country.value === 'NP' || f.country.value === 'IN') && f.country.value !== s.cc) {
+        s.cc = f.country.value; paintCc();
+      }
+      paintAi();
+    }, function () {
+      if (my !== s.seq) return;
+      s.loading = false; s.err = 'नेट छैन · No network'; paintAi();
+    });
+  }
+
+  /* ---------------- the card ---------------- */
+  var el = {};
+  function build() {
+    root.textContent = '';
+    var agentRow = null;
+    if (C.own) {
+      agentRow = h('div', { 'class': 'ot-agent ot-agent--own' }, ['🔒 ', h('b', { text: C.own }), ' · ', C.ownName || '']);
+    } else if (!C.counter || (C.agents && C.agents.length)) {
+      el.agSel = h('select', { id: 'otAgent', 'aria-label': 'एजेन्ट · Agent', on: { change: function () { s.agent = el.agSel.value; store('agent', s.agent); } } });
+      var seen = {};
+      add(el.agSel, h('option', { value: C.company, text: '🏢 कम्पनी · Company (' + C.company + ')' }));
+      seen[C.company] = 1;
+      for (var i = 0; i < (C.agents || []).length; i++) {
+        var a = C.agents[i];
+        if (seen[a.code]) continue; seen[a.code] = 1;
+        add(el.agSel, h('option', { value: a.code, text: a.code + ' · ' + a.name + (a.city ? ' · ' + a.city : '') }));
+      }
+      if (!seen[s.agent]) s.agent = C.company;
+      el.agSel.value = s.agent;
+      agentRow = h('label', { 'class': 'ot-agent', 'for': 'otAgent' }, [h('span', { text: '👤 एजेन्ट · Agent' }), el.agSel]);
+    }
+
+    el.name = h('input', { id: 'otName', 'class': 'ot-in', autocomplete: 'off', autocapitalize: 'words', maxlength: '80', placeholder: 'जस्तै: Sita Sharma', enterkeyhint: 'next', value: s.name,
+      on: { input: function () { s.name = el.name.value; if (!s.gTouched) ask(); paintGo(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); el.phone.focus(); } } } });
+    el.cc = h('div', { 'class': 'ot-cc', role: 'group', 'aria-label': 'देश कोड · Country code' }, [
+      h('button', { type: 'button', 'data-cc': 'IN', on: { click: function () { setCc('IN'); } } }, '🇮🇳 +91'),
+      h('button', { type: 'button', 'data-cc': 'NP', on: { click: function () { setCc('NP'); } } }, '🇳🇵 +977')
+    ]);
+    el.phone = h('input', { id: 'otPhone', 'class': 'ot-in', type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: '10', placeholder: '98XXXXXXXX', enterkeyhint: 'go', value: s.phone,
+      on: { input: function () { el.phone.value = digits(el.phone.value).slice(0, 10); s.phone = el.phone.value; if (s.phone.length === 10 || s.phone.length === 0) ask(250); paintGo(); },
+            keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } } } });
+
+    el.ai = h('div', { 'class': 'ot-ai', 'aria-live': 'polite' });
+    el.disc = h('div', { 'class': 'ot-disc' });
+    el.err = h('p', { 'class': 'ot-err', role: 'alert', hidden: true });
+    el.go = h('button', { type: 'button', 'class': 'ot-go', id: 'otGo', on: { click: sell } });
+    el.done = h('div', { 'class': 'ot-done', hidden: true, 'aria-live': 'polite' });
+
+    add(root, [
+      h('div', { 'class': 'ot-head' }, [
+        h('h2', { 'class': 'ot-title' }, ['⚡ एक क्लिक टिकट ', h('small', { text: 'One-tap ticket' })]),
+        h('p', { 'class': 'ot-sub' }, ['नाम र मोबाइल मात्र — बाँकी ', h('b', { text: '🤖 S Hari AI' }), ' आफैँ मिलाउँछ: बस · सिट · ♂/♀ · भाडा'])
+      ]),
+      h('div', { 'class': 'ot-body' }, [
+        h('div', { 'class': 'ot-form' }, [
+          agentRow,
+          h('label', { 'class': 'ot-l', 'for': 'otName' }, ['👤 यात्रीको नाम ', h('small', { text: '· Name' })]),
+          el.name,
+          h('label', { 'class': 'ot-l', 'for': 'otPhone' }, ['📱 मोबाइल ', h('small', { text: '· WhatsApp ticket' })]),
+          h('div', { 'class': 'ot-tel' }, [el.cc, el.phone]),
+          el.disc
+        ]),
+        el.ai
+      ]),
+      el.err,
+      el.go,
+      el.done
+    ]);
+    paintCc(); paintDisc(); paintAi(); paintGo();
+  }
+
+  function setCc(v) { s.cc = v; s.ccTouched = true; store('cc', v); paintCc(); ask(150); }
+  function paintCc() {
+    if (!el.cc) return;
+    var b = el.cc.children;
+    for (var i = 0; i < b.length; i++) {
+      var on = b[i].getAttribute('data-cc') === s.cc;
+      b[i].className = on ? 'on' : '';
+      b[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function chip(label, onTap, extra) {
+    return h('button', { type: 'button', 'class': 'ot-chip' + (extra ? ' ' + extra : ''), on: { click: onTap } }, label);
+  }
+
+  /* the AI's live ticket stub */
+  function paintAi() {
+    var box = el.ai;
+    if (!box) return;
+    box.textContent = '';
+    var p = s.plan;
+    if (s.loading && !p) {
+      add(box, h('div', { 'class': 'ot-stub is-think' }, [h('p', { 'class': 'ot-think' }, ['🤖 S Hari AI सोच्दै छ', h('span', { 'class': 'ot-dots' }, [h('i'), h('i'), h('i')])]), h('div', { 'class': 'ot-skel' }), h('div', { 'class': 'ot-skel ot-skel--s' })]));
+      paintGo();
+      return;
+    }
+    if (!p) {
+      add(box, h('div', { 'class': 'ot-stub is-bad' }, [h('p', { text: '⚠️ ' + (s.err || 'AI ले बस भेटेन') }), chip('🔄 फेरि हेर्नुहोस् · Retry', function () { ask(0); })]));
+      paintGo();
+      return;
+    }
+    var today = ist(0), tom = ist(1), fare = p.fare || {}, f = (s.data && s.data.fields) || {};
+    var g = s.gender, gAuto = !s.gTouched && f.gender && f.gender.source && f.gender.source !== 'input' && g;
+    var seatsTxt = (p.seats || []).join(', ') || '—';
+
+    var gChip = chip(g === 'Female' ? '♀ महिला' : g === 'Male' ? '♂ पुरुष' : '⚧ ♂/♀ ?', function () {
+      s.gTouched = true; s.gender = s.gender === 'Male' ? 'Female' : 'Male'; ask(0);
+    }, 'ot-chip--g' + (g === 'Female' ? ' is-f' : g === 'Male' ? ' is-m' : ' is-q'));
+    gChip.setAttribute('title', 'ट्याप गरेर बदल्नुहोस् · Tap to change');
+
+    var dup = s.data && s.data.duplicate;
+    add(box, h('div', { 'class': 'ot-stub' + (s.loading ? ' is-busy' : '') }, [
+      h('div', { 'class': 'ot-stub-top' }, [
+        h('span', { 'class': 'ot-badge', text: '🤖 AI ले छान्यो · AI pick' }),
+        s.loading ? h('span', { 'class': 'ot-dots', 'aria-hidden': 'true' }, [h('i'), h('i'), h('i')]) : null
+      ]),
+      h('div', { 'class': 'ot-route' }, [
+        h('b', { text: p.from }), h('span', { 'class': 'ot-arrow', 'aria-hidden': 'true', text: '→' }), h('b', { text: p.to }),
+        chip('⇄', function () { s.dir = p.direction === 'toNepal' ? 'toIndia' : 'toNepal'; s.date = ''; ask(0); }, 'ot-chip--swap')
+      ]),
+      h('div', { 'class': 'ot-row' }, [
+        chip('आज · Today', function () { s.date = today; ask(0); }, p.date === today ? 'is-on' : ''),
+        chip('भोलि · Tmrw', function () { s.date = tom; ask(0); }, p.date === tom ? 'is-on' : ''),
+        p.date !== today && p.date !== tom ? h('span', { 'class': 'ot-chip is-on is-static', text: '📅 ' + p.dateLabel }) : null
+      ]),
+      h('div', { 'class': 'ot-facts' }, [
+        h('div', { 'class': 'ot-fact' }, [h('small', { text: '🕐 छुट्ने' }), h('b', { text: t12(p.boardingTime || p.depTime) })]),
+        h('div', { 'class': 'ot-fact ot-fact--w' }, [h('small', { text: '📍 चढ्ने ठाउँ' }), h('b', { text: p.boardingName || '' })]),
+        h('div', { 'class': 'ot-fact ot-fact--seat' }, [h('small', { text: '💺 सिट · Seat' }), h('b', { text: seatsTxt })])
+      ]),
+      h('div', { 'class': 'ot-row ot-row--pick' }, [
+        gChip,
+        h('span', { 'class': 'ot-step', role: 'group', 'aria-label': 'यात्री · Passengers' }, [
+          chip('−', function () { if (s.seats > 1) { s.seats--; ask(0); } }, 'ot-chip--n'),
+          h('b', { text: '👥 ' + s.seats }),
+          chip('+', function () { if (s.seats < 6) { s.seats++; ask(0); } }, 'ot-chip--n')
+        ])
+      ]),
+      gAuto ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट ' + (g === 'Female' ? '♀ महिला' : '♂ पुरुष') + ' अनुमान — गलत भए ट्याप गर्नुहोस्' }) : null,
+      !g && s.seats === 1 && s.name.trim().length > 1 ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट थाहा भएन — सुरक्षित (एक्लो) सिट दियो; ♂/♀ ट्याप गर्न सक्नुहुन्छ' }) : null,
+      h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
+      dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + dup.seats.join(', ') + ')' : '') }) : null
+    ]));
+    paintDisc();
+    paintGo();
+  }
+
+  function discMax() {
+    var tot = s.plan && s.plan.fare ? +s.plan.fare.total || 0 : 0;
+    return Math.floor(tot * (+C.disc || 0) / 100);
+  }
+  function discNow() { return Math.max(0, Math.min(s.disc, discMax())); }
+  function paintDisc() {
+    var box = el.disc;
+    if (!box) return;
+    box.textContent = '';
+    if (!(+C.disc > 0)) return;
+    if (!s.discOpen) {
+      add(box, chip('🏷️ छुट दिनु छ? · Discount', function () { s.discOpen = true; paintDisc(); if (el.discIn) el.discIn.focus(); }, 'ot-chip--disc'));
+      return;
+    }
+    el.discIn = h('input', { id: 'otDisc', 'class': 'ot-in ot-in--disc', type: 'number', inputmode: 'numeric', min: '0', step: '1', placeholder: '₹ 0', value: s.disc ? String(s.disc) : '',
+      on: { input: function () { s.disc = Math.max(0, Math.floor(+el.discIn.value || 0)); paintGo(); discLine(); } } });
+    el.discLine = h('small', { 'class': 'ot-disc-l' });
+    var qc = h('div', { 'class': 'ot-row' });
+    [50, 100, 200].forEach(function (v) {
+      if (v <= discMax() || !discMax()) add(qc, chip('₹' + v, function () { s.disc = v; el.discIn.value = String(v); paintGo(); discLine(); }));
+    });
+    add(qc, chip('✕', function () { s.disc = 0; s.discOpen = false; paintDisc(); paintGo(); }));
+    add(box, [h('label', { 'class': 'ot-l', 'for': 'otDisc' }, ['🏷️ छुट ', h('small', { text: '· Discount ₹ (max ' + (+C.disc) + '%' + (C.discAgent ? ', Cash, तपाईंको कमिसनबाट' : '') + ')' })]), el.discIn, qc, el.discLine]);
+    discLine();
+  }
+  function discLine() {
+    if (!el.discLine) return;
+    var tot = s.plan && s.plan.fare ? +s.plan.fare.total || 0 : 0, c = discNow();
+    el.discLine.textContent = c ? 'छुट ' + cash(c) + ' → तिर्ने ' + cash(tot - c) + (s.disc > c ? '  (max ' + money(discMax()) + ')' : '') : '';
+  }
+
+  function ready() {
+    var nm = s.name.trim().length >= 2, ph = digits(s.phone);
+    return { ok: nm && (ph.length === 0 || ph.length === 10) && !!s.plan && !s.busy, nm: nm, ph: ph };
+  }
+  function paintGo() {
+    if (!el.go) return;
+    var r = ready(), tot = s.plan && s.plan.fare ? (+s.plan.fare.total || 0) - discNow() : 0;
+    el.go.disabled = !r.ok;
+    el.go.classList.toggle('is-busy', s.busy);
+    el.go.textContent = '';
+    if (s.busy) { add(el.go, ['🖨️ टिकट छापिँदै…', h('small', { text: 'Issuing ticket' })]); return; }
+    if (!r.nm) { add(el.go, ['✍️ नाम लेख्नुहोस्', h('small', { text: 'Type the passenger name' })]); return; }
+    if (r.ph.length && r.ph.length !== 10) { add(el.go, ['📱 १० अंकको मोबाइल', h('small', { text: '10-digit mobile' })]); return; }
+    add(el.go, ['⚡ टिकट काट्नुहोस्' + (tot ? ' · ' + cash(tot) : ''), h('small', { text: r.ph.length ? 'One tap — ticket + WhatsApp' : 'नम्बर बिना — टिकट छापेर दिनुहोस् · no mobile, print it' })]);
+  }
+
+  function showErr(m) {
+    el.err.textContent = m ? '⚠️ ' + m : '';
+    el.err.hidden = !m;
+  }
+
+  /* ---------------- the ONE button ---------------- */
+  function sell() {
+    var r = ready();
+    if (!r.ok) {
+      if (!r.nm) { el.name.focus(); el.name.setAttribute('aria-invalid', 'true'); }
+      else if (r.ph.length && r.ph.length !== 10) { el.phone.focus(); el.phone.setAttribute('aria-invalid', 'true'); }
+      return;
+    }
+    el.name.removeAttribute('aria-invalid'); el.phone.removeAttribute('aria-invalid');
+    if (!s.agent && !C.own && !C.counter) { showErr('एजेन्ट छान्नुहोस् · Select the agent'); if (el.agSel) el.agSel.focus(); return; }
+    var p = s.plan, dc = discNow(), data = s.data || {};
+    s.busy = true; showErr(''); paintGo();
+    post({
+      action: 'sell',
+      name: s.name.trim(), phone: r.ph, country: s.cc,
+      gender: s.gender || '', seats: p.seatCount || s.seats,
+      direction: p.direction, date: p.date, boarding: String(p.boarding || '').split(' @ ')[0],
+      prefer: p.seats || [], agentCode: C.own || s.agent, pay: C.pay || 'cash',
+      discountType: dc > 0 ? 'flat' : '', discountValue: dc > 0 ? dc : 0,
+      expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 },
+      bot: data.prefill || null
+    }).then(function (x) {
+      s.busy = false;
+      var j = x.j;
+      if (j.ok && j.data) { s.res = j.data; done(); return; }
+      if (j.fields && j.fields.code === 'plan_changed' && j.fields.plan) {
+        s.plan = j.fields.plan; paintAi();
+        showErr('बसको विवरण बदलियो — हेरेर फेरि थिच्नुहोस् · Details changed, check and tap again');
+        return;
+      }
+      paintGo();
+      showErr(j.error || 'टिकट बनेन · Ticket not issued');
+      if (x.status === 409) ask(0);
+    }, function () {
+      s.busy = false; paintGo(); showErr('नेट छैन — फेरि थिच्नुहोस् · No network, tap again');
+    });
+  }
+
+  /* ---------------- the ticket comes out ---------------- */
+  function done() {
+    var x = s.res, wa = x.whatsapp || {}, g = s.gender;
+    root.classList.add('is-done');
+    el.done.hidden = false;
+    el.done.textContent = '';
+    var burst = h('div', { 'class': 'ot-burst', 'aria-hidden': 'true' });
+    if (!RM) {
+      var cols = ['#F07C1F', '#1a44c8', '#16a34a', '#facc15', '#e11d48', '#0ea5e9'];
+      for (var i = 0; i < 18; i++) {
+        var a = (i / 18) * Math.PI * 2, r = 90 + (i % 3) * 40;
+        add(burst, h('i', { style: '--x:' + Math.round(Math.cos(a) * r) + 'px;--y:' + Math.round(Math.sin(a) * r - 40) + 'px;--c:' + cols[i % cols.length] + ';--d:' + (i % 4) * 40 + 'ms' }));
+      }
+    }
+    var seats = (x.seats || []).join(', ');
+    var tk = h('div', { 'class': 'ot-tk' }, [
+      h('div', { 'class': 'ot-tk-band' }, [h('b', { text: 'S HARI GLOBAL' }), h('span', { text: '🎫 TICKET' })]),
+      h('div', { 'class': 'ot-tk-main' }, [
+        h('div', { 'class': 'ot-tk-pnr' }, [h('small', { text: 'PNR' }), h('b', { text: x.pnr || '' })]),
+        h('div', { 'class': 'ot-tk-seat' }, [h('small', { text: '💺 सिट' }), h('b', { text: seats })]),
+        h('div', { 'class': 'ot-tk-name' }, [h('b', { text: x.name || '' }), g ? h('span', { 'class': g === 'Female' ? 'is-f' : 'is-m', text: g === 'Female' ? ' ♀' : ' ♂' }) : null, x.phone ? h('small', { text: ' · ' + (s.cc === 'NP' ? '+977 ' : '+91 ') + String(x.phone).slice(-10) }) : null]),
+        h('div', { 'class': 'ot-tk-route', text: x.route || '' }),
+        h('div', { 'class': 'ot-tk-meta' }, [
+          h('span', { text: '📅 ' + (x.dateLabel || '') }),
+          h('span', { text: '🕐 ' + t12(x.boardingTime || x.depTime) }),
+          h('span', { text: '📍 ' + (x.boardingName || '') })
+        ])
+      ]),
+      h('div', { 'class': 'ot-tk-cut', 'aria-hidden': 'true' }),
+      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp', text: '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
+    ]);
+    var acts = h('div', { 'class': 'ot-acts' }, [
+      x.viewUrl ? h('a', { 'class': 'ot-act', href: x.viewUrl, target: '_blank', rel: 'noopener' }, '🎫 टिकट हेर्नुहोस्') : null,
+      x.printUrl ? h('a', { 'class': 'ot-act', href: x.printUrl, target: '_blank', rel: 'noopener' }, '🖨️ Print') : null,
+      !wa.sent && wa.link ? h('a', { 'class': 'ot-act ot-act--wa', href: wa.link, target: '_blank', rel: 'noopener' }, '📲 WhatsApp पठाउनुहोस्') : null,
+      x.adminUrl ? h('a', { 'class': 'ot-act', href: x.adminUrl }, '✏️ हेर्ने / बदल्ने') : null
+    ]);
+    add(el.done, [
+      h('p', { 'class': 'ot-ok', text: '✅ टिकट जारी भयो · Ticket issued' + (x.elapsedMs ? ' (' + (Math.round(x.elapsedMs / 100) / 10) + 's)' : '') }),
+      h('div', { 'class': 'ot-slot' }, [h('div', { 'class': 'ot-slot-mouth', 'aria-hidden': 'true' }), h('div', { 'class': 'ot-slot-paper' }, tk), burst]),
+      h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : '') , text: x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
+      acts,
+      h('button', { type: 'button', 'class': 'ot-go ot-go--again', on: { click: again } }, ['➕ अर्को टिकट', h('small', { text: 'Next passenger' })])
+    ]);
+    try { if (w.navigator.vibrate) w.navigator.vibrate([30, 40, 60]); } catch (e) { /* no vibration */ }
+    beep();
+    var top = root.getBoundingClientRect().top + (w.pageYOffset || 0) - 70;
+    try { w.scrollTo({ top: Math.max(0, top), behavior: RM ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
+  }
+
+  var actx = null;
+  function beep() {
+    try {
+      actx = actx || new (w.AudioContext || w.webkitAudioContext)();
+      [660, 990].forEach(function (f, i) {
+        var o = actx.createOscillator(), gn = actx.createGain(), t0 = actx.currentTime + i * 0.12;
+        o.type = 'sine'; o.frequency.value = f;
+        gn.gain.setValueAtTime(0.0001, t0);
+        gn.gain.exponentialRampToValueAtTime(0.18, t0 + 0.02);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+        o.connect(gn); gn.connect(actx.destination); o.start(t0); o.stop(t0 + 0.24);
+      });
+    } catch (e) { /* no sound */ }
+  }
+
+  function again() {
+    s.res = null; s.name = ''; s.phone = ''; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
+    root.classList.remove('is-done');
+    el.done.hidden = true; el.done.textContent = '';
+    el.name.value = ''; el.phone.value = '';
+    showErr(''); paintDisc(); ask(0); paintGo();
+    el.name.focus();
+  }
+
+  /* ---------------- ⚙️ the full SmartBook form, one tap away ---------------- */
+  var more = d.getElementById('otMore');
+  if (more) {
+    more.addEventListener('click', function () {
+      var on = !d.documentElement.classList.contains('ot-full');
+      d.documentElement.classList.toggle('ot-full', on);
+      more.setAttribute('aria-expanded', on ? 'true' : 'false');
+      more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : '⚙️ पूरा फारम · Full form ';
+      if (on && more.nextElementSibling) {
+        try { more.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
+      }
+    });
+  }
+
+  build();
+  ask(0);
+  if (!('ontouchstart' in w)) { try { el.name.focus({ preventScroll: true }); } catch (e) { el.name.focus(); } }
+}(window, document));

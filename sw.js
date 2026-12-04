@@ -16,7 +16,8 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v351';   // g4b: the navigator page is always re-asked (no-cache)
+var VERSION = 'shg-v352';   // ot1: one-tap ticket card + the customer card adopts the AI's ♂/♀
+// shg-v351   // g4b: the navigator page is always re-asked (no-cache)
 // shg-v350   // map4: SHARI NAV opens offline (NAVPAGE_CACHE) + the driving notification tap (nav:1)
 /* 13 Nov 2026 (owner: "two distinct apps"): the staff door (S Hari Manage,
    shreehariglobal.network) keeps its caches under its own names (shm-…), the

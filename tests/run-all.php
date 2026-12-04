@@ -419,6 +419,7 @@ const HTTP_SUITES = [
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
     'vc1-visiting-cards-test.php' => 'visiting cards: 10 templates, front person + WhatsApp QR, back office + 4 buses, PNG, save gate (vc1)',
+    'ot1-onetap-test.php'         => 'one-tap ticket: onetap_on default ON, SmartBook card on top (Sajilo quick off), AI name -> gender (party never guessed), one sale with the AI gender + seat, customer card adopts the guess (ot1)',
     'agd1-agent-discount-test.php' => 'agent discount on api/book.php + seat map comes off their commission, Cash only (agd1)',
     'home2-book-hero-test.php'    => 'Home: one-click animated Book ticket (the n tile door + permission) + today\'s tickets table scoped like bookings.php - agent own only, viewer none (home2)',
     // cb1 (3 Dec 2026): needs the dev server at APP_URL, switches api_v2_book_on + api_v2_loyalty_on flipped and restored by the test
