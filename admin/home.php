@@ -657,6 +657,92 @@ $dock = array_values(array_filter([
     isset($navOk['bookings.php']) ? ['/admin/bookings.php', 'ticket', 'टिकट', 'Tickets', false] : null,
 ]));
 
+/* =====================================================================
+ *  4 Dec 2026 (home2) - owner: "ticket kaatna one click mai home page main
+ *  animate hos" + "admin panel ma pahile first page mai table-wise herna
+ *  milthyo ... ek click mai pahile jastai".
+ *    1. ONE big orange "टिकट काट्नुहोस् · Book ticket" button under the
+ *       greeting -> the same $bookHref as the 'n' tile (SmartBook, or the
+ *       Nepal counter page at an NPR desk), only for a login the 'n' tile
+ *       shows to (the same admin_nav() check: quick-ticket.php).
+ *    2. "आजका टिकट · Today's tickets": the last 8 bookings made today that
+ *       this login may see - bookings.view only, an agent's own sales only
+ *       (Auth::bookingScopeAdminId), a counter clerk's own desk only when
+ *       desk isolation is on (shg_booking_trip_filters, the very function
+ *       admin/bookings.php runs) - each with View / Edit / Ticket one tap away.
+ *  One query on the created_at index, LIMIT 8, in try/catch: a failure only
+ *  hides the block, Home itself always opens.
+ * ===================================================================== */
+$h2Book    = isset($navOk['quick-ticket.php']);   // 4 Dec 2026 (home2): the same check as the 'n' tile and the dock's बुकिङ
+$h2Rows    = [];
+$h2Ok      = false;
+$h2Desk    = '';
+$h2CanEdit = Auth::can('bookings.edit');
+if ($canTk) {
+    try {
+        require_once __DIR__ . '/_booking_filters.php';
+        $h2W = ['b.created_at >= CURDATE()', 'b.created_at < CURDATE() + INTERVAL 1 DAY'];
+        $h2P = [];
+        if ($scopeId !== null) {   // an agent: own sales only (admin/bookings.php line "b.sold_by_admin_id = :scope")
+            $h2W[] = 'b.sold_by_admin_id = :h2Scope';
+            $h2P['h2Scope'] = $scopeId;
+        }
+        shg_booking_trip_filters($h2W, $h2P, []);   // desk isolation, exactly as the register applies it (no user input here)
+        $h2Desk = (string) (Auth::deskScopeCode() ?? '');
+        $h2Fx   = CounterDesk::frozenColumns()['bookings'] ? 'b.fx_currency, b.fx_total, b.fx_rate' : 'NULL AS fx_currency, NULL AS fx_total, NULL AS fx_rate';
+        $h2Rows = Database::fetchAll(
+            "SELECT b.id, b.pnr, b.status, b.total_amount, b.booking_mode, b.created_at, " . $h2Fx . ",
+                    r.from_city, r.to_city, bl.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
+                    (SELECT GROUP_CONCAT(bs.seat_no ORDER BY bs.seat_no SEPARATOR ' ')
+                       FROM booking_seats bs WHERE bs.booking_id = b.id AND bs.released_at IS NULL) AS seats,
+                    (SELECT bp.full_name FROM booking_passengers bp WHERE bp.booking_id = b.id ORDER BY bp.is_primary DESC, bp.id LIMIT 1) AS passenger,
+                    (SELECT COUNT(*) FROM booking_passengers bp WHERE bp.booking_id = b.id) AS pax_count,
+                    EXISTS (SELECT 1 FROM tickets t WHERE t.booking_id = b.id AND COALESCE(t.is_void, 0) = 0) AS has_ticket
+               FROM bookings b
+               LEFT JOIN booking_legs bl ON bl.booking_id = b.id AND bl.leg_type = 'outbound'
+               LEFT JOIN schedules s     ON s.id = bl.schedule_id
+               LEFT JOIN routes r        ON r.id = s.route_id
+              WHERE " . implode(' AND ', $h2W) . "
+              ORDER BY b.created_at DESC, b.id DESC
+              LIMIT 8",
+            $h2P
+        );
+        $h2Ok = true;
+    } catch (Throwable $ex) {
+        $h2Rows = [];
+        $h2Ok   = false;
+    }
+}
+$h2St = static fn(string $s): string => match ($s) {
+    'confirmed' => 'पक्का · Confirmed',
+    'completed' => 'पूरा · Completed',
+    'pending'   => 'बाँकी · Pending',
+    'cancelled' => 'रद्द · Cancelled',
+    'expired'   => 'समाप्त · Expired',
+    default     => ucfirst($s),
+};
+$h2Seats = static function (array $b): string {
+    $toks = array_values(array_filter(explode(' ', (string) ($b['seats'] ?? '')), static fn($t) => $t !== ''));
+    if ($toks === []) {
+        return '—';
+    }
+    if (class_exists('Seats')) {
+        try {
+            return implode(' ', array_map(static fn($t) => Seats::displayLabel((string) $t, 'sleeper', (string) ($b['booking_mode'] ?? 'sharing') ?: 'sharing'), $toks));
+        } catch (Throwable $ex) {
+            // fall back to the stored seat numbers
+        }
+    }
+    return implode(' ', $toks);
+};
+$h2Money = static function (array $b) use ($h2Desk): string {
+    try {
+        return $h2Desk !== '' ? shg_booking_desk_money((float) $b['total_amount'], $h2Desk, $b) : inr((float) $b['total_amount']);
+    } catch (Throwable $ex) {
+        return inr((float) $b['total_amount']);
+    }
+};
+
 admin_header('Management', 'home.php');
 ?>
 <style>
@@ -817,6 +903,61 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
 .mg-inst ol small{display:block;color:var(--mut);font-size:12px}
 :root[data-theme="dark"] .mg-inst-go{background:#2F6FD0}
 @media (prefers-reduced-motion:reduce){.mg-inst-go:active{transform:none}}
+/* ---- 4 Dec 2026 (home2): the one-click "Book ticket" hero - brand orange on a navy key, a soft pulse + shine
+   every 2.5 s (none at all with prefers-reduced-motion). White text is 24px / 19px bold = large text on the orange. ---- */
+.h2-book{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;min-height:76px;margin:0 0 14px;padding:12px 18px;border-radius:18px;border:0;border-bottom:4px solid #0B1F44;background:linear-gradient(135deg,#ea580c 0%,#dc4f0b 55%,#c2410c 100%);color:#fff;text-decoration:none;box-shadow:0 0 0 0 rgba(234,88,12,.55),0 6px 18px -6px rgba(11,31,68,.6);animation:h2Pulse 2.5s ease-out infinite;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.h2-book::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.32) 50%,rgba(255,255,255,0) 100%);transform:skewX(-18deg);animation:h2Shine 2.5s ease-in-out infinite;pointer-events:none}
+.h2-book:hover{filter:brightness(1.06)}
+.h2-book:active{transform:translateY(2px);border-bottom-width:2px}
+.h2-book:focus-visible{outline:3px solid var(--fx-focus,#0054A8);outline-offset:3px}
+.h2-book-ic{flex:0 0 auto;width:52px;height:52px;border-radius:16px;background:#0B1F44;display:flex;align-items:center;justify-content:center;font-size:28px;line-height:1;font-style:normal}
+.h2-book-tx{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.h2-book-tx b{font-size:24px;line-height:30px;font-weight:800;color:#fff}
+.h2-book-tx small{font-size:19px;line-height:26px;font-weight:700;color:#fff}
+.h2-book-go{flex:0 0 auto;font-size:28px;line-height:1;font-weight:800;font-style:normal}
+@keyframes h2Pulse{0%{box-shadow:0 0 0 0 rgba(234,88,12,.55),0 6px 18px -6px rgba(11,31,68,.6)}70%{box-shadow:0 0 0 12px rgba(234,88,12,0),0 6px 18px -6px rgba(11,31,68,.6)}100%{box-shadow:0 0 0 0 rgba(234,88,12,0),0 6px 18px -6px rgba(11,31,68,.6)}}
+@keyframes h2Shine{0%{left:-60%}60%,100%{left:130%}}
+@media (prefers-reduced-motion:reduce){.h2-book,.h2-book::after{animation:none}.h2-book::after{display:none}.h2-book:active{transform:none}}
+/* ---- 4 Dec 2026 (home2): "आजका टिकट · Today's tickets" - a table on a tablet / desktop, one card per ticket on a
+   phone (own layout, so .no-card keeps _guard.php's automatic card-table away). Rows >= 52px, buttons 48px, text >= 14px. ---- */
+.h2-today{margin:0 0 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+.h2-head{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;padding:4px 8px 4px 14px;border-bottom:1px solid var(--line)}
+.h2-head h2{margin:0;font-size:18px;line-height:24px;font-weight:700}
+.h2-head h2 small{margin-left:4px;font-size:14px;font-weight:500;color:var(--mut)}
+.h2-head a{display:inline-flex;align-items:center;min-height:48px;padding:0 8px;font-size:14px;font-weight:700;color:var(--fx-primary,#0054A8);text-decoration:none}
+.h2-tbl{width:100%;border-collapse:collapse;font-size:15px}
+.h2-tbl th{padding:8px 10px;text-align:left;font-size:14px;font-weight:700;color:var(--mut);border-bottom:1px solid var(--line);white-space:nowrap}
+.h2-tbl td{height:52px;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:15px}
+.h2-tbl tbody tr:last-child td{border-bottom:0}
+.h2-tbl td small{display:block;font-size:14px;line-height:18px;color:var(--mut)}
+.h2-pnr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:700;color:inherit;text-decoration:none}
+.h2-st{display:inline-block;padding:3px 10px;border-radius:99px;font-size:14px;font-weight:700;white-space:nowrap;background:rgba(127,127,127,.16)}
+.h2-st.confirmed,.h2-st.completed{background:#DCFCE7;color:#166534}.h2-st.pending{background:#FEF3C7;color:#92400E}.h2-st.cancelled,.h2-st.expired{background:#FEE2E2;color:#991B1B}
+.h2-go{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.h2-go a{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:48px;min-width:48px;box-sizing:border-box;padding:0 12px;border-radius:12px;border:1px solid var(--line);color:inherit;text-decoration:none;font-size:14px;font-weight:700;white-space:nowrap}
+.h2-go a:focus-visible,.h2-head a:focus-visible,.h2-pnr:focus-visible{outline:3px solid var(--fx-focus,#0054A8);outline-offset:2px}
+.h2-go a.tk{background:#0B1F44;border-color:#0B1F44;color:#fff}
+:root[data-theme="dark"] .h2-go a.tk{background:#1B3A75;border-color:#1B3A75}
+.h2-empty{margin:0;padding:14px;font-size:15px;color:var(--mut)}
+@media (max-width:700px){
+  .h2-tbl thead{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);border:0}
+  .h2-tbl,.h2-tbl tbody{display:block}
+  .h2-tbl tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pax st" "rt amt" "pnr seat" "act act";gap:4px 10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .h2-tbl tbody tr:last-child{border-bottom:0}
+  .h2-tbl td{display:block;height:auto;min-width:0;padding:0;border:0}
+  .h2-tbl td.c-pax{grid-area:pax;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+  .h2-tbl td.c-st{grid-area:st;justify-self:end}
+  .h2-tbl td.c-rt{grid-area:rt}
+  .h2-tbl td.c-amt{grid-area:amt;justify-self:end;font-weight:800}
+  .h2-tbl td.c-pnr{grid-area:pnr}
+  .h2-tbl td.c-seat{grid-area:seat;justify-self:end;font-size:14px}
+  .h2-tbl td.c-seat::before{content:"सिट · ";color:var(--mut)}
+  .h2-tbl td.c-act{grid-area:act;margin-top:6px}
+  .h2-tbl td.c-rt small{display:inline}
+  .h2-go{justify-content:stretch}
+  .h2-go a{flex:1 1 0;padding:4px 8px;white-space:normal;text-align:center;line-height:18px}   /* 360px: three buttons share the row, a label may take 2 lines */
+}
+@media (max-width:380px){.h2-book{gap:10px;padding:12px 14px}.h2-book-tx b{font-size:22px;line-height:28px}.h2-book-ic{width:48px;height:48px}}
 </style>
 <?php $sjRole = (string) ($admin['role'] ?? '') === 'agent' ? 'agent' : 'admin'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo home, prints nothing while sajilo_ui_on is off */ ?>
 <div class="mg">
@@ -831,6 +972,63 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
       <button class="mg-ib" type="submit" title="ID बदल्नुहोस् · Switch ID" aria-label="Switch ID">🔁</button></form>
     <?php endif; ?>
   </section>
+
+  <?php /* 4 Dec 2026 (home2): cutting a ticket = ONE tap from Home (same door and same permission as the 'n' tile) */ ?>
+  <?php if ($h2Book): ?>
+  <a class="h2-book" id="h2Book" href="<?= $e($bookHref) ?>" aria-label="टिकट काट्नुहोस् · Book ticket">
+    <i class="h2-book-ic" aria-hidden="true">🎫</i>
+    <span class="h2-book-tx"><b>टिकट काट्नुहोस्</b><small>· Book ticket</small></span>
+    <i class="h2-book-go" aria-hidden="true">→</i>
+  </a>
+  <?php endif; ?>
+
+  <?php /* 4 Dec 2026 (home2): today's tickets this login may see (bookings.view; agent = own, desk-isolated counter = own desk),
+           each one tap from View / Edit / Ticket - the register's first page, back on Home */ ?>
+  <?php if ($canTk && $h2Ok): ?>
+  <section class="h2-today" id="h2Today" aria-labelledby="h2TodayH">
+    <div class="h2-head"><h2 id="h2TodayH">आजका टिकट <small>Today's tickets</small></h2>
+      <a href="/admin/bookings.php?from=<?= $e(date('Y-m-d')) ?>&amp;to=<?= $e(date('Y-m-d')) ?>">सबै हेर्नुहोस् · See all →</a></div>
+    <?php if ($h2Rows === []): ?>
+    <p class="h2-empty">आज अहिलेसम्म टिकट छैन · No tickets yet today.</p>
+    <?php else: ?>
+    <table class="h2-tbl no-card">
+      <thead><tr><th scope="col">PNR</th><th scope="col">यात्रु · Passenger</th><th scope="col">रुट / समय · Route / time</th><th scope="col">सिट · Seats</th><th scope="col">रकम · Amount</th><th scope="col">स्थिति · Status</th><th scope="col"><span class="mg-sr">काम · Actions</span></th></tr></thead>
+      <tbody>
+      <?php foreach ($h2Rows as $b):
+          $bPnr  = (string) $b['pnr'];
+          $bSt   = (string) $b['status'];
+          $bView = '/admin/booking-view.php?pnr=' . rawurlencode($bPnr);
+          $bOpen = in_array($bSt, ['pending', 'confirmed'], true);
+          $bTk   = '';
+          if ((int) ($b['has_ticket'] ?? 0) === 1 && in_array($bSt, ['confirmed', 'completed'], true) && class_exists('Ticket')) {
+              try {
+                  $bTk = Ticket::downloadUrl($bPnr);
+              } catch (Throwable $ex) {
+                  $bTk = '';
+              }
+          }
+          $bDay  = !empty($b['travel_date']) ? ((string) $b['travel_date'] === date('Y-m-d') ? 'आज' : formatDate((string) $b['travel_date'], 'j M')) : '';
+          $bWhen = trim($bDay . ' ' . $fmtT($b['dep_time'] ?? null));
+          $bPax  = trim((string) ($b['passenger'] ?? '')); ?>
+        <tr>
+          <td class="c-pnr"><a class="h2-pnr" href="<?= $e($bView) ?>"><?= $e($bPnr) ?></a></td>
+          <td class="c-pax"><?= $e($bPax !== '' ? $bPax : '—') ?><?= (int) ($b['pax_count'] ?? 0) > 1 ? ' +' . ((int) $b['pax_count'] - 1) : '' ?></td>
+          <td class="c-rt"><?= !empty($b['from_city']) ? $e($b['from_city'] . ' → ' . $b['to_city']) : '—' ?><?= $bWhen !== '' ? ' <small>' . $e($bWhen) . '</small>' : '' ?></td>
+          <td class="c-seat"><?= $e($h2Seats($b)) ?></td>
+          <td class="c-amt"><?= $e($h2Money($b)) ?></td>
+          <td class="c-st"><span class="h2-st <?= $e($bSt) ?>"><?= $e($h2St($bSt)) ?></span></td>
+          <td class="c-act"><div class="h2-go">
+            <a href="<?= $e($bView) ?>" aria-label="हेर्नुहोस् · View <?= $e($bPnr) ?>">👁 हेर्नुहोस् · View</a>
+            <?php if ($h2CanEdit && $bOpen): ?><a href="<?= $e($bView) ?>#edit" aria-label="बदल्नुहोस् · Edit <?= $e($bPnr) ?>">✏️ बदल्नुहोस् · Edit</a><?php endif; ?>
+            <?php if ($bTk !== ''): ?><a class="tk" href="<?= $e($bTk) ?>" target="_blank" rel="noopener" aria-label="टिकट · Ticket <?= $e($bPnr) ?>">🎫 टिकट · Ticket</a><?php endif; ?>
+          </div></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
 
   <?php /* 16 Nov 2026 (P2-1g): install S Hari Manage on this phone. Hidden until the browser can
            install (beforeinstallprompt) or on iPhone Safari (Share -> Add to Home Screen steps);
