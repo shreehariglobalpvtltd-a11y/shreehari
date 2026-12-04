@@ -710,6 +710,21 @@ $dock = array_values(array_filter([
  *  hides the block, Home itself always opens.
  * ===================================================================== */
 $h2Book    = isset($navOk['quick-ticket.php']);   // 4 Dec 2026 (home2): the same check as the 'n' tile and the dock's बुकिङ
+/* mg2 (owner 4 Dec 2026): "website / app ma admin + agent panel jata kartai same, sajilo, ek click, animated;
+   seat management ra agent card management pani thau ma hos". One grid of big animated tiles under the Book
+   button - the same on the website and inside the Android app (both open this page). Each tile shows only when
+   this login may open that page (the same admin_nav() check as every other link here), so an agent sees
+   own tickets / own card / chalani, the office sees seats, cards, agents too. Links only - no new query. */
+$mgTiles = array_values(array_filter([
+    isset($navOk['bus-control.php']) ? ['/admin/bus-control.php', '💺', 'सिट व्यवस्थापन', 'Seat management', 'blue'] : null,
+    isset($navOk['seatmap.php'])     ? ['/admin/seatmap.php', '🪑', 'सिट सार्ने', 'Shift / block seat', 'blue'] : null,
+    isset($navOk['manifest.php'])    ? ['/admin/manifest.php', '📋', 'चलानी', 'Chalani · seat chart', 'teal'] : null,
+    isset($navOk['bookings.php'])    ? ['/admin/bookings.php', '🎫', $agentV ? 'मेरा टिकट' : 'सबै टिकट', 'Find · edit · print', 'blue'] : null,
+    isset($navOk['visiting-cards.php']) ? ['/admin/visiting-cards.php', '🪪', Auth::can('staff.manage') ? 'एजेन्ट कार्ड' : 'मेरो कार्ड', 'Visiting · ID card', 'warm'] : null,
+    isset($navOk['card-print.php'])  ? ['/admin/card-print.php', '🖨️', 'कार्ड प्रिन्ट', 'Print many cards', 'warm'] : null,
+    isset($navOk['people.php'])      ? ['/admin/people.php', '👥', 'एजेन्ट / स्टाफ', 'Agents & staff', 'green'] : null,
+    $hbOn && $hbWho !== null ? ['#hisab', '📒', 'हिसाब-किताब', 'Accounts help', 'green'] : null,
+]));
 $h2Rows    = [];
 $h2Ok      = false;
 $h2Desk    = '';
@@ -954,6 +969,22 @@ button.mg-a{width:100%;background:transparent;font:inherit;color:inherit;text-al
 @keyframes h2Pulse{0%{box-shadow:0 0 0 0 rgba(234,88,12,.55),0 6px 18px -6px rgba(11,31,68,.6)}70%{box-shadow:0 0 0 12px rgba(234,88,12,0),0 6px 18px -6px rgba(11,31,68,.6)}100%{box-shadow:0 0 0 0 rgba(234,88,12,0),0 6px 18px -6px rgba(11,31,68,.6)}}
 @keyframes h2Shine{0%{left:-60%}60%,100%{left:130%}}
 @media (prefers-reduced-motion:reduce){.h2-book,.h2-book::after{animation:none}.h2-book::after{display:none}.h2-book:active{transform:none}}
+/* ---- mg2 (4 Dec 2026): one-click manage grid under Book - as many 150px+ columns as fit (2 on a phone); tiles pop in
+   one after another, lift on hover, press down on tap. Tiles >= 72px tall, text >= 14px. ---- */
+.mg2{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 16px}
+.mg2-t{--c:#0054A8;--bg:rgba(0,84,168,.07);position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:76px;padding:10px 12px;border-radius:16px;border:2px solid var(--line);border-left:5px solid var(--c);background:var(--bg);color:var(--ink);text-decoration:none;box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation;opacity:0;transform:translateY(10px) scale(.97);animation:mg2In .42s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i,0) * 55ms);transition:transform .15s,box-shadow .15s}
+.mg2-t[data-tone="teal"]{--c:#0F766E;--bg:rgba(15,118,110,.07)}
+.mg2-t[data-tone="warm"]{--c:#C2410C;--bg:rgba(234,88,12,.07)}
+.mg2-t[data-tone="green"]{--c:#067647;--bg:rgba(6,118,71,.07)}
+.mg2-t i{font-style:normal;font-size:26px;line-height:30px;transition:transform .2s}
+.mg2-t b{font-size:17px;line-height:22px;font-weight:800}
+.mg2-t small{font-size:14px;line-height:18px;color:var(--mut)}
+.mg2-t:hover{box-shadow:0 8px 18px -10px rgba(11,31,68,.55);transform:translateY(-2px)}
+.mg2-t:hover i{transform:scale(1.15) rotate(-6deg)}
+.mg2-t:active{transform:translateY(1px) scale(.98);box-shadow:none}
+.mg2-t:focus-visible{outline:3px solid var(--fx-focus,#0054A8);outline-offset:2px}
+@keyframes mg2In{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.mg2-t{animation:none;opacity:1;transform:none;transition:none}.mg2-t:hover,.mg2-t:active,.mg2-t:hover i{transform:none}}
 /* ---- 4 Dec 2026 (home2): "आजका टिकट · Today's tickets" - a table on a tablet / desktop, one card per ticket on a
    phone (own layout, so .no-card keeps _guard.php's automatic card-table away). Rows >= 52px, buttons 48px, text >= 14px. ---- */
 .h2-today{margin:0 0 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
@@ -1051,6 +1082,15 @@ main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;b
     <span class="h2-book-tx"><b>टिकट काट्नुहोस्</b><small>· Book ticket</small></span>
     <i class="h2-book-go" aria-hidden="true">→</i>
   </a>
+  <?php endif; ?>
+  <?php if (count($mgTiles) >= 2): ?>
+  <nav class="mg2" id="mg2" aria-label="एक क्लिक व्यवस्थापन · One-click manage">
+    <?php foreach ($mgTiles as $i => $t): ?>
+    <a class="mg2-t" data-tone="<?= $e($t[4]) ?>" href="<?= $e($t[0]) ?>" style="--i:<?= (int) $i ?>"><i aria-hidden="true"><?= $e($t[1]) ?></i><b><?= $e($t[2]) ?></b><small><?= $e($t[3]) ?></small></a>
+    <?php endforeach; ?>
+  </nav>
+  <?php endif; ?>
+  <?php if ($h2Book): ?>
   <?php /* 4 Dec 2026 (owner, item 8): with the Sajilo home on, this button sat BELOW the whole Sajilo card. Move it
            up, right under the Sajilo header (name / wallet), once that header is drawn; no Sajilo = it stays here. */ ?>
   <script>(function () {
@@ -1060,8 +1100,10 @@ main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;b
       var h = sj.querySelector('.sj-head');
       if (!h) { return false; }
       b.style.margin = '14px 0'; h.parentNode.insertBefore(b, h.nextSibling);
-      /* the हिसाब-किताब panel sits far below the Sajilo card - one big jump button under Book */
-      if (document.getElementById('hisab') && !document.getElementById('h2Hb')) {
+      var g = document.getElementById('mg2');   /* mg2: the one-click manage grid rides with the Book button */
+      if (g) { b.parentNode.insertBefore(g, b.nextSibling); }
+      /* the हिसाब-किताब panel sits far below the Sajilo card - one big jump button under Book (the grid has it already) */
+      if (document.getElementById('hisab') && !document.getElementById('h2Hb') && !(g && g.querySelector('a[href="#hisab"]'))) {
         var a = document.createElement('a');
         a.id = 'h2Hb'; a.className = 'h2-hb'; a.href = '#hisab';
         a.innerHTML = '<i aria-hidden="true">📒</i><b>हिसाब-किताब</b><small>· Accounts help</small><em aria-hidden="true">↓</em>';

@@ -422,6 +422,7 @@ const HTTP_SUITES = [
     'ot1-onetap-test.php'         => 'one-tap ticket: onetap_on default ON, SmartBook card on top (Sajilo quick off), AI name -> gender (party never guessed), one sale with the AI gender + seat, customer card adopts the guess (ot1)',
     'agd1-agent-discount-test.php' => 'agent discount on api/book.php + seat map comes off their commission, Cash only (agd1)',
     'home2-book-hero-test.php'    => 'Home: one-click animated Book ticket (the n tile door + permission) + today\'s tickets table scoped like bookings.php - agent own only, viewer none (home2)',
+    'mg2-manage-grid-test.php'    => 'Home: one-click manage grid under Book (seats, shift seat, chalani, tickets, agent cards, card print, agents, हिसाब) - each tile only with its admin_nav() permission (mg2)',
     // cb1 (3 Dec 2026): needs the dev server at APP_URL, switches api_v2_book_on + api_v2_loyalty_on flipped and restored by the test
     'cb1-p2-booking-test.php'     => 'API v2 Part 2 booking: OFF = 404, search, hold + SEAT_TAKEN, quote + coupon, book with Idempotency-Key replay + 409 mismatch, no double booking, UTR submit + UTR_USED, ticket gate, cancel request only, loyalty + referral (cb1)',
     // ag1 (3 Dec 2026, Session A Part 3): needs the dev server at APP_URL (or argv[1]); test DB only
