@@ -305,7 +305,10 @@ try {
     $srch = req($a, 'POST', '/api/search.php', ['json' => ['shg_csrf' => $csrfA, 'from' => $route['from_city'], 'to' => $route['to_city'], 'date' => $D]]);
     check('search works for the staff session', $srch['code'] === 200 && !empty($srch['json']['ok']), 'HTTP ' . $srch['code'] . ' ' . substr($srch['body'], 0, 120));
 
-    $bk = req($a, 'POST', '/api/book.php', ['json' => $payload(['L11', 'L12', 'L13', 'L14'], $csrfA, ['counterPayment' => 'upi', 'discountType' => 'flat', 'discountValue' => 200, 'note' => 'http counter test'])]);
+    /* agd1 (4 Dec 2026): an AGENT's discount is Cash only and comes off their own commission */
+    $ref = req($a, 'POST', '/api/book.php', ['json' => $payload(['L11', 'L12', 'L13', 'L14'], $csrfA, ['counterPayment' => 'upi', 'discountType' => 'flat', 'discountValue' => 200])]);
+    check('agd1: an agent discount on a UPI sale is refused (422, Cash only)', $ref['code'] === 422 && str_contains($ref['body'], 'Cash'), 'HTTP ' . $ref['code']);
+    $bk = req($a, 'POST', '/api/book.php', ['json' => $payload(['L11', 'L12', 'L13', 'L14'], $csrfA, ['counterPayment' => 'upi', 'note' => 'http counter test'])]);
     $j = $bk['json'] ?? [];
     check('4-seat counter sale accepted', $bk['code'] === 200 && !empty($j['ok']), 'HTTP ' . $bk['code'] . ' ' . substr($bk['body'], 0, 160));
     $data = $j['data'] ?? $j;
@@ -314,11 +317,18 @@ try {
     $pnr = (string) ($data['pnr'] ?? '');
     $row = $pnr !== '' ? Database::fetch('SELECT * FROM bookings WHERE pnr = :p', ['p' => $pnr]) : null;
     check('DB: confirmed, source agent, sold by the agent', $row !== null && $row['status'] === 'confirmed' && $row['source'] === 'agent' && (int) $row['sold_by_admin_id'] === $agentId);
-    check('DB: ₹200 counter discount stored', $row !== null && (float) $row['coupon_discount'] === 200.0, 'discount=' . ($row['coupon_discount'] ?? '?'));
+    check('DB: no discount on the UPI sale', $row !== null && (float) $row['coupon_discount'] === 0.0, 'discount=' . ($row['coupon_discount'] ?? '?'));
     $pay = $row ? Database::fetch('SELECT method, status, verified_by, admin_note FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $row['id']]) : null;
     check('DB: payment UPI / verified by the agent / note kept', $pay !== null && $pay['method'] === 'upi' && $pay['status'] === 'verified' && (int) $pay['verified_by'] === $agentId && $pay['admin_note'] === 'http counter test', json_encode($pay));
     $led = $row ? Database::fetch("SELECT amount FROM agent_ledger WHERE booking_id = :b AND entry_type = 'commission'", ['b' => (int) $row['id']]) : null;
     check('DB: commission accrued for 4 seats', $led !== null && (float) $led['amount'] > 0, 'amount=' . ($led['amount'] ?? 'none'));
+    /* agd1: the same agent on Cash with ₹200 off - stored on the ticket AND taken off their commission */
+    $bkD = req($a, 'POST', '/api/book.php', ['json' => $payload(['L15', 'L16'], $csrfA, ['counterPayment' => 'cash', 'discountType' => 'flat', 'discountValue' => 200])]);
+    $pD  = (string) ((($bkD['json'] ?? [])['data'] ?? [])['pnr'] ?? '');
+    $rD  = $pD !== '' ? Database::fetch('SELECT id, coupon_discount FROM bookings WHERE pnr = :p', ['p' => $pD]) : null;
+    $dD  = $rD ? Database::fetch("SELECT amount FROM agent_ledger WHERE booking_id = :b AND entry_type = 'adjustment' AND ref LIKE 'DISCOUNT %'", ['b' => (int) $rD['id']]) : null;
+    check('agd1: agent Cash sale with a discount accepted', $bkD['code'] === 200 && $rD !== null && (float) $rD['coupon_discount'] > 0, 'HTTP ' . $bkD['code'] . ' ' . substr($bkD['body'], 0, 160));
+    check('agd1: the discount comes off the agent commission (agent_ledger DISCOUNT row)', $dD !== null && $rD !== null && abs((float) $dD['amount'] + (float) $rD['coupon_discount']) < 0.01, json_encode($dD));
 
     $mine = req($a, 'GET', '/admin/bookings.php');
     check('the sale appears on the agent\'s own My Bookings', $pnr !== '' && str_contains($mine['body'], $pnr), 'HTTP ' . $mine['code']);

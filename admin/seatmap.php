@@ -68,6 +68,21 @@ function seatmap_counter_book(array $route, int $scheduleId, string $date, strin
     }
     $gender = in_array($post['pax_gender'] ?? '', ['Male', 'Female', 'Other'], true) ? (string) $post['pax_gender'] : null;
 
+    /* 4 Dec 2026 (agd1): an AGENT's discount is taken from their own commission (always a Cash sale
+       here) - the same rule as SmartBook / QuickTicket::sell. Office / counter: unchanged. */
+    $seller = [
+        'adminId'       => $adminId,
+        'source'        => $source,
+        'paymentMethod' => 'cash',
+        // Counter discount: flat ₹ or %, capped server-side (counter_max_discount_pct).
+        'discountType'  => (string) ($post['discount_type'] ?? ''),
+        'discountValue' => (float) ($post['discount_value'] ?? 0),
+    ];
+    $agentDiscId = 0;
+    if (in_array($seller['discountType'], ['flat', 'percent'], true) && $seller['discountValue'] > 0 && AgentWallet::isAgentRow($adminId)) {
+        $agentDiscId = $adminId;
+        $seller['discountFromCommission'] = $adminId;
+    }
     $booking = BookingService::create([
         'routeId'       => (int) $route['id'],
         // The schedule the operator is LOOKING AT. Without it create() resolved
@@ -86,14 +101,10 @@ function seatmap_counter_book(array $route, int $scheduleId, string $date, strin
         'originTown'    => (string) ($route['from_city'] ?? ''),
         'paymentMethod' => 'cash',
         'isCod'         => false,
-    ], [
-        'adminId'       => $adminId,
-        'source'        => $source,
-        'paymentMethod' => 'cash',
-        // Counter discount: flat ₹ or %, capped server-side (counter_max_discount_pct).
-        'discountType'  => (string) ($post['discount_type'] ?? ''),
-        'discountValue' => (float) ($post['discount_value'] ?? 0),
-    ]);
+    ], $seller);
+    if ($agentDiscId > 0 && BookingService::deskCharge() > 0) {
+        AgentWallet::chargeDeskDiscount($agentDiscId, (int) ($booking['id'] ?? 0), (string) ($booking['pnr'] ?? ''), BookingService::deskCharge());
+    }
 
     return (string) ($booking['pnr'] ?? '');
 }

@@ -172,6 +172,18 @@ try {
             // 19 Nov 2026: "पैसा कहिले? · When will they pay" on a cash sale (a note only)
             'cashNote'      => is_array($input['cashNote'] ?? null) ? $input['cashNote'] : null,
         ];
+        /* 4 Dec 2026 (agd1, owner "yes fix it"): an AGENT's discount here is taken from their own
+           commission, Cash only - the same rule as SmartBook and QuickTicket::sell. Before this an agent
+           (even one with no code) gave a discount the company paid. Office / counter: unchanged. */
+        $agentDiscId = 0;
+        if (in_array($seller['discountType'], ['flat', 'percent'], true) && $seller['discountValue'] > 0
+            && AgentWallet::isAgentRow((int) $seller['adminId'])) {
+            if ($counterPay !== 'cash') {
+                Response::invalid(['discountValue' => 'छुट Cash बिक्रीमा मात्र मिल्छ — Cash रोज्नुहोस् वा छुट हटाउनुहोस् · A discount works on Cash sales only — choose Cash or clear the discount.']);
+            }
+            $agentDiscId = (int) $seller['adminId'];
+            $seller['discountFromCommission'] = $agentDiscId;
+        }
         // Coupons / loyalty points are customer-app perks; the counter has its own discount.
         $request['couponCode']      = '';
         $request['pointsRequested'] = 0;
@@ -253,6 +265,11 @@ try {
             }
         }
         throw $e;
+    }
+
+    // agd1 (4 Dec 2026): the agent's discount comes off their commission (only the part above any running offer)
+    if (!empty($agentDiscId) && BookingService::deskCharge() > 0) {
+        AgentWallet::chargeDeskDiscount($agentDiscId, (int) ($booking['id'] ?? 0), (string) ($booking['pnr'] ?? ''), BookingService::deskCharge());
     }
 
     /* 8 Oct 2026: the browser that just booked may open THIS ticket (image,
