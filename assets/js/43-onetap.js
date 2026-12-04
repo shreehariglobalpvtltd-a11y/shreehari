@@ -54,6 +54,11 @@
     var s = String(v), x = s.length > 3 ? s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + s.slice(-3) : s;
     return '₹' + x;
   }
+  /* a Nepal window (OT_CFG.cur NPR) sees रू first, ₹ beside it */
+  function cash(v) {
+    if (C.cur !== 'NPR' || !(+C.rate > 0)) return money(v);
+    return money(Math.round((+v || 0) * C.rate)).replace('₹', 'रू ') + ' (' + money(v) + ')';
+  }
   function t12(hm) {
     var m = /^(\d{1,2}):(\d{2})/.exec(String(hm || ''));
     if (!m) return '';
@@ -73,7 +78,8 @@
     phone: q && q.get('cphone') ? digits(q.get('cphone')).slice(-10) : '',
     cc: store('cc') || C.cc || 'IN', ccTouched: false,
     agent: C.own || store('agent') || C.company || '',
-    gender: null, gTouched: false, seats: 1, dir: '', date: '',
+    gender: null, gTouched: false, seats: 1, dir: C.dir || '',
+    date: q && /^\d{4}-\d{2}-\d{2}$/.test(q.get('sbdate') || '') && q.get('sbdate') >= ist(0) ? q.get('sbdate') : '',   // Nepal counter "book this bus" (?sbdate=)
     data: null, plan: null, loading: false, err: '', seq: 0, busy: false,
     disc: 0, discOpen: !!(q && q.get('disc') === '1'), res: null   // ?disc=1 (the "ticket with discount" tiles) opens the box
   };
@@ -253,7 +259,7 @@
       ]),
       gAuto ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट ' + (g === 'Female' ? '♀ महिला' : '♂ पुरुष') + ' अनुमान — गलत भए ट्याप गर्नुहोस्' }) : null,
       !g && s.seats === 1 && s.name.trim().length > 1 ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट थाहा भएन — सुरक्षित (एक्लो) सिट दियो; ♂/♀ ट्याप गर्न सक्नुहुन्छ' }) : null,
-      h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: money(fare.total) })]),
+      h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
       dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + dup.seats.join(', ') + ')' : '') }) : null
     ]));
     paintDisc();
@@ -288,7 +294,7 @@
   function discLine() {
     if (!el.discLine) return;
     var tot = s.plan && s.plan.fare ? +s.plan.fare.total || 0 : 0, c = discNow();
-    el.discLine.textContent = c ? 'छुट ' + money(c) + ' → तिर्ने ' + money(tot - c) + (s.disc > c ? '  (max ' + money(discMax()) + ')' : '') : '';
+    el.discLine.textContent = c ? 'छुट ' + cash(c) + ' → तिर्ने ' + cash(tot - c) + (s.disc > c ? '  (max ' + money(discMax()) + ')' : '') : '';
   }
 
   function ready() {
@@ -304,7 +310,7 @@
     if (s.busy) { add(el.go, ['🖨️ टिकट छापिँदै…', h('small', { text: 'Issuing ticket' })]); return; }
     if (!r.nm) { add(el.go, ['✍️ नाम लेख्नुहोस्', h('small', { text: 'Type the passenger name' })]); return; }
     if (r.ph.length && r.ph.length !== 10) { add(el.go, ['📱 १० अंकको मोबाइल', h('small', { text: '10-digit mobile' })]); return; }
-    add(el.go, ['⚡ टिकट काट्नुहोस्' + (tot ? ' · ' + money(tot) : ''), h('small', { text: r.ph.length ? 'One tap — ticket + WhatsApp' : 'नम्बर बिना — टिकट छापेर दिनुहोस् · no mobile, print it' })]);
+    add(el.go, ['⚡ टिकट काट्नुहोस्' + (tot ? ' · ' + cash(tot) : ''), h('small', { text: r.ph.length ? 'One tap — ticket + WhatsApp' : 'नम्बर बिना — टिकट छापेर दिनुहोस् · no mobile, print it' })]);
   }
 
   function showErr(m) {
@@ -379,7 +385,7 @@
         ])
       ]),
       h('div', { 'class': 'ot-tk-cut', 'aria-hidden': 'true' }),
-      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp', text: '✓ CONFIRMED' }), h('b', { text: x.totalLabel || money(x.total) })])
+      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp', text: '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
     ]);
     var acts = h('div', { 'class': 'ot-acts' }, [
       x.viewUrl ? h('a', { 'class': 'ot-act', href: x.viewUrl, target: '_blank', rel: 'noopener' }, '🎫 टिकट हेर्नुहोस्') : null,

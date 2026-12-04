@@ -93,6 +93,13 @@ check('C9 an agent: own code locked, no agents list, discount from commission', 
 $setSwitch('0');
 check('C10 switch off: the include prints nothing', trim($render(['coCode' => $coCode])) === '');
 $setSwitch('1');
+/* ot1b: a Nepal window (NPJ: NPR, Rupaidiha -> Gujarat) */
+require_once INCLUDE_PATH . '/counterdesk.php';
+$html3 = $render(['ownAgent' => '', 'agents' => [], 'coCode' => $coCode, 'discOn' => true, 'sbDesk' => 'NPJ', 'admin' => ['full_name' => 'NPJ clerk', 'username' => 'npj']]);
+$cfg3 = preg_match('~window\.OT_CFG = (\{.*?\});</script>~s', $html3, $m3) === 1 ? json_decode($m3[1], true) : null;
+check('C11 Nepal desk: opens on its own direction (toIndia), NPR at the desk rate, +977',
+    is_array($cfg3) && $cfg3['dir'] === CounterDesk::direction('NPJ') && $cfg3['dir'] === 'toIndia' && $cfg3['cur'] === 'NPR' && (float) $cfg3['rate'] === CounterDesk::rate('NPJ') && $cfg3['cc'] === 'NP', json_encode($cfg3));
+check('C12 India desk / office: no direction forced, INR', is_array($cfg) && $cfg['dir'] === '' && $cfg['cur'] === 'INR');
 
 /* ---------------- D the AI ---------------- */
 echo "D the AI\n";
@@ -106,7 +113,9 @@ check('D2 "Ram Bahadur" -> Male from the name', ($sugM['fields']['gender']['valu
 check('D3 an unclear name stays null (the safe lone seat)', array_key_exists('value', $sugX['fields']['gender'] ?? []) && $sugX['fields']['gender']['value'] === null, json_encode($sugX['fields']['gender'] ?? null));
 check('D4 a party of 2 is never guessed', array_key_exists('value', $sugP['fields']['gender'] ?? []) && $sugP['fields']['gender']['value'] === null, json_encode($sugP['fields']['gender'] ?? null));
 $plan = $sugF['plan'] ?? null;
-check('D5 the plan: seat + fare + boarding', is_array($plan) && count((array) $plan['seats']) === 1 && (float) ($plan['fare']['total'] ?? 0) > 0 && (string) $plan['boardingCode'] !== '', (string) ($sugF['planError'] ?? ''));
+$sugN = TicketBot::suggest(['name' => 'Sita Kumari', 'phone' => '', 'seats' => 1, 'direction' => 'toIndia'], $staff);
+check('D6 the Nepal window direction: a Rupaidiha -> Gujarat plan', is_array($sugN['plan'] ?? null) && $sugN['plan']['direction'] === 'toIndia', (string) ($sugN['planError'] ?? ''));
+check('D5 the plan: seat + fare + boarding',is_array($plan) && count((array) $plan['seats']) === 1 && (float) ($plan['fare']['total'] ?? 0) > 0 && (string) $plan['boardingCode'] !== '', (string) ($sugF['planError'] ?? ''));
 
 /* ---------------- E one sale ---------------- */
 echo "E one sale\n";
@@ -142,6 +151,7 @@ check('F5 plan_changed re-shows the new plan', str_contains($js, "plan_changed")
 $css = (string) file_get_contents($root . '/assets/css/onetap.css');
 check('F6 reduced motion turns the animation off', str_contains($css, 'prefers-reduced-motion:reduce'));
 check('F7 the rest of the page folds while the card is on', str_contains($css, 'html.ot-on:not(.ot-full) main.wrap'));
+check('F8 Nepal window: NPR first, the desk direction, ?sbdate= from "book this bus"', str_contains($js, "C.cur !== 'NPR'") && str_contains($js, "dir: C.dir || ''") && str_contains($js, "q.get('sbdate')"));
 
 /* ---------------- G customer app ---------------- */
 echo "G customer app\n";

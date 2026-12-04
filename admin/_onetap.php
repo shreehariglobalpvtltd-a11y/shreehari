@@ -52,8 +52,18 @@ if (OneTapCard::on()):
     }
     $otDesk = isset($sbDesk) && is_string($sbDesk) ? $sbDesk : '';
     $otCc   = 'IN';
-    if ($otDesk !== '' && class_exists('CounterDesk') && CounterDesk::dialCode($otDesk) === '977') {
-        $otCc = 'NP';
+    $otDir  = '';
+    $otCur  = 'INR';
+    $otRate = 1.0;
+    if ($otDesk !== '' && class_exists('CounterDesk')) {
+        if (CounterDesk::dialCode($otDesk) === '977') {
+            $otCc = 'NP';
+        }
+        /* a Nepal window (NPJ / NPJD) sells the return run and takes रू: the card opens on
+           Rupaidiha -> Gujarat and shows रू first (the ticket freezes NPR server-side as before) */
+        $otDir  = CounterDesk::direction($otDesk);
+        $otCur  = CounterDesk::currency($otDesk);
+        $otRate = CounterDesk::rate($otDesk);
     }
     $otCfg = [
         'csrf'     => Security::csrfToken(),
@@ -66,6 +76,9 @@ if (OneTapCard::on()):
         'disc'     => !empty($discOn) ? (float) max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)) : 0.0,
         'discAgent'=> !empty($discAgent),
         'pay'      => Settings::getString('quick_ticket_default_pay', 'cash'),
+        'dir'      => $otDir,
+        'cur'      => $otCur,
+        'rate'     => $otRate,
     ];
     $otV = static function (string $rel): string {
         $f = dirname(__DIR__) . '/' . $rel;
