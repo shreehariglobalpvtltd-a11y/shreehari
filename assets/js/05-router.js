@@ -1708,6 +1708,10 @@ function initQuickTicket() {
         if (f.boarding && f.boarding.source === 'text') qt.boarding = pf.boarding || qt.boarding;
         if (f.direction && f.direction.source === 'text') qt.direction = pf.direction || qt.direction;
         if (f.gender && f.gender.source === 'text') qt.gender = pf.gender || qt.gender;
+        /* ot1 (4 Dec 2026, owner: "male/female S Hari AI le decide"): a clear name's ♂/♀ (NameGuess, the
+           plan already used it) becomes the card's choice until the passenger taps one - so the sale books
+           on the same facts the card showed. A new name re-guesses (qtName input below). */
+        if (f.gender && f.gender.source === 'name' && f.gender.value && (!qt.gender || qt.genderAuto)) { qt.gender = f.gender.value; qt.genderAuto = true; }
         if (qt.parsed) {
           if (qt.parsed.name && (!me || pair && !pair.hidden)) $id('qtName').value = qt.parsed.name;
           if (qt.parsed.phone && !me) $id('qtPhone').value = qt.parsed.phone;
@@ -1873,6 +1877,7 @@ function initQuickTicket() {
         }
         Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); });
         qt[k] = k === 'seats' ? (parseInt(v, 10) || 1) : v;
+        if (k === 'gender') qt.genderAuto = false;   // ot1: the passenger's own choice wins over the AI's guess
         replan();
       });
     });
@@ -2130,6 +2135,13 @@ function initQuickTicket() {
     });
   }
   ['qtName', 'qtPhone'].forEach(function (i) { var el = $id(i); if (el) el.addEventListener('input', function () { err(''); }); });
+  /* ot1: typing the name lets the AI pick ♂/♀ (and the seat that goes with it) - one quiet re-plan */
+  (function () { var nm = $id('qtName'); if (!nm) return;
+    nm.addEventListener('input', function () {
+      if (qt.gender && !qt.genderAuto) return;
+      if (qt.genderAuto) { qt.gender = ''; qt.genderAuto = false; }
+      if (String(nm.value || '').trim().length >= 2) replan(700);
+    }); })();
 
   /* Auto-plan for everyone, a moment after boot: the card sits right under
      the hero and must already read "tomorrow · S Hari Parking · 1 · ₹2,000"

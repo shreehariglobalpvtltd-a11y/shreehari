@@ -312,6 +312,11 @@ html.sb-one-form #smartBook #sbQMode{display:none}
 .sbx-disc-jump{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;margin:8px 0 12px;padding:8px 14px;border-radius:14px;border:2px dashed #F07C1F;background:rgba(240,124,31,.08);color:inherit;font:inherit;font-size:16px;font-weight:800;line-height:1.3;text-align:center;cursor:pointer;box-sizing:border-box}
 @media (max-width:600px){main.wrap>.sbx-disc-jump{order:0}}
 </style>
+<?php /* ot1 (4 Dec 2026, owner: "jata katai same one click ticket, nam number matra"): the one-tap card on
+         top for every desk; the rest of this page folds behind "⚙️ पूरा फारम". onetap_on 0 = as before. */
+require __DIR__ . '/_onetap.php';
+$otOn = OneTapCard::on(); ?>
+<?php if (!$otOn): /* ot1: while the one-tap card is on it replaces the Sajilo quick card and its discount jump */ ?>
 <?php $sjRole = 'quick'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo quick ticket, prints nothing while sajilo_ui_on is off */ ?>
 <?php /* 4 Dec 2026 (disc2): the Sajilo quick ticket (42-sajilo-quick.js) has no discount box yet - a desk
          that may give one gets a big button down to the full form, whose box does. Nothing while Sajilo is off. */
@@ -320,6 +325,7 @@ if ($discOn && class_exists('SajiloHome') && SajiloHome::on()): ?>
 <span id="sjDiscCfg" hidden data-cap="<?= (float) max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)) ?>" data-agent="<?= $discAgent ? '1' : '0' ?>"></span>
 <button type="button" class="sbx-disc-jump" id="sbxDiscJump">🏷️ छुट दिनु छ? तलको पूरा फारम भर्नुहोस् ↓ · Discount? Use the full form below</button>
 <?php endif; ?>
+<?php endif; /* !$otOn */ ?>
 <div class="sbx-top">
   <span class="sbx-badge">⚡ SmartBook · <?= $e($label) ?></span>
   <?php if ($wallet !== null): ?>
