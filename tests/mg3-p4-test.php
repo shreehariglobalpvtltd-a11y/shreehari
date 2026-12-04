@@ -265,6 +265,16 @@ function boot(o) {
   out(lp.direction === 'toNepal' && lp.date === '', 'B11 a past date is dropped (the AI picks the next bus)');
   b.doc.documentElement.classList.remove('ot-cust-on');
   out(b.w.shgOneTapLand('toIndia', '') === false, 'B12 without html.ot-cust-on the Sajilo row keeps its SmartBook path');
+  /* "Choose my own seat" (#otMore -> html.ot-full) hides the card: the row must open SmartBook, not the hidden card */
+  b.doc.documentElement.classList.add('ot-cust-on');
+  b.doc.documentElement.classList.add('ot-full');
+  var nF = b.plans().length;
+  b.$('otCard').classList.remove('ot-land');
+  out(b.w.shgOneTapLand('toIndia', '2099-01-03') === false, 'B15 html.ot-full (card hidden): shgOneTapLand returns false so go() opens SmartBook');
+  await tick();
+  out(b.plans().length === nF && !b.$('otCard').classList.contains('ot-land'), 'B16 html.ot-full: no new plan, no ring on the hidden card');
+  b.doc.documentElement.classList.remove('ot-full');
+  b.doc.documentElement.classList.remove('ot-cust-on');
 
   /* A shg:pax prefill, ready ⚡, the sale vibrates, the record is kept */
   var c = boot({ pax: { people: [{ name: 'Test Ram' }], phone: '9800000000', country: 'NP' } });

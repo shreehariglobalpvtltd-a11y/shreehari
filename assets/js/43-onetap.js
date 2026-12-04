@@ -622,7 +622,9 @@
     };
     /* scroll to the card, one orange ring, the cursor in the first empty box (or on ⚡) */
     w.shgOneTapLand = function (dir, date) {
-      if (!d.documentElement.classList.contains('ot-cust-on') || root.hidden) return false;
+      /* "Choose my own seat" (html.ot-full) hides this card: false keeps 41-sajilo's SmartBook path */
+      var hc = d.documentElement.classList;
+      if (!hc.contains('ot-cust-on') || hc.contains('ot-full') || root.hidden) return false;
       if (dir || date) w.shgOneTapSet({ dir: dir, date: date });
       var calm = RMf(), top = root.getBoundingClientRect().top + (w.pageYOffset || 0) - 70;
       try { w.scrollTo({ top: Math.max(0, top), behavior: calm ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
