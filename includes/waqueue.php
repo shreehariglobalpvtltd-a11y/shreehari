@@ -399,8 +399,80 @@ final class WaQueue
                     $sent++;
                 }
             }
+            if ($meta) {
+                $sent += self::sellerHi($phone);
+            }
         } catch (Throwable $e) {
             Logger::warning('wa inbound flush failed', ['e' => $e->getMessage()]);
+        }
+        return $sent;
+    }
+
+    /** hi1: how far back an agent's "hi" collects tickets they cut, and how many go per message. */
+    public const SELLER_HI_HOURS = 48;
+    public const SELLER_HI_MAX   = 5;
+
+    /**
+     * hi1 (5 Dec 2026, owner: "hi lekhexi customer ya agent lai WhatsApp ma ticket jaos, baki ta
+     * bot le garx, bot lai kei kharch nagarne"): an agent / counter clerk who writes anything to the
+     * Meta number has just opened their free 24 h window, so every ticket THEY cut in the last
+     * SELLER_HI_HOURS that has not reached their WhatsApp yet goes now, free, newest first, at most
+     * SELLER_HI_MAX per message. Each ticket goes once (a sent row is never sent again). Only to the
+     * number WaQueue::sellerPhone() names for that booking - never to whoever writes.
+     * Switch wa_seller_hi_on (default 1). Returns how many went.
+     */
+    public static function sellerHi(string $phone): int
+    {
+        if ($phone === '' || !self::ready() || !Settings::getBool('wa_seller_hi_on', true)
+            || !Settings::getBool('wa_seller_copy_on', true)) {
+            return 0;
+        }
+        $last10 = substr(preg_replace('/\D+/', '', $phone) ?? '', -10);
+        if (strlen($last10) < 10) {
+            return 0;
+        }
+        $sent = 0;
+        try {
+            $ids = array_map('intval', array_column(Database::fetchAll(
+                "SELECT a.id FROM admins a LEFT JOIN admin_profiles p ON p.admin_id = a.id
+                  WHERE a.is_active = 1
+                    AND (RIGHT(REGEXP_REPLACE(COALESCE(a.phone, ''), '[^0-9]', ''), 10) = :t1
+                      OR RIGHT(REGEXP_REPLACE(COALESCE(p.whatsapp, ''), '[^0-9]', ''), 10) = :t2
+                      OR RIGHT(REGEXP_REPLACE(COALESCE(p.display_phone, ''), '[^0-9]', ''), 10) = :t3)
+                  LIMIT 5",
+                ['t1' => $last10, 't2' => $last10, 't3' => $last10]
+            ), 'id'));
+            if ($ids === []) {
+                return 0;
+            }
+            $in = implode(',', $ids);
+            $books = Database::fetchAll(
+                "SELECT b.* FROM bookings b
+                  WHERE b.created_at >= NOW() - INTERVAL " . self::SELLER_HI_HOURS . " HOUR
+                    AND b.status IN ('confirmed','completed')
+                    AND (b.sold_by_admin_id IN ($in)
+                         OR b.id IN (SELECT pm.booking_id FROM payments pm WHERE pm.verified_by IN ($in)))
+                  ORDER BY b.id DESC LIMIT 30"
+            );
+            foreach ($books as $b) {
+                if ($sent >= self::SELLER_HI_MAX) {
+                    break;
+                }
+                $bid = (int) $b['id'];
+                if ($bid <= 0 || (string) ($b['pnr'] ?? '') === '' || self::sellerPhone($b) !== $phone || self::alreadyHas($bid, $phone)) {
+                    continue;
+                }
+                $id = self::enqueue($bid, (string) $b['pnr'], $phone, 'seller');
+                if ($id <= 0) {
+                    continue;
+                }
+                Database::run("UPDATE wa_ticket_queue SET status = 'pending' WHERE id = :i AND status IN ('failed','expired')", ['i' => $id]);
+                if (self::tryNow($id, true)) {
+                    $sent++;
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('wa seller hi failed', ['e' => $e->getMessage()]);
         }
         return $sent;
     }

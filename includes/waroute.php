@@ -784,7 +784,7 @@ final class WaRoute
     {
         try {
             // wa_saver_all_on (2 Dec 2026, owner: "customer ko lagi pani ticket sending ko lagi matra"): same rule for every country
-            $all = Settings::getBool('wa_saver_all_on', false);
+            $all = Settings::getBool('wa_saver_all_on', false) || Settings::getBool('wa_paid_ticket_only_on', false);
             if (!$all && !Settings::getBool('wa_np_saver_on', true)) {
                 return '';
             }
@@ -812,6 +812,21 @@ final class WaRoute
             };
             if (self::isLoginTemplate($template) || in_array($p, ['otp', 'login', 'auth'], true)) {
                 return '';
+            }
+            /* hi1 (5 Dec 2026, owner: "only ticket matra ... baki ta bot le garx, bot lai kei kharch
+               nagarne"): with wa_paid_ticket_only_on a CUSTOMER gets a paid template for the TICKET
+               alone (ticket / resend / update / rescue, or a ticket-named template); cancel, refund,
+               payment, reminders, offers ... go only inside the free 24 h window. Staff never held. */
+            if (Settings::getBool('wa_paid_ticket_only_on', false)) {
+                $isTicket = $p !== '' ? str_contains($p, 'ticket') : str_contains($t, 'ticket');
+                if ($isTicket) {
+                    return '';
+                }
+                $role = self::$npRoleOf !== null ? (string) (self::$npRoleOf)($intl) : self::teamRole($intl);
+                if ($role !== 'customer') {
+                    return '';
+                }
+                return 'Ticket only: no paid ' . ($p !== '' ? $p : ($t !== '' ? $t : 'message')) . ' to a customer - free 24 h window only (wa_paid_ticket_only_on)';
             }
             // essential first: a ticket / money / cancel purpose, or (no purpose) a ticket-family template name
             if ($has($p, self::NP_ALWAYS) || ($p === '' && $has($t, self::NP_ALWAYS) && !$has($t, self::NP_FREE_ONLY))) {
