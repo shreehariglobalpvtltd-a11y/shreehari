@@ -325,14 +325,16 @@
     if (!window.speechSynthesis || !text) return;
     try {
       var want = LANG === 'ne' ? ['ne-NP', 'ne', 'hi-IN', 'hi'] : LANG === 'hi' ? ['hi-IN', 'hi'] : ['en-IN', 'en-GB', 'en-US', 'en'], v = null;
-      want.some(function (l) {
+      var VP = window.SHGVoicePick;   /* voice1: a female voice inside the language (voice-pick.js) */
+      if (VP) v = VP.pick(LANG);
+      else want.some(function (l) {
         v = A.voices.filter(function (x) { return x.lang === l || String(x.lang).replace('_', '-') === l; })[0]
           || A.voices.filter(function (x) { return x.lang && x.lang.indexOf(l) === 0; })[0] || null;
         return !!v;
       });
       var u = new SpeechSynthesisUtterance(text);
       u.lang = v ? v.lang : want[0]; if (v) u.voice = v;
-      u.rate = 0.9; u.volume = 1;
+      u.rate = 0.9; u.volume = 1; if (VP) u.pitch = VP.pitch;
       u.onend = function () { var b = $('sxSpeak'); if (b) b.classList.remove('on'); };
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) {}

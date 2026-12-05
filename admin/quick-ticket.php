@@ -633,6 +633,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
   </section>
 </div>
 
+<script defer src="<?= htmlspecialchars(admin_asset_url('assets/js/voice-pick.js'), ENT_QUOTES, 'UTF-8') ?>"></script><?php /* voice1: female voice for the spoken ticket */ ?>
 <script>
 (function () {
   'use strict';
@@ -1236,6 +1237,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
   }
   function pickVoice() {
     try {
+      if (window.SHGVoicePick) return window.SHGVoicePick.pick('ne');   /* voice1: female voice (voice-pick.js) */
       var vs = window.speechSynthesis.getVoices() || [];
       return vs.filter(function (v) { return /^ne/i.test(v.lang); })[0]
           || vs.filter(function (v) { return /^hi/i.test(v.lang); })[0] || null;
@@ -1247,7 +1249,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text), v = pickVoice();
       if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'hi-IN'; }
-      u.rate = 0.95;
+      u.rate = 0.95; if (window.SHGVoicePick) u.pitch = window.SHGVoicePick.pitch;
       window.speechSynthesis.speak(u);
     } catch (e) {}
   }

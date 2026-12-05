@@ -173,6 +173,7 @@ Phones speak only while the app / page is open; a closed app shows the normal no
   <ul class="vr-list" id="vrStaff"><li><p>…</p></li></ul>
 </div>
 
+<script defer src="<?= $e(admin_asset_url('assets/js/voice-pick.js')) ?>"></script><?php /* voice1: female voice chooser, before the speaker */ ?>
 <script defer src="<?= $e($coreUrl) ?>" data-cfg="<?= $e((string) json_encode(['on' => 1, 'qf' => $cfg['qf'], 'qt' => $cfg['qt'], 'rate' => $cfg['rate']])) ?>"></script>
 <script defer src="<?= $e(admin_asset_url('assets/js/39-voice-remind.js')) ?>" data-preview="1"></script>
 <script defer src="<?= $e(admin_asset_url('assets/js/admin-voice.js')) ?>" data-preview="1"></script>
@@ -188,9 +189,11 @@ document.addEventListener('DOMContentLoaded', function () {
   function btn(label, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost'; b.textContent = label; b.addEventListener('click', fn); return b; }
 
   function voiceLine() {
-    var ne = V.pick('ne'), hi = V.pick('hi');
+    var ne = V.pick('ne'), hi = V.pick('hi'), VP = window.SHGVoicePick;
+    /* voice1: say whether the chosen voice is a woman's (voice-pick.js prefers one) */
+    var who = function (v) { return v.name + (VP && VP.female(v) ? ' 👩 (महिला आवाज)' : ''); };
     $('vrVoice').textContent = !V.tts ? '❌ यो ब्राउजरले बोल्न सक्दैन — सन्देश + घण्टी मात्र।'
-      : (ne && /^ne/i.test(ne.lang) ? '✅ नेपाली आवाज: ' + ne.name : (hi ? '🟡 नेपाली आवाज छैन — हिन्दी आवाजले नेपाली पढ्छ: ' + hi.name : '❌ नेपाली/हिन्दी आवाज छैन — सन्देश लेखेर देखाइन्छ र घण्टी बज्छ।'))
+      : (ne && /^ne/i.test(ne.lang) ? '✅ नेपाली आवाज: ' + who(ne) : (ne || hi ? '🟡 नेपाली आवाज छैन — हिन्दी आवाजले नेपाली पढ्छ: ' + who(ne || hi) : '❌ नेपाली/हिन्दी आवाज छैन — सन्देश लेखेर देखाइन्छ र घण्टी बज्छ।'))
       + (V.muted() ? ' · 🔕 चुप गरिएको' : '');
     var bs = document.querySelectorAll('[data-dev]');
     for (var i = 0; i < bs.length; i++) {

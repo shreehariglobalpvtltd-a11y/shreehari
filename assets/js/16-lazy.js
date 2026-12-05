@@ -1775,6 +1775,7 @@ document.addEventListener('click', function(e) {
       if (!plain) return;
       const u = new SpeechSynthesisUtterance(plain);
       u.lang = ({ en: 'en-IN', hi: 'hi-IN', ne: 'ne-NP', gu: 'gu-IN' })[lang()] || 'en-IN';
+      if (window.SHGVoicePick && /^(en|hi|ne|gu)$/.test(lang())) window.SHGVoicePick.tune(u, lang());   /* voice1: female voice (voice-pick.js) */
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) {}
   }

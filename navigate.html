@@ -3573,11 +3573,12 @@ function sayText(text, lang) {
   lang = lang || S.lang;
   try {
     var want = lang === 'ne' ? ['ne-NP', 'ne', 'hi-IN', 'hi'] : lang === 'hi' ? ['hi-IN', 'hi'] : lang === 'gu' ? ['gu-IN', 'gu', 'hi-IN', 'hi'] : ['en-IN', 'en-GB', 'en-US', 'en'];
-    var v = null;
-    want.some(function (l) { v = ttsVoices.find(function (x) { return x.lang === l || x.lang.replace('_', '-') === l; }) || ttsVoices.find(function (x) { return x.lang && x.lang.indexOf(l) === 0; }); return !!v; });
+    var v = null, VP = window.SHGVoicePick;   /* voice1: a female voice inside the language (voice-pick.js) */
+    if (VP) v = VP.pick(lang);
+    else want.some(function (l) { v = ttsVoices.find(function (x) { return x.lang === l || x.lang.replace('_', '-') === l; }) || ttsVoices.find(function (x) { return x.lang && x.lang.indexOf(l) === 0; }); return !!v; });
     var u = new SpeechSynthesisUtterance(text);
     u.lang = v ? v.lang : want[0]; if (v) u.voice = v;
-    u.rate = lang === 'en' ? 1 : 0.95; u.volume = 1;
+    u.rate = lang === 'en' ? 1 : 0.95; u.volume = 1; if (VP) u.pitch = VP.pitch;
     VO.ttsUntil = performance.now() + text.length * 75 / u.rate + 400;    /* rough: lets a following clip wait for the end */
     u.onend = function () { VO.ttsUntil = 0; };
     speechSynthesis.cancel(); speechSynthesis.speak(u);
@@ -8667,6 +8668,7 @@ try { document.dispatchEvent(new CustomEvent('shgnav:ready')); } catch (e) {}
 boot();
 })();
 </script>
+<script src="/assets/js/voice-pick.js?v=20261205a" defer></script><!-- voice1: female phone voice when the recorded pack has no clip -->
 <script src="/assets/nav/nav-guide.js?v=20261022i" defer></script>
 <script src="/assets/nav/nav-live.js?v=20261115a" defer></script>
 <script src="/assets/nav/nav-more.js?v=20261022e" defer></script>

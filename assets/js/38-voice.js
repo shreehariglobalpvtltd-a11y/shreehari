@@ -117,9 +117,15 @@
     for (var i = 0; i < vs.length; i++) { var l = String(vs[i].lang || '').replace('_', '-').toLowerCase(); if (test(l)) return vs[i]; }
     return null;
   }
+  /* voice1 (5 Dec 2026): ask voice-pick.js (a female voice inside the language) when it is here;
+     admin pages and track.php load this file alone, so it fetches its sibling once */
+  if (TTS && !window.SHGVoicePick && me && me.src) {
+    try { var vp = document.createElement('script'); vp.src = me.src.replace(/38-voice\.js/, 'voice-pick.js'); vp.async = true; (document.head || document.documentElement).appendChild(vp); } catch (e) {}
+  }
   /* ne: ne-NP > ne > hi-IN > hi ; hi: hi-IN > hi ; en: en-IN > en */
   function pick(lang) {
     if (!TTS) return null;
+    if (window.SHGVoicePick) return window.SHGVoicePick.pick(L(lang));
     lang = L(lang);
     var hi = function () { return find(function (l) { return l === 'hi-in'; }) || find(function (l) { return l.split('-')[0] === 'hi'; }); };
     if (lang === 'ne') return find(function (l) { return l === 'ne-np'; }) || find(function (l) { return l.split('-')[0] === 'ne'; }) || hi();
@@ -247,6 +253,7 @@
     try {
       var u = new SpeechSynthesisUtterance(text);
       u.voice = v; u.lang = v.lang || (L(o.lang) === 'ne' ? 'ne-NP' : L(o.lang) === 'hi' ? 'hi-IN' : 'en-IN'); u.rate = RATE;
+      if (window.SHGVoicePick) u.pitch = window.SHGVoicePick.pitch;
       var done = function () { ours = Math.max(0, ours - 1); if (!ours && !armed) chipHide(); };
       u.onend = done; u.onerror = done;
       ours++;

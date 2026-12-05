@@ -365,6 +365,7 @@
     try { window.speechSynthesis.addEventListener('voiceschanged', vgVoiceList); } catch (e) {}
   }
   function vgPick(lang) {
+    if (window.SHGVoicePick) return window.SHGVoicePick.pick(lang);   /* voice1: female voice (voice-pick.js) */
     var vs = vgVoiceList(), want = (VG_TAG[lang] || 'en-IN').toLowerCase(), pre = want.split('-')[0];
     function find(test) {
       for (var i = 0; i < vs.length; i++) { var l = String(vs[i].lang || '').replace('_', '-').toLowerCase(); if (test(l)) return vs[i]; }
@@ -391,6 +392,7 @@
       var u = new SpeechSynthesisUtterance(txt);
       u.lang = VG_TAG[lang];
       u.rate = 0.95;
+      if (window.SHGVoicePick) u.pitch = window.SHGVoicePick.pitch;
       var v = vgPick(lang);
       if (v) { try { u.voice = v; u.lang = v.lang || u.lang; } catch (e) {} }
       u.onend = u.onerror = function () { vgSpeaking = false; };

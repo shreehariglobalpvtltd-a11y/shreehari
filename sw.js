@@ -19,7 +19,8 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v358';   // ob1b: GPS changes the direction only near a pickup (Delhi stays India -> Nepal)
+var VERSION = 'shg-v359';   // voice1: every spoken line prefers a female voice (voice-pick.js), softer pitch 1.1
+// var VERSION = 'shg-v358';   // ob1b: GPS changes the direction only near a pickup (Delhi stays India -> Nepal)
 // var VERSION = 'shg-v357';   // ob1: one-page ticket - GPS / time-zone direction + nearest pickup, pickup map QR + bank UPI QR + UPI apps, mantra on every ticket
 // var VERSION = 'shg-v356';   // tk1: the ticket saves itself after a one-tap sale; open staff pages update themselves (api/build.php)
 // var VERSION = 'shg-v355';   // sp3: cp1 home script out of the HTML (42-cphome.js), navigation preload, splash pictures on demand
@@ -117,7 +118,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261203d';
+var ASSET_VER = '20261205a';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -154,6 +155,7 @@ var PRECACHE = [
   '/assets/css/motion.css?v=' + ASSET_VER,
   '/assets/js/36-netkit.js?v=' + ASSET_VER,
   '/assets/js/37-motion.js?v=' + ASSET_VER,
+  '/assets/js/voice-pick.js?v=' + ASSET_VER,   /* voice1: the female-voice chooser */
   '/assets/js/38-voice.js?v=' + ASSET_VER,
   '/assets/js/39-voice-remind.js?v=' + ASSET_VER,
   '/assets/js/40-promo.js?v=' + ASSET_VER,

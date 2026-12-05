@@ -1625,10 +1625,11 @@
     try {
       var syn = window.speechSynthesis, u = new SpeechSynthesisUtterance(tr('hSpeak'));
       var want = lang() === 'en' ? 'en' : (lang() === 'hi' ? 'hi' : 'ne');
-      var vs = syn.getVoices() || [], v = null;
-      [want, 'hi', 'en'].some(function (w) { v = vs.filter(function (x) { return String(x.lang || '').toLowerCase().indexOf(w) === 0; })[0] || null; return !!v; });
+      var vs = syn.getVoices() || [], v = null, VP = window.SHGVoicePick;   /* voice1: female voice (voice-pick.js) */
+      if (VP) v = VP.pick(want) || (want !== 'en' ? VP.pick('en') : null);
+      else [want, 'hi', 'en'].some(function (w) { v = vs.filter(function (x) { return String(x.lang || '').toLowerCase().indexOf(w) === 0; })[0] || null; return !!v; });
       if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = want === 'en' ? 'en-IN' : 'hi-IN'; }
-      u.rate = 0.95;
+      u.rate = 0.95; if (VP) u.pitch = VP.pitch;
       syn.cancel(); syn.speak(u);
     } catch (x) { say(tr('micNo')); }
   }
