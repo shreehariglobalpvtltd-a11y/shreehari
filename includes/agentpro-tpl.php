@@ -1756,6 +1756,7 @@ final class ApTpl
         }
         $out[] = self::leadPost($m)[0];
         $out[] = 'मुख्य कार्यालय';
+        $out[] = 'कम्पनी विवरण';
         return array_values(array_filter(array_merge($out, array_values(self::LEAD_POST_NE), array_values(self::ROLE_NE), ['एजेन्सी']),
             static fn(string $v): bool => $v !== ''));
     }
@@ -1767,16 +1768,23 @@ final class ApTpl
     {
         [$w1, $w2] = ApCard::proWordmark($co);
         $s->grad(0, 0, 540, 169, '#17489A', self::RC['navy'], 'v');
-        $ww = min(330.0, ApCard::measure('popB', 30, $w1));
-        $x0 = 270 - (84.7 + $ww) / 2;
+        $ww = min(350.0, ApCard::measure('popB', 34, $w1));
+        $x0 = 270 - (98 + $ww) / 2;
         $dy = $w2 === '' ? 17.6 : 0.0;
-        $s->rect($x0, 31.7 + $dy, 70.6, 70.6, '#FFFFFF', 14.1);
-        $s->art($x0 + 5.3, 45 + $dy, 60, 44, ApCard::LOGO);
-        $s->text($x0 + 84.7, 77.4 + $dy, $w1, 'popB', 30, '#FFFFFF', 'start', 0, 1.0, 330);
+        $s->rect($x0, 26 + $dy, 82, 82, '#FFFFFF', 16);
+        $s->art($x0 + 6, 41 + $dy, 70, 52, ApCard::LOGO);
+        $s->text($x0 + 98, 80 + $dy, $w1, 'popB', 34, '#FFFFFF', 'start', 0, 1.0, 350);
         if ($w2 !== '') {
-            $s->text(270, 131, $w2, 'popB', 17.6, self::RC['pale'], 'middle', 1.76, 1.0, 480);
+            $s->text(270, 140, $w2, 'popB', 19.5, self::RC['pale'], 'middle', 1.9, 1.0, 480);
         }
         $s->rect(0, 169, 540, 5.3, self::RC['red']);
+    }
+
+    /** 5 Dec 2026 (idf1b, owner: attractive border lining): a double frame in the role's colour (gold inside on a lead card). */
+    private static function roleFrame(ApScene $s, string $rk, string $color): void
+    {
+        $s->rect(7, 7, 526, 842, '#FFFFFF', 27, ['op' => 0.0, 'stroke' => $color, 'sw' => 3.2]);
+        $s->rect(13.5, 13.5, 513, 829, '#FFFFFF', 22, ['op' => 0.0, 'stroke' => $rk === 'lead' ? '#D4A841' : '#B9C9E6', 'sw' => 1.3]);
     }
 
     private static function roleIdFront(array $m, array $d, string $rk): ApScene
@@ -1792,37 +1800,40 @@ final class ApTpl
         $s  = new ApScene(540, 856, 32);
         $s->rect(0, 0, 540, 856, '#FFFFFF');
         self::roleHead($s, $co);
+        $s->grad(0, 174.3, 540, 120, '#EEF4FC', '#FFFFFF', 'v');   // a soft sky wash behind the photo
 
-        // the photo in a frame of the role's colour, a soft shadow under it (initials on a soft plate when there is none)
-        $s->rect(175.2, 214, 197.6, 236, '#0C306C', 19, ['op' => 0.10]);
-        $s->rect(171.2, 206, 197.6, 236, $L['ribbon'], 17.6);
+        // 5 Dec 2026 (idf1b, owner: bigger photo, bigger letters): the photo 232 x 270 in the role's
+        // colour frame, a soft shadow under it (initials on a soft plate when there is none)
+        $px = 154.0; $py = 190.0; $pw = 232.0; $ph = 270.0;
+        $s->rect($px + 5, $py + 9, $pw, $ph, '#0C306C', 22, ['op' => 0.12]);
+        $s->rect($px, $py, $pw, $ph, $L['ribbon'], 20);
         if ($rk === 'lead') {
-            $s->rect(171.2, 206, 197.6, 236, $L['ribbon'], 17.6, ['stroke' => $gold, 'sw' => 2.4]);
+            $s->rect($px, $py, $pw, $ph, $L['ribbon'], 20, ['stroke' => $gold, 'sw' => 3]);
         }
-        self::photo($s, $m, $d, 176.5, 211.3, 186.6, 225.4, 12.3, 'round', ['soft' => $c['soft'], 'dark' => $c['grey']]);
+        self::photo($s, $m, $d, $px + 6, $py + 6, $pw - 12, $ph - 12, 15, 'round', ['soft' => $c['soft'], 'dark' => $c['grey']]);
         if (!empty($m['isAgent'])) {
-            ApCard::kycMark($s, $m, 350, 424, 270, 442);
+            ApCard::kycMark($s, $m, $px + $pw - 14, $py + $ph - 14, 270, 470);
         }
-        $s->textFit(270, 498, trim((string) ($m['name'] ?? '')), 'popB', 33.5, $c['text'], 'middle', 476, 0, 1);
+        $s->textFit(270, 507, trim((string) ($m['name'] ?? '')), 'popB', 38, $c['text'], 'middle', 496, 0, 1);
 
         // the role ribbon, edge to edge (a lead card: thin gold rules above and below)
         $s->rect(0, 524, 540, 60, $L['ribbon']);
         if ($rk === 'lead') {
-            $s->rect(0, 524, 540, 2.6, $gold);
-            $s->rect(0, 581.4, 540, 2.6, $gold);
+            $s->rect(0, 524, 540, 2.8, $gold);
+            $s->rect(0, 581.2, 540, 2.8, $gold);
         }
         if ($bi && $L['ne'] !== '' && $L['en'] !== '') {
-            $s->mixed(270, 563, $L['ne'] . ' · ' . $L['en'], 'popB', 24.7, $L['ink'], 'middle', 500, 2.5);
+            $s->mixed(270, 565, $L['ne'] . ' · ' . $L['en'], 'popB', 28, $L['ink'], 'middle', 510, 2.2);
         } elseif ($L['en'] !== '' && ($L['ne'] === '' || !$bi)) {
-            $s->textFit(270, 563, $L['en'], 'popB', 24.7, $L['ink'], 'middle', 500, 2.5, 1);
+            $s->textFit(270, 565, $L['en'], 'popB', 28, $L['ink'], 'middle', 510, 2.4, 1);
         } else {
-            $s->mixed(270, 563, $L['ne'], 'popB', 24.7, $L['ink'], 'middle', 500);
+            $s->mixed(270, 565, $L['ne'], 'popB', 28, $L['ink'], 'middle', 510);
         }
 
         // what card this is, centred under the ribbon, a short red bar under it
         $kind = self::CARD_KIND[!empty($m['isAgent']) ? 'agent' : ($rk === 'crew' ? 'crew' : 'staff')];
-        $s->mixed(270, 620, self::lab($kind[0], $kind[1]), 'popB', 16.8, $c['label'], 'middle', 480, 2.2);
-        $s->rect(246, 634, 48, 3.5, $c['red'], 1.75);
+        $s->mixed(270, 616, self::lab($kind[0], $kind[1]), 'popB', 18.5, $c['label'], 'middle', 500, 2);
+        $s->rect(244, 628, 52, 4, $c['red'], 2);
 
         // the facts on a soft panel with the verify QR: CODE / extra / MOBILE / VALID (known ones only)
         $rows = [[self::ROLE_NE['code'], 'CODE', self::code($m), 'monoB']];
@@ -1838,28 +1849,30 @@ final class ApTpl
         if ($valid !== '') {
             $rows[] = [self::ROLE_NE['valid'], 'VALID', $valid, 'popS'];
         }
-        $pTop = 658.0;
-        $pH   = 170.0;
-        $s->rect(18, $pTop, 504, $pH, $c['soft'], 18, ['stroke' => $c['rule'], 'sw' => 1.6]);
-        $s->rect(18, $pTop + 22, 5.3, $pH - 44, $L['ribbon'], 2.6);
+        $pTop = 644.0;
+        $pH   = 186.0;
+        $s->rect(14, $pTop, 512, $pH, $c['soft'], 18, ['stroke' => $c['rule'], 'sw' => 1.6]);
+        $s->rect(14, $pTop + 22, 5.5, $pH - 44, $L['ribbon'], 2.7);
         $n    = count($rows);
-        $step = 36.0;
-        $y0   = $pTop + $pH / 2 - ($n - 1) * $step / 2 + 6.5;
+        $step = 41.0;
+        $y0   = $pTop + $pH / 2 - ($n - 1) * $step / 2 + 7.5;
         foreach ($rows as $i => [$ne, $en, $v, $font]) {
             $y = $y0 + $i * $step;
             if ($bi) {
-                $s->mixed(38, $y, $ne . ' · ' . $en, 'popB', 17.6, $c['label'], 'start', 150);
-                $s->textFit(194, $y, $v, $font, 19.4, $c['text'], 'start', 190, 0, 1);
+                $s->mixed(34, $y, $ne . ' · ' . $en, 'popB', 19, $c['label'], 'start', 152);
+                $s->textFit(192, $y, $v, $font, 22.5, $c['text'], 'start', 188, 0, 1);
             } else {
-                $s->text(38, $y, $en, 'popB', 19.4, $c['label'], 'start', 0, 1.0, 104);
-                $s->textFit(146, $y, $v, $font, 19.4, $c['text'], 'start', 238, 0, 1);
+                $s->text(34, $y, $en, 'popB', 20, $c['label'], 'start', 0, 1.0, 104);
+                $s->textFit(140, $y, $v, $font, 22.5, $c['text'], 'start', 240, 0, 1);
             }
         }
         $token = (string) ($m['cardToken'] ?? '');
-        ApCard::qrPlate($s, 398.4, $pTop + ($pH - 110) / 2, 110, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track'], false, 4);
+        $q = 124.0;
+        ApCard::qrPlate($s, 526 - 14 - $q, $pTop + ($pH - $q) / 2, $q, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track'], false, 4);
 
         // the foot: a thin navy band
         $s->rect(0, 840, 540, 16, $c['navy']);
+        self::roleFrame($s, $rk, $L['ribbon']);
         return $s;
     }
 
@@ -1872,71 +1885,95 @@ final class ApTpl
         $s  = new ApScene(540, 856, 32);
         $s->rect(0, 0, 540, 856, '#FFFFFF');
         $s->rect(0, 0, 540, 17.6, $L['ribbon']);
+        $X = 34.0; $W = 472.0;
         $owns = $bi ? self::ROLE_NE['owns'] . ' ' . self::coShort($co) . ' ' . self::ROLE_NE['ownsEnd']
                     : self::ROLE_EN['owns'] . ' ' . self::coShort($co);
-        $s->mixed(38.8, 84, $owns, 'popB', 26.5, $c['text'], 'start', 462);
+        $s->mixed($X, 70, $owns, 'popB', 27, $c['text'], 'start', $W);
 
         // the role's duty: Nepali, the Nepal desk's WhatsApp on its own line, then the English
-        // (bilingual OFF: the English alone, at the Nepali line's size)
         [$ne, $en] = self::ROLE_DUTY[$L['duty']] ?? self::ROLE_DUTY['office'];
-        $lines = $bi ? ApCard::wrap($ne, 'deva', 21.2, 462, 3) : ApCard::wrap($en, 'pop', 21.2, 462, 3);
+        $lines = $bi ? ApCard::wrap($ne, 'deva', 22, $W, 3) : ApCard::wrap($en, 'pop', 22, $W, 3);
         if ($L['duty'] === 'nepal' && self::npWa()[1] !== '') {
             $lines[] = 'WhatsApp: ' . self::npWa()[1];
         }
-        $y = 139.5;
+        $y = 116.0;
         foreach ($lines as $i => $ln) {
-            $y = 139.5 + $i * 35.2;
-            self::say($s, 38.8, $y, $ln, 'pop', 21.2, $c['body'], 'start', 462);
+            $y = 116.0 + $i * 34.0;
+            self::say($s, $X, $y, $ln, 'pop', 22, $c['body'], 'start', $W);
         }
         if ($bi) {
-            foreach (ApCard::wrap($en, 'pop', 17.6, 462, 2) as $i => $ln) {
-                $y += $i === 0 ? 31.0 : 28.0;
-                $s->text(38.8, $y, $ln, 'pop', 17.6, $c['label'], 'start', 0, 1.0, 462);
+            foreach (ApCard::wrap($en, 'pop', 18.5, $W, 2) as $i => $ln) {
+                $y += $i === 0 ? 30.0 : 27.0;
+                $s->text($X, $y, $ln, 'pop', 18.5, $c['label'], 'start', 0, 1.0, $W);
             }
         }
-        $div = $y + 21.1;
-        $s->rect(38.8, $div, 462, 1.8, $c['rule']);
 
-        // if found, return to: the office line and the website
-        $y = $div + 48;
-        self::say($s, 38.8, $y, $bi ? self::ROLE_NE['found'] : self::ROLE_EN['found'], 'pop', 21.2, $c['body'], 'start', 462);
-        if ($bi) {
-            $y += 28;
-            $s->text(38.8, $y, 'If found, please return to:', 'pop', 17.6, $c['label'], 'start', 0, 1.0, 462);
+        // 5 Dec 2026 (idf1b, owner: company details on the card): a navy-edged company block
+        $top = $y + 24;
+        $rowsC = [];
+        $rowsC[] = [trim((string) ($co['legal'] ?? '')) ?: self::coShort($co), 'popB', 22, $c['text']];
+        $reg = ApCard::regLine($co);
+        if ($reg !== '') {
+            $rowsC[] = [$reg, 'mono', 17.5, $c['label']];
         }
+        $addr = trim((string) preg_replace('/\s+/u', ' ', (string) ($co['address'] ?? '')));
+        foreach ($addr !== '' ? ApCard::wrap($addr, 'pop', 18.5, $W - 30, 2) : [] as $ln) {
+            $rowsC[] = [$ln, 'pop', 18.5, $c['body']];
+        }
+        $p247 = trim((string) ($co['phone247'] ?? ''));
         $phone = trim((string) ($co['phone'] ?? ''));
         if ($phone !== '') {
-            $y += 35.2;
-            $s->text(38.8, $y, $phone, 'popB', 21.2, $c['text'], 'start', 0, 1.0, 462);
+            $rowsC[] = [self::lab(self::ROLE_NE['help'], 'Help') . ': ' . $phone, 'popB', 20, $c['text']];
         }
-        $y += 35.2;
-        $s->text(38.8, $y, ApCard::web($co), 'pop', 21.2, $c['body'], 'start', 0, 1.0, 462);
-
-        // 5 Dec 2026 (idf1): the head office address fills the empty middle (only while it stays clear of the QR)
-        $addr = trim((string) preg_replace('/\s+/u', ' ', (string) ($co['address'] ?? '')));
-        if ($addr !== '' && $y < 520) {
-            $y += 30;
-            $s->rect(38.8, $y, 462, 1.8, $c['rule']);
-            $y += 40;
-            $s->mixed(38.8, $y, self::lab('मुख्य कार्यालय', 'Head office'), 'popB', 17.6, $c['label'], 'start', 462, 1.06);
-            foreach (ApCard::wrap($addr, 'pop', 19.4, 462, 3) as $i => $ln) {
-                if ($y + 31 > 600) {
-                    break;
-                }
-                $y += 31;
-                $s->text(38.8, $y, $ln, 'pop', 19.4, $c['body'], 'start', 0, 1.0, 462);
+        if ($p247 !== '' && $p247 !== $phone) {
+            $rowsC[] = ['24×7: ' . $p247, 'popB', 20, $c['text']];
+        }
+        $mail = trim((string) ($co['email'] ?? ''));
+        if ($mail !== '') {
+            $rowsC[] = [$mail, 'pop', 18.5, $c['body']];
+        }
+        $rowsC[] = [ApCard::web($co), 'popB', 20, $c['blue']];
+        $hC = 22.0 + 30.0 + count($rowsC) * 29.0 + 10;
+        $maxBottom = 606.0;
+        while ($top + $hC > $maxBottom && count($rowsC) > 3) {   // never into the QR: drop the e-mail, then the second address line
+            $drop = $mail !== '' ? array_search($mail, array_column($rowsC, 0), true) : false;
+            if ($drop === false) {
+                $drop = count($rowsC) - 2;
+            }
+            array_splice($rowsC, (int) $drop, 1);
+            $mail = '';
+            $hC = 22.0 + 30.0 + count($rowsC) * 29.0 + 10;
+        }
+        $s->rect($X - 12, $top, $W + 24, $hC, $c['soft'], 16, ['stroke' => $c['rule'], 'sw' => 1.6]);
+        $s->rect($X - 12, $top + 16, 5.5, $hC - 32, $c['navy'], 2.7);
+        $yy = $top + 34;
+        $s->mixed($X + 4, $yy, self::lab('कम्पनी विवरण', 'COMPANY DETAILS'), 'popB', 16.5, $c['label'], 'start', $W - 8, 1.4);
+        foreach ($rowsC as [$t, $f, $sz, $col]) {
+            $yy += 29.0;
+            if (preg_match('/\p{Devanagari}/u', $t) === 1) {
+                $s->mixed($X + 4, $yy, $t, $f, $sz, $col, 'start', $W - 8);
+            } else {
+                $s->textFit($X + 4, $yy, $t, $f, $sz, $col, 'start', $W - 8, 0, 1);
             }
         }
 
-        // the signature line and the verify QR
-        $s->rect(38.8, 734.5, 293, 1.8, $c['grey']);
-        $s->mixed(38.8, 765, self::lab(ApCard::NE['sign'], 'AUTHORISED SIGNATURE'), 'popB', 17.6, $c['label'], 'start', 293, 1.06);
+        // if found, return to (left of the QR), the signature line, the verify QR
+        $s->mixed($X, 650, $bi ? self::ROLE_NE['found'] : self::ROLE_EN['found'], 'pop', 19, $c['body'], 'start', 290);
+        if ($bi) {
+            $s->text($X, 676, 'If found, please return to:', 'pop', 16.5, $c['label'], 'start', 0, 1.0, 290);
+        }
+        if ($phone !== '') {
+            $s->text($X, 706, $phone, 'popB', 22, $c['text'], 'start', 0, 1.0, 290);
+        }
+        $s->rect($X, 744, 290, 1.8, $c['grey']);
+        $s->mixed($X, 772, self::lab(ApCard::NE['sign'], 'AUTHORISED SIGNATURE'), 'popB', 17, $c['label'], 'start', 290, 1.0);
         $token = (string) ($m['cardToken'] ?? '');
         ApCard::qrPlate($s, 353, 623.5, 148, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track']);
 
         // the route foot
         $s->rect(0, 803.2, 540, 52.8, $c['navy']);
-        $s->mixed(270, 835.8, mb_strtoupper(self::roleRoute($m)['full']), 'popB', 17.6, '#FFFFFF', 'middle', 500, 1.41);
+        $s->mixed(270, 836.5, mb_strtoupper(self::roleRoute($m)['full']), 'popB', 19, '#FFFFFF', 'middle', 504, 1.3);
+        self::roleFrame($s, $rk, $L['ribbon']);
         return $s;
     }
 

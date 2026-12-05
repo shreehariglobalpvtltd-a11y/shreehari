@@ -59,7 +59,8 @@ $png = ApCard::png(ApTpl::scene($m, 'id-front', ApTpl::roleDesign('lead', $m)), 
 check('the front renders as a PNG', str_starts_with($png, "\x89PNG"));
 $back = $texts(ApTpl::scene($m, 'id-back', ApTpl::roleDesign('lead', $m)));
 $addr = trim((string) (Settings::company()['address'] ?? ''));
-check('the back shows the head office', $addr === '' || str_contains($back, 'Head office'));
+check('the back shows the company details (block, legal name, website)', str_contains($back, 'COMPANY DETAILS') && str_contains($back, ApCard::web(Settings::company())));
+check('both sides carry the double border', count(array_filter(ApTpl::scene($m, 'id-front', ApTpl::roleDesign('lead', $m))->ops, static fn(array $o): bool => $o['t'] === 'rect' && !empty($o['stroke']) && abs($o['x'] - 7) < 0.01)) === 1);
 
 echo "\n  $PASS passed, $FAIL failed\n";
 exit($FAIL === 0 ? 0 : 1);
