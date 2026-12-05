@@ -61,7 +61,7 @@ $designKeys = array_keys(ApTpl::ROLE_DESIGNS);
 $designPos  = array_flip($designKeys);                    // group key => 0-based position
 // short chip words; a group ApTpl adds later falls back to its own ne · en name
 $short = [
-    'lead'   => 'निर्देशक / एडमिन · Admin',
+    'lead'   => 'निर्देशक / प्रबन्धक · Admin',
     'office' => 'कार्यालय · Office',
     'agent'  => 'एजेन्ट · Agent',
     'crew'   => 'चालक · Crew',

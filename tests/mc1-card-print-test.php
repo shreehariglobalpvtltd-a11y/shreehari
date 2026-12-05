@@ -182,10 +182,10 @@ try {
     $wantChips = array_merge(['all'], array_keys(ApTpl::ROLE_DESIGNS));
     $ok($f[1] === $wantChips && ($f[2][0] ?? '') === ' checked', 'role chips = All + the five card designs in ApTpl order, "All" on', json_encode($f[1]));
     $labels = array_combine($f[1] ?: ['x'], array_map('trim', $f[3] ?: [''])) ?: [];
-    $short = ['all' => 'सबै · All', 'lead' => 'निर्देशक / एडमिन · Admin', 'office' => 'कार्यालय · Office', 'agent' => 'एजेन्ट · Agent',
+    $short = ['all' => 'सबै · All', 'lead' => 'निर्देशक / प्रबन्धक · Admin', 'office' => 'कार्यालय · Office', 'agent' => 'एजेन्ट · Agent',
               'crew' => 'चालक · Crew', 'nepal' => 'नेपाल डेस्क · Nepal desk'];
     $badLabel = array_filter($labels, static fn(string $l, string $k): bool => isset($short[$k]) ? $l !== $short[$k] : preg_match('/^\p{Devanagari}.* · [A-Za-z]/u', $l) !== 1, ARRAY_FILTER_USE_BOTH);
-    $ok($labels !== [] && $badLabel === [], '…labels: सबै · All, निर्देशक / एडमिन · Admin, कार्यालय · Office, एजेन्ट · Agent, चालक · Crew, नेपाल डेस्क · Nepal desk', json_encode($labels, JSON_UNESCAPED_UNICODE));
+    $ok($labels !== [] && $badLabel === [], '…labels: सबै · All, निर्देशक / प्रबन्धक · Admin, कार्यालय · Office, एजेन्ट · Agent, चालक · Crew, नेपाल डेस्क · Nepal desk', json_encode($labels, JSON_UNESCAPED_UNICODE));
     $chip = array_combine($f[1] ?: ['x'], array_map('intval', $f[4] ?: [0])) ?: [];
     $nRows = preg_match_all('/<li class="cp-row" data-id="\d+" data-g="(\w+)" data-ph="([01])"/', $h, $rw);
     $byG = array_count_values($rw[1]);

@@ -628,7 +628,7 @@ final class ApCard
         'trust'    => 'Studio · Travel Partner',
         'filigree' => 'Studio · Filigree',
         // 3 Dec 2026 (mc2): the role card family (owner's canvas) — one key per role (ApTpl::ROLE_DESIGNS)
-        'rolelead'   => 'Role · Director / Admin',
+        'rolelead'   => 'Role · Director / Manager',
         'roleoffice' => 'Role · Office staff',
         'roleagent'  => 'Role · Agent',
         'rolecrew'   => 'Role · Driver & crew',

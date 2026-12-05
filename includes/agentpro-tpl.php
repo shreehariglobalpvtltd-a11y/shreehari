@@ -45,7 +45,7 @@ final class ApTpl
         'filigree' => ['Filigree', 'मसिनो रेखा', 'ink', 'Fine engraved lines parting round the photo, one warm line'],
         // 3 Dec 2026 (mc2): the role card family from the owner's approved canvas — one ID card look with a
         // role colour ribbon, five different visiting cards. Fixed role colours (palette / background unused).
-        'rolelead'   => ['Role · Director', 'भूमिका · निर्देशक', 'brand', 'Navy head, navy role ribbon, classic white visiting card'],
+        'rolelead'   => ['Role · Director / Manager', 'भूमिका · निर्देशक / प्रबन्धक', 'brand', 'Navy head, navy role ribbon, classic white visiting card'],
         'roleoffice' => ['Role · Office', 'भूमिका · कार्यालय', 'brand', 'Navy head, blue role ribbon, office name on the visiting card'],
         'roleagent'  => ['Role · Agent', 'भूमिका · एजेन्ट', 'brand', 'Navy head, orange role ribbon, big agent code + own booking QR'],
         'rolecrew'   => ['Role · Crew', 'भूमिका · चालक', 'brand', 'Navy head, slate role ribbon, bus number + route'],
@@ -85,7 +85,7 @@ final class ApTpl
      * key => [tpl, pal, bg, ne = Nepali name, en = English name]
      */
     public const ROLE_DESIGNS = [
-        'lead'   => ['tpl' => 'rolelead',   'pal' => 'brand', 'bg' => 'plain', 'ne' => 'निर्देशक / एडमिन',          'en' => 'Director / Admin'],
+        'lead'   => ['tpl' => 'rolelead',   'pal' => 'brand', 'bg' => 'plain', 'ne' => 'निर्देशक / प्रबन्धक',        'en' => 'Director / Manager'],
         'office' => ['tpl' => 'roleoffice', 'pal' => 'brand', 'bg' => 'plain', 'ne' => 'अफिस र काउन्टर स्टाफ',      'en' => 'Office & counter staff'],
         'agent'  => ['tpl' => 'roleagent',  'pal' => 'brand', 'bg' => 'plain', 'ne' => 'एजेन्ट',                    'en' => 'Agent'],
         'crew'   => ['tpl' => 'rolecrew',   'pal' => 'brand', 'bg' => 'plain', 'ne' => 'चालक र बस स्टाफ',           'en' => 'Driver & crew'],
@@ -1352,11 +1352,30 @@ final class ApTpl
 
     /** role key => the ribbon (colour, ink, English, Nepali) and the extra fact row (English, Nepali) */
     public const ROLE_LOOK = [
-        'lead'   => ['ribbon' => '#0C306C', 'ink' => '#FFFFFF', 'en' => 'DIRECTOR · ADMIN', 'ne' => 'निर्देशक / एडमिन', 'xEn' => 'DEPT',   'xNe' => 'विभाग'],
+        'lead'   => ['ribbon' => '#0C306C', 'ink' => '#FFFFFF', 'en' => 'DIRECTOR', 'ne' => 'निर्देशक', 'xEn' => 'DEPT',   'xNe' => 'विभाग'],
         'office' => ['ribbon' => '#0054A8', 'ink' => '#FFFFFF', 'en' => 'OFFICE STAFF',     'ne' => 'कार्यालय स्टाफ',   'xEn' => 'OFFICE', 'xNe' => 'कार्यालय'],
         'agent'  => ['ribbon' => '#F07800', 'ink' => '#16233C', 'en' => 'AGENT',            'ne' => 'एजेन्ट',           'xEn' => 'AREA',   'xNe' => 'क्षेत्र'],
         'crew'   => ['ribbon' => '#2B3A55', 'ink' => '#FFFFFF', 'en' => 'DRIVER · CREW',    'ne' => 'चालक / सहचालक',   'xEn' => 'BLOOD',  'xNe' => 'रक्त समूह'],
         'nepal'  => ['ribbon' => '#DC143C', 'ink' => '#FFFFFF', 'en' => 'NEPAL DESK',       'ne' => 'नेपाल डेस्क',      'xEn' => 'DESK',   'xNe' => 'डेस्क'],
+    ];
+
+    /**
+     * 5 Dec 2026 (idf1): the lead ribbon names the person's OWN post. It used to
+     * print "DIRECTOR · ADMIN" for every super-admin AND manager, so a manager
+     * (Amit) got a Director card. English designation (lower case) => Nepali.
+     */
+    public const LEAD_POST_NE = [
+        'director' => 'निर्देशक', 'managing director' => 'प्रबन्ध निर्देशक', 'executive director' => 'कार्यकारी निर्देशक',
+        'manager' => 'प्रबन्धक', 'general manager' => 'महाप्रबन्धक', 'branch manager' => 'शाखा प्रबन्धक',
+        'operations manager' => 'सञ्चालन प्रबन्धक', 'office manager' => 'कार्यालय प्रबन्धक', 'assistant manager' => 'सहायक प्रबन्धक',
+        'ceo' => 'प्रमुख कार्यकारी अधिकृत', 'chairman' => 'अध्यक्ष', 'administrator' => 'प्रशासक', 'admin' => 'एडमिन',
+    ];
+
+    /** The card's kind under the ribbon: [Nepali, English]. */
+    private const CARD_KIND = [
+        'staff' => ['कर्मचारी परिचय पत्र', 'EMPLOYEE ID CARD'],
+        'agent' => ['एजेन्ट परिचय पत्र', 'AGENT ID CARD'],
+        'crew'  => ['बस स्टाफ परिचय पत्र', 'CREW ID CARD'],
     ];
 
     /** The duty line on the ID back: [नेपाली (the canvas's words), English]. No number is typed here. */
@@ -1486,13 +1505,38 @@ final class ApTpl
     private static function roleLook(array $m, string $rk): array
     {
         $L = (self::ROLE_LOOK[$rk] ?? self::ROLE_LOOK['office']) + ['duty' => $rk];
-        if ($rk === 'agent' && !empty($m['isOrg'])) {
+        if ($rk === 'lead') {
+            [$L['ne'], $L['en']] = self::leadPost($m);
+        } elseif ($rk === 'agent' && !empty($m['isOrg'])) {
             $L['en'] = 'AGENCY';
             $L['ne'] = 'एजेन्सी';
         } elseif ($rk === 'nepal' && self::isCare($m)) {
             $L = ['en' => 'CUSTOMER CARE', 'ne' => self::ROLE_NE['care'], 'xEn' => 'OFFICE', 'xNe' => self::ROLE_NE['office'], 'duty' => 'care'] + $L;
         }
         return $L;
+    }
+
+    /**
+     * A lead member's post for the ribbon: [Nepali ('' = not known, English alone), ENGLISH].
+     * The Studio's typed role, else the designation (AgentPro gives Manager / Director
+     * by role when the office typed none), else by role: manager = प्रबन्धक · MANAGER,
+     * super-admin = निर्देशक · DIRECTOR.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function leadPost(array $m, array $d = []): array
+    {
+        $role = strtolower((string) ($m['role'] ?? ''));
+        $post = trim((string) preg_replace('/\s+/u', ' ', (string) (($d['role'] ?? '') !== '' ? $d['role'] : ($m['designation'] ?? ''))));
+        if ($post === '') {
+            $post = $role === 'superadmin' ? 'Director' : 'Manager';
+        }
+        $key = strtolower($post);
+        $ne  = self::LEAD_POST_NE[$key] ?? '';
+        if ($ne === '' && preg_match('/\p{Devanagari}/u', $post) === 1) {
+            return [$post, ''];
+        }
+        return [$ne, mb_strtoupper($post)];
     }
 
     /** "S Hari Global Private Limited" -> "S Hari Global Pvt Ltd" (the company on this letterhead). */
@@ -1707,7 +1751,13 @@ final class ApTpl
         foreach (self::ROLE_DUTY as $duty) {
             $out[] = $duty[0];
         }
-        return array_values(array_merge($out, array_values(self::ROLE_NE), ['एजेन्सी']));
+        foreach (self::CARD_KIND as $k) {
+            $out[] = $k[0];
+        }
+        $out[] = self::leadPost($m)[0];
+        $out[] = 'मुख्य कार्यालय';
+        return array_values(array_filter(array_merge($out, array_values(self::LEAD_POST_NE), array_values(self::ROLE_NE), ['एजेन्सी']),
+            static fn(string $v): bool => $v !== ''));
     }
 
     /* ---------- the ID card: one front, one back ---------- */
@@ -1716,7 +1766,7 @@ final class ApTpl
     private static function roleHead(ApScene $s, array $co): void
     {
         [$w1, $w2] = ApCard::proWordmark($co);
-        $s->rect(0, 0, 540, 169, self::RC['navy']);
+        $s->grad(0, 0, 540, 169, '#17489A', self::RC['navy'], 'v');
         $ww = min(330.0, ApCard::measure('popB', 30, $w1));
         $x0 = 270 - (84.7 + $ww) / 2;
         $dy = $w2 === '' ? 17.6 : 0.0;
@@ -1733,29 +1783,48 @@ final class ApTpl
     {
         $c  = self::RC;
         $L  = self::roleLook($m, $rk);
+        if ($rk === 'lead') {
+            [$L['ne'], $L['en']] = self::leadPost($m, $d);   // the Studio's typed post wins on the ribbon too
+        }
         $co = (array) $m['company'];
         $bi = ApCard::bilingual();
+        $gold = '#D4A841';
         $s  = new ApScene(540, 856, 32);
         $s->rect(0, 0, 540, 856, '#FFFFFF');
         self::roleHead($s, $co);
 
-        // the photo in a frame of the role's colour (initials on a soft plate when there is none)
+        // the photo in a frame of the role's colour, a soft shadow under it (initials on a soft plate when there is none)
+        $s->rect(175.2, 214, 197.6, 236, '#0C306C', 19, ['op' => 0.10]);
         $s->rect(171.2, 206, 197.6, 236, $L['ribbon'], 17.6);
+        if ($rk === 'lead') {
+            $s->rect(171.2, 206, 197.6, 236, $L['ribbon'], 17.6, ['stroke' => $gold, 'sw' => 2.4]);
+        }
         self::photo($s, $m, $d, 176.5, 211.3, 186.6, 225.4, 12.3, 'round', ['soft' => $c['soft'], 'dark' => $c['grey']]);
         if (!empty($m['isAgent'])) {
             ApCard::kycMark($s, $m, 350, 424, 270, 442);
         }
         $s->textFit(270, 498, trim((string) ($m['name'] ?? '')), 'popB', 33.5, $c['text'], 'middle', 476, 0, 1);
 
-        // the role ribbon, edge to edge
+        // the role ribbon, edge to edge (a lead card: thin gold rules above and below)
         $s->rect(0, 524, 540, 60, $L['ribbon']);
-        if ($bi) {
+        if ($rk === 'lead') {
+            $s->rect(0, 524, 540, 2.6, $gold);
+            $s->rect(0, 581.4, 540, 2.6, $gold);
+        }
+        if ($bi && $L['ne'] !== '' && $L['en'] !== '') {
             $s->mixed(270, 563, $L['ne'] . ' · ' . $L['en'], 'popB', 24.7, $L['ink'], 'middle', 500, 2.5);
+        } elseif ($L['en'] !== '' && ($L['ne'] === '' || !$bi)) {
+            $s->textFit(270, 563, $L['en'], 'popB', 24.7, $L['ink'], 'middle', 500, 2.5, 1);
         } else {
-            $s->text(270, 563, $L['en'], 'popB', 24.7, $L['ink'], 'middle', 2.5, 1.0, 500);
+            $s->mixed(270, 563, $L['ne'], 'popB', 24.7, $L['ink'], 'middle', 500);
         }
 
-        // the facts, sitting on the bottom like the canvas: CODE / extra / MOBILE / VALID (known ones only)
+        // what card this is, centred under the ribbon, a short red bar under it
+        $kind = self::CARD_KIND[!empty($m['isAgent']) ? 'agent' : ($rk === 'crew' ? 'crew' : 'staff')];
+        $s->mixed(270, 620, self::lab($kind[0], $kind[1]), 'popB', 16.8, $c['label'], 'middle', 480, 2.2);
+        $s->rect(246, 634, 48, 3.5, $c['red'], 1.75);
+
+        // the facts on a soft panel with the verify QR: CODE / extra / MOBILE / VALID (known ones only)
         $rows = [[self::ROLE_NE['code'], 'CODE', self::code($m), 'monoB']];
         $extra = self::roleExtra($m, $rk);
         if ($extra !== '') {
@@ -1769,20 +1838,28 @@ final class ApTpl
         if ($valid !== '') {
             $rows[] = [self::ROLE_NE['valid'], 'VALID', $valid, 'popS'];
         }
-        $base = [723.7, 757.2, 790.6, 824.1];
+        $pTop = 658.0;
+        $pH   = 170.0;
+        $s->rect(18, $pTop, 504, $pH, $c['soft'], 18, ['stroke' => $c['rule'], 'sw' => 1.6]);
+        $s->rect(18, $pTop + 22, 5.3, $pH - 44, $L['ribbon'], 2.6);
         $n    = count($rows);
+        $step = 36.0;
+        $y0   = $pTop + $pH / 2 - ($n - 1) * $step / 2 + 6.5;
         foreach ($rows as $i => [$ne, $en, $v, $font]) {
-            $y = $base[4 - $n + $i];
+            $y = $y0 + $i * $step;
             if ($bi) {
-                $s->mixed(31.8, $y, $ne . ' · ' . $en, 'popB', 17.6, $c['label'], 'start', 152);
-                $s->textFit(192.4, $y, $v, $font, 19.4, $c['text'], 'start', 196, 0, 1);
+                $s->mixed(38, $y, $ne . ' · ' . $en, 'popB', 17.6, $c['label'], 'start', 150);
+                $s->textFit(194, $y, $v, $font, 19.4, $c['text'], 'start', 190, 0, 1);
             } else {
-                $s->text(31.8, $y, $en, 'popB', 19.4, $c['label'], 'start', 0, 1.0, 104);
-                $s->textFit(144.7, $y, $v, $font, 19.4, $c['text'], 'start', 244, 0, 1);
+                $s->text(38, $y, $en, 'popB', 19.4, $c['label'], 'start', 0, 1.0, 104);
+                $s->textFit(146, $y, $v, $font, 19.4, $c['text'], 'start', 238, 0, 1);
             }
         }
         $token = (string) ($m['cardToken'] ?? '');
-        ApCard::qrPlate($s, 402.4, 725.7, 106, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track'], false, 4);
+        ApCard::qrPlate($s, 398.4, $pTop + ($pH - 110) / 2, 110, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track'], false, 4);
+
+        // the foot: a thin navy band
+        $s->rect(0, 840, 540, 16, $c['navy']);
         return $s;
     }
 
@@ -1832,7 +1909,24 @@ final class ApTpl
             $y += 35.2;
             $s->text(38.8, $y, $phone, 'popB', 21.2, $c['text'], 'start', 0, 1.0, 462);
         }
-        $s->text(38.8, $y + 35.2, ApCard::web($co), 'pop', 21.2, $c['body'], 'start', 0, 1.0, 462);
+        $y += 35.2;
+        $s->text(38.8, $y, ApCard::web($co), 'pop', 21.2, $c['body'], 'start', 0, 1.0, 462);
+
+        // 5 Dec 2026 (idf1): the head office address fills the empty middle (only while it stays clear of the QR)
+        $addr = trim((string) preg_replace('/\s+/u', ' ', (string) ($co['address'] ?? '')));
+        if ($addr !== '' && $y < 520) {
+            $y += 30;
+            $s->rect(38.8, $y, 462, 1.8, $c['rule']);
+            $y += 40;
+            $s->mixed(38.8, $y, self::lab('मुख्य कार्यालय', 'Head office'), 'popB', 17.6, $c['label'], 'start', 462, 1.06);
+            foreach (ApCard::wrap($addr, 'pop', 19.4, 462, 3) as $i => $ln) {
+                if ($y + 31 > 600) {
+                    break;
+                }
+                $y += 31;
+                $s->text(38.8, $y, $ln, 'pop', 19.4, $c['body'], 'start', 0, 1.0, 462);
+            }
+        }
 
         // the signature line and the verify QR
         $s->rect(38.8, 734.5, 293, 1.8, $c['grey']);

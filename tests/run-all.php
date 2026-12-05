@@ -443,6 +443,7 @@ const HTTP_SUITES = [
     'ap26-proven-session-test.php' =>'quick (unproven) cookie session: /me/loyalty zero + no history, /me/referral no code, /me/orders* + POST /orders 403, points only for a proven session',
     'sec1-security-http-test.php' => 'Part 6 (sec1): new routes OFF = 404, v2 OTP obeys the global ceiling, staff door neutral for unknown numbers, office roles never get an OTP-door token, office token only after a second step (15 min, switch OFF kills it), unproven quick session gets no points / tickets',
     'mc2-role-cards-test.php'     => 'role card family: 5 role keys, ID front/back + 5 visiting looks from the canvas, no PENDING on customer cards, no typed numbers (mc2)',
+    'idf1-lead-post-test.php'     => 'lead ID card names the own post: manager = प्रबन्धक · MANAGER, super-admin = निर्देशक · DIRECTOR (idf1)',
     // acct2 (4 Dec 2026): simple agent + password management - big search / cards, one-person reset page
     'acct2-simple-accounts-test.php' => 'people.php big search + cards (password / details / card), login-reset.php?id= one person: reset to FirstName@2026 + copy + WhatsApp, open code login 1 h; super-admin / own account never reset, CSRF + credentials right kept (acct2)',
 ];
