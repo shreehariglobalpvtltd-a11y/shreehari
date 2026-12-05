@@ -161,14 +161,17 @@ final class AgreementPdf
         $self->heading('07  स्वीकृति और हस्ताक्षर');
         $self->paragraph('हमने किराया तालिका, कमीशन के नियम और 10% अतिरिक्त कटौती की शर्त पढ़कर समझ ली है और सहमति से हस्ताक्षर कर रहे हैं।');
         $self->space(125);
-        $y = $self->y + 35;
+        $y = $self->y + 68;   // sig1: room for the director's signature over the company line
         $signers = [40 => ['एजेंट / सहयोगी के हस्ताक्षर', $self->data['agent_name']],
             310 => ['कंपनी के अधिकृत हस्ताक्षर', $co['legalDev'] !== '' ? $co['legalDev'] : $co['legal']]];
         require_once __DIR__ . '/cosign.php';
         $coSig = CoSign::bytes();   // 5 Dec 2026 (sig1): the director's signature over the company line
         foreach ($signers as $x => [$label, $name]) {
             if ($x === 310 && $coSig !== '') {
-                $self->pdf->imageFromString($coSig, $x + 20, $y - 62, 150, 58);
+                $sz = @getimagesizefromstring($coSig);
+                $h  = 62.0;
+                $w  = $sz !== false && $sz[1] > 0 ? min(200.0, $h * $sz[0] / $sz[1]) : $h;
+                $self->pdf->imageFromString($coSig, $x + (235 - $w) / 2, $y - $h - 3, $w, $h);
             }
             $self->pdf->line($x, $y, $x + 235, $y, self::GOLD);
             $self->draw($x, $y + 8, $label, 10);
