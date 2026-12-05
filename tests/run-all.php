@@ -430,6 +430,7 @@ const HTTP_SUITES = [
     'mg3-p5-test.php'           => 'staff phone top bar Home key + Nepali offline card for staff /admin pages in sw.js (mg3)',
     'mg3-p6-test.php'           => 'agent Home = home.php grid, money = agent-home.php (My account), Nepali-first My labels, Sajilo staff nav (mg3)',
     'tk1-ticket-autosave-test.php' => 'one-tap ticket saves itself (PNG auto-download, on/off), recognised-customer line, build label api/build.php, open staff pages update themselves, customer app asks every 4 min (tk1)',
+    'ob1-onebook-test.php' => 'one-page ticket: time-zone / GPS direction, nearest pickup, most-earning default pickup, pickup map QR + bank UPI QR + UPI apps, mantra on every ticket, WhatsApp-not-sent office bell (ob1)',
     // cb1 (3 Dec 2026): needs the dev server at APP_URL, switches api_v2_book_on + api_v2_loyalty_on flipped and restored by the test
     'cb1-p2-booking-test.php'     => 'API v2 Part 2 booking: OFF = 404, search, hold + SEAT_TAKEN, quote + coupon, book with Idempotency-Key replay + 409 mismatch, no double booking, UTR submit + UTR_USED, ticket gate, cancel request only, loyalty + referral (cb1)',
     // ag1 (3 Dec 2026, Session A Part 3): needs the dev server at APP_URL (or argv[1]); test DB only

@@ -241,6 +241,18 @@ final class QuickTicket
         if ($routes === []) {
             throw new RuntimeException('No active bus to sell on. / बिक्रीका लागि कुनै बस सक्रिय छैन।');
         }
+        /* ob1 (owner 5 Dec 2026): "Nepal bata kholexi Nepal -> India, India bata kholexi India -> Nepal;
+           najik ko thau; default = badi aamdani hune thau". A passenger card with no pickup of its own
+           (`auto`) may send where the phone is (`near` = "lat,lng"): with no direction chosen, the route
+           whose pickup is nearest decides it, and the pickup itself is the nearest stop (within
+           quick_ticket_near_km), else the stop that earned the most in 90 days. Switch: quick_ticket_auto_pick_on. */
+        $hint = ['auto' => false, 'near' => null];
+        if ($customer && trim((string) ($opts['boarding'] ?? '')) === '' && Settings::getBool('quick_ticket_auto_pick_on', true)) {
+            $hint = ['auto' => true, 'near' => self::nearFrom((string) ($opts['near'] ?? ''))];
+            if ($direction === '' && $hint['near'] !== null) {
+                $direction = self::nearestDirection($routes, $hint['near']);
+            }
+        }
         /* 19 Nov 2026 (NP-3): the sales closing clock (Boarding::clockClose) is
            judged per channel: a passenger is 'online' (a WhatsApp / AI caller may
            say so), staff by their own role (sellerId, else the session).
@@ -259,7 +271,7 @@ final class QuickTicket
             }
             try {
                 $opt = self::nextDeparture($route, $wantDate, $wantStop, $count, $gender, $exclude, $customer, $prefer,
-                                           normalisePhone((string) ($opts['phone'] ?? '')), $channel);
+                                           normalisePhone((string) ($opts['phone'] ?? '')), $channel, $hint);
             } catch (RuntimeException $e) {
                 $why[] = $e->getMessage();
                 continue;
@@ -322,8 +334,9 @@ final class QuickTicket
     /* 16 Nov 2026 (P4-5d): $phone is the passenger's mobile, so the plan's fare is priced
        exactly like the sale (fareFor's per-passenger rules: offer limits, the return-journey
        discount). It was read from an $opts this function never had, so it was always ''. */
-    private static function nextDeparture(array $route, string $wantDate, string $wantStop, int $count, ?string $gender, array $exclude, bool $customer = false, array $prefer = [], string $phone = '', string $channel = ''): ?array
+    private static function nextDeparture(array $route, string $wantDate, string $wantStop, int $count, ?string $gender, array $exclude, bool $customer = false, array $prefer = [], string $phone = '', string $channel = '', array $hint = []): ?array
     {
+        $coords   = self::stopCoords((int) $route['id']);   // ob1: stop name => [lat, lng]
         $clockNote = null;   // why today's bus was skipped by the sales closing clock
         $clockSoon = null;   // wx6: today's bus is still on sale - when its clock closes (shown before it does)
         $routeId  = (int) $route['id'];
@@ -433,8 +446,53 @@ final class QuickTicket
             }
 
             // The pickup: the desk's own town when the run calls there, else the first still ahead.
-            $chosen = null;
-            if ($wantStop !== '') {
+            $chosen  = null;
+            $pickWhy = '';
+            $nearKm  = null;
+            if (!empty($hint['auto']) && $customer) {
+                // ob1: the nearest stop still ahead, when the phone is close enough to one
+                if (is_array($hint['near'] ?? null)) {
+                    $best = null;
+                    foreach ($ahead as $s) {
+                        if (!isset($coords[$s['name']])) {
+                            continue;
+                        }
+                        $km = self::km($hint['near'], $coords[$s['name']]);
+                        if ($best === null || $km < $best) {
+                            $best   = $km;
+                            $chosen = $s;
+                        }
+                    }
+                    if ($chosen !== null && $best > (float) max(5, Settings::getInt('quick_ticket_near_km', 120))) {
+                        $chosen = null;
+                    }
+                    if ($chosen !== null) {
+                        $pickWhy = 'near';
+                        $nearKm  = round((float) $best, 1);
+                    }
+                }
+                // ob1: else the stop that earned the most (90 days) among those still ahead
+                if ($chosen === null) {
+                    $pop  = self::popularStops($routeId);
+                    $bestAmt = 0.0;
+                    foreach ($ahead as $s) {
+                        $amt = 0.0;
+                        foreach ($pop as $label => $sum) {
+                            if (self::stopMatches($s['name'], (string) $label)) {
+                                $amt += $sum;
+                            }
+                        }
+                        if ($amt > $bestAmt) {
+                            $bestAmt = $amt;
+                            $chosen  = $s;
+                        }
+                    }
+                    if ($chosen !== null) {
+                        $pickWhy = 'popular';
+                    }
+                }
+            }
+            if ($chosen === null && $wantStop !== '') {
                 // Staff may name a pickup the bus has already passed (a late or
                 // paper ticket from Surat after 13:00); create() lets staff past the cut-off.
                 foreach (($customer ? $ahead : $list) as $s) {
@@ -444,9 +502,16 @@ final class QuickTicket
                     }
                 }
             }
-            $matchedDesk = $chosen !== null;
+            /* ob1: a 'popular' pick ranks like before (only when it is also the default stop), so a
+               card with no direction still prefers the run that calls at the company's own yard */
+            $matchedDesk = $chosen !== null && ($pickWhy !== 'popular'
+                || ($wantStop !== '' && self::stopMatches($chosen['name'], $wantStop)));
+            if ($chosen !== null && $pickWhy === '' && $customer) {
+                $pickWhy = !empty($hint['auto']) ? 'default' : 'asked';
+            }
             if ($chosen === null) {
                 $chosen = $ahead[0];
+                $pickWhy = $customer ? 'first' : '';
             }
 
             // Seats: the daily bus first, then any extra bus the office added for the date.
@@ -514,6 +579,11 @@ final class QuickTicket
                 'boardingCode'   => (string) $display['code'],
                 'boardingTime'   => $chosen['time'] !== '' ? substr($chosen['time'], 0, 5) : '',
                 'boardingTs'     => $chosen['ts'],
+                // ob1: where the pickup is (the ticket's map QR) and why the card chose it
+                'boardingLat'    => $coords[$chosen['name']][0] ?? null,
+                'boardingLng'    => $coords[$chosen['name']][1] ?? null,
+                'pickWhy'        => $pickWhy,
+                'nearKm'         => $nearKm,
                 'departsInMin'   => $chosen['ts'] !== null ? (int) floor(($chosen['ts'] - $now) / 60) : null,
                 'matchedDesk'    => $matchedDesk,
                 'clockNote'      => $clockNote,   // set when today's bus was closed by the clock and this is a later day
@@ -522,7 +592,7 @@ final class QuickTicket
                 'seatCount'      => count($seatPick['seats']),
                 'seatsLeft'      => $seatPick['seatsLeft'],
                 'fare'           => $fare,
-                'stops'          => array_map(static function (array $s) use ($aheadNames): array {
+                'stops'          => array_map(static function (array $s) use ($aheadNames, $coords): array {
                     $d = Boarding::stopDisplay($s['name'] . ($s['time'] !== '' ? ' @ ' . substr($s['time'], 0, 5) : ''));
                     return [
                         'name'  => $s['name'],
@@ -530,12 +600,135 @@ final class QuickTicket
                         'code'  => (string) $d['code'],
                         'time'  => $s['time'] !== '' ? substr($s['time'], 0, 5) : '',
                         'ahead' => in_array($s['name'], $aheadNames, true),
+                        'lat'   => $coords[$s['name']][0] ?? null,
+                        'lng'   => $coords[$s['name']][1] ?? null,
                     ];
                 }, $list),
             ];
         }
 
         return null;
+    }
+
+    /* =================================================================
+     *  ob1 (5 Dec 2026): where the passenger is -> direction + pickup
+     * ================================================================= */
+
+    /** "lat,lng" (the phone's GPS, sent by the one-tap card) -> [lat, lng], or null. */
+    public static function nearFrom(string $raw): ?array
+    {
+        $raw = trim($raw);
+        if ($raw === '' || strlen($raw) > 40
+            || preg_match('/^(-?\d{1,2}(?:\.\d{1,7})?),\s*(-?\d{1,3}(?:\.\d{1,7})?)$/', $raw, $m) !== 1) {
+            return null;
+        }
+        $lat = (float) $m[1];
+        $lng = (float) $m[2];
+        if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180 || ($lat === 0.0 && $lng === 0.0)) {
+            return null;
+        }
+        return [$lat, $lng];
+    }
+
+    /** Great-circle distance in km. */
+    public static function km(array $a, array $b): float
+    {
+        $p1 = deg2rad((float) $a[0]);
+        $p2 = deg2rad((float) $b[0]);
+        $dl = deg2rad((float) $b[1] - (float) $a[1]);
+        $h  = sin(($p2 - $p1) / 2) ** 2 + cos($p1) * cos($p2) * sin($dl / 2) ** 2;
+        return 2 * 6371.0 * asin(min(1.0, sqrt($h)));
+    }
+
+    /** @return array<string, array{0: float, 1: float}> a route's stop name => [lat, lng] (stops with a pin only) */
+    public static function stopCoords(int $routeId): array
+    {
+        static $memo = [];
+        if (isset($memo[$routeId])) {
+            return $memo[$routeId];
+        }
+        $out = [];
+        try {
+            foreach (Boarding::lineStops($routeId) as $s) {
+                if ($s['lat'] !== null && $s['lng'] !== null && !isset($out[$s['name']])) {
+                    $out[(string) $s['name']] = [(float) $s['lat'], (float) $s['lng']];
+                }
+            }
+        } catch (Throwable $e) {
+            $out = [];
+        }
+        return $memo[$routeId] = $out;
+    }
+
+    /** The direction of the route whose pickup is nearest to the phone ('' when no stop has a pin). */
+    public static function nearestDirection(array $routes, array $near): string
+    {
+        $best = null;
+        $dir  = '';
+        foreach ($routes as $route) {
+            try {
+                $stops = Boarding::lineStops((int) $route['id']);
+            } catch (Throwable $e) {
+                continue;
+            }
+            foreach ($stops as $s) {
+                if ($s['type'] !== 'boarding' || $s['lat'] === null || $s['lng'] === null) {
+                    continue;
+                }
+                $km = self::km($near, [(float) $s['lat'], (float) $s['lng']]);
+                if ($best === null || $km < $best) {
+                    $best = $km;
+                    $dir  = (string) $route['direction'];
+                }
+            }
+        }
+        return $dir;
+    }
+
+    /**
+     * Money each pickup label brought on one route in the last N days (confirmed / completed
+     * tickets) - "badi aamdani hune thau". Cached 30 min in APCu when present. @return array<string, float>
+     */
+    public static function popularStops(int $routeId): array
+    {
+        static $memo = [];
+        if (isset($memo[$routeId])) {
+            return $memo[$routeId];
+        }
+        $key  = 'qt_popular_' . $routeId;
+        $out  = null;
+        $apcu = function_exists('apcu_fetch') && (bool) ini_get('apc.enabled');
+        if ($apcu) {
+            $hit = apcu_fetch($key, $ok);
+            if ($ok && is_array($hit)) {
+                $out = $hit;
+            }
+        }
+        if ($out === null) {
+            $out = [];
+            try {
+                $days = max(7, min(365, Settings::getInt('quick_ticket_popular_days', 90)));
+                foreach (Database::fetchAll(
+                    "SELECT l.boarding_stop, SUM(b.total_amount) amt
+                       FROM bookings b JOIN booking_legs l ON l.booking_id = b.id JOIN schedules s ON s.id = l.schedule_id
+                      WHERE s.route_id = :r AND b.status IN ('confirmed','completed')
+                        AND b.created_at > (NOW() - INTERVAL {$days} DAY)
+                      GROUP BY l.boarding_stop ORDER BY amt DESC LIMIT 200",
+                    ['r' => $routeId]
+                ) as $row) {
+                    $label = trim((string) preg_replace(['/\s*\[[^\]]*\]\s*/u', '/\s*@\s*\d{1,2}:\d{2}.*$/u'], ['', ''], (string) $row['boarding_stop']));
+                    if ($label !== '') {
+                        $out[$label] = ($out[$label] ?? 0.0) + (float) $row['amt'];
+                    }
+                }
+            } catch (Throwable $e) {
+                $out = [];
+            }
+            if ($apcu) {
+                apcu_store($key, $out, 1800);
+            }
+        }
+        return $memo[$routeId] = $out;
     }
 
     /**
@@ -1429,6 +1622,9 @@ final class QuickTicket
             'boardingName' => (string) $plan['boardingName'],
             'boardingCode' => (string) $plan['boardingCode'],
             'boardingTime' => (string) $plan['boardingTime'],
+            // ob1: the pickup's pin - the ticket's "where do I go" QR
+            'boardingLat'  => $plan['boardingLat'] ?? null,
+            'boardingLng'  => $plan['boardingLng'] ?? null,
             // Keyed links — the PNG (WhatsApp / phone) and the PDF (print).
             // Null while a booking is still pending: there is no ticket yet.
             'imageUrl'     => $confirmed ? Ticket::imageUrl($pnr) : null,

@@ -142,6 +142,7 @@ try {
                 'sessionPhone' => $me !== null ? (string) ($me['phone'] ?? '') : '',
                 'lang'         => Security::clean($in['lang'] ?? '', 2),   // the app's UI language — the question's fallback language
                 'prefer'       => $opts['prefer'],
+                'near'         => Security::clean($in['near'] ?? '', 40),   // ob1: phone location -> nearest pickup
             ], null);
             if (!is_array($s['plan'] ?? null)) {
                 Response::error((string) ($s['planError'] ?? 'No bus can be sold right now. / अहिले कुनै बस बिक्रीमा छैन।'), 409);
@@ -234,6 +235,22 @@ try {
            code (api/otp.php). No `user` key in the reply. */
         Auth::rememberOwnPnr((string) ($result['pnr'] ?? ''));
         unset($result['user']);
+        /* ob1 (owner 5 Dec 2026): "auto send hos, navaye admin lai msg jaos" - the ticket did not
+           leave on WhatsApp by itself: the office bell (and its ring) gets the name, number and PNR
+           so someone forwards it by hand. Once per PNR. Switch quick_ticket_wa_alert_on. */
+        if (empty($result['whatsapp']['sent']) && Settings::getBool('quick_ticket_wa_alert_on', true)) {
+            try {
+                require_once INCLUDE_PATH . '/adminalerts.php';
+                $wpnr = (string) ($result['pnr'] ?? '');
+                AdminAlerts::push('ticket_wa_unsent', '📲 WhatsApp गएन · Send ticket by hand · ' . $wpnr,
+                    trim((string) ($result['name'] ?? '')) . ' · ' . ($qtCountry === 'NP' ? '+977 ' : '+91 ') . (string) ($result['phone'] ?? '')
+                    . ' · ' . (string) ($result['route'] ?? '') . ' · ' . (string) ($result['dateLabel'] ?? '')
+                    . ' — website one-tap ticket; WhatsApp did not go automatically.',
+                    '/admin/booking-view.php?pnr=' . rawurlencode($wpnr), '📲', 'wa_unsent:' . $wpnr);
+            } catch (Throwable $e) {
+                Logger::warning('ob1 wa-unsent alert failed', ['e' => $e->getMessage()]);
+            }
+        }
         Response::success($result, 'Ticket issued. / टिकट जारी भयो।');
     }
 

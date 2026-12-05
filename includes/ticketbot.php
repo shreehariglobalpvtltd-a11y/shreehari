@@ -1879,6 +1879,8 @@ final class TicketBot
             'customer'  => !$isStaff,
             // Priced like the sale (per-passenger offer limits), 23 Sep 2026.
             'phone'     => (string) ($input['phone'] ?? ''),
+            // ob1: the passenger's phone location ("lat,lng") - nearest pickup / direction (customer only)
+            'near'      => (string) ($input['near'] ?? ''),
         ];
         $plan = null; $planError = '';
         try {
@@ -1888,7 +1890,7 @@ final class TicketBot
             // A learned pickup / direction that cannot be sold today must not block the desk: fall back to auto once.
             if ($opts['boarding'] !== '' || $opts['direction'] !== '') {
                 try {
-                    $plan = QuickTicket::plan(['seats' => $opts['seats'], 'gender' => $opts['gender'], 'date' => $opts['date'], 'customer' => $opts['customer'], 'prefer' => $opts['prefer']]);
+                    $plan = QuickTicket::plan(['seats' => $opts['seats'], 'gender' => $opts['gender'], 'date' => $opts['date'], 'customer' => $opts['customer'], 'prefer' => $opts['prefer'], 'near' => $opts['near']]);
                     $reasons[] = 'Suggested pickup / direction is not sellable right now — switched to auto.';
                     $set('boarding', '', 'auto', 'Auto (suggestion not sellable).', 0.5);
                     $set('direction', '', 'auto', '', 0.5);

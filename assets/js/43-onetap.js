@@ -104,7 +104,7 @@
   var s = {
     name: q && q.get('cname') ? String(q.get('cname')).slice(0, 80) : (C.cust && C.me && C.me.name ? String(C.me.name).slice(0, 80) : ''),
     phone: q && q.get('cphone') ? digits(q.get('cphone')).slice(-10) : (C.cust && C.me && C.me.phone ? digits(C.me.phone).slice(-10) : ''),
-    board: '', pickOpen: false,   // 📍 '' = the AI's pickup; a tapped stop is sent as `boarding`
+    board: '', pickOpen: false,   // 📍 '' = the AI's pickup; a tapped stop is sent as "boarding"
     cc: store('cc') || C.cc || 'IN', ccTouched: false,
     agent: C.own || store('agent') || C.company || '',
     gender: null, gTouched: false, seats: 1, dir: C.dir || '',
@@ -126,6 +126,54 @@
     return true;
   }
   paxSeed();
+
+  /* ---------------- ob1 (owner 5 Dec 2026): where the phone is ----------------
+     "Nepal bata kholexi Nepal -> India, India bata kholexi India -> Nepal, najik ko thau".
+     1) the phone's time zone sets the direction (Asia/Kathmandu -> toIndia, Asia/Kolkata -> toNepal)
+        and a Nepal phone starts on +977; 2) the GPS (already allowed, or asked on the first tap in
+        the card) is sent as "near": the server then takes the direction of the nearest pickup and
+        the nearest stop itself; 3) no GPS -> the stop that earned the most (server). Customer only. */
+  s.near = ''; s.dirAuto = false; s.geoBusy = false; s.geoAsked = false; s.geoDenied = false;
+  function tzZone() { try { return String(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); } catch (e) { return ''; } }
+  if (C.cust) {
+    var tz0 = tzZone(), tzNp = /Kathmandu|Katmandu/.test(tz0), tzIn = /Kolkata|Calcutta/.test(tz0);
+    if (!s.dir && !s.date && (tzNp || tzIn)) { s.dir = tzNp ? 'toIndia' : 'toNepal'; s.dirAuto = true; }
+    if (tzNp && !store('cc') && !digits(s.phone)) s.cc = 'NP';
+    try { var g0 = w.sessionStorage.getItem('ot_near'); if (g0 && /^-?\d{1,2}\.\d+,-?\d{1,3}\.\d+$/.test(g0)) s.near = g0; } catch (e) { /* private mode */ }
+    if (s.near && s.dirAuto) s.dir = '';
+  }
+  function geoOk() { return !!(C.cust && w.navigator.geolocation && w.isSecureContext !== false); }
+  function geoGo(byTap) {
+    if (!geoOk() || s.geoBusy) return;
+    s.geoBusy = true; s.geoAsked = true;
+    if (byTap) paintAi();
+    try {
+      w.navigator.geolocation.getCurrentPosition(function (pos) {
+        s.geoBusy = false; s.geoDenied = false;
+        var v = pos.coords.latitude.toFixed(4) + ',' + pos.coords.longitude.toFixed(4);
+        try { w.sessionStorage.setItem('ot_near', v); } catch (e) { /* private mode */ }
+        if (v === s.near && !byTap) return;
+        s.near = v;
+        if (s.dirAuto) s.dir = '';
+        if (!s.board && !s.busy && !s.res) ask(0); else paintAi();
+      }, function () { s.geoBusy = false; s.geoDenied = true; paintAi(); },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+    } catch (e) { s.geoBusy = false; }
+  }
+  /* already allowed -> silently now; never asked -> on the first tap inside the card (a prompt
+     on page load is refused by most people and some browsers) */
+  function geoAuto() {
+    if (!geoOk()) return;
+    try {
+      if (w.navigator.permissions && w.navigator.permissions.query) {
+        w.navigator.permissions.query({ name: 'geolocation' }).then(function (st) {
+          if (st.state === 'granted') geoGo(false);
+          else if (st.state === 'denied') s.geoDenied = true;
+        }, function () { /* no Permissions API for geolocation */ });
+      }
+    } catch (e) { /* old browser */ }
+  }
+  function geoFirstTap() { if (geoOk() && !s.geoAsked && !s.geoDenied && !s.near && !s.board) geoGo(false); }
 
   /* ---------------- network ---------------- */
   function post(body) {
@@ -158,7 +206,8 @@
       action: C.cust ? 'customer_plan' : 'bot', lang: 'ne',
       name: s.name.trim(), phone: ph.length >= 8 ? ph : '', country: s.cc,
       seats: s.seats, gender: s.gTouched ? (s.gender || '') : '',
-      direction: s.dir, date: s.date, boarding: s.board, agentCode: C.cust ? '' : s.agent
+      direction: s.dir, date: s.date, boarding: s.board, agentCode: C.cust ? '' : s.agent,
+      near: C.cust && !s.board ? s.near : ''
     }).then(function (x) {
       if (my !== s.seq) return;
       s.loading = false;
@@ -206,13 +255,13 @@
     }
 
     el.name = h('input', { id: 'otName', 'class': 'ot-in', autocomplete: C.cust ? 'name' : 'off', autocapitalize: 'words', maxlength: '80', placeholder: 'जस्तै: Sita Sharma', enterkeyhint: 'next', value: s.name,
-      on: { input: function () { s.name = el.name.value; if (!s.gTouched) ask(); paintGo(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); el.phone.focus(); } } } });
+      on: { focus: geoFirstTap, input: function () { s.name = el.name.value; if (!s.gTouched) ask(); paintGo(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); el.phone.focus(); } } } });
     el.cc = h('div', { 'class': 'ot-cc', role: 'group', 'aria-label': 'देश कोड · Country code' }, [
       h('button', { type: 'button', 'data-cc': 'IN', on: { click: function () { setCc('IN'); } } }, '🇮🇳 +91'),
       h('button', { type: 'button', 'data-cc': 'NP', on: { click: function () { setCc('NP'); } } }, '🇳🇵 +977')
     ]);
     el.phone = h('input', { id: 'otPhone', 'class': 'ot-in', type: 'tel', inputmode: 'numeric', autocomplete: C.cust ? 'tel-national' : 'off', maxlength: '10', placeholder: '98XXXXXXXX', enterkeyhint: 'go', value: s.phone,
-      on: { input: function () { el.phone.value = digits(el.phone.value).slice(0, 10); s.phone = el.phone.value; if (s.phone.length === 10 || s.phone.length === 0) ask(250); paintGo(); },
+      on: { focus: geoFirstTap, input: function () { el.phone.value = digits(el.phone.value).slice(0, 10); s.phone = el.phone.value; if (s.phone.length === 10 || s.phone.length === 0) ask(250); paintGo(); },
             keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } } } });
 
     el.ai = h('div', { 'class': 'ot-ai', 'aria-live': 'polite' });
@@ -293,7 +342,7 @@
       ]),
       h('div', { 'class': 'ot-route' }, [
         h('b', { text: p.from }), h('span', { 'class': 'ot-arrow', 'aria-hidden': 'true', text: '→' }), h('b', { text: p.to }),
-        chip('⇄', function () { s.dir = p.direction === 'toNepal' ? 'toIndia' : 'toNepal'; s.date = ''; s.board = ''; s.pickOpen = false; ask(0); }, 'ot-chip--swap')
+        chip('⇄', function () { s.dir = p.direction === 'toNepal' ? 'toIndia' : 'toNepal'; s.dirAuto = false; s.date = ''; s.board = ''; s.pickOpen = false; ask(0); }, 'ot-chip--swap')
       ]),
       h('div', { 'class': 'ot-row' }, [
         chip('आज · Today', function () { s.date = today; ask(0); }, p.date === today ? 'is-on' : ''),
@@ -327,7 +376,7 @@
   /* tk1: a number the company already knows - the desk sees who it is before the tap
      (name, ♂/♀, usual pickup were filled from those tickets; this ticket is saved to the same record) */
   function knownLine(p) {
-    var k = (s.data && s.data.profile) || (p && p.personal);   // desk `bot` answer: profile (TicketBot::suggest)
+    var k = (s.data && s.data.profile) || (p && p.personal);   // desk "bot" answer: profile (TicketBot::suggest)
     if (C.cust || !k || !(+k.trips > 0) || digits(s.phone).length !== 10) return null;
     var lt = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(k.lastTrip || ''));
     return h('p', { 'class': 'ot-known' }, ['✅ चिनिएको ग्राहक', k.name ? [' · ', h('b', { text: String(k.name) })] : null,
@@ -362,14 +411,22 @@
   function pickFact(p) {
     var many = stopsAhead(p).length > 1;
     var kids = [h('small', { text: '📍 चढ्ने ठाउँ' + (many ? (s.pickOpen ? ' ▴' : ' ▾ बदल्न ट्याप') : '') }), h('b', { text: p.boardingName || '' }),
-      h('small', { 'class': 'ot-src', text: s.board ? '✋ तपाईंले छान्नुभयो' : '🤖 AI ले छान्यो' })];
+      h('small', { 'class': 'ot-src', text: pickSrc(p) })];
     if (!many) return h('div', { 'class': 'ot-fact ot-fact--w' }, kids);
     return h('button', { type: 'button', 'class': 'ot-fact ot-fact--w ot-fact--tap', 'aria-expanded': s.pickOpen ? 'true' : 'false',
       on: { click: function () { s.pickOpen = !s.pickOpen; paintAi(); } } }, kids);
   }
+  /* ob1: why this pickup - nearest to the phone / the most-booked stop / the AI's default */
+  function pickSrc(p) {
+    if (s.board) return '✋ तपाईंले छान्नुभयो';
+    if (p.pickWhy === 'near') return '📍 तपाईंको नजिक' + (p.nearKm !== null && p.nearKm !== undefined ? ' · ' + (p.nearKm < 1 ? '<1' : Math.round(p.nearKm)) + ' km' : '');
+    if (p.pickWhy === 'popular') return '⭐ धेरै यात्रीको रोजाइ · AI';
+    return '🤖 AI ले छान्यो';
+  }
   function pickList(p) {
     var cur = String(p.boarding || '').split(' @ ')[0], box = h('div', { 'class': 'ot-picks', role: 'group', 'aria-label': 'चढ्ने ठाउँ छान्नुहोस् · Choose the pickup' });
     add(box, chip('🤖 AI', function () { s.board = ''; s.pickOpen = false; ask(0); }, !s.board ? 'is-on' : ''));
+    if (geoOk() && !s.geoDenied) add(box, chip(s.geoBusy ? '📍 खोज्दै…' : '📍 मेरो नजिक · Near me', function () { s.board = ''; s.pickOpen = false; geoGo(true); }, 'ot-chip--near'));
     var a = stopsAhead(p);
     for (var i = 0; i < a.length; i++) {
       (function (o) {
@@ -463,6 +520,7 @@
     el.name.removeAttribute('aria-invalid'); el.phone.removeAttribute('aria-invalid');
     if (!C.cust && !s.agent && !C.own && !C.counter) { showErr('एजेन्ट छान्नुहोस् · Select the agent'); if (el.agSel) el.agSel.focus(); return; }
     var p = s.plan, dc = discNow(), data = s.data || {};
+    mantraUnlock();   // ob1: iPhone/Safari only lets sound start from inside a tap
     s.busy = true; showErr(''); paintGo();
     var body = {
       action: C.cust ? 'customer_sell' : 'sell',
@@ -559,6 +617,7 @@
       h('p', { 'class': 'ot-ok', text: '✅ टिकट जारी भयो · Ticket issued' + (x.elapsedMs ? ' (' + (Math.round(x.elapsedMs / 100) / 10) + 's)' : '') }),
       el.steps,
       h('div', { 'class': 'ot-slot' }, [h('div', { 'class': 'ot-slot-mouth', 'aria-hidden': 'true' }), h('div', { 'class': 'ot-slot-paper' }, tk), burst]),
+      extras(x),
       el.dl, el.real,
       h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : ''), text: C.cust
         ? (wa.sent ? '✅ टिकट WhatsApp मा पठाइयो · Sent on WhatsApp' : '🎫 टिकट तल खोल्नुहोस् — WhatsApp पनि आउँदैछ · Open your ticket below')
@@ -566,6 +625,7 @@
       C.cust && x.undoMin > 0 ? h('p', { 'class': 'ot-why', style: 'text-align:center', text: '↩️ गल्ती भयो? ' + x.undoMin + ' मिनेटभित्र टिकट खोलेर निःशुल्क रद्द गर्न सकिन्छ' }) : null,
       acts,
       dlAuto,
+      mantraToggle(),
       (el.again = h('button', { type: 'button', 'class': 'ot-go ot-go--again', on: { click: again } }, ['➕ अर्को टिकट', h('small', { text: 'Next passenger' })]))
     ]);
     paintDlAuto();
@@ -577,7 +637,7 @@
     /* a desk with a keyboard: Enter starts the next passenger */
     if (!C.cust && !('ontouchstart' in w)) { try { el.again.focus({ preventScroll: true }); } catch (e) { /* old browser */ } }
     try { if (!RMf() && w.navigator.vibrate) w.navigator.vibrate([30, 40, 60]); } catch (e) { /* no vibration */ }
-    beep();
+    if (!mantraPlay()) beep();
     if (C.cust) paxKeep(x);
     var top = root.getBoundingClientRect().top + (w.pageYOffset || 0) - 70;
     try { w.scrollTo({ top: Math.max(0, top), behavior: RMf() ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
@@ -652,6 +712,141 @@
     }).then(null, function () { plain(); });
   }
 
+  /* ---------------- ob1: the ticket's two QR codes ----------------
+     📍 where to board (Google Maps directions to the pickup's pin) and, for a passenger who has
+     not paid yet, 💳 the company's bank UPI QR with the amount. On a phone the UPI button opens
+     GPay / PhonePe / BHIM / Paytm directly (Android: the upi:// chooser; iPhone: each app's own
+     link). A Nepal ticket pays by Fonepay QR on the ticket screen (Nepal sale = Fonepay only). */
+  function qrInto(box, text, size) {
+    if (typeof w.makeQR !== 'function') { box.hidden = true; return; }
+    try {
+      w.makeQR(text, size || 220).then(function (url) {
+        if (!url) { box.hidden = true; return; }
+        box.textContent = '';
+        add(box, h('img', { src: url, alt: 'QR', width: String(size || 220), height: String(size || 220), decoding: 'async' }));
+      }, function () { box.hidden = true; });
+    } catch (e) { box.hidden = true; }
+  }
+  function isAndroid() { return /Android/i.test(w.navigator.userAgent || ''); }
+  function isIos() { return /iPhone|iPad|iPod/i.test(w.navigator.userAgent || '') || (/Macintosh/.test(w.navigator.userAgent || '') && w.navigator.maxTouchPoints > 1); }
+  function extras(x) {
+    var cells = [], lat = x.boardingLat, lng = x.boardingLng;
+    if (lat !== null && lat !== undefined && lng !== null && lng !== undefined) {
+      var mapU = 'https://www.google.com/maps/dir/?api=1&destination=' + (+lat) + ',' + (+lng);
+      var q1 = h('div', { 'class': 'ot-qr', 'aria-hidden': 'true' }, h('i', { 'class': 'ot-qr-wait' }));
+      cells.push(h('div', { 'class': 'ot-xc' }, [
+        h('div', { 'class': 'ot-xh', text: '📍 चढ्ने ठाउँ · Pickup' }), q1,
+        h('b', { 'class': 'ot-xn', text: (x.boardingName || '') + (x.boardingTime ? ' · ' + t12(x.boardingTime) : '') }),
+        h('a', { 'class': 'ot-xa', href: mapU, target: '_blank', rel: 'noopener' }, '🧭 बाटो हेर्नुहोस् · Directions')
+      ]));
+      qrInto(q1, mapU, 200);
+    }
+    var pay = x.payment || {}, unpaid = !!(x.isCod || (x.status && x.status !== 'confirmed')), tot = +x.total || 0;
+    var np = s.cc === 'NP' || x.direction === 'toIndia';
+    if (C.cust && unpaid && tot > 0) {
+      if (!np && pay.upiLink && /^upi:\/\/pay\?/i.test(pay.upiLink)) {
+        var q2 = h('div', { 'class': 'ot-qr', 'aria-hidden': 'true' }, h('i', { 'class': 'ot-qr-wait' }));
+        var qs = pay.upiLink.replace(/^upi:\/\/pay\?/i, ''), btns = [];
+        if (isAndroid()) {
+          btns.push(h('a', { 'class': 'ot-xa ot-xa--pay', href: pay.upiLink }, '📲 UPI app मा तिर्नुहोस् · GPay / PhonePe / BHIM'));
+        } else if (isIos()) {
+          btns.push(h('a', { 'class': 'ot-xa ot-xa--pay', href: 'tez://upi/pay?' + qs }, 'GPay'));
+          btns.push(h('a', { 'class': 'ot-xa ot-xa--pay', href: 'phonepe://pay?' + qs }, 'PhonePe'));
+          btns.push(h('a', { 'class': 'ot-xa ot-xa--pay', href: 'paytmmp://pay?' + qs }, 'Paytm'));
+          btns.push(h('a', { 'class': 'ot-xa ot-xa--pay', href: pay.upiLink }, 'BHIM / UPI'));
+        }
+        cells.push(h('div', { 'class': 'ot-xc ot-xc--pay' }, [
+          h('div', { 'class': 'ot-xh', text: '💳 ' + money(tot) + ' · बैंक UPI QR' }), q2,
+          h('small', { 'class': 'ot-xn', text: (pay.upiName || 'S Hari Global') + (pay.upiId ? ' · ' + pay.upiId : '') }),
+          btns.length ? h('div', { 'class': 'ot-xbtns' }, btns) : h('small', { 'class': 'ot-xs', text: '📱 फोनको कुनै पनि UPI app ले स्क्यान गर्नुहोस्' }),
+          h('small', { 'class': 'ot-xs', text: x.isCod ? 'अहिले तिर्नु वैकल्पिक — बसमा पनि तिर्न सकिन्छ · Optional now, or pay at boarding' : 'तिरेपछि टिकट आफैँ पक्का हुन्छ · Ticket confirms after payment' })
+        ]));
+        qrInto(q2, pay.upiLink, 200);
+      } else if (np) {
+        cells.push(h('div', { 'class': 'ot-xc ot-xc--pay' }, [
+          h('div', { 'class': 'ot-xh', text: '💳 Fonepay QR · ' + cash(tot) }),
+          h('small', { 'class': 'ot-xs', text: 'टिकट खोलेर Fonepay QR स्क्यान गर्नुहोस् · Open the ticket to pay by Fonepay' }),
+          h('a', { 'class': 'ot-xa ot-xa--pay', href: '#/ticket/' + encodeURIComponent(x.pnr || '') }, '💳 Fonepay बाट तिर्नुहोस्')
+        ]));
+      }
+    }
+    return cells.length ? h('div', { 'class': 'ot-x' + (cells.length > 1 ? ' ot-x--2' : '') }, cells) : null;
+  }
+
+  /* ---------------- ob1: a mantra on every ticket ----------------
+     "har ek ticket ma mantra" - ॐ नमो भगवते वासुदेवाय (assets/audio/mantra-vishnu.mp3; replace the
+     file with any recording, e.g. ElevenLabs, same name) after a soft temple bell. 🔇 on the done
+     card turns it off on this phone (localStorage ot_mantra=0); the app's reduced-motion /
+     a silent tab never blocks the ticket. window.SHG_MANTRA_URL may point to another file. */
+  var mAudio = null, mUnlocked = false;
+  function mantraOn() { return store('mantra') !== '0' && w.SHG_MANTRA_OFF !== true; }
+  function mantraEl() {
+    if (mAudio) return mAudio;
+    try {
+      mAudio = new w.Audio(w.SHG_MANTRA_URL || '/assets/audio/mantra-vishnu.mp3');
+      mAudio.preload = 'auto';
+    } catch (e) { mAudio = null; }
+    return mAudio;
+  }
+  function mantraUnlock() {
+    if (!mantraOn() || mUnlocked) return;
+    var a = mantraEl();
+    if (!a) return;
+    try {
+      actx = actx || new (w.AudioContext || w.webkitAudioContext)();
+      if (actx.state === 'suspended' && actx.resume) actx.resume();
+    } catch (e) { /* no Web Audio */ }
+    try {
+      a.muted = true;
+      var pr = a.play();
+      var back = function () { try { a.pause(); a.currentTime = 0; } catch (e) { /* not ready */ } a.muted = false; mUnlocked = true; };
+      if (pr && pr.then) pr.then(back, function () { a.muted = false; }); else back();
+    } catch (e) { a.muted = false; }
+  }
+  function bell(t0) {
+    try {
+      actx = actx || new (w.AudioContext || w.webkitAudioContext)();
+      var base = 528, parts = [[1, 0.22, 3.2], [2.76, 0.09, 1.6], [5.4, 0.05, 0.9], [8.93, 0.025, 0.5]];
+      parts.forEach(function (pp) {
+        var o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + (t0 || 0);
+        o.type = 'sine'; o.frequency.value = base * pp[0];
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(pp[1], t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + pp[2]);
+        o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + pp[2] + 0.05);
+      });
+      return true;
+    } catch (e) { return false; }
+  }
+  function mantraPlay() {
+    if (!mantraOn()) return false;
+    var a = mantraEl();
+    bell(0);
+    if (!a) return true;
+    try {
+      a.muted = false; a.volume = 1; a.currentTime = 0;
+      setTimeout(function () {
+        try { var pr = a.play(); if (pr && pr.then) pr.then(null, function () { /* blocked: the bell already rang */ }); } catch (e) { /* no audio */ }
+      }, 900);
+    } catch (e) { /* no audio */ }
+    return true;
+  }
+  function mantraStop() { if (mAudio) { try { mAudio.pause(); mAudio.currentTime = 0; } catch (e) { /* not ready */ } } }
+  function mantraToggle() {
+    var b = h('button', { type: 'button', 'class': 'ot-mantra', 'aria-pressed': mantraOn() ? 'true' : 'false' });
+    var paint = function () {
+      b.textContent = mantraOn() ? '🔔 ॐ मन्त्र: ON — बन्द गर्न ट्याप' : '🔇 ॐ मन्त्र: OFF — सुन्न ट्याप';
+      b.setAttribute('aria-pressed', mantraOn() ? 'true' : 'false');
+    };
+    b.addEventListener('click', function () {
+      if (mantraOn()) { store('mantra', '0'); mantraStop(); }
+      else { store('mantra', '1'); mantraUnlock(); mantraPlay(); }
+      paint();
+    });
+    paint();
+    return b;
+  }
+
   var actx = null;
   function beep() {
     try {
@@ -669,6 +864,7 @@
 
   function again() {
     clearTimeout(dlTmr);
+    mantraStop();
     s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
     root.classList.remove('is-done');
     el.done.hidden = true; el.done.textContent = '';
@@ -745,5 +941,6 @@
 
   build();
   ask(0);
+  geoAuto();
   if (!('ontouchstart' in w)) { try { el.name.focus({ preventScroll: true }); } catch (e) { el.name.focus(); } }
 }(window, document));
