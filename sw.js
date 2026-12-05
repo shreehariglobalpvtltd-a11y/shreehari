@@ -19,7 +19,8 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v354';   // mg3-p5: the staff door shows a Nepali "no internet" card for /admin pages offline
+var VERSION = 'shg-v355';   // sp3: cp1 home script out of the HTML (42-cphome.js), navigation preload, splash pictures on demand
+// var VERSION = 'shg-v354';   // mg3-p5: the staff door shows a Nepali "no internet" card for /admin pages offline
 // var VERSION = 'shg-v353';   // ot1c: the customer home opens on the same one-tap card + 📍 pickup chooser
 // var VERSION = 'shg-v352';   // ot1: one-tap ticket card + the customer card adopts the AI's ♂/♀
 // shg-v351   // g4b: the navigator page is always re-asked (no-cache)
@@ -171,6 +172,8 @@ var PRECACHE = [
   '/assets/js/26-codotp.js?v=' + ASSET_VER,
   '/assets/js/27-smartbook.js?v=' + ASSET_VER,
   '/assets/js/19-premium.js?v=' + ASSET_VER,
+  /* sp3 (5 Dec 2026): the cp1 customer home, out of the inline HTML; the first deferred script */
+  '/assets/js/42-cphome.js?v=' + ASSET_VER,
   '/assets/js/01-boot.js?v=' + ASSET_VER,
   '/assets/js/02-config.js?v=' + ASSET_VER,
   '/assets/js/03-accounts.js?v=' + ASSET_VER,
@@ -251,6 +254,10 @@ self.addEventListener('install', function (event) {
 
 self.addEventListener('activate', function (event) {
   event.waitUntil((async function () {
+    /* sp3 (5 Dec 2026): navigation preload - the browser starts the page request while this worker
+       is still waking up (a cold start costs 50-500 ms on a cheap phone); the navigate branches
+       below answer with event.preloadResponse instead of a second fetch. */
+    try { if (self.registration && self.registration.navigationPreload) await self.registration.navigationPreload.enable(); } catch (e) {}
     try {
       var keys = await caches.keys();
       await Promise.all(keys.map(function (k) {
@@ -503,6 +510,17 @@ self.addEventListener('fetch', function (event) {
   var req = event.request;
   if (req.method !== 'GET') return; // never intercept POST/PUT/etc.
 
+  /* sp3 (5 Dec 2026): navigation preload. For a page navigation the browser has already sent the
+     request (activate enabled it); netFetch(req) answers with that response and only fetches again
+     when there is none. Every navigation also keeps the worker alive until the preload settles, so
+     a branch that does not use it never cancels it half-way (console warning). */
+  var preload = (req.mode === 'navigate' && event.preloadResponse) ? Promise.resolve(event.preloadResponse).catch(function () { return undefined; }) : null;
+  if (preload) { try { event.waitUntil(preload); } catch (e) {} }
+  var netFetch = function (r) {
+    if (!preload || r !== req) return fetch(r);
+    return preload.then(function (p) { return p || fetch(r); });
+  };
+
   var url;
   try { url = new URL(req.url); } catch (e) { return; }
 
@@ -528,10 +546,10 @@ self.addEventListener('fetch', function (event) {
     event.respondWith((async function () {
       var cache;
       try { cache = await caches.open(TICKET_CACHE); } catch (e) {
-        try { return await fetch(req); } catch (e2) { return new Response('', { status: 504, statusText: 'offline' }); }
+        try { return await netFetch(req); } catch (e2) { return new Response('', { status: 504, statusText: 'offline' }); }
       }
       var key   = ticketKey(url);
-      var net   = fetch(req).then(async function (res) {
+      var net   = netFetch(req).then(async function (res) {
         if (res && res.ok && (res.headers.get('content-type') || '').indexOf('image/') === 0) {
           try { await cache.put(key, res.clone()); } catch (e) {}
           await trimCache(TICKET_CACHE, MAX_TICKETS);
@@ -569,7 +587,7 @@ self.addEventListener('fetch', function (event) {
       try { cache = await caches.open(PLACES_CACHE); hit = await cache.match(url.pathname); } catch (e) { return plainNetwork(req); }
       if (hit) return hit;
       try {
-        var res = await fetch(req);
+        var res = await netFetch(req);
         if (res && res.ok) { try { await cache.put(url.pathname, res.clone()); } catch (e) {} }
         return res;
       } catch (e) {
@@ -583,7 +601,7 @@ self.addEventListener('fetch', function (event) {
      Nepali "no internet" card instead of the browser's own error page. Online the network answer is
      returned untouched and nothing is stored; fetches, scripts and the customer door are unchanged. */
   if (STAFF_DOOR && req.mode === 'navigate' && url.origin === self.location.origin && url.pathname.indexOf('/admin') === 0) {
-    event.respondWith(fetch(req).catch(function () {
+    event.respondWith(netFetch(req).catch(function () {
       return new Response(OFFLINE_STAFF_HTML, { status: 503, statusText: 'offline', headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     }));
     return;
@@ -596,6 +614,9 @@ self.addEventListener('fetch', function (event) {
        url.pathname.indexOf('/download-ticket') === 0 ||
        url.pathname.indexOf('/invoice') === 0 ||
        url.pathname.indexOf('/uploads') === 0)) {
+    /* sp3: a page navigation here (a ticket PDF link, the customer-domain /admin) uses the preload
+       the browser already sent - still never cached; everything else stays a pure passthrough */
+    if (preload) event.respondWith(netFetch(req));
     return;
   }
 
@@ -673,7 +694,7 @@ self.addEventListener('fetch', function (event) {
      the precached copy when there is not. It is the one page whose whole job
      is to open with no signal, so it must never fall through to a net error. */
   if (url.origin === self.location.origin && url.pathname === '/offline-desk.html') {
-    event.respondWith(fetch(req).catch(function () {
+    event.respondWith(netFetch(req).catch(function () {
       return caches.open(ASSET_CACHE).then(function (c) { return c.match('/offline-desk.html'); })
         .then(function (r) { return r || netError(); });
     }));
@@ -690,6 +711,7 @@ self.addEventListener('fetch', function (event) {
       try { cache = await caches.open(NAVPAGE_CACHE); hit = await cache.match('/navigate.html'); } catch (e) {}
       /* g4b: 'no-cache' = always ask the server (an ETag answer, 304, costs ~200 bytes) - the page
          carries no Cache-Control, so a browser could otherwise keep an old copy after a deploy */
+      /* sp3: not the navigation preload - that one may come from the HTTP cache (g4b: always ask the server) */
       var net = fetch(req, { cache: 'no-cache' }).then(function (res) {
         var html = res && /text\/html/i.test((res.headers && res.headers.get('content-type')) || '');
         if (cache && res && res.status === 200 && res.type === 'basic' && html) {
@@ -733,7 +755,7 @@ self.addEventListener('fetch', function (event) {
          against the stored anonymous shell (it would open without counter mode). */
       var isCounter = url.searchParams.has('counter');
       var shellPromise = (isShell && cache && !isCounter) ? cache.match('/').catch(function () { return null; }) : Promise.resolve(null);
-      var netPromise = fetch(req).then(function (res) {
+      var netPromise = netFetch(req).then(function (res) {
         /* Oct 2026: never keep a personalised page (signed-in customer or
            staff — index.php marks it X-SHG-Personal) as the offline shell. */
         var personal = res && res.headers && res.headers.get('X-SHG-Personal') === '1';

@@ -1169,14 +1169,14 @@ if ($r !== null) {
         && ($r['last']['text'] ?? '') === 'near Udhana · Surat' && $r['stored'] === 0);
 }
 
-/* booking place (app.template.html geoPlace): our endpoint, rounded */
-$tpl = $src('app.template.html');
+/* booking place (assets/js/42-cphome.js geoPlace - in app.template.html until sp3): our endpoint, rounded */
+$tpl = $src('assets/js/42-cphome.js');
 $gp = $grab($tpl, 'function geoPlace(g) {', 'function geoNote()');
 check('booking place name comes from our index (~100 m point in a POST body), not a public server', $gp !== ''
     && str_contains($gp, "var pt = (+g.lat).toFixed(3) + ',' + (+g.lng).toFixed(3);") && str_contains($gp, "method: 'POST'") && str_contains($gp, 'body: JSON.stringify({ city: pt })')
     && !str_contains($gp, '?city=') && !preg_match('/https?:/', $gp));
 $posUrl = [];
-foreach (['navigate.html', 'assets/js/03-accounts.js', 'app.template.html', 'assets/nav/nav-guide.js', 'assets/nav/nav-more.js', 'assets/nav/nav-yatra.js'] as $p) {
+foreach (['navigate.html', 'assets/js/03-accounts.js', 'app.template.html', 'assets/js/42-cphome.js', 'assets/nav/nav-guide.js', 'assets/nav/nav-more.js', 'assets/nav/nav-yatra.js'] as $p) {
     if (preg_match('/nav-search\.php\?(city|rev)=|SEARCH_API \+ \'\?rev=/', $src($p)) === 1) { $posUrl[] = $p; }
 }
 check('#99 no reverse lookup puts a position in a URL (navigator, where-am-I, booking place, guide, yatra, rain-on-route)', $posUrl === [], implode(', ', $posUrl));

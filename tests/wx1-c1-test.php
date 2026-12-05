@@ -184,13 +184,16 @@ try {
 }
 
 /* ---------- 5. the markup ---------- */
-$tpl = (string) file_get_contents(dirname(__DIR__) . '/app.template.html');
+$tpl = (string) file_get_contents(dirname(__DIR__) . '/app.template.html');   /* sp3: + the cp1 home script, now assets/js/42-cphome.js */
+$tplRaw = $tpl;
+$tpl .= "
+" . (string) file_get_contents(dirname(__DIR__) . '/assets/js/42-cphome.js');
 $fn  = substr($tpl, (int) strpos($tpl, '  function offices(F) {'), 6000);
 $iCall = strpos($fn, "t('call')"); $iWa = strpos($fn, "t('wa')"); $iMap = strpos($fn, "t('map')");
 check('home card buttons: Call, WhatsApp, Map', $iCall !== false && $iWa !== false && $iMap !== false && $iCall < $iWa && $iWa < $iMap);
 check('home card: WhatsApp greeting + in-charge row', str_contains($fn, "'?text='") && str_contains($fn, 'cp-in') && str_contains($fn, 'samePhoto('));
 check('home: pickup list markup', str_contains($tpl, 'id="cpPickList"') && str_contains($tpl, 'function pickups(F)'));
-check('template keeps CRLF + BOM', str_starts_with($tpl, "\xEF\xBB\xBF") && substr_count($tpl, "\n") === substr_count($tpl, "\r\n"));
+check('template keeps CRLF + BOM', str_starts_with($tplRaw, "\xEF\xBB\xBF") && substr_count($tplRaw, "\n") === substr_count($tplRaw, "\r\n"));
 $cp = (string) file_get_contents(INCLUDE_PATH . '/contentpages.php');
 check('/offices card: in-charge row', str_contains($cp, 'off-in') && str_contains($cp, 'कार्यालय प्रमुख · In-charge'));
 $adm = (string) file_get_contents(dirname(__DIR__) . '/admin/counters.php');
@@ -305,7 +308,10 @@ try {
     }
     Settings::flush(); SiteFacts::flush(); CounterDesk::flush();
 }
-$tpl = (string) file_get_contents(dirname(__DIR__) . '/app.template.html');
+$tpl = (string) file_get_contents(dirname(__DIR__) . '/app.template.html');   /* sp3: + the cp1 home script, now assets/js/42-cphome.js */
+$tplRaw = $tpl;
+$tpl .= "
+" . (string) file_get_contents(dirname(__DIR__) . '/assets/js/42-cphome.js');
 $fn  = substr($tpl, (int) strpos($tpl, '  function offices(F) {'), 7000);
 check('home card: o.brand title + town line (cp-town), old title when no brand', str_contains($fn, "String(o.brand || '')") && str_contains($fn, 'cp-town')
     && str_contains($fn, "esc(nm) + badge + '</h3>'"));

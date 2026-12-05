@@ -330,6 +330,10 @@ check('saveUpload() calls upright() before the resize', ($p1 = strpos($cpSrc, 's
 
 /* ---------- 9. the pages ---------- */
 $tpl = (string) file_get_contents($ROOT . '/app.template.html');
+/* sp3 (5 Dec 2026): the cp1 customer-home script moved from the template to assets/js/42-cphome.js */
+$cph = (string) file_get_contents($ROOT . '/assets/js/42-cphome.js');
+$tpl .= "
+" . $cph;
 check('home: #cpBuses in the cp1 allow-list', str_contains($tpl, ':not(#rtBox):not(#cpBuses):not(#cpOffices)'));
 check('home: #cpBuses is the first block (order -3, above hero3d -2 / booking -1)', str_contains($tpl, 'html.cp1 body #view-home > #cpBuses{order:-3 !important}'));
 check('home: hidden on the old (non-cp1) home and when [hidden]', str_contains($tpl, 'html:not(.cp1) #cpBuses,#cpBuses[hidden]{display:none !important}'));
@@ -344,9 +348,8 @@ check('home: Call + WhatsApp with a Nepali greeting, switch home_bus_lines_on', 
 check('home: satellite label on office card + pickup thumb 56x42', str_contains($tpl, "o.officePhotoKind === 'satellite'") && str_contains($tpl, '🛰️ स्याटेलाइट तस्बिर · Satellite view')
     && str_contains($tpl, 'class="cp-pkph"') && str_contains($tpl, 'width="56" height="42"') && str_contains($tpl, '.cp-picks .cp-pkph{display:block;width:56px;height:42px'));
 // the cp1 script still parses (node, when available)
-if (preg_match_all('#<script>(.*?)</script>#s', $tpl, $mm)) {
-    $js = '';
-    foreach ($mm[1] as $b) { if (str_contains($b, 'function buses(F)')) { $js = $b; } }
+if (true) {
+    $js = str_contains($cph, 'function buses(F)') ? $cph : '';
     $node = trim((string) @shell_exec(stripos(PHP_OS, 'WIN') === 0 ? 'where node 2>NUL' : 'command -v node 2>/dev/null'));
     if ($js !== '' && $node !== '') {
         $tmp = tempnam(sys_get_temp_dir(), 'crew1') . '.js';

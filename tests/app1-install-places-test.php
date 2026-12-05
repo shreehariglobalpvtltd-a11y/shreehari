@@ -66,6 +66,9 @@ try {
     check('17-pwa.js: desktop QR via the existing makeQR helper, no new CDN', str_contains($pwa, "makeQR(location.origin + '/', 132)") && !preg_match('#https://cdn[^\'"]*qr#i', $pwa));
     check('17-pwa.js: Android beforeinstallprompt path untouched', str_contains($pwa, "window.addEventListener('beforeinstallprompt'") && str_contains($pwa, 'function showAndroid(force)'));
     $tpl = (string) file_get_contents($W . '/app.template.html');
+    /* sp3 (5 Dec 2026): the cp1 customer-home script moved from the template to assets/js/42-cphome.js */
+    $tpl .= "
+" . (string) file_get_contents($W . '/assets/js/42-cphome.js');
     check('template: hidden desktop QR box in the footer', str_contains($tpl, '<div id="pwaPhoneQr" class="pwa-phoneqr" hidden></div>'));
     check('template: 24b-busline.js loads after 24-homeinfo.js', ($hi = strpos($tpl, '<script defer src="/assets/js/24-homeinfo.js?v=')) !== false && ($bp = strpos($tpl, '<script defer src="/assets/js/24b-busline.js?v=')) !== false && $bp > $hi);
     check('template: Directions gate is a strict ON check', str_contains($tpl, '.place_directions_on;') && str_contains($tpl, "if (!(v === true || v === 1 || v === '1')) return '';"));

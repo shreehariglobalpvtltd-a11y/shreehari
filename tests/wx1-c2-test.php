@@ -244,20 +244,22 @@ try {
     /* ---- the customer page + the WhatsApp sheet ---- */
     $tpl = (string) file_get_contents(dirname(__DIR__) . '/app.template.html');
     $rt  = (string) file_get_contents(dirname(__DIR__) . '/assets/js/05-router.js');
+    /* sp3 (5 Dec 2026): the cp1 customer-home script moved from the template to assets/js/42-cphome.js */
+    $cph = (string) file_get_contents(dirname(__DIR__) . '/assets/js/42-cphome.js');
     check('template keeps CRLF + BOM', str_starts_with($tpl, "\xEF\xBB\xBF") && substr_count($tpl, "\n") === substr_count($tpl, "\r\n"));
-    check('agents: partners are no longer dropped', !str_contains($tpl, "a.kind !== 'partner'") && str_contains($tpl, "t('partner')"));
+    check('agents: partners are no longer dropped', !str_contains($tpl . $cph, "a.kind !== 'partner'") && str_contains($cph, "t('partner')"));
     check('agents: ID check link', str_contains($tpl, 'href="/verify-id.php" data-cp="agVid"'));
     check('crew card on the whitelist + hidden off cp1', str_contains($tpl, ':not(#cpStaff)') && str_contains($tpl, 'html:not(.cp1) #cpStaff') && str_contains($tpl, "/api/staff-list.php?for=home"));
     check('crew card hidden until the list has people', (bool) preg_match('/<section[^>]+id="cpStaff"[^>]*\shidden>/', $tpl));
     check('guide + luggage + easy WhatsApp on the home', str_contains($tpl, 'href="/travel-info?lang=ne#onward"') && str_contains($tpl, 'id="cpLugRule"') && (bool) preg_match('/id="cpWaEasy"[\s\S]{0,200}data-wa-open="booking"/', $tpl));
-    check('PNR box asks the mobile and calls track.php', str_contains($tpl, 'id="cpTrackPhone"') && str_contains($tpl, "shgApi.post('/track.php'") && str_contains($tpl, 'data-cp-share'));
+    check('PNR box asks the mobile and calls track.php', str_contains($tpl, 'id="cpTrackPhone"') && str_contains($cph, "shgApi.post('/track.php'") && str_contains($tpl . $cph, 'data-cp-share'));
     check('women berth sign always shown (not in the fold)', str_contains($tpl, '<span><span class="lg fem"></span>') && !str_contains($tpl, '<span class="lg-x"><span class="lg fem">'));
     check('date / pickup folded, not required', (bool) preg_match('/<details class="wa-req-journey" id="waReqJourney">/', $tpl) && !preg_match('/id="waReqDate" type="date" required/', $tpl) && !str_contains($tpl, '<select id="waReqPoint" required>'));
     check('router: short booking behind wa_short_booking_on', str_contains($rt, 'wa_short_booking_on') && str_contains($rt, 'function journeyUsed()') && str_contains($rt, "body.date = journeyUsed() ? val('waReqDate') : ''"));
     check('router: folded direction is not sent unseen', str_contains($rt, "body.direction = journeyUsed() ? (val('waReqDirection') === 'toIndia' ? 'back' : 'go') : ''"));
     $wr = (string) file_get_contents(dirname(__DIR__) . '/api/wa-request.php');
     check('wa-request: blank direction prints a neutral dash', str_contains($wr, "\$dirRaw === 'go' ? 'Gujarat → Rupaidiha' : '—'") && str_contains($wr, "'Boarding/Drop'"));
-    check('PNR box: pending / completed / expired / rejected each have a line', str_contains($tpl, "if (st === 'pending')") && str_contains($tpl, "if (st === 'completed')") && str_contains($tpl, "trkFail('trkExpired')") && str_contains($tpl, "trkFail('trkRejected')") && substr_count($tpl, 'trkRejected:') === 3 && substr_count($tpl, 'trkDone:') === 3);
+    check('PNR box: pending / completed / expired / rejected each have a line', str_contains($cph, "if (st === 'pending')") && str_contains($cph, "if (st === 'completed')") && str_contains($cph, "trkFail('trkExpired')") && str_contains($cph, "trkFail('trkRejected')") && substr_count($cph, 'trkRejected:') === 3 && substr_count($cph, 'trkDone:') === 3);
 } finally {
     $restore();
     Database::query("DELETE FROM audit_logs WHERE id > :i AND action IN ('settings.onward_buses','settings.luggage')", ['i' => $auditFrom]);

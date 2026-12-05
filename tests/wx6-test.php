@@ -91,7 +91,7 @@ try {
     $tpl = $src('app.template.html');
     $chk('boot scene: 3D coach act', str_contains($tpl, 'class="as-bus"') && str_contains($tpl, '#appSplash.as4 .as-car') && str_contains($tpl, "app_boot_bus_on"));
     $chk('ticket styles rotate', str_contains($src('assets/js/27-smartbook.js'), "['spin', 'coin', 'flip', 'stamp']") && str_contains($src('assets/css/smartbook.css'), '@keyframes tkmCoin'));
-    $chk('PayWatch plays the ticket animation', str_contains($tpl, 'window.shgTicketMagic('));
+    $chk('PayWatch plays the ticket animation', str_contains($src('assets/js/42-cphome.js'), 'window.shgTicketMagic('));   /* sp3 (5 Dec 2026): the cp1 customer-home script moved from the template to assets/js/42-cphome.js */
     $chk('app permission card, once', str_contains($tpl, 'id = \'shgPerm\'') && str_contains($tpl, "localStorage.getItem('shg:perm1')"));
     $chk('+977 default on Nepal time', str_contains($src('assets/js/27-smartbook.js'), "S.cc = saved.cc || (NP_TZ && !STAFF ? 'NP' : 'IN')"));
     $chk('boot exposes the new switches', str_contains($src('index.php'), "'app_boot_bus_on'") && str_contains($src('index.php'), "'app_perm_card_on'"));

@@ -221,7 +221,8 @@ $chk('fxFollow: INR row = no change', BookingService::fxFollow(['fx_currency' =>
 $chk('fxFollow wired into cancelSeat + fare correction', str_contains($src('includes/booking.php'), 'self::fxFollow($locked, (float) $newTotal)')
     && str_contains($src('includes/ticketedit.php'), 'BookingService::fxFollow($b, (float) $total)'));
 /* wx1 follow-ups on the customer home (cp1 script) + the WhatsApp sheet */
-$tpl = $src('app.template.html');
+$tpl = $src('app.template.html') . "
+" . $src('assets/js/42-cphome.js');   /* sp3 (5 Dec 2026): the cp1 customer-home script moved from the template to assets/js/42-cphome.js */
 $chk('office with no number gets the head office Call + WhatsApp', str_contains($tpl, "var viaHq = !tel && !wa && o !== hqRow, hqTag = viaHq ? ' · ' + t('head') : '';")
     && str_contains($tpl, "String(o.code || '').toUpperCase() === 'MSA'") && str_contains($tpl, "esc(t('call') + hqTag)") && str_contains($tpl, "esc(t('wa') + hqTag)"));
 $chk('agents: verified first, KYC-pending tag', str_contains($tpl, "var dv = (b.verified ? 1 : 0) - (a.verified ? 1 : 0); if (dv) return dv;")

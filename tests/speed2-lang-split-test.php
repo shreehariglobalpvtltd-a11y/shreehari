@@ -208,8 +208,8 @@ foreach (array_merge((array) glob($root . '/assets/js/*.js'), [$root . '/app.tem
     }
 }
 check('every redraw timed from a tap on a language button also follows a late switch (shg:lang-ready)', $tapTimed === [], implode(', ', $tapTimed));
-check('…the customer home (inline script) and the vibration pill do',
-    str_contains((string) file_get_contents($root . '/app.template.html'), "window.addEventListener('shg:lang-ready', function () { try { redrawWords(); }")
+check('…the customer home (42-cphome.js, inline until sp3) and the vibration pill do',
+    str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "window.addEventListener('shg:lang-ready', function () { try { redrawWords(); }")
     && str_contains((string) file_get_contents($root . '/assets/js/31-liquid.js'), "window.addEventListener('shg:lang-ready', function () { try { paintPill(b); }"));
 check('the map endpoint lets go of the session at once, and a staff session that must change its password may ask for it',
     str_contains((string) file_get_contents($root . '/api/asset-map.php'), 'session_write_close();')
