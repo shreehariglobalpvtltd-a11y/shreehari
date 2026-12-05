@@ -19,7 +19,8 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v355';   // sp3: cp1 home script out of the HTML (42-cphome.js), navigation preload, splash pictures on demand
+var VERSION = 'shg-v356';   // tk1: the ticket saves itself after a one-tap sale; open staff pages update themselves (api/build.php)
+// var VERSION = 'shg-v355';   // sp3: cp1 home script out of the HTML (42-cphome.js), navigation preload, splash pictures on demand
 // var VERSION = 'shg-v354';   // mg3-p5: the staff door shows a Nepali "no internet" card for /admin pages offline
 // var VERSION = 'shg-v353';   // ot1c: the customer home opens on the same one-tap card + 📍 pickup chooser
 // var VERSION = 'shg-v352';   // ot1: one-tap ticket card + the customer card adopts the AI's ♂/♀

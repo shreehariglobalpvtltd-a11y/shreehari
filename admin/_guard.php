@@ -1352,6 +1352,23 @@ function admin_footer(): void
 {
     echo '</main>';
 
+    /* tk1 (5 Dec 2026, owner: "purano version na chalos, naya version aaos"): a page left open
+       reloads itself when a newer build is live - never over typed work or a ticket on the screen
+       (assets/js/44-appver.js asks api/build.php). Switch app_autoupdate_on (default ON). */
+    try {
+        if (Settings::getBool('app_autoupdate_on', true) && is_file(INCLUDE_PATH . '/appbuild.php')
+            && is_file(dirname(__DIR__) . '/assets/js/44-appver.js')) {
+            require_once INCLUDE_PATH . '/appbuild.php';
+            $tkBuild = AppBuild::current();
+            if ($tkBuild !== '') {
+                echo '<script>window.SHG_BUILD=' . json_encode($tkBuild, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>'
+                   . '<script src="' . admin_asset_url('assets/js/44-appver.js') . '" defer></script>';
+            }
+        }
+    } catch (Throwable $e) {
+        // the update watcher must never break a page
+    }
+
     /* 12 Nov 2026 (owner: "login security — Android lock jastai"): a signed-in
        screen left alone locks itself. Only for someone who HAS a pattern / PIN
        (they get back in with it in two seconds; a password-only account is

@@ -206,3 +206,33 @@ html.ot-cust-on.ot-full #view-home > #smartBook{order:-8 !important}
 @keyframes otShake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 @keyframes otStubIn{from{opacity:.4;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
 @keyframes otChg{0%{background:#fde68a}100%{background:transparent}}
+
+/* tk1 (5 Dec 2026): recognised customer, the three steps, the ticket saving itself, the real ticket */
+.ot-known{margin:8px 0 0;padding:7px 10px;border-radius:12px;background:#e8f8ee;border:1px solid #9bdcb4;color:#0f5132;font-size:14px;font-weight:700;line-height:1.35;animation:otPop .2s ease-out}
+.ot-known small{font-weight:600;opacity:.85}
+.ot-steps{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:6px auto 10px;max-width:560px}
+.ot-st{display:inline-flex;align-items:center;min-height:30px;padding:3px 11px;border-radius:999px;border:2px solid var(--ot-line);background:var(--ot-card);color:#5b6b82;font-size:13px;font-weight:800;white-space:nowrap;
+  opacity:0;animation:otStIn .3s ease-out both}
+.ot-st:nth-child(1){animation-delay:.25s}.ot-st:nth-child(2){animation-delay:.75s}.ot-st:nth-child(3){animation-delay:1.25s}
+.ot-st.is-ok{border-color:#16a34a;background:#e8f8ee;color:#11603a}
+.ot-st.is-warn{border-color:#d97706;background:#fff4e0;color:#8a4b00}
+.ot-st.is-run{border-color:var(--ot-o);color:#a04a00;background:linear-gradient(90deg,#fff4e6 0,#ffe0bd 50%,#fff4e6 100%);background-size:200% 100%}
+.ot-st.is-late{opacity:1;animation:none}
+.ot-st.is-late.is-run{animation:otShim 1.1s linear infinite}
+.ot-dl{margin:10px 0 0;text-align:center;font-size:15px;font-weight:800;color:#5b6b82}
+.ot-dl.is-ok{color:#11603a}.ot-dl.is-fail{color:#8a4b00}
+.ot-dl[hidden]{display:none}
+.ot-real{max-width:340px;margin:12px auto 0;border-radius:16px;overflow:hidden;box-shadow:0 14px 34px rgba(15,23,42,.22);background:#fff;animation:otReal .55s cubic-bezier(.2,.9,.3,1.15) both;transform-origin:50% 0}
+.ot-real[hidden]{display:none}
+.ot-real a{display:block}
+.ot-real img{display:block;width:100%;height:auto;max-height:60vh;object-fit:contain;background:#fff}
+.ot-act--dl{background:#0f2a5c;border-color:#0f2a5c;color:#fff}
+button.ot-act{font-family:inherit;cursor:pointer}
+.ot-dl-auto{display:block;margin:10px auto 0;padding:8px 12px;min-height:40px;border:0;background:none;color:#5b6b82;font:inherit;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer}
+@keyframes otStIn{from{opacity:0;transform:translateY(6px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes otReal{from{opacity:0;transform:perspective(900px) rotateX(-55deg) scale(.9)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ot-st{opacity:1}}
+:root[data-motion='reduced'] .ot-st{opacity:1}
+html.dark .ot-dl,html[data-theme="dark"] .ot-dl,html.dark .ot-dl-auto,html[data-theme="dark"] .ot-dl-auto{color:#cbd5e1}
+html.dark .ot-dl.is-ok,html[data-theme="dark"] .ot-dl.is-ok{color:#6ee7a0}
+html.dark .ot-dl.is-fail,html[data-theme="dark"] .ot-dl.is-fail{color:#fbbf24}

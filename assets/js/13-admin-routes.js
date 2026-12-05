@@ -2183,6 +2183,11 @@ function shgToastLooksBad(msg) {
       document.addEventListener('visibilitychange', function () {
         if (!document.hidden) check();
       });
+      /* tk1 (5 Dec 2026, owner: "purano version na chalos"): an app that stays open on the screen
+         for hours never came back to the front, so it never asked. Ask every 4 minutes while it is
+         visible, and when the net returns. */
+      setInterval(function () { if (!document.hidden) check(); }, 240000);
+      window.addEventListener('online', check);
     }).catch(function () { /* no sw.js on this host — app still works online */ });
 
     /* The single reload, when the new worker takes control. Guarded against

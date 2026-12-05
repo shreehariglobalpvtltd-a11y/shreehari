@@ -16,6 +16,7 @@
  *  The full SmartBook form stays one tap away ("⚙️ पूरा फारम").
  *
  *  Switch: onetap_on (default ON). 0 = the page exactly as before.
+ *  tk1 (5 Dec 2026): onetap_autodl_on (default ON) - the ticket PNG downloads by itself.
  *  Expects from the including page (all optional): $ownAgent, $agents,
  *  $coCode, $discOn, $discAgent, $sbDesk, $admin.
  * =====================================================================
@@ -79,6 +80,7 @@ if (OneTapCard::on()):
         'dir'      => $otDir,
         'cur'      => $otCur,
         'rate'     => $otRate,
+        'autodl'   => Settings::getBool('onetap_autodl_on', true),   // tk1: the ticket picture saves itself after the sale
     ];
     $otV = static function (string $rel): string {
         $f = dirname(__DIR__) . '/' . $rel;

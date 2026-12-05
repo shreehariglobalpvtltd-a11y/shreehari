@@ -317,11 +317,21 @@
       gAuto ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट ' + (g === 'Female' ? '♀ महिला' : '♂ पुरुष') + ' अनुमान — गलत भए ट्याप गर्नुहोस्' }) : null,
       !g && s.seats === 1 && s.name.trim().length > 1 ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट थाहा भएन — सुरक्षित (एक्लो) सिट दियो; ♂/♀ ट्याप गर्न सक्नुहुन्छ' }) : null,
       h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
+      knownLine(p),
       dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + dup.seats.join(', ') + ')' : '') }) : null
     ]));
     flashChanges(box, p, seatsTxt);
     paintDisc();
     paintGo();
+  }
+  /* tk1: a number the company already knows - the desk sees who it is before the tap
+     (name, ♂/♀, usual pickup were filled from those tickets; this ticket is saved to the same record) */
+  function knownLine(p) {
+    var k = (s.data && s.data.profile) || (p && p.personal);   // desk `bot` answer: profile (TicketBot::suggest)
+    if (C.cust || !k || !(+k.trips > 0) || digits(s.phone).length !== 10) return null;
+    var lt = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(k.lastTrip || ''));
+    return h('p', { 'class': 'ot-known' }, ['✅ चिनिएको ग्राहक', k.name ? [' · ', h('b', { text: String(k.name) })] : null,
+      ' · ' + (+k.trips) + ' यात्रा', lt ? ' · पछिल्लो ' + lt[3] + '/' + lt[2] + '/' + lt[1] : '', h('small', { text: ' — विवरण आफैँ भरियो' })]);
   }
   function flashChanges(box, p, seatsTxt) {
     var now = { fare: String((p.fare || {}).total || ''), seats: seatsTxt, board: String(p.boardingName || '') };
@@ -521,11 +531,25 @@
       h('div', { 'class': 'ot-tk-cut', 'aria-hidden': 'true' }),
       h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp' + (x.status && x.status !== 'confirmed' ? ' is-wait' : ''), text: x.status && x.status !== 'confirmed' ? '⏳ पैसा बाँकी' : '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
     ]);
+    var canDl = !!x.imageUrl;
+    el.steps = h('div', { 'class': 'ot-steps', 'aria-hidden': 'true' }, [
+      h('span', { 'class': 'ot-st is-ok', text: '🖨️ टिकट बन्यो' }),
+      x.phone ? h('span', { 'class': 'ot-st' + (wa.sent ? ' is-ok' : ' is-warn'), text: wa.sent ? '📲 WhatsApp गयो' : '📲 WhatsApp बाँकी' }) : null,
+      canDl ? (el.stDl = h('span', { 'class': 'ot-st', text: '⬇️ सेभ' })) : null
+    ]);
+    el.dl = canDl ? h('p', { 'class': 'ot-dl', role: 'status' }) : null;
+    el.real = canDl ? h('div', { 'class': 'ot-real', hidden: true }) : null;
+    var dlBtn = canDl ? h('button', { type: 'button', 'class': 'ot-act ot-act--dl', on: { click: function () { saveTicket(false); } } }, '⬇️ टिकट सेभ · Download') : null;
+    var dlAuto = canDl && C.autodl !== false ? (el.dlAuto = h('button', { type: 'button', 'class': 'ot-dl-auto', on: { click: function () {
+      store('autodl', autoDl() ? '0' : '1'); paintDlAuto();
+    } } })) : null;
     var tkHash = '#/ticket/' + encodeURIComponent(x.pnr || '');
     var acts = C.cust ? h('div', { 'class': 'ot-acts' }, [
       h('a', { 'class': 'ot-act ot-act--main', href: tkHash }, x.status && x.status !== 'confirmed' ? '💳 पैसा तिर्नुहोस् · Pay now' : '🎫 मेरो टिकट खोल्नुहोस् · Open my ticket'),
+      dlBtn,
       x.pdfUrl ? h('a', { 'class': 'ot-act', href: x.pdfUrl, target: '_blank', rel: 'noopener' }, '📄 PDF') : null
     ]) : h('div', { 'class': 'ot-acts' }, [
+      dlBtn,
       x.viewUrl ? h('a', { 'class': 'ot-act', href: x.viewUrl, target: '_blank', rel: 'noopener' }, '🎫 टिकट हेर्नुहोस्') : null,
       x.printUrl ? h('a', { 'class': 'ot-act', href: x.printUrl, target: '_blank', rel: 'noopener' }, '🖨️ Print') : null,
       !wa.sent && wa.link ? h('a', { 'class': 'ot-act ot-act--wa', href: wa.link, target: '_blank', rel: 'noopener' }, '📲 WhatsApp पठाउनुहोस्') : null,
@@ -533,14 +557,25 @@
     ]);
     add(el.done, [
       h('p', { 'class': 'ot-ok', text: '✅ टिकट जारी भयो · Ticket issued' + (x.elapsedMs ? ' (' + (Math.round(x.elapsedMs / 100) / 10) + 's)' : '') }),
+      el.steps,
       h('div', { 'class': 'ot-slot' }, [h('div', { 'class': 'ot-slot-mouth', 'aria-hidden': 'true' }), h('div', { 'class': 'ot-slot-paper' }, tk), burst]),
+      el.dl, el.real,
       h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : ''), text: C.cust
         ? (wa.sent ? '✅ टिकट WhatsApp मा पठाइयो · Sent on WhatsApp' : '🎫 टिकट तल खोल्नुहोस् — WhatsApp पनि आउँदैछ · Open your ticket below')
         : x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
       C.cust && x.undoMin > 0 ? h('p', { 'class': 'ot-why', style: 'text-align:center', text: '↩️ गल्ती भयो? ' + x.undoMin + ' मिनेटभित्र टिकट खोलेर निःशुल्क रद्द गर्न सकिन्छ' }) : null,
       acts,
-      h('button', { type: 'button', 'class': 'ot-go ot-go--again', on: { click: again } }, ['➕ अर्को टिकट', h('small', { text: 'Next passenger' })])
+      dlAuto,
+      (el.again = h('button', { type: 'button', 'class': 'ot-go ot-go--again', on: { click: again } }, ['➕ अर्को टिकट', h('small', { text: 'Next passenger' })]))
     ]);
+    paintDlAuto();
+    /* tk1: the real ticket picture saves itself to the phone / computer once the print animation is over */
+    if (canDl) {
+      if (autoDl()) { setDl('wait'); clearTimeout(dlTmr); dlTmr = setTimeout(function () { saveTicket(true); }, RMf() ? 250 : 1500); }
+      else setDl('off');
+    }
+    /* a desk with a keyboard: Enter starts the next passenger */
+    if (!C.cust && !('ontouchstart' in w)) { try { el.again.focus({ preventScroll: true }); } catch (e) { /* old browser */ } }
     try { if (!RMf() && w.navigator.vibrate) w.navigator.vibrate([30, 40, 60]); } catch (e) { /* no vibration */ }
     beep();
     if (C.cust) paxKeep(x);
@@ -561,6 +596,62 @@
     } catch (e) { /* private mode */ }
   }
 
+  /* ---------------- tk1: the ticket saves itself ---------------- */
+  var dlTmr = 0;
+  function autoDl() { return C.autodl !== false && store('autodl') !== '0'; }
+  function paintDlAuto() {
+    if (!el.dlAuto) return;
+    var on = autoDl();
+    el.dlAuto.textContent = on ? '⬇️ आफैँ सेभ: ON — बन्द गर्न ट्याप · Auto-save on' : '⬇️ आफैँ सेभ: OFF — खोल्न ट्याप · Auto-save off';
+    el.dlAuto.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  function setDl(st) {
+    if (!el.dl) return;
+    var m = { wait: '⏳ टिकटको फोटो तयार हुँदैछ…', busy: '⬇️ टिकट सेभ हुँदैछ… · Saving', ok: '✅ टिकट सेभ भयो — Downloads / Gallery मा हेर्नुहोस्',
+      fail: '⚠️ आफैँ सेभ भएन — तलको "टिकट सेभ" थिच्नुहोस्', off: '' };
+    el.dl.textContent = m[st] || '';
+    el.dl.className = 'ot-dl is-' + st;
+    el.dl.hidden = !m[st];
+    if (el.stDl) {
+      el.stDl.className = 'ot-st' + (st === 'wait' || st === 'off' ? '' : ' is-late') + (st === 'ok' ? ' is-ok' : st === 'fail' ? ' is-warn' : st === 'busy' || st === 'wait' ? ' is-run' : '');
+      el.stDl.textContent = st === 'ok' ? '⬇️ सेभ भयो' : '⬇️ सेभ';
+    }
+  }
+  /* the keyed link on THIS host (the staff door and the customer site serve the same file) */
+  function sameHost(u) {
+    try { var a = new w.URL(String(u), w.location.href); return a.pathname + a.search; } catch (e) { return String(u); }
+  }
+  function saveTicket(auto) {
+    var x = s.res;
+    if (!x || !x.imageUrl) return;
+    clearTimeout(dlTmr);
+    var u = sameHost(x.imageUrl), file = 'SHG-Ticket-' + String(x.pnr || 'ticket').replace(/[^A-Za-z0-9_-]/g, '') + '.png';
+    var plain = function () {   // the browser's own download (the link answers "attachment")
+      if (auto) { setDl('fail'); return; }
+      try { w.location.href = u; setDl('ok'); } catch (e) { setDl('fail'); }
+    };
+    if (!w.fetch || !w.URL || !w.URL.createObjectURL) { plain(); return; }
+    setDl('busy');
+    w.fetch(u, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok || !/^image\/png/i.test(r.headers.get('content-type') || '')) throw new Error('no ticket');
+      return r.blob();
+    }).then(function (b) {
+      if (s.res !== x) return;   // the desk already moved to the next passenger
+      var url = w.URL.createObjectURL(b);
+      var a = h('a', { href: url, download: file, style: 'display:none' });
+      d.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { d.body.removeChild(a); } catch (e) { /* gone */ } }, 1000);
+      setDl('ok');
+      /* the real ticket, as the passenger gets it */
+      if (el.real && !el.real.firstChild) {
+        var img = h('img', { src: url, alt: 'टिकट ' + (x.pnr || ''), decoding: 'async' });
+        add(el.real, x.viewUrl ? h('a', { href: sameHost(x.viewUrl), target: '_blank', rel: 'noopener', title: 'ठूलो हेर्नुहोस् · Open' }, img) : img);
+        el.real.hidden = false;
+      }
+    }).then(null, function () { plain(); });
+  }
+
   var actx = null;
   function beep() {
     try {
@@ -577,6 +668,7 @@
   }
 
   function again() {
+    clearTimeout(dlTmr);
     s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
     root.classList.remove('is-done');
     el.done.hidden = true; el.done.textContent = '';

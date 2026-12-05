@@ -192,8 +192,9 @@ try {
 /* ---- 4. sw.js ------------------------------------------------------------ */
 section('sw.js');
 $sw = (string) file_get_contents($ROOT . '/sw.js');
-check('VERSION bumped to shg-v354, the old line kept as a comment',
-    (bool) preg_match("/^var VERSION = 'shg-v354';/m", $sw) && (bool) preg_match("~^// var VERSION = 'shg-v353';~m", $sw));
+/* tk1 (5 Dec 2026): later releases bump it again - v354 or newer, the v354 / v353 lines kept as comments */
+check('VERSION is shg-v354 or newer, the old line kept as a comment',
+    (bool) preg_match("/^var VERSION = 'shg-v(\d+)';/m", $sw, $vm) && (int) $vm[1] >= 354 && (bool) preg_match("~^// var VERSION = 'shg-v353';~m", $sw));
 check('only ONE live VERSION line', preg_match_all("/^var VERSION = /m", $sw) === 1);
 check('offline card is a built-in string (Nepali first)', str_contains($sw, 'var OFFLINE_STAFF_HTML = ') && str_contains($sw, 'इन्टरनेट छैन · No internet')
     && str_contains($sw, 'नेट आएपछि फेरि थिच्नुहोस् · Tap retry when online.') && str_contains($sw, 'फेरि · Retry') && str_contains($sw, 'अफलाइन डेस्क · Offline desk'));
