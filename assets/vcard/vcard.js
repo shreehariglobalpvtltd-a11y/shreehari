@@ -723,8 +723,17 @@
     txt(c, 'Website · Book online', 937, 396, 190, 16, '600', p.sub, FL, 'center');
     txt(c, d.web || CO.web, 937, 422, 200, 19, '800', p.ink, FL, 'center');
     c.fillStyle = p.acc; c.globalAlpha = 0.6; c.fillRect(50, 492, W - 100, 2); c.globalAlpha = 1;
-    txt(c, d.addr || '', W / 2, 526, W - 100, 16, '500', p.sub, hasDeva(d.addr) ? FD : FL, 'center');
-    txt(c, [d.web || CO.web, d.email].filter(Boolean).join('  ·  '), W / 2, 556, W - 100, 17, '600', p.ink, FL, 'center');
+    /* sig1 (5 Dec 2026, owner): the director's signature bottom-right, the address + web lines move left of it */
+    var cx = W / 2, cw = W - 100;
+    if (d.sign) {
+      var sh = 56, sw = Math.min(210, sh * d.sign.width / d.sign.height), sx = W - 60 - 210;
+      c.drawImage(d.sign, sx + (210 - sw) / 2, 500, sw, sh);
+      c.fillStyle = p.sub; c.globalAlpha = 0.7; c.fillRect(sx, 560, 210, 1.5); c.globalAlpha = 1;
+      txt(c, CO.signName || 'Authorised signatory', sx + 105, 580, 230, 13, '600', p.sub, FL, 'center');
+      cx = (50 + sx - 20) / 2; cw = sx - 70;
+    }
+    txt(c, d.addr || '', cx, 526, cw, 16, '500', p.sub, hasDeva(d.addr) ? FD : FL, 'center');
+    txt(c, [d.web || CO.web, d.email].filter(Boolean).join('  ·  '), cx, 556, cw, 17, '600', p.ink, FL, 'center');
   }
 
   /* ---------------- card data ---------------- */
@@ -755,8 +764,8 @@
     d.kyc = p.kyc || 'none';
     var waTxt = d.wa ? 'https://wa.me/' + String(d.wa).replace(/\D/g, '') : (CO.webUrl || '');
     var webUrl = d.web ? 'https://' + String(d.web).replace(/^https?:\/\//, '') : (CO.webUrl || '');
-    return Promise.all([fontsReady, loadImg(p.photo), loadImg(LOGO), loadImg(LOGOW), loadQr(waTxt), loadQr(webUrl)]).then(function (a) {
-      d.photoImg = a[1]; d.logo = a[2]; d.logoW = a[3] || a[2]; d.waQr = a[4]; d.webQr = a[5];
+    return Promise.all([fontsReady, loadImg(p.photo), loadImg(LOGO), loadImg(LOGOW), loadQr(waTxt), loadQr(webUrl), loadImg(CO.sign || '')]).then(function (a) {
+      d.photoImg = a[1]; d.logo = a[2]; d.logoW = a[3] || a[2]; d.waQr = a[4]; d.webQr = a[5]; d.sign = a[6];
       return d;
     });
   }

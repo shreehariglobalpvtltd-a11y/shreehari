@@ -363,12 +363,12 @@ try {
     }
     $eb = $sc($people['office'], 'id-back', 'roleoffice');
     check('bilingual OFF: the ID back in English (owner line, duty, "If found")', $has($eb, 'This card belongs to') && $has($eb, mb_substr(ApTpl::ROLE_DUTY['office'][1], 0, 20))
-        && $has($eb, 'If found, please return to:'));
+        && $has($eb, 'If found / Help'));
     $ens = $sc($people['crew'], 'vc-back', 'rolecrew');
     check('bilingual OFF: the crew SOS line in English', $has($ens, 'Emergency:') && $has($ens, 'SOS app'));
     $set('ap_card_bilingual', '1', 'bool');
     check('bilingual ON: the ID back keeps Nepali + English', $has($sc($people['office'], 'id-back', 'roleoffice'), 'यो कार्ड')
-        && $has($sc($people['office'], 'id-back', 'roleoffice'), 'If found, please return to:'));
+        && $has($sc($people['office'], 'id-back', 'roleoffice'), 'If found / Help'));
 
     // the crew back: long stops and long route ends stay in their own boxes (no overlap, nothing past the card)
     $set('ap_card_route_stops', 'Lucknow / Gorakhpur / Bahraich Junction / Nanpara Bus Stand', 'string');

@@ -1065,6 +1065,7 @@ final class ApTpl
             $s->text(36, 790, 'ISSUED  ' . date('d M Y', (int) strtotime($issued)), 'popM', 10, $p['muted'], 'start', 1.2);
         }
         $sig = ApCard::signatory($co);
+        ApCard::signArt($s, 340, 720, 164, 42);
         $s->rect(340, 764, 164, 1.2, $p['ink'], 0, ['op' => 0.6]);
         $s->text(422, 778, 'AUTHORISED SIGNATORY', 'popM', 8.5, $p['muted'], 'middle', 1.2);
         if ($sig !== '') {
@@ -1405,6 +1406,7 @@ final class ApTpl
         'how' => 'हामी के मद्दत गर्छौं', 'i1' => 'टिकट बुकिङ', 'i2' => 'सिट परिवर्तन', 'i3' => 'बस कहाँ छ?',
         'i4' => 'भुक्तानी जाँच', 'india' => 'भारत', 'npWa' => 'नेपाल व्हाट्सएप',
         'openOnly' => 'वेबसाइट खोल्नुहोस्',
+        'foundCall' => 'भेटिएमा माथिको सहायता नम्बरमा फोन गर्नुहोस्।',
     ];
 
     /**
@@ -1416,6 +1418,7 @@ final class ApTpl
         'scan' => 'Scan the QR: choose a seat, pay online.', 'book' => 'Book a ticket',
         'myCode' => 'Book with my code', 'open' => '1 · Open', 'enter' => '2 · Enter code', 'openOnly' => 'Open the website',
         'sos' => 'Emergency', 'office' => 'Office', 'app' => 'SOS app', 'care' => 'Customer care',
+        'foundCall' => 'If found, please call the help number above.',
         'how' => 'How we help', 'i1' => 'Booking', 'i2' => 'Seat change', 'i3' => 'Where is my bus', 'i4' => 'Payment check',
     ];
 
@@ -1757,6 +1760,7 @@ final class ApTpl
         $out[] = self::leadPost($m)[0];
         $out[] = 'मुख्य कार्यालय';
         $out[] = 'कम्पनी विवरण';
+        $out[] = 'भेटिएमा / सहायता';
         return array_values(array_filter(array_merge($out, array_values(self::LEAD_POST_NE), array_values(self::ROLE_NE), ['एजेन्सी']),
             static fn(string $v): bool => $v !== ''));
     }
@@ -1923,7 +1927,8 @@ final class ApTpl
         $p247 = trim((string) ($co['phone247'] ?? ''));
         $phone = trim((string) ($co['phone'] ?? ''));
         if ($phone !== '') {
-            $rowsC[] = [self::lab(self::ROLE_NE['help'], 'Help') . ': ' . $phone, 'popB', 20, $c['text']];
+            // sig1b: the lost-card line lives here now, so the signature gets the whole space below
+            $rowsC[] = [self::lab('भेटिएमा / सहायता', 'If found / Help') . ': ' . $phone, 'popB', 20, $c['text']];
         }
         if ($p247 !== '' && $p247 !== $phone) {
             $rowsC[] = ['24×7: ' . $p247, 'popB', 20, $c['text']];
@@ -1957,16 +1962,16 @@ final class ApTpl
             }
         }
 
-        // if found, return to (left of the QR), the signature line, the verify QR
-        $s->mixed($X, 650, $bi ? self::ROLE_NE['found'] : self::ROLE_EN['found'], 'pop', 19, $c['body'], 'start', 290);
-        if ($bi) {
-            $s->text($X, 676, 'If found, please return to:', 'pop', 16.5, $c['label'], 'start', 0, 1.0, 290);
-        }
-        if ($phone !== '') {
-            $s->text($X, 706, $phone, 'popB', 22, $c['text'], 'start', 0, 1.0, 290);
-        }
+        // if found (the help number is in the block above), the signatory's signature over the line, the verify QR
+        // 5 Dec 2026 (sig1b, owner: bigger, bolder, more space): the signature fills the space left of the QR
+        $sy = max(540.0, $top + $hC + 14);
+        ApCard::signArt($s, $X, $sy, 300, 740 - $sy, 'middle');   // 5 Dec 2026 (sig1): the director's signature
         $s->rect($X, 744, 290, 1.8, $c['grey']);
-        $s->mixed($X, 772, self::lab(ApCard::NE['sign'], 'AUTHORISED SIGNATURE'), 'popB', 17, $c['label'], 'start', 290, 1.0);
+        $s->mixed($X, 764, self::lab(ApCard::NE['sign'], 'AUTHORISED SIGNATURE'), 'popB', 14.5, $c['label'], 'start', 300, 1.0);
+        $sigName = ApCard::signatory($co);
+        if ($sigName !== '') {
+            $s->textFit($X, 787, $sigName . ' · ' . ApCard::signTitle(), 'popS', 15.5, $c['text'], 'start', 300, 0, 1);
+        }
         $token = (string) ($m['cardToken'] ?? '');
         ApCard::qrPlate($s, 353, 623.5, 148, [$token !== '' ? ApCard::verifyUrl($m) : 'https://' . ApCard::web($co)], $c['track']);
 

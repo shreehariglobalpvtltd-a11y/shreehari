@@ -384,6 +384,10 @@ $company = [
     'offices'  => $offices,
     'buses'    => $buses,
 ];
+// 5 Dec 2026 (sig1): the director's signature on every card back (data: URI, staff page only)
+require_once dirname(__DIR__) . '/includes/cosign.php';
+$company['sign']     = CoSign::dataUri();
+$company['signName'] = CoSign::name() !== '' ? CoSign::name() . ' · ' . CoSign::title() : '';
 /* vc2: the office's own back side (saved with "सबैको कार्डमा") wins over the numbers worked out above */
 $company['auto'] = ['offices' => $offices, 'buses' => $buses, 'legal' => $company['legal'], 'address' => $company['address'], 'email' => $company['email']];
 $vb = Settings::getArray('vc_back', []);

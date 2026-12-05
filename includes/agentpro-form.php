@@ -644,6 +644,13 @@ final class ApForm
      * APP_KEY) as "AB12-CD34-EF56-7890". Only the server can make it, so the
      * office can re-check a paper copy against the record.
      */
+    /** 5 Dec 2026 (sig1): the director's signature for the office stamp (data: URI, '' = none). */
+    private static function signImg(): string
+    {
+        require_once __DIR__ . '/cosign.php';
+        return CoSign::dataUri();
+    }
+
     public static function digitalSignature(string $ref, string $name, string $phone, string $idMasked, string $decidedAt): string
     {
         $h = strtoupper(substr(hash_hmac('sha256', implode('|', [$ref, $name, $phone, $idMasked, $decidedAt]), APP_KEY), 0, 16));
@@ -839,6 +846,7 @@ final class ApForm
                 . '<div class="w fp"><small>डिजिटल सही · Digital signature</small><b>' . $e($o['digital']) . '</b></div>';
             $stamp = '<div class="stamp"><b>✓ DIGITALLY SIGNED</b><span>डिजिटल रूपमा स्वीकृत</span>'
                 . '<span class="co">' . $e($legal) . '</span><span>' . $e($o['date']) . '</span>'
+                . (($sgImg = self::signImg()) !== '' ? '<img class="sgi" src="' . $sgImg . '" alt="Signature">' : '')
                 . ($o['signatory'] !== '' ? '<span class="sg">Authorised signatory: ' . $e($o['signatory']) . '</span>' : '') . '</div>';
             $oqr = $vm['qr'] !== '' ? '<figure class="oqr"><img src="' . $e($vm['qr']) . '" alt="Verify QR"><figcaption>प्रमाणित · Verify</figcaption></figure>' : '';
             $office = '<section class="office signed"><div><small>कार्यालय प्रयोग · Office use</small>' . $ticks . '</div>'
@@ -987,6 +995,7 @@ body{--k:{$k};--ink:#13224F;--mut:#5A6478;--line:#C9D1DE;--band:#EEF1F6}
 .stamp span{display:block;font-size:7.4px;line-height:1.3}
 .stamp .co{font-weight:700;font-size:6.6px;color:#0F1B33}
 .stamp .sg{font-size:6.4px;color:#3A4A66;margin-top:1px}
+.stamp .sgi{display:block;width:100%;height:9mm;object-fit:contain;margin:1px 0 0}
 .oqr{margin:0;text-align:center}
 .oqr img{display:block;width:18mm;height:18mm;image-rendering:pixelated}
 .oqr figcaption{font-size:7px;color:var(--mut)}

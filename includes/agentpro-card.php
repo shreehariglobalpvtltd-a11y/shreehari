@@ -1235,6 +1235,7 @@ final class ApCard
             $s->text(40, $y + 20 + $i * 18, $ln, 'sans', 14, self::INK);
         }
         $sig = self::signatory($co);
+        self::signArt($s, 318, $y - 36, 182, 50);
         $s->rect(318, $y + 16, 182, 1.4, self::INK, 0, ['op' => 0.7]);
         $s->text(409, $y + 34, 'AUTHORISED SIGNATORY', 'caps', 14, self::MUTED, 'middle', 0.3, 1.0, 182);
         $s->text(409, $y + 53, $sig, 'sans', 14, self::INK, 'middle', 0, 1.0, 182);
@@ -1569,6 +1570,31 @@ final class ApCard
             }
         }
         return trim(Settings::getString('ap_card_signature', '')) ?: (string) ($co['ceo'] ?? $co['operator'] ?? '');
+    }
+
+    /** 5 Dec 2026 (sig1): the director's signature file (CoSign), relative to the web root; '' = none. */
+    public static function signRel(): string
+    {
+        require_once __DIR__ . '/cosign.php';
+        return CoSign::rel();
+    }
+
+    /** Draws the signature inside the box (above a signature line); false when there is none. */
+    public static function signArt(ApScene $s, float $x, float $y, float $w, float $h, string $align = 'middle'): bool
+    {
+        $rel = self::signRel();
+        if ($rel === '') {
+            return false;
+        }
+        $s->art($x, $y, $w, $h, $rel, $align);
+        return true;
+    }
+
+    /** "Director" (Settings 'ap_card_signatory_title'), printed after the signatory's name. */
+    public static function signTitle(): string
+    {
+        require_once __DIR__ . '/cosign.php';
+        return CoSign::title();
     }
 
     /** Nepali + English labels on every new design (owner rule), unless ap_card_bilingual=0. */
@@ -1991,6 +2017,7 @@ final class ApCard
             }
             $s->text(36, 792, date('d M Y', (int) strtotime($issued)), 'popS', 14, $p['ink']);
         }
+        self::signArt($s, 300, 718, 204, 48);
         $s->rect(300, 768, 204, 1.4, $p['ink'], 0, ['op' => 0.6]);
         $s->mixed(402, 784, self::NE['sign'] . ' · AUTHORISED SIGNATORY', 'popM', 11, $p['muted'], 'middle', 204);
         if ($sig !== '') {

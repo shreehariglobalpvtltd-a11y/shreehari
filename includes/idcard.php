@@ -766,6 +766,10 @@ final class IdCard
         imageline($im, $lx + self::k(14), $y + self::k(98), $lx + $bw - self::k(14), $y + self::k(98), $line);
         self::ptC($im, self::k(9), $lx, $lx + $bw, $y + self::k(106), $muted, $p['kind'] === 'partner' ? 'Partner signature' : 'Holder signature', 'Medium');
         GoldSheet::seal($im, $rx + intdiv($bw, 2), $y + self::k(50), self::k(78));
+        require_once __DIR__ . '/cosign.php';
+        if (($coSig = CoSign::bytes()) !== '') {   // 5 Dec 2026 (sig1): the director's signature over the seal
+            self::picture($im, $coSig, $rx + self::k(14), $y + self::k(14), $bw - self::k(28), self::k(80), true);
+        }
         imageline($im, $rx + self::k(14), $y + self::k(98), $rx + $bw - self::k(14), $y + self::k(98), $line);
         self::ptC($im, self::k(9), $rx, $rx + $bw, $y + self::k(106), $muted, 'Authorised signatory', 'Medium');
         $y += self::k(146);

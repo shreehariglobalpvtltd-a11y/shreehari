@@ -164,7 +164,12 @@ final class AgreementPdf
         $y = $self->y + 35;
         $signers = [40 => ['एजेंट / सहयोगी के हस्ताक्षर', $self->data['agent_name']],
             310 => ['कंपनी के अधिकृत हस्ताक्षर', $co['legalDev'] !== '' ? $co['legalDev'] : $co['legal']]];
+        require_once __DIR__ . '/cosign.php';
+        $coSig = CoSign::bytes();   // 5 Dec 2026 (sig1): the director's signature over the company line
         foreach ($signers as $x => [$label, $name]) {
+            if ($x === 310 && $coSig !== '') {
+                $self->pdf->imageFromString($coSig, $x + 20, $y - 62, 150, 58);
+            }
             $self->pdf->line($x, $y, $x + 235, $y, self::GOLD);
             $self->draw($x, $y + 8, $label, 10);
             $self->draw($x, $y + 27, $self->fit('नाम: ' . $name, 235, 10), 10, self::NAVY);

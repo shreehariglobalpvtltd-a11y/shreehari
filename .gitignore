@@ -35,3 +35,6 @@ output/
 
 # speed1 (1 Dec 2026): comment-free, content-named copies of scripts / stylesheets, made at serve time (includes/assetpipe.php)
 assets/m/
+
+# 5 Dec 2026 (sig1): the director signature image lives only on the server (public repo)
+config/signature-*.png
