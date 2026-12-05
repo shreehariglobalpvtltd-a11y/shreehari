@@ -1881,6 +1881,7 @@ final class TicketBot
             'phone'     => (string) ($input['phone'] ?? ''),
             // ob1: the passenger's phone location ("lat,lng") - nearest pickup / direction (customer only)
             'near'      => (string) ($input['near'] ?? ''),
+            'dirAuto'   => !empty($input['dirAuto']),   // ob1: the direction was only the time zone's guess
         ];
         $plan = null; $planError = '';
         try {

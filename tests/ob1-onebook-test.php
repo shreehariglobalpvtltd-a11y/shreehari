@@ -57,6 +57,11 @@ if (!in_array('toIndia', $dirs, true) || !in_array('toNepal', $dirs, true)) {
     $dIn = QuickTicket::nearestDirection($routes, $surat);
     check('B1 a phone in Nepalgunj -> Nepal to India', $dNp === 'toIndia', $dNp);
     check('B2 a phone in Surat -> India to Nepal', $dIn === 'toNepal', $dIn);
+    check('B4 a phone 600+ km from every pickup (Delhi) -> no direction from GPS', QuickTicket::nearestDirection($routes, [28.61, 77.21]) === '');
+    $sNp = TicketBot::suggest(['name' => 'Sita Kumari', 'phone' => '', 'seats' => 1, 'direction' => 'toNepal', 'dirAuto' => true, 'near' => '28.0640,81.6170'], null);
+    check('B5 time-zone guess toNepal + GPS in Nepalgunj -> toIndia', ($sNp['plan']['direction'] ?? '') === 'toIndia', (string) ($sNp['plan']['direction'] ?? ($sNp['planError'] ?? '')));
+    $sTap = TicketBot::suggest(['name' => 'Sita Kumari', 'phone' => '', 'seats' => 1, 'direction' => 'toNepal', 'near' => '28.0640,81.6170'], null);
+    check('B6 a tapped direction (no dirAuto) is never changed by GPS', ($sTap['plan']['direction'] ?? '') === 'toNepal', (string) ($sTap['plan']['direction'] ?? ($sTap['planError'] ?? '')));
 }
 
 /* ---------------- C / D / E ---------------- */
@@ -109,7 +114,7 @@ $js = (string) file_get_contents($root . '/assets/js/43-onetap.js');
 check('F1 time zone: Kathmandu -> toIndia, Kolkata -> toNepal, Nepal phone on +977', str_contains($js, "/Kathmandu|Katmandu/") && str_contains($js, "s.dir = tzNp ? 'toIndia' : 'toNepal'") && str_contains($js, "s.cc = 'NP'"));
 check('F2 GPS: already allowed -> now; else the first tap in the card', str_contains($js, "st.state === 'granted'") && str_contains($js, 'focus: geoFirstTap') && str_contains($js, 'getCurrentPosition('));
 check('F3 near sent with the plan (customer, auto pickup only)', str_contains($js, "near: C.cust && !s.board ? s.near : ''"));
-check('F4 GPS clears the time-zone direction (the server decides)', str_contains($js, 'if (s.dirAuto) s.dir = \'\';') && str_contains($js, 's.dirAuto = false;'));
+check('F4 a time-zone direction is sent as dirAuto (GPS may change it), a tapped ⇄ is not', str_contains($js, 'dirAuto: C.cust && s.dirAuto && !!s.near') && str_contains($js, 's.dirAuto = false;'));
 check('F5 pickup source line: near (km) / popular / AI', str_contains($js, "p.pickWhy === 'near'") && str_contains($js, "p.pickWhy === 'popular'") && str_contains($js, "'ot-chip--near'"));
 check('F6 map QR (Google Maps directions to the pin)', str_contains($js, 'https://www.google.com/maps/dir/?api=1&destination=') && str_contains($js, 'function qrInto('));
 check('F7 UPI QR + Android upi:// + iPhone GPay / PhonePe / Paytm', str_contains($js, 'pay.upiLink') && str_contains($js, "isAndroid()") && str_contains($js, "'tez://upi/pay?'") && str_contains($js, "'phonepe://pay?'") && str_contains($js, "'paytmmp://pay?'"));

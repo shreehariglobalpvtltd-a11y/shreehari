@@ -140,7 +140,6 @@
     if (!s.dir && !s.date && (tzNp || tzIn)) { s.dir = tzNp ? 'toIndia' : 'toNepal'; s.dirAuto = true; }
     if (tzNp && !store('cc') && !digits(s.phone)) s.cc = 'NP';
     try { var g0 = w.sessionStorage.getItem('ot_near'); if (g0 && /^-?\d{1,2}\.\d+,-?\d{1,3}\.\d+$/.test(g0)) s.near = g0; } catch (e) { /* private mode */ }
-    if (s.near && s.dirAuto) s.dir = '';
   }
   function geoOk() { return !!(C.cust && w.navigator.geolocation && w.isSecureContext !== false); }
   function geoGo(byTap) {
@@ -154,7 +153,6 @@
         try { w.sessionStorage.setItem('ot_near', v); } catch (e) { /* private mode */ }
         if (v === s.near && !byTap) return;
         s.near = v;
-        if (s.dirAuto) s.dir = '';
         if (!s.board && !s.busy && !s.res) ask(0); else paintAi();
       }, function () { s.geoBusy = false; s.geoDenied = true; paintAi(); },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
@@ -207,7 +205,7 @@
       name: s.name.trim(), phone: ph.length >= 8 ? ph : '', country: s.cc,
       seats: s.seats, gender: s.gTouched ? (s.gender || '') : '',
       direction: s.dir, date: s.date, boarding: s.board, agentCode: C.cust ? '' : s.agent,
-      near: C.cust && !s.board ? s.near : ''
+      near: C.cust && !s.board ? s.near : '', dirAuto: C.cust && s.dirAuto && !!s.near
     }).then(function (x) {
       if (my !== s.seq) return;
       s.loading = false;

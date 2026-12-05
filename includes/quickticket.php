@@ -249,8 +249,14 @@ final class QuickTicket
         $hint = ['auto' => false, 'near' => null];
         if ($customer && trim((string) ($opts['boarding'] ?? '')) === '' && Settings::getBool('quick_ticket_auto_pick_on', true)) {
             $hint = ['auto' => true, 'near' => self::nearFrom((string) ($opts['near'] ?? ''))];
-            if ($direction === '' && $hint['near'] !== null) {
-                $direction = self::nearestDirection($routes, $hint['near']);
+            /* the phone's pickup decides the direction only when one is close (quick_ticket_near_dir_km,
+               150): Delhi is India -> Nepal even though Rupaidiha is its nearest pickup. A direction the
+               card only guessed from the time zone (`dirAuto`) gives way; one the passenger tapped never. */
+            if ($hint['near'] !== null && ($direction === '' || !empty($opts['dirAuto']))) {
+                $nd = self::nearestDirection($routes, $hint['near'], (float) max(20, Settings::getInt('quick_ticket_near_dir_km', 150)));
+                if ($nd !== '') {
+                    $direction = $nd;
+                }
             }
         }
         /* 19 Nov 2026 (NP-3): the sales closing clock (Boarding::clockClose) is
@@ -660,8 +666,8 @@ final class QuickTicket
         return $memo[$routeId] = $out;
     }
 
-    /** The direction of the route whose pickup is nearest to the phone ('' when no stop has a pin). */
-    public static function nearestDirection(array $routes, array $near): string
+    /** The direction of the route whose pickup is nearest to the phone ('' when no pinned stop is within $maxKm). */
+    public static function nearestDirection(array $routes, array $near, float $maxKm = 150.0): string
     {
         $best = null;
         $dir  = '';
@@ -682,7 +688,7 @@ final class QuickTicket
                 }
             }
         }
-        return $dir;
+        return $best !== null && $best <= $maxKm ? $dir : '';
     }
 
     /**

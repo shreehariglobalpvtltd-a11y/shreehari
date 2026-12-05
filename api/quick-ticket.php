@@ -143,6 +143,7 @@ try {
                 'lang'         => Security::clean($in['lang'] ?? '', 2),   // the app's UI language — the question's fallback language
                 'prefer'       => $opts['prefer'],
                 'near'         => Security::clean($in['near'] ?? '', 40),   // ob1: phone location -> nearest pickup
+                'dirAuto'      => !empty($in['dirAuto']),                   // ob1: direction from the time zone only
             ], null);
             if (!is_array($s['plan'] ?? null)) {
                 Response::error((string) ($s['planError'] ?? 'No bus can be sold right now. / अहिले कुनै बस बिक्रीमा छैन।'), 409);
