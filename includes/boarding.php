@@ -673,6 +673,14 @@ final class Boarding
             return ['open' => false, 'time' => null, 'reason' => 'That travel date has already passed.'];
         }
 
+        // tc1 (6 Dec 2026): a town with its own counter closing time closes at THAT time.
+        $town = self::townClose($boardingStop, $travelDate);
+        if ($town !== null) {
+            return $town['closed']
+                ? ['open' => false, 'time' => $town['at'], 'reason' => $town['reason']]
+                : ['open' => true, 'time' => $town['at'], 'reason' => ''];
+        }
+
         $stopAt = self::stopAt($routeId, $travelDate, $boardingStop);
         if ($stopAt === null) {
             return ['open' => true, 'time' => null, 'reason' => ''];
@@ -1040,7 +1048,135 @@ final class Boarding
      *  '{}' switches it off. Absent row = the owner's default below.
      * ================================================================= */
 
-    public const SALES_CLOSE_DEFAULT = '{"r7":{"all":"17:00","tz":"Asia/Kathmandu"},"r2":{"online":"19:00","tz":"Asia/Kolkata"}}';
+    public const SALES_CLOSE_DEFAULT = '{"r7":{"all":"18:00","tz":"Asia/Kathmandu"},"r2":{"online":"19:00","tz":"Asia/Kolkata"}}';
+
+    /* =================================================================
+     *  COUNTER CLOSING TIME PER TOWN (tc1, 6 Dec 2026, owner:
+     *  "daily service bus - NPJ 6 baje counter off, AMD 10 baje, Surat 3 baje,
+     *   baki milayera lekha")
+     *
+     *  A pickup in a listed town stops selling TODAY's bus at that town's
+     *  clock time - instead of "pickup time - boarding_cutoff_minutes".
+     *  Every other pickup keeps the old rule (pickup - 30 min). It applies to
+     *  every channel except the office (superadmin / manager), also to agents
+     *  and counters whose per-pickup cut-off is otherwise lifted. The route's
+     *  sales_close_clock above still applies on top (a ceiling).
+     *
+     *  Setting counter_close_times (json):
+     *    {"nepalgunj|npj": {"at":"18:00","tz":"Asia/Kathmandu"}, "surat": "15:00", ...}
+     *  key   = one or more town names joined by |, matched against the pickup
+     *          label (letters only, lowercase, "contains")
+     *  value = "HH:MM" (India time) or {"at":"HH:MM","tz":"Asia/..."}
+     *  '{}' switches it off. Absent row = the owner's default below.
+     * ================================================================= */
+    public const COUNTER_CLOSE_DEFAULT = '{"nepalgunj|npj":{"at":"18:00","tz":"Asia/Kathmandu"},"ahmedabad|amd|chiloda":{"at":"22:00","tz":"Asia/Kolkata"},"surat":{"at":"15:00","tz":"Asia/Kolkata"}}';
+
+    /** @var array<int, array{keys: list<string>, at: string, tz: string}>|null */
+    private static ?array $townCloseRules = null;
+
+    /** @return array<int, array{keys: list<string>, at: string, tz: string}> */
+    public static function counterCloseTimes(): array
+    {
+        if (self::$townCloseRules !== null) {
+            return self::$townCloseRules;
+        }
+        $raw = null;
+        try {
+            $raw = Settings::get('counter_close_times', null);
+        } catch (Throwable $e) {
+            $raw = null;
+        }
+        if ($raw === null) {
+            $raw = self::COUNTER_CLOSE_DEFAULT;
+        }
+        if (is_string($raw)) {
+            $raw = trim($raw) === '' ? [] : json_decode($raw, true);
+        }
+        $out = [];
+        if (is_array($raw)) {
+            foreach ($raw as $key => $v) {
+                $at = is_array($v) ? (string) ($v['at'] ?? '') : (is_string($v) ? $v : '');
+                $at = trim($at);
+                if (preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $at) !== 1) {
+                    continue;
+                }
+                $keys = [];
+                foreach (explode('|', (string) $key) as $k) {
+                    $k = (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($k));
+                    if ($k !== '') {
+                        $keys[] = $k;
+                    }
+                }
+                if ($keys === []) {
+                    continue;
+                }
+                $out[] = [
+                    'keys' => $keys,
+                    'at'   => str_pad($at, 5, '0', STR_PAD_LEFT),
+                    'tz'   => is_array($v) && (string) ($v['tz'] ?? '') !== '' ? (string) $v['tz'] : 'Asia/Kolkata',
+                ];
+            }
+        }
+        return self::$townCloseRules = $out;
+    }
+
+    /** Forget the cached rules (tests, a settings save in the same request). */
+    public static function resetCounterClose(): void
+    {
+        self::$townCloseRules = null;
+    }
+
+    /**
+     * Today's counter closing time for the town this pickup label names, or
+     * null when the town has none (or the date is not today).
+     *
+     * @return array{closed: bool, at: string, tz: string, closesAt: int, reason: string}|null
+     */
+    public static function townClose(string $stopLabel, string $travelDate, ?int $now = null): ?array
+    {
+        if ($travelDate !== todayISO() || trim($stopLabel) === '') {
+            return null;
+        }
+        $s    = (string) preg_replace('/\[[^\]]*\]/u', ' ', $stopLabel);   // drop [lat,lng]
+        $s    = (string) preg_replace('/@.*$/u', ' ', $s);                 // drop "@ 08:00"
+        $norm = (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($s));
+        if ($norm === '') {
+            return null;
+        }
+        foreach (self::counterCloseTimes() as $rule) {
+            $hit = false;
+            foreach ($rule['keys'] as $k) {
+                if (str_contains($norm, $k)) {
+                    $hit = true;
+                    break;
+                }
+            }
+            if (!$hit) {
+                continue;
+            }
+            try {
+                $tz = new DateTimeZone($rule['tz']);
+            } catch (Throwable $e) {
+                $tz = new DateTimeZone(date_default_timezone_get());
+            }
+            try {
+                $closesAt = (new DateTimeImmutable($travelDate . ' ' . $rule['at'] . ':00', $tz))->getTimestamp();
+            } catch (Throwable $e) {
+                return null;
+            }
+            $zone = $tz->getName() === 'Asia/Kathmandu' ? 'नेपाल समय · Nepal time' : 'भारत समय · India time';
+            return [
+                'closed'   => ($now ?? time()) >= $closesAt,
+                'at'       => $rule['at'],
+                'tz'       => $tz->getName(),
+                'closesAt' => $closesAt,
+                'reason'   => 'काउन्टर बन्द · Counter closed ' . $rule['at'] . ' ' . $zone
+                            . ' — आजको बसको यो ठाउँको टिकट बन्द भयो, भोलिको बस छान्नुहोस्। / '
+                            . "Today's tickets from this pickup closed at " . $rule['at'] . " - please choose tomorrow's bus.",
+            ];
+        }
+        return null;
+    }
 
     /** Roles the clock never blocks. */
     public const CLOCK_OFFICE_ROLES = ['superadmin', 'manager'];

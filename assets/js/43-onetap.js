@@ -270,8 +270,12 @@
 
     add(root, [
       h('div', { 'class': 'ot-head' }, [
-        h('h2', { 'class': 'ot-title' }, ['⚡ एक क्लिक टिकट ', h('small', { text: 'One-tap ticket' })]),
-        h('p', { 'class': 'ot-sub' }, ['नाम र मोबाइल मात्र — बाँकी ', h('b', { text: '🤖 S Hari AI' }), ' आफैँ मिलाउँछ: बस · सिट · ♂/♀ · भाडा'])
+        /* tc1: the company logo leads the card, in its own colours */
+        h('span', { 'class': 'ot-logo', 'aria-hidden': 'true' }, [h('img', { src: '/assets/img/logo-mark-96h.webp', alt: '', width: '62', height: '32', decoding: 'async' })]),
+        h('div', { 'class': 'ot-head-t' }, [
+          h('h2', { 'class': 'ot-title' }, ['🎫 टिकट काट्नुहोस् ', h('small', { text: 'One-tap ticket' })]),
+          h('p', { 'class': 'ot-sub' }, ['नाम र मोबाइल मात्र — बाँकी ', h('b', { text: 'S Hari AI' }), ' आफैँ मिलाउँछ: बस · सिट · ♂/♀ · भाडा'])
+        ])
       ]),
       h('div', { 'class': 'ot-body' }, [
         h('div', { 'class': 'ot-form' }, [
@@ -629,7 +633,7 @@
     paintDlAuto();
     /* tk1: the real ticket picture saves itself to the phone / computer once the print animation is over */
     if (canDl) {
-      if (autoDl()) { setDl('wait'); clearTimeout(dlTmr); dlTmr = setTimeout(function () { saveTicket(true); }, RMf() ? 250 : 1500); }
+      if (autoDl()) { setDl('wait'); clearTimeout(dlTmr); dlTmr = setTimeout(function () { saveTicket(true); }, 250); }   /* tc1: no print animation to wait for any more */
       else setDl('off');
     }
     /* a desk with a keyboard: Enter starts the next passenger */

@@ -693,6 +693,15 @@ final class BookingService
             if ($clock !== null && $clock['closed']) {
                 throw new RuntimeException($clock['reason']);
             }
+            /* tc1 (6 Dec 2026): the town's own counter closing time (NPJ 18:00 Nepal,
+               AMD 22:00, Surat 15:00) also binds agents / counters, whose per-pickup
+               cut-off is lifted above. The office is never blocked. */
+            if ($clockChannel !== 'office' && method_exists('Boarding', 'townClose')) {
+                $town = Boarding::townClose(($boardingIsOther && $originTown !== '') ? $originTown : $boardingStop, $travelDate);
+                if ($town !== null && $town['closed']) {
+                    throw new RuntimeException($town['reason']);
+                }
+            }
         }
 
         $bookingMode = in_array($request['bookingMode'] ?? '', ['sharing', 'private'], true)

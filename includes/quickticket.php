@@ -434,7 +434,18 @@ final class QuickTicket
                same minute. Staff keep the plain "still ahead" rule (their
                any-date path lifts the cut-off anyway). */
             $closeBy  = $customer ? Boarding::cutoffMinutes() * 60 : 0;
-            $ahead    = array_values(array_filter($list, static fn(array $s): bool => $s['ts'] === null || ($s['ts'] - $closeBy) > $now));
+            /* tc1 (6 Dec 2026): a town with its own counter closing time (NPJ 18:00
+               Nepal, AMD 22:00, Surat 15:00) is on sale until exactly then, for the
+               customer and the desk alike - create() judges it the same way. The
+               office (superadmin / manager) keeps the plain rule. */
+            $useTown  = $channel !== 'office' && method_exists('Boarding', 'townClose');
+            $ahead    = array_values(array_filter($list, static function (array $s) use ($closeBy, $now, $useTown, $date): bool {
+                $town = $useTown ? Boarding::townClose((string) $s['name'], $date, $now) : null;
+                if ($town !== null) {
+                    return !$town['closed'];
+                }
+                return $s['ts'] === null || ($s['ts'] - $closeBy) > $now;
+            }));
             $departed = false;
             if ($ahead === []) {
                 if ($wantDate === '') {

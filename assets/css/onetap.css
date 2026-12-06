@@ -261,3 +261,115 @@ html.dark .ot-dl.is-fail,html[data-theme="dark"] .ot-dl.is-fail{color:#fbbf24}
 @keyframes otSpin{to{transform:rotate(360deg)}}
 html[data-motion=reduced] .ot-xc,html[data-motion=reduced] .ot-qr-wait{animation:none}
 @media (prefers-reduced-motion:reduce){.ot-xc,.ot-qr-wait{animation:none}}
+
+/* =====================================================================
+ * tc1 (6 Dec 2026, owner): simple, colourful, PROFESSIONAL - the logo's own colours.
+ *   navy #0B2E6F + royal blue #1552B8 (globe) · orange #F47B20 (arrow)
+ *   yellow #FFC20E (fries) · red #E5322D (cup / bus stripe)
+ * The card is always a bright desk card (also inside the dark admin theme), flat
+ * surfaces, no dashed "cartoon" borders, no confetti / printer slot / spinning stamp.
+ * ===================================================================== */
+.ot{--ot-o:#F47B20;--ot-n:#0B2E6F;--ot-b:#1552B8;--ot-y:#FFC20E;--ot-r:#E5322D;
+  --ot-ink:#0f1b33;--ot-mut:#56657d;--ot-line:#d9e2ef;--ot-card:#fff;--ot-soft:#f3f7fd;
+  background:#fff;color:var(--ot-ink);border:1px solid #d3deee;border-radius:20px;padding:0 0 16px;
+  box-shadow:0 14px 34px -18px rgba(11,46,111,.45)}
+.ot::before{display:none}
+.ot-head{margin:0 0 14px;padding:16px 16px 14px;background:linear-gradient(120deg,var(--ot-n) 0%,var(--ot-b) 100%);color:#fff;position:relative}
+.ot-head::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:4px;
+  background:linear-gradient(90deg,var(--ot-o) 0 40%,var(--ot-y) 40% 70%,var(--ot-r) 70% 100%)}
+.ot-title{color:#fff;font-size:22px;font-weight:800}
+.ot-title small{color:var(--ot-y);font-weight:700}
+.ot-sub{color:rgba(255,255,255,.82);font-size:14px}
+.ot-sub b{color:var(--ot-y)}
+.ot-body,.ot > .ot-go,.ot-err,.ot-done{margin-left:16px;margin-right:16px}
+.ot > .ot-go{width:calc(100% - 32px)}
+.ot-l{font-size:15px;font-weight:700;color:var(--ot-n)}
+.ot-l small{color:var(--ot-mut)}
+.ot .ot-in,html.dark .ot .ot-in,html[data-theme="dark"] .ot .ot-in{background:var(--ot-soft);color:var(--ot-ink);border:1.5px solid var(--ot-line);border-radius:14px;min-height:56px;font-size:20px}
+.ot .ot-in::placeholder{color:#9aa8bd;font-weight:600}
+.ot .ot-in:focus{background:#fff;border-color:var(--ot-b);box-shadow:0 0 0 4px rgba(21,82,184,.15)}
+.ot-cc{border:1.5px solid var(--ot-line);border-radius:14px;background:var(--ot-soft)}
+.ot-cc button{color:var(--ot-ink)}
+.ot-cc button.on{background:var(--ot-b);color:#fff}
+.ot-agent{background:var(--ot-soft);border:1px solid var(--ot-line);color:var(--ot-n)}
+.ot-agent select{background:#fff;color:var(--ot-ink);border:1.5px solid var(--ot-line)}
+.ot-agent--own{background:#eefaf2;border-color:#bfe8cf}
+
+/* the AI's ticket preview: a clean boarding-pass, not a dashed sketch */
+.ot-stub,.ot-stub.is-busy{background:#fff;border:1.5px solid var(--ot-line);border-left:5px solid var(--ot-b);border-radius:16px;color:var(--ot-ink);opacity:1;
+  box-shadow:0 6px 18px -12px rgba(11,46,111,.4)}
+.ot-stub.is-busy .ot-route,.ot-stub.is-busy .ot-facts{opacity:.55;transition:opacity .15s}
+.ot-stub.is-bad{background:#fffaeb;border-color:#f6d27a;border-left-color:var(--ot-y);color:#6b3d00}
+.ot-badge{background:var(--ot-y);color:var(--ot-n);font-weight:800}
+.ot-route{color:var(--ot-n);font-size:20px;font-weight:800}
+.ot-arrow{color:var(--ot-o)}
+.ot-chip{border:1.5px solid var(--ot-line);background:#fff;color:var(--ot-ink);font-weight:700}
+.ot-chip.is-on{background:var(--ot-b);border-color:var(--ot-b);color:#fff}
+.ot-chip--g.is-m{background:#eaf1ff;border-color:var(--ot-b);color:var(--ot-n)}
+.ot-chip--g.is-f{background:#fdecee;border-color:var(--ot-r);color:#8f1d1a}
+.ot-chip--disc,.ot-chip--near{border-style:solid;border-color:#f6c48f;background:#fff6ec;color:#8a4300}
+.ot-fact{background:var(--ot-soft);border-radius:12px}
+.ot-fact small{color:var(--ot-mut)}
+.ot-fact b{color:var(--ot-ink)}
+.ot-fact--seat{background:#fff;border:1.5px solid var(--ot-o)}
+.ot-fact--seat b{color:var(--ot-o)}
+.ot-fact--tap{border:1.5px solid var(--ot-b)!important;background:#f3f7ff}
+.ot-fact .ot-src{color:var(--ot-b)}
+.ot-picks{background:#fff;border:1px solid var(--ot-line)}
+.ot-why{color:var(--ot-mut)}
+.ot-fare{border-top:1.5px solid var(--ot-line)}
+.ot-fare b{color:var(--ot-n)}
+.ot-think{color:var(--ot-b)}
+.ot-dots i{background:var(--ot-b)}
+
+/* the ONE button: brand orange, calm */
+.ot-go{background:var(--ot-o);border-radius:16px;font-weight:800;box-shadow:0 8px 18px -10px rgba(244,123,32,.9)}
+.ot-go:hover{filter:brightness(1.04)}
+.ot-go.is-busy{background:linear-gradient(90deg,var(--ot-b),#3d7be0,var(--ot-b));background-size:200% 100%}
+.ot-go--again{background:var(--ot-n);box-shadow:0 8px 18px -10px rgba(11,46,111,.8)}
+.ot-more{border:1.5px solid var(--line,#cfd9e6);border-style:solid}
+
+/* done: the ticket appears at once - a short rise, no printer, no confetti */
+.ot.is-done{padding-top:16px}
+.ot-ok{color:#0f7a3d;font-size:20px;font-weight:800;animation:otRise .25s ease-out both}
+.ot-slot{padding-top:0}
+.ot-slot-mouth,.ot-burst{display:none!important}
+.ot-slot-paper{padding:0 0 12px}
+.ot-tk{animation:otRise .3s ease-out both;border:1px solid var(--ot-line);box-shadow:0 12px 28px -16px rgba(11,46,111,.55)}
+.ot-tk::after{display:none}
+.ot-tk-band{background:linear-gradient(120deg,var(--ot-n),var(--ot-b));color:#fff;border-bottom:4px solid var(--ot-y)}
+.ot-tk-band span{color:var(--ot-y);font-weight:800}
+.ot-tk-pnr b{color:var(--ot-n)}
+.ot-tk-seat b{color:var(--ot-o)}
+.ot-tk-name .is-f{color:var(--ot-r)}.ot-tk-name .is-m{color:var(--ot-b)}
+.ot-tk-route{color:var(--ot-n)}
+.ot-tk-cut::before,.ot-tk-cut::after{background:#fff;border:1px solid var(--ot-line)}
+.ot-tk-foot b{color:var(--ot-n)}
+.ot-stamp{transform:none;animation:none;border-width:2px;border-radius:999px;padding:3px 10px;font-size:13px}
+.ot-steps .ot-st{animation-duration:.2s}
+.ot-st:nth-child(1){animation-delay:0s}.ot-st:nth-child(2){animation-delay:.1s}.ot-st:nth-child(3){animation-delay:.2s}
+.ot-st.is-run{border-color:var(--ot-b);color:var(--ot-n);background:linear-gradient(90deg,#eef4ff 0,#d9e6ff 50%,#eef4ff 100%);background-size:200% 100%}
+.ot-real{animation:otRise .3s ease-out both}
+.ot-xc{animation:otRise .3s ease-out both;animation-delay:.1s;border:1.5px solid var(--ot-line)}
+.ot-xc--pay{border-color:var(--ot-o)}
+.ot-xh{color:var(--ot-n)}
+.ot-xa{border-color:var(--ot-b);color:var(--ot-n)}
+.ot-xa--pay{background:var(--ot-o);border-color:var(--ot-o);color:#fff}
+.ot-act{border:1.5px solid var(--ot-line);background:#fff;color:var(--ot-n)}
+.ot-act--dl{background:var(--ot-n);border-color:var(--ot-n);color:#fff}
+.ot-act--main{background:var(--ot-o);border-color:var(--ot-o)}
+.ot-act--wa{background:#25D366;border-color:#25D366;color:#fff}
+.ot-wa{color:#8a4300}.ot-wa.is-ok{color:#0f7a3d}
+.ot-mantra{border-style:solid}
+/* inside the dark admin theme the card stays bright: its own texts keep their light-card colours */
+html.dark .ot .ot-dl,html[data-theme="dark"] .ot .ot-dl,html.dark .ot .ot-dl-auto,html[data-theme="dark"] .ot .ot-dl-auto{color:var(--ot-mut)}
+html.dark .ot .ot-dl.is-ok,html[data-theme="dark"] .ot .ot-dl.is-ok{color:#0f7a3d}
+html.dark .ot .ot-dl.is-fail,html[data-theme="dark"] .ot .ot-dl.is-fail{color:#8a4300}
+@keyframes otRise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (min-width:900px){.ot{padding:0 0 20px}.ot-head{padding:18px 24px 16px}.ot-body,.ot > .ot-go,.ot-err,.ot-done{margin-left:24px;margin-right:24px}.ot > .ot-go{width:calc(100% - 48px)}}
+@media (max-width:380px){.ot{padding:0 0 12px}.ot-head{padding:14px 12px 12px}.ot-body,.ot > .ot-go,.ot-err,.ot-done{margin-left:12px;margin-right:12px}.ot > .ot-go{width:calc(100% - 24px)}}
+.ot-head{display:flex;align-items:center;gap:12px}
+.ot-head-t{min-width:0;flex:1 1 auto}
+.ot-logo{flex:0 0 auto;display:grid;place-items:center;width:74px;height:48px;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.ot-logo img{display:block;width:62px;height:auto}
+@media (max-width:380px){.ot-logo{width:60px;height:40px}.ot-logo img{width:50px}.ot-title{font-size:19px}}

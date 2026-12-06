@@ -54,7 +54,7 @@ function throws(string $l, callable $fn, string $needle = ''): void {
 echo "\n=== Quick Ticket — name + mobile → auto bus / seat / fare → confirmed ticket ===\n\n";
 
 /* ---- pin the switches this suite depends on; restore exactly as found -- */
-$PINNED = ['quick_ticket_auto_pick_on', 'daily_service_on', 'quick_ticket_default_boarding', 'quick_ticket_default_pay', 'whatsapp_notify_customer', 'allow_cod', 'quick_ticket_customer_on', 'quick_ticket_customer_boarding',
+$PINNED = ['counter_close_times', 'quick_ticket_auto_pick_on', 'daily_service_on', 'quick_ticket_default_boarding', 'quick_ticket_default_pay', 'whatsapp_notify_customer', 'allow_cod', 'quick_ticket_customer_on', 'quick_ticket_customer_boarding',
            // QuickBot hardening (7 Sep 2026): the open-ticket cap, the office number the cancel alert
            // would page, and the WhatsApp driver + Twilio rows the sender-breaker block pins (no network here)
            'quick_ticket_max_open', 'whatsapp_notify_admin', 'admin_whatsapp', 'whatsapp_driver', 'twilio_account_sid', 'twilio_auth_token', 'twilio_whatsapp_from'];
@@ -88,7 +88,9 @@ Settings::set('whatsapp_notify_customer', true, 'bool', 'notify', false);
 Settings::set('allow_cod', true, 'bool', 'payment', true);
 Settings::set('quick_ticket_customer_on', true, 'bool', 'booking', true);
 Settings::set('quick_ticket_customer_boarding', '', 'string', 'booking', false);   // pinned blank; the customer section sets it
-Settings::set('quick_ticket_auto_pick_on', '0', 'bool', 'booking', false);   // ob1: the classic default pickup is tested here; tests/ob1-onebook-test.php tests the GPS / most-earning pick
+Settings::set('quick_ticket_auto_pick_on', '0', 'bool', 'booking', false);
+Settings::set('counter_close_times', '{}', 'json', 'booking', false);   // tc1: the per-town counter clock is tested in tests/tc1-counter-close-test.php; this suite checks the plain pickup cut-off
+if (method_exists('Boarding', 'resetCounterClose')) { Boarding::resetCounterClose(); }   // ob1: the classic default pickup is tested here; tests/ob1-onebook-test.php tests the GPS / most-earning pick
 Settings::set('quick_ticket_max_open', 3, 'int', 'booking', false);
 Settings::set('whatsapp_notify_admin', true, 'bool', 'notify', false);
 Settings::set('admin_whatsapp', '9100009999', 'string', 'notify', false);          // the office number a cancel alert pages

@@ -472,7 +472,7 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
 </div>
 <?php if ($ahCount): /* MO-6: the flag 37-motion.js reads on an admin page (no SHG_BOOT here) */ ?>
 <script>window.SHG_MOTION = 1; document.documentElement.setAttribute('data-shm-on', '1');</script>
-<script defer src="/assets/js/37-motion.js?v=20261205a"></script>
+<script defer src="/assets/js/37-motion.js?v=20261206a"></script>
 <?php endif; ?>
 <?php
 admin_footer();

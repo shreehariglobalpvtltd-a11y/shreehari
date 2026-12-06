@@ -8,7 +8,7 @@
  *     ne / address = nepal_office), $mayCreate=false refuses, codeForSale.
  *  2. NP-1 SmartBook: a Nepal-desk seller opens on toIndia and lists it first;
  *     a customer is unchanged.
- *  3. NP-3 Boarding::clockClose: r7 all 17:00 Nepal time, r2 online 19:00 IST,
+ *  3. NP-3 Boarding::clockClose: r7 all 18:00 Nepal time (17:00 until tc1, 6 Dec 2026), r2 online 19:00 IST,
  *     office never, future date never, '{}' = off; QuickTicket::plan refuses an
  *     explicit today with 'बुकिङ बन्द · Booking closed' and skips to a later day
  *     (clockNote) when the date is automatic; BookingService::create refuses.
@@ -152,19 +152,19 @@ try {
     $r2 = ['route_code' => 'r2', 'from_city' => 'Surat', 'to_city' => 'Rupaidiha'];
     $npt = static fn(string $hm): int => (new DateTimeImmutable($today . ' ' . $hm, new DateTimeZone('Asia/Kathmandu')))->getTimestamp();
     $ist = static fn(string $hm): int => (new DateTimeImmutable($today . ' ' . $hm, new DateTimeZone('Asia/Kolkata')))->getTimestamp();
-    $c = Boarding::clockClose($r7, $today, 'agent', null, $npt('16:59'));
-    check('r7 agent 16:59 NPT: open', $c !== null && $c['closed'] === false);
-    $c = Boarding::clockClose($r7, $today, 'agent', null, $npt('17:01'));
-    check('r7 agent 17:01 NPT: closed', $c !== null && $c['closed'] === true);
-    check('label reads बुकिङ बन्द · Booking closed 17:00', $c !== null && str_contains($c['label'], 'बुकिङ बन्द · Booking closed 17:00'));
+    $c = Boarding::clockClose($r7, $today, 'agent', null, $npt('17:59'));
+    check('r7 agent 17:59 NPT: open', $c !== null && $c['closed'] === false);
+    $c = Boarding::clockClose($r7, $today, 'agent', null, $npt('18:01'));
+    check('r7 agent 18:01 NPT: closed', $c !== null && $c['closed'] === true);
+    check('label reads बुकिङ बन्द · Booking closed 18:00 (tc1)', $c !== null && str_contains($c['label'], 'बुकिङ बन्द · Booking closed 18:00'));
     foreach (['online', 'counter', 'staff', 'whatsapp', 'ai'] as $ch) {
-        $c = Boarding::clockClose($r7, $today, $ch, null, $npt('17:01'));
-        check("r7 $ch 17:01 NPT: closed", $c !== null && $c['closed']);
+        $c = Boarding::clockClose($r7, $today, $ch, null, $npt('18:01'));
+        check("r7 $ch 18:01 NPT: closed", $c !== null && $c['closed']);
     }
     check('r7 office: never', Boarding::clockClose($r7, $today, 'office', null, $npt('23:00')) === null);
     check('r7 superadmin ctx: never', Boarding::clockClose($r7, $today, 'agent', ['role' => 'superadmin'], $npt('23:00')) === null);
     check('r7 tomorrow: no clock', Boarding::clockClose($r7, addDaysISO($today, 1), 'agent') === null);
-    check('17:00 NPT = 16:45 IST', ($c2 = Boarding::clockClose($r7, $today, 'agent', null, 0)) !== null && $c2['closesAt'] === $ist('16:45'));
+    check('18:00 NPT = 17:45 IST (tc1)', ($c2 = Boarding::clockClose($r7, $today, 'agent', null, 0)) !== null && $c2['closesAt'] === $ist('17:45'));
     $c = Boarding::clockClose($r2, $today, 'online', null, $ist('19:01'));
     check('r2 online 19:01 IST: closed', $c !== null && $c['closed']);
     $c = Boarding::clockClose($r2, $today, 'online', null, $ist('18:59'));
