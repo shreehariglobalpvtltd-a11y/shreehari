@@ -673,15 +673,18 @@ final class Boarding
             return ['open' => false, 'time' => null, 'reason' => 'That travel date has already passed.'];
         }
 
-        // tc1 (6 Dec 2026): a town with its own counter closing time closes at THAT time.
-        $town = self::townClose($boardingStop, $travelDate);
+        $stopAt = self::stopAt($routeId, $travelDate, $boardingStop);
+
+        // tc1/tc1b (6 Dec 2026): a town with its own counter closing time closes at
+        // that time - but never after the bus leaves that stop (minus the cut-off).
+        $town = self::townClose($boardingStop, $travelDate, null, $stopAt !== null ? $stopAt - (self::cutoffMinutes() * 60) : null);
         if ($town !== null) {
+            $t = $stopAt !== null ? date('H:i', $stopAt) : $town['at'];
             return $town['closed']
-                ? ['open' => false, 'time' => $town['at'], 'reason' => $town['reason']]
-                : ['open' => true, 'time' => $town['at'], 'reason' => ''];
+                ? ['open' => false, 'time' => $t, 'reason' => $town['reason']]
+                : ['open' => true, 'time' => $t, 'reason' => ''];
         }
 
-        $stopAt = self::stopAt($routeId, $travelDate, $boardingStop);
         if ($stopAt === null) {
             return ['open' => true, 'time' => null, 'reason' => ''];
         }
@@ -1056,7 +1059,9 @@ final class Boarding
      *   baki milayera lekha")
      *
      *  A pickup in a listed town stops selling TODAY's bus at that town's
-     *  clock time - instead of "pickup time - boarding_cutoff_minutes".
+     *  clock time, never after the bus has left that stop (tc1b). A counter /
+     *  agent login sitting on a desk whose code is a key (srt, npj, amd) stops
+     *  selling today's daily bus at that time for EVERY pickup (deskClose).
      *  Every other pickup keeps the old rule (pickup - 30 min). It applies to
      *  every channel except the office (superadmin / manager), also to agents
      *  and counters whose per-pickup cut-off is otherwise lifted. The route's
@@ -1069,7 +1074,7 @@ final class Boarding
      *  value = "HH:MM" (India time) or {"at":"HH:MM","tz":"Asia/..."}
      *  '{}' switches it off. Absent row = the owner's default below.
      * ================================================================= */
-    public const COUNTER_CLOSE_DEFAULT = '{"nepalgunj|npj":{"at":"18:00","tz":"Asia/Kathmandu"},"ahmedabad|amd|chiloda":{"at":"22:00","tz":"Asia/Kolkata"},"surat":{"at":"15:00","tz":"Asia/Kolkata"}}';
+    public const COUNTER_CLOSE_DEFAULT = '{"nepalgunj|npj":{"at":"18:00","tz":"Asia/Kathmandu"},"ahmedabad|amd|chiloda":{"at":"22:00","tz":"Asia/Kolkata"},"surat|srt":{"at":"15:00","tz":"Asia/Kolkata"}}';
 
     /** @var array<int, array{keys: list<string>, at: string, tz: string}>|null */
     private static ?array $townCloseRules = null;
@@ -1127,12 +1132,80 @@ final class Boarding
     }
 
     /**
+     * tc1b: the SELLER's own counter closes. A counter / agent login sitting on a
+     * desk (admin_profiles.counter_code: SRT, NPJ, AMD ...) whose code is a key
+     * in counter_close_times stops selling TODAY's daily bus at that time, for
+     * every pickup - "Surat counter off 3 baje". Only the run the desk sells
+     * (CounterDesk::direction; '' = an India desk = toNepal). Null = no rule / not today / no desk.
+     *
+     * @param array<string,mixed> $route routes row
+     * @return array{closed: bool, at: string, tz: string, closesAt: int, reason: string, desk: string}|null
+     */
+    public static function deskClose(?int $sellerId, array $route, string $travelDate, ?int $now = null): ?array
+    {
+        if ($sellerId === null || $sellerId <= 0 || $travelDate !== todayISO()) {
+            return null;
+        }
+        if (!class_exists('CounterDesk') && defined('INCLUDE_PATH') && is_file(INCLUDE_PATH . '/counterdesk.php')) {
+            require_once INCLUDE_PATH . '/counterdesk.php';
+        }
+        if (!class_exists('CounterDesk')) {
+            return null;
+        }
+        try {
+            $code = (string) (CounterDesk::codeForSale($sellerId) ?? '');
+        } catch (Throwable $e) {
+            $code = '';
+        }
+        $key = strtolower((string) preg_replace('/[^A-Za-z0-9]+/', '', $code));
+        if ($key === '') {
+            return null;
+        }
+        try {
+            $dir = CounterDesk::direction($code);
+        } catch (Throwable $e) {
+            $dir = '';
+        }
+        // a desk with no direction is an India desk: it sells the run to Nepal
+        if (($dir !== '' ? $dir : 'toNepal') !== self::routeDirection($route)) {
+            return null;
+        }
+        foreach (self::counterCloseTimes() as $rule) {
+            if (!in_array($key, $rule['keys'], true)) {
+                continue;
+            }
+            try {
+                $tz = new DateTimeZone($rule['tz']);
+            } catch (Throwable $e) {
+                $tz = new DateTimeZone(date_default_timezone_get());
+            }
+            try {
+                $closesAt = (new DateTimeImmutable($travelDate . ' ' . $rule['at'] . ':00', $tz))->getTimestamp();
+            } catch (Throwable $e) {
+                return null;
+            }
+            $zone = $tz->getName() === 'Asia/Kathmandu' ? 'नेपाल समय · Nepal time' : 'भारत समय · India time';
+            return [
+                'closed'   => ($now ?? time()) >= $closesAt,
+                'at'       => $rule['at'],
+                'tz'       => $tz->getName(),
+                'closesAt' => $closesAt,
+                'desk'     => strtoupper($key),
+                'reason'   => 'काउन्टर बन्द · Counter closed ' . $rule['at'] . ' ' . $zone . ' (' . strtoupper($key) . ')'
+                            . ' — यो काउन्टरबाट आजको बसको टिकट बन्द भयो, भोलिको बस छान्नुहोस्। / '
+                            . "This counter's sales for today's bus closed at " . $rule['at'] . " - please choose tomorrow's bus.",
+            ];
+        }
+        return null;
+    }
+
+    /**
      * Today's counter closing time for the town this pickup label names, or
      * null when the town has none (or the date is not today).
      *
      * @return array{closed: bool, at: string, tz: string, closesAt: int, reason: string}|null
      */
-    public static function townClose(string $stopLabel, string $travelDate, ?int $now = null): ?array
+    public static function townClose(string $stopLabel, string $travelDate, ?int $now = null, ?int $capTs = null): ?array
     {
         if ($travelDate !== todayISO() || trim($stopLabel) === '') {
             return null;
@@ -1163,6 +1236,21 @@ final class Boarding
                 $closesAt = (new DateTimeImmutable($travelDate . ' ' . $rule['at'] . ':00', $tz))->getTimestamp();
             } catch (Throwable $e) {
                 return null;
+            }
+            /* tc1b (6 Dec 2026, owner: "Surat 13:00 nai ho"): the town's time is a
+               CEILING for its own pickups - never later than the bus at that stop
+               ($capTs). The Surat pickup closes with the 13:00 bus; the Surat
+               COUNTER sells the later stops until 15:00 (deskClose). */
+            if ($capTs !== null && $capTs < $closesAt) {
+                $hm = date('H:i', $capTs);
+                return [
+                    'closed'   => ($now ?? time()) >= $capTs,
+                    'at'       => $hm,
+                    'tz'       => date_default_timezone_get(),
+                    'closesAt' => $capTs,
+                    'reason'   => 'The bus has already left this pickup point today (' . $hm . '). Please choose a later pickup, or tomorrow’s bus.'
+                                . ' / बस यो ठाउँबाट आज गइसक्यो (' . $hm . ') — अर्को ठाउँ वा भोलिको बस छान्नुहोस्।',
+                ];
             }
             $zone = $tz->getName() === 'Asia/Kathmandu' ? 'नेपाल समय · Nepal time' : 'भारत समय · India time';
             return [

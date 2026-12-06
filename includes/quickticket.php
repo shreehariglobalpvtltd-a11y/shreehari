@@ -384,6 +384,17 @@ final class QuickTicket
                'बुकिङ बन्द · Booking closed 17:00' up front, never a failure at pay. */
             if ($channel !== '') {
                 $clock = Boarding::clockClose($route, $date, $channel);
+                /* tc1b: the seller's own counter (desk SRT 15:00, NPJ 18:00 Nepal) closes today's bus */
+                if (($clock === null || !$clock['closed']) && !$customer && $channel !== 'office' && method_exists('Boarding', 'deskClose')) {
+                    $deskSeller = (int) ($opts['sellerId'] ?? 0);
+                    if ($deskSeller <= 0 && class_exists('Auth')) {
+                        $deskSeller = (int) (Auth::admin()['id'] ?? 0);
+                    }
+                    $desk = Boarding::deskClose($deskSeller, $route, $date, $now);
+                    if ($desk !== null && $desk['closed']) {
+                        $clock = ['closed' => true, 'label' => 'काउन्टर बन्द · Counter closed ' . $desk['at'], 'at' => $desk['at'], 'tz' => $desk['tz'], 'reason' => $desk['reason'], 'closesAt' => $desk['closesAt']];
+                    }
+                }
                 if ($clock !== null && $clock['closed']) {
                     if ($wantDate !== '') {
                         throw new RuntimeException($clock['reason']);
@@ -440,7 +451,8 @@ final class QuickTicket
                office (superadmin / manager) keeps the plain rule. */
             $useTown  = $channel !== 'office' && method_exists('Boarding', 'townClose');
             $ahead    = array_values(array_filter($list, static function (array $s) use ($closeBy, $now, $useTown, $date): bool {
-                $town = $useTown ? Boarding::townClose((string) $s['name'], $date, $now) : null;
+                // tc1b: never after the bus has left the stop (customer: minus the cut-off)
+                $town = $useTown ? Boarding::townClose((string) $s['name'], $date, $now, $s['ts'] !== null ? (int) $s['ts'] - $closeBy : null) : null;
                 if ($town !== null) {
                     return !$town['closed'];
                 }

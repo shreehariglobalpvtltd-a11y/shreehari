@@ -83,5 +83,50 @@ $c = Boarding::clockClose(['route_code' => 'r7'], $today, 'agent', null, $at('18
 check('r7 agent closed 18:00 NPT', $c !== null && $c['closed'] === true);
 check('office never', Boarding::clockClose(['route_code' => 'r7'], $today, 'office') === null);
 
+echo "6. tc1b: a town's time never outlives the bus at that stop\n";
+fakeSetting('counter_close_times', null);
+$surat13 = $at('13:00', $ist);
+$c = Boarding::townClose('Surat', $today, $at('12:59', $ist), $surat13);
+check('Surat pickup open 12:59 (bus 13:00)', $c !== null && $c['closed'] === false && $c['at'] === '13:00');
+$c = Boarding::townClose('Surat', $today, $at('13:00', $ist), $surat13);
+check('Surat pickup closed 13:00 even though the counter clock is 15:00', $c !== null && $c['closed'] === true && str_contains($c['reason'], 'already left'));
+$c = Boarding::townClose($amd, $today, $at('22:10', $ist), $at('23:00', $ist));
+check('AMD: 22:00 counter clock still earlier than the 23:00 bus', $c !== null && $c['closed'] === true && $c['at'] === '22:00');
+
+echo "7. tc1b: the seller's own desk closes today's bus\n";
+$r2 = ['route_code' => 'r2', 'from_city' => 'Surat', 'to_city' => 'Rupaidiha'];
+$r7 = ['route_code' => 'r7', 'from_city' => 'Rupaidiha', 'to_city' => 'Surat'];
+$PID = getmypid();
+$uname = 'zztest_tc1_' . $PID;
+Database::query("INSERT INTO admins (username, password_hash, full_name, role, is_active) VALUES (:u, 'x', 'tc1 test', 'counter', 0)", ['u' => $uname]);
+$aid = (int) Database::scalar('SELECT id FROM admins WHERE username = :u', ['u' => $uname]);
+$hadProfile = (int) Database::scalar('SELECT COUNT(*) FROM admin_profiles WHERE admin_id = :a', ['a' => $aid]);
+if ($hadProfile === 0) {
+    Database::query('INSERT INTO admin_profiles (admin_id, counter_code) VALUES (:a, :c)', ['a' => $aid, 'c' => 'SRT']);
+} else {
+    Database::query('UPDATE admin_profiles SET counter_code = :c WHERE admin_id = :a', ['a' => $aid, 'c' => 'SRT']);
+}
+try {
+    if (class_exists('CounterDesk') && method_exists('CounterDesk', 'flush')) { CounterDesk::flush(); }
+    $d = Boarding::deskClose($aid, $r2, $today, $at('14:59', $ist));
+    check('SRT desk open 14:59 on r2', $d !== null && $d['closed'] === false && $d['desk'] === 'SRT');
+    $d = Boarding::deskClose($aid, $r2, $today, $at('15:00', $ist));
+    check('SRT desk closed 15:00 on r2', $d !== null && $d['closed'] === true && str_contains($d['reason'], 'SRT'));
+    check('SRT desk: r7 (the run to India) untouched', Boarding::deskClose($aid, $r7, $today, $at('16:00', $ist)) === null);
+    check('SRT desk: tomorrow untouched', Boarding::deskClose($aid, $r2, $tomorrow) === null);
+    Database::query('UPDATE admin_profiles SET counter_code = :c WHERE admin_id = :a', ['a' => $aid, 'c' => 'NPJ']);
+    if (method_exists('CounterDesk', 'flush')) { CounterDesk::flush(); }
+    $d = Boarding::deskClose($aid, $r7, $today, $at('18:00', $npt));
+    check('NPJ desk closed 18:00 Nepal time on r7', $d !== null && $d['closed'] === true);
+    check('NPJ desk: r2 untouched', Boarding::deskClose($aid, $r2, $today) === null);
+    Database::query('UPDATE admin_profiles SET counter_code = :c WHERE admin_id = :a', ['a' => $aid, 'c' => 'MSA']);
+    if (method_exists('CounterDesk', 'flush')) { CounterDesk::flush(); }
+    check('MSA desk (no rule): untouched', Boarding::deskClose($aid, $r2, $today) === null);
+    check('no seller: untouched', Boarding::deskClose(null, $r2, $today) === null);
+} finally {
+    Database::query('DELETE FROM admin_profiles WHERE admin_id = :a', ['a' => $aid]);
+    Database::query('DELETE FROM admins WHERE id = :a', ['a' => $aid]);
+}
+
 echo "\n$PASS passed, $FAIL failed\n";
 exit($FAIL === 0 ? 0 : 1);

@@ -702,6 +702,15 @@ final class BookingService
                     throw new RuntimeException($town['reason']);
                 }
             }
+            /* tc1b: the seller's OWN counter closes (a login on desk SRT stops selling
+               today's bus at 15:00, NPJ at 18:00 Nepal time) - every pickup. */
+            if ($clockChannel !== 'office' && method_exists('Boarding', 'deskClose')) {
+                $deskSeller = $sellerId !== null && (int) $sellerId > 0 ? (int) $sellerId : (int) (Auth::admin()['id'] ?? 0);
+                $desk = Boarding::deskClose($deskSeller, $route, $travelDate);
+                if ($desk !== null && $desk['closed']) {
+                    throw new RuntimeException($desk['reason']);
+                }
+            }
         }
 
         $bookingMode = in_array($request['bookingMode'] ?? '', ['sharing', 'private'], true)
