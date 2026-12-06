@@ -84,8 +84,8 @@ final class WaQueue
             require_once INCLUDE_PATH . '/sitefacts.php';
             return SiteFacts::chatDigits();
         }
-        $d = preg_replace('/\D+/', '', Settings::getString('aisensy_wa_number', '919157001507')) ?? '';
-        return $d !== '' ? $d : '919157001507';
+        $d = preg_replace('/\D+/', '', Settings::getString('aisensy_wa_number', '918735881507')) ?? '';
+        return $d !== '' ? $d : '918735881507';
     }
 
     /** wa.me link that opens WhatsApp with "Hi <PNR>" typed, to the AiSensy number. */

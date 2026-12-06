@@ -167,7 +167,7 @@ admin_header('WhatsApp message', 'wa-compose');
 
 <div class="wc-how">
   <b>Any message to any India / Nepal number · जुनसुकै नम्बरमा जुनसुकै सन्देश</b><br>
-  Each number gets its own message from our WhatsApp <b>+<?= $e(AiSensyAPI::config('AISENSY_WA_NUMBER', 'aisensy_wa_number', '919157001507')) ?></b> (AiSensy) — nobody sees the other numbers.
+  Each number gets its own message from our WhatsApp <b>+<?= $e(AiSensyAPI::config('AISENSY_WA_NUMBER', 'aisensy_wa_number', '918735881507')) ?></b> (AiSensy) — nobody sees the other numbers.
   If that person wrote to us in the last 24 hours the message goes exactly as typed; otherwise it goes inside our approved message
   (<i>"Namaste &lt;name&gt; … your message …"</i>), so it reaches every number. Lines are joined with “·” in that case and the message is cut at <?= (int) AiSensyAPI::MESSAGE_MAX ?> characters.<br>
   हरेक नम्बरलाई छुट्टै सन्देश जान्छ। २४ घण्टाभित्र हामीलाई लेखेको नम्बरमा सन्देश जस्ताको तस्तै, नत्र स्वीकृत टेम्प्लेटभित्र जान्छ।

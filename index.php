@@ -276,7 +276,7 @@ if ($shgHiMeta) {
 $boot['waHi'] = $shgHiLive
     ? ($shgHiMeta
         ? (static function (): string { require_once INCLUDE_PATH . '/sitefacts.php'; return SiteFacts::chatDigits(); })()
-        : (preg_replace('/\D+/', '', Settings::getString('aisensy_wa_number', '919157001507')) ?: '919157001507'))
+        : (preg_replace('/\D+/', '', Settings::getString('aisensy_wa_number', '918735881507')) ?: '918735881507'))
     : '';
 $boot['waDirect'] = !$shgHiLive;
 $boot['npr'] = Settings::getFloat('npr_per_inr', defined('NPR_PER_INR') ? (float) NPR_PER_INR : 1.6);   // the one NPR rate the app estimates with

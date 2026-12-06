@@ -226,7 +226,7 @@ admin_page_head('The AI picks who to message (festival, return trip, long-gone c
   (India ≈ ₹<?= $e(number_format((float) ($budget['rate'] ?? 0.88), 2)) ?>, Nepal ≈ ₹<?= $e(number_format((float) ($budget['rate_np'] ?? 6.45), 2)) ?> प्रति message), wallet बाट कट्छ। Unlimited होइन।
   त्यसैले AI ले wallet बाट पहिले ticket का लागि <?= $e($money($budget['reserve'] ?? 0)) ?> छुट्याउँछ, बाँकी पैसाले मात्र marketing गर्छ — wallet सकिएर ticket रोकिँदैन।
   उदाहरण: 1,000 customer लाई एक पटक = ≈ ₹<?= $e(number_format(1000 * (float) ($budget['rate'] ?? 0.88))) ?>।
-  <br><b>Reply कहाँ आउँछ:</b> AiSensy number (+91 91570 01507) मा customer ले लेखेको reply हाम्रो system मा आउँदैन (webhook add-on किनिएको छैन) —
+  <br><b>Reply कहाँ आउँछ:</b> AiSensy र हाम्रो bot एउटै number हो —
   AI chat, booking र STOP सबै <b>+91 87358 81507</b> मा चल्छ। AiSensy number मा STOP लेख्नेको अर्को message Meta/AiSensy ले रोकेर fail गराए
   system ले त्यो number आफैं block गर्छ; 📣 Campaigns बाट हातले पनि block गर्न सकिन्छ।
   <br><b>Customer को ticket र सूचना सधैं पहिला</b> — number को 24 घण्टा limit बाट 30 ठाउँ ticket का लागि राखिन्छ।

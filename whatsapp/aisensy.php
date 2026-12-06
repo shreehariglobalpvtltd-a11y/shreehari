@@ -50,7 +50,7 @@ if (!defined('SHG_APP')) {
 final class AiSensyAPI
 {
     public const API_BASE           = 'https://apis.aisensy.com/project-apis/v1/project/';
-    public const DEFAULT_PROJECT_ID = '6ac0f921f6a7bf2dfb5d9594';
+    public const DEFAULT_PROJECT_ID = '6afc743936a4513ad6a45c42';   // acct2 (6 Dec 2026): S Hari Global - 8735881507, the ONLY project in use (old shariglobalpvtyltd 6ac0f921… retired)
     /* aiscamp1 (2 Dec 2026): the BASIC plan's key is a JWT that only the Campaign API accepts
        (the Project API answers 401 "Invalid API Key!"); it sends by API-campaign name, not template. */
     public const CAMPAIGN_URL       = 'https://backend.aisensy.com/campaign/t1/api/v2';
@@ -1101,7 +1101,7 @@ final class AiSensyAPI
                 . 'Date: ' . ($f['date'] ?: '-') . "\n"
                 . 'Seat: ' . ($f['seats'] ?: '-') . "\n"
                 . 'Ticket ID: ' . $pnr . "\n"
-                . 'Help: +919157001507';
+                . 'Help: +918735881507';
             self::asTicket(static function () use (&$r, &$how, $number, $link, $caption): void {
                 if (!$r['success'] && $link !== '') {
                     $r = self::sendImage($number, $link, $caption);
