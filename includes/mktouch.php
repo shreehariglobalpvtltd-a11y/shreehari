@@ -38,6 +38,23 @@ final class MkTouch
 
     private function __construct() {}
 
+    /** True when $t exists in this database (cached per request). */
+    private static function tableHere(string $t): bool
+    {
+        static $seen = [];
+        if (!array_key_exists($t, $seen)) {
+            try {
+                $seen[$t] = Database::exists(
+                    'SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :t LIMIT 1',
+                    ['t' => $t]
+                );
+            } catch (Throwable $e) {
+                $seen[$t] = false;
+            }
+        }
+        return $seen[$t];
+    }
+
     public static function on(): bool
     {
         return Settings::getBool('mk_touch_guard_on', false);
@@ -93,7 +110,12 @@ final class MkTouch
         }
 
         // Meta-direct marketing: attempted that day; or waiting in a confirmed (queued) campaign.
+        // fx10: the table is optional (not installed on live) - skip quietly instead of
+        // writing a whatsapp.ERROR line on every send.
         try {
+            if (!self::tableHere('wa_marketing_recipients')) {
+                throw new RuntimeException('not installed');
+            }
             foreach (Database::fetchAll(
                 'SELECT DISTINCT phone FROM wa_marketing_recipients WHERE attempted_at >= :f AND attempted_at < :t',
                 ['f' => $from, 't' => $to]
