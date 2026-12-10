@@ -22,6 +22,7 @@ if (!defined('SHG_APP')) {
 }
 
 require_once __DIR__ . '/pdf.php';      // fx10: cron/WhatsApp callers had no Pdf class
+require_once __DIR__ . '/agentwallet.php'; // fx10b: agent statement balances (cron had no AgentWallet)
 require_once __DIR__ . '/docart.php';   // emblem + flags for the banner (no ticket.php dependency)
 
 final class ReportPdf
