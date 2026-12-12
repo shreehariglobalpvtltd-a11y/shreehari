@@ -87,8 +87,12 @@ post(QA,{action:'sell',name:s.nm.trim(),phone:s.ph,country:s.cc,seats:n,prefer:s
 expect:{date:f.date,direction:f.direction,boardingCode:f.boardingCode,seats:f.seatCount||n,total:v}},CS).then(function(x){
 var j=x.j,c=j.fields&&j.fields.code==='plan_changed';if(j.ok){s.res=j.data||{};return draw();}un();
 if(c){s.cf=j.fields.plan;if(!s.cf)s.ck=0;draw();}TO(c?t('chg'):msg(j));},function(){un();TO(t('net'));});});P(p,bt);if(dl)dup();}
+/* hi2 (12 Dec 2026): ticket did not go on WhatsApp (Meta billing) -> the customer scans, sends "hi", the ticket comes free (includes/waqueue.php) */
+function hiQr(x,wa){var q=String((w.SHG_BOOT||{}).waHi||'').replace(/\D/g,'');if(wa.sent||q.length<10||!x.pnr)return Z;var l='https://wa.me/'+q+'?text='+encodeURIComponent('Hi '+x.pnr);
+return h('div',{'class':'card',style:'display:flex;gap:12px;align-items:center'},[h('img',{src:'/qr/?scale=5&data='+encodeURIComponent(l),width:'132',height:'132',alt:'WhatsApp QR',style:'flex:none;background:#fff;border-radius:8px'}),
+h('div',{style:'font-size:13px;line-height:1.45'},[h('b',Z,'📲 यात्रुको फोनले स्क्यान → "hi" → टिकट'),h('div',Z,'यात्रुले QR स्क्यान गरेर "hi" पठाए टिकट WhatsApp मा आफैं आउँछ (निःशुल्क)।'),h('a',{href:l,target:'_blank',rel:'noopener',style:'font-weight:700'},'wa.me/'+q)])]);}
 function done(){var x=s.res,wa=x.whatsapp||{},n=[];F(A(x.seats).length?x.seats:s.pk,function(z){n.push(z.no||z);});
-P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pnr),S('bus__s',J([x.route,x.dateLabel,n.join(', '),x.totalLabel])),h('p',Z,(wa.sent?'✅ ':'⚠️ ')+t(wa.sent?'sent':'nos'))]),
+P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pnr),S('bus__s',J([x.route,x.dateLabel,n.join(', '),x.totalLabel])),h('p',Z,(wa.sent?'✅ ':'⚠️ ')+t(wa.sent?'sent':'nos'))]),hiQr(x,wa),
 (x.viewUrl||x.adminUrl)&&E('a','btn','🎫 '+t('view'),{href:x.viewUrl||x.adminUrl}),K.cta(t('again'),function(){
 F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';s.dv=0;if(!own)s.ag='';go(1);}));}
 P(root,p);draw();

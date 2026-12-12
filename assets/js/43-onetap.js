@@ -560,6 +560,28 @@
     });
   }
 
+  /* hi2 (12 Dec 2026, owner: "hi lekhe chalchha"): while paid WhatsApp is blocked (Meta 131042),
+     the customer's own "hi" to our number opens the free 24 h window and the ticket comes by
+     itself (includes/waqueue.php). Customer on own phone: one green button. Desk / agent: a QR
+     the customer scans with their phone, plus the same link. Only when the ticket did not go. */
+  function hiBox(x, wa) {
+    var n = String(((window.SHG_BOOT || {}).waHi) || '').replace(/\D/g, '');
+    if (wa.sent || n.length < 10 || !x.pnr) return null;
+    var link = 'https://wa.me/' + n + '?text=' + encodeURIComponent('Hi ' + x.pnr);
+    if (C.cust) {
+      return h('a', { 'class': 'ot-act ot-act--wa ot-hi', href: link, target: '_blank', rel: 'noopener' },
+        ['💬 WhatsApp मा टिकट लिनुहोस् — "hi" पठाउनुहोस्', h('small', { text: 'थिच्नुहोस्, अनि Send — टिकट केही सेकेन्डमा आउँछ (निःशुल्क)' })]);
+    }
+    return h('div', { 'class': 'ot-hi', style: 'display:flex;gap:12px;align-items:center;margin:10px 0;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:12px;background:var(--card,#fff)' }, [
+      h('img', { src: '/qr/?scale=5&data=' + encodeURIComponent(link), width: '132', height: '132', alt: 'WhatsApp QR', style: 'flex:none;background:#fff;border-radius:8px' }),
+      h('div', { style: 'font-size:13px;line-height:1.45' }, [
+        h('b', { text: '📲 यात्रुको फोनले स्क्यान → "hi" → टिकट' }),
+        h('div', { text: 'यात्रुले यो QR स्क्यान गरेर "hi" पठाए टिकट WhatsApp मा आफैं आउँछ (निःशुल्क)। Customer scans, sends "hi", ticket arrives.' }),
+        h('a', { href: link, target: '_blank', rel: 'noopener', style: 'font-weight:700', text: 'wa.me/' + n })
+      ])
+    ]);
+  }
+
   /* ---------------- the ticket comes out ---------------- */
   function done() {
     var x = s.res, wa = x.whatsapp || {}, g = s.gender;
@@ -623,7 +645,8 @@
       el.dl, el.real,
       h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : ''), text: C.cust
         ? (wa.sent ? '✅ टिकट WhatsApp मा पठाइयो · Sent on WhatsApp' : '🎫 टिकट तल खोल्नुहोस् — WhatsApp पनि आउँदैछ · Open your ticket below')
-        : x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
+        : x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — यात्रुलाई QR स्क्यान गराउनुहोस् वा तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
+      hiBox(x, wa),
       C.cust && x.undoMin > 0 ? h('p', { 'class': 'ot-why', style: 'text-align:center', text: '↩️ गल्ती भयो? ' + x.undoMin + ' मिनेटभित्र टिकट खोलेर निःशुल्क रद्द गर्न सकिन्छ' }) : null,
       acts,
       dlAuto,
