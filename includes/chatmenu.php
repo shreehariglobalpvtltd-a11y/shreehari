@@ -40,6 +40,9 @@ if (!defined('SHG_APP')) {
     exit;
 }
 
+require_once INCLUDE_PATH . '/fare.php';
+require_once INCLUDE_PATH . '/boarding.php';
+
 final class ChatMenu
 {
     public const LANGS = ['ne', 'hi', 'en', 'gu'];
@@ -516,15 +519,16 @@ final class ChatMenu
                 return self::again($c, $st, $lang);
 
             case 'status_res':
+                if ($n === 3) {
+                    unset($st['d']['pnr'], $st['d']['ok']);
+                    $st['s'] = '';                       // "back" from the next result still goes to where the look-up began
+                    return self::go($c, $st, 'status_pnr', $lang);
+                }
                 if ($n === 1) {
                     return self::go($c, $st, 'track', $lang);
                 }
                 if ($n === 2) {
                     return self::go($c, $st, 'help', $lang);
-                }
-                if ($n === 3) {
-                    unset($st['d']['pnr'], $st['d']['ok']);
-                    return self::go($c, $st, 'status_pnr', $lang);
                 }
                 return self::again($c, $st, $lang);
 
@@ -1273,7 +1277,8 @@ final class ChatMenu
         }
         try {
             foreach (Settings::nepalTeam() as $r) {
-                $add('🇳🇵 ' . ($lang === 'ne' ? (string) $r['roleNe'] : (string) $r['role']) . ' — ' . (string) $r['name'], (string) $r['phone']);
+                $np = str_starts_with(self::telOf((string) $r['phone']), '+977');
+                $add(($np ? '🇳🇵 ' : '👤 ') . ($lang === 'ne' ? (string) $r['roleNe'] : (string) $r['role']) . ' — ' . (string) $r['name'], (string) $r['phone']);
             }
         } catch (Throwable $e) {
             // Nepal rows are optional

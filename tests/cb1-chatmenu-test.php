@@ -113,7 +113,6 @@ if ($has1) {
     } catch (Throwable $e) {
         $ok(false, 'TicketBot parse: ' . $e->getMessage());
     }
-    $r = $web('0');
 }
 // typed date
 $r = $web('3');
@@ -172,10 +171,13 @@ $r = $web('3');
 $ok($r['state'] === 'main' && str_contains($r['msgs'][0]['text'], 'Welcome'), 'language -> English');
 $r = $web('2');
 $ok(str_contains($r['msgs'][0]['text'], 'Fares'), 'English fare board');
+$r = $web('menu');
 $r = $web('8');
 $r = $web('4');
 $ok(str_contains($r['msgs'][0]['text'], 'સ્વાગત'), 'Gujarati main menu');
 $r = $web('8');
+$r = $web('1');
+$ok(str_contains($r['msgs'][0]['text'], 'स्वागत'), 'back to Nepali');
 $r = $web('1');
 
 // free text = miss (goes to the old assistant); a keyword jumps
