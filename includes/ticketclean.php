@@ -374,6 +374,27 @@ trait TicketClean
         }
     }
 
+    /**
+     * hi2: the wa.me link a printed ticket carries ("Hi <PNR>" typed), or '' when off / no number.
+     * Same number the app's "hi" buttons use (WaQueue::hiNumber - the Meta number with the live webhook).
+     */
+    public static function waHiLink(array $booking): string
+    {
+        try {
+            if (!Settings::getBool('ticket_wa_hi_qr_on', true)) {
+                return '';
+            }
+            if (!class_exists('WaQueue')) {
+                require_once __DIR__ . '/waqueue.php';
+            }
+            $n = (string) (preg_replace('/\D+/', '', WaQueue::hiNumber()) ?? '');
+            $pnr = trim((string) ($booking['pnr'] ?? ''));
+            return strlen($n) >= 10 && $pnr !== '' ? 'https://wa.me/' . $n . '?text=' . rawurlencode('Hi ' . $pnr) : '';
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
     /** A QR card head strip: rounded white card, coloured head with a Nepali · English title. */
     private static function v2Card($im, int $x1, int $y1, int $x2, int $y2, string $title, array $a, array $b): void
     {
@@ -432,6 +453,11 @@ trait TicketClean
         $ruleLn = array_sum(array_map('count', $rules));
         $rulesH = $rules !== [] ? 64 + $ruleLn * 32 + 14 : 0;
         $extraH = ($infoH > 0 ? $infoH + 16 : 0) + ($rulesH > 0 ? $rulesH + 16 : 0);
+        /* hi2 (12 Dec 2026, owner: "hi lekhe chalchha"): a WhatsApp row - scan, send "hi", the ticket
+           comes free on WhatsApp (includes/waqueue.php). Paid WhatsApp can be blocked (Meta billing),
+           a customer's own "hi" is not. Switch ticket_wa_hi_qr_on (default 1). */
+        $waHi  = self::waHiLink($booking);
+        $waH   = $waHi !== '' ? 196 + 20 : 0;
 
         /* ---- heights, top to bottom (all fixed but the list / strips) ---- */
         $headB  = 256;                          // header band bottom
@@ -445,7 +471,8 @@ trait TicketClean
         $yTear  = $yNote + ($tNote !== '' ? self::PNG_NOTE_H : 0) + ($tExtra !== '' ? self::PNG_NOTE_H : 0) + 10;   // one strip = PNG_NOTE_H, as on the old layout
         $yQ1    = $yTear + 34;                  // pickup + pay / stamp cards, 360
         $yQ2    = $yQ1 + 360 + 22;              // barcode + security code | Nepal office, 250
-        $yFoot  = $yQ2 + 250 + 20;              // booked-by tile 72
+        $yWa    = $yQ2 + 250 + 20;              // hi2: WhatsApp "hi" row 196 (only with a number)
+        $yFoot  = $yWa + $waH;                  // booked-by tile 72
         $cardB  = $yFoot + 72 + $extraH + 22 + 30 + 28 + 26 + ($address !== '' ? 24 : 0) + 2 * 21 + ($geo !== '' ? 21 : 0) + 24;
         $H      = $cardB + 40;
 
@@ -882,6 +909,36 @@ trait TicketClean
                 self::gdTextP($im, $ps, $tX, $ly2, $pi === 0 ? $ink : $mut, $ptx, $pi === 0 ? 'SemiBold' : 'Medium');
                 $ly2 += 24;
             }
+        }
+
+        /* ---- hi2: WhatsApp "hi" QR -------------------------------------- */
+        if ($waHi !== '') {
+            $wy1 = $yWa; $wy2 = $yWa + 196;
+            $waG = DocArt::col($im, [17, 112, 63]);
+            self::gdRounded($im, $X1, $wy1, $X2, $wy2, 16, DocArt::col($im, [234, 248, 240]));
+            DocArt::roundOutline($im, $X1, $wy1, $X2, $wy2, 16, DocArt::col($im, [150, 214, 178]), 2);
+            $wq   = 160;
+            $wSide = self::gdQrSide($waHi, $wq, QrCode::ECC_M, 2);
+            $wqx  = $X1 + 18;
+            $wqy  = $wy1 + intdiv(196 - $wSide, 2);
+            if (self::gdQr($im, $waHi, $wqx, $wqy, $wq, QrCode::ECC_M, 2) > 0) {
+                self::gdScanFrame($im, $wqx - 5, $wqy - 5, $wqx + $wSide + 5, $wqy + $wSide + 5, 20, 3, $waG);
+            }
+            $tx  = $wqx + $wSide + 28;
+            $tw  = $X2 - 20 - $tx;
+            $h1 = 'WhatsApp मा टिकट · Ticket on WhatsApp';
+            $h1s = 26;
+            while ($h1s > 15 && self::gdWidth($h1s, $h1) > $tw) { $h1s--; }
+            self::gdText($im, $h1s, $tx, $wy1 + 52, $waG, $h1, true);
+            $h2 = 'स्क्यान गर्नुहोस्, "hi" पठाउनुहोस्, टिकट आउँछ';
+            $h2s = 20;
+            while ($h2s > 12 && self::gdWidth($h2s, $h2) > $tw) { $h2s--; }
+            self::gdText($im, $h2s, $tx, $wy1 + 94, $ink, $h2, true);
+            [$h3s, $h3] = self::v2Fit(17, 11, 'Scan, send "hi" - your ticket comes free on WhatsApp', $tw, 'Medium');
+            self::gdTextP($im, $h3s, $tx, $wy1 + 130, $mut, $h3, 'Medium');
+            $num = preg_replace('/^(\d{2})(\d{5})(\d{5})$/', '+$1 $2 $3', (string) (preg_replace('/\D+/', '', (string) parse_url($waHi, PHP_URL_PATH)) ?? ''));
+            [$h4s, $h4] = self::v2Fit(20, 12, 'WhatsApp ' . $num, $tw, 'Bold');
+            self::gdTextP($im, $h4s, $tx, $wy1 + 168, $waG, $h4, 'Bold');
         }
 
         /* ---- booked by ---------------------------------------------------- */

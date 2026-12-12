@@ -5025,6 +5025,12 @@ final class Ticket
             $nprWords = false;   // the slot's own caption carries the amount + id (a 4th slot leaves no room for the words)
         }
         $codWords = $payPdf['mode'] === 'cod' && $sumP['due'] > 0;   // 25 Nov 2026 (wx1): pay-at-boarding, no pay QR - the due in words
+        /* hi2 (12 Dec 2026): the WhatsApp "hi" QR in a free slot (scan, send "hi", the ticket
+           comes free on WhatsApp) - never pushing out a pay / map QR or the due-in-words column. */
+        $waHiPdf = self::waHiLink($booking);
+        if ($waHiPdf !== '' && !$nprWords && !$codWords && count($pdfQrs) < 4) {
+            $pdfQrs[] = ['payload' => $waHiPdf, 'ne' => 'WhatsApp मा टिकट', 'en' => 'SCAN, SEND "hi"', 'rgb' => [17, 112, 63], 'ecc' => QrCode::ECC_M];
+        }
         $pdfQrs   = array_slice($pdfQrs, 0, 4);
         $compact  = count($pdfQrs) >= 4 || (($nprWords || $codWords) && count($pdfQrs) >= 3);
         $qStep    = $compact ? 66.0 : 88.0;   // slot pitch
