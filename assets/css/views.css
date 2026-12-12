@@ -4372,3 +4372,25 @@ body.wa-open{overflow:hidden}
 .lg2-hist-t{margin:14px 0 4px;font-size:14px}
 .lg2-steps{margin:14px 0 4px;padding-left:24px;font-size:15.5px;font-weight:700;line-height:1.8}
 @media (max-width:380px){.lg2-cc{flex-basis:118px;padding:0 4px 0 8px;font-size:15px}.lg2-cells{gap:6px}.lg2-num{font-size:18px !important}}
+/* cb1 (12 Dec 2026): SHG सहायक number menu inside the chat — big tap targets (min 44px), 2 columns, one column for long lists */
+.ai-msg.bot:has(.cb-grid){max-width:94%;width:94%}
+.cb-msg{white-space:normal}
+.cb-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
+.cb-grid.cb-one{grid-template-columns:1fr}
+.cb-nav{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.cb-btn{display:flex;align-items:center;gap:7px;min-height:44px;padding:7px 9px;border-radius:12px;border:1.5px solid var(--blue-100,#D6E4F5);background:var(--blue-50,#F2F7FD);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer;line-height:1.3}
+.cb-btn b{flex:0 0 auto;display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:8px;background:#F07C1F;color:#fff;font-size:12.5px}
+.cb-btn span{min-width:0;overflow-wrap:anywhere}
+.cb-btn:active{transform:scale(.97)}
+.cb-btn.cb-back{flex:1 1 auto;min-height:38px;background:transparent;border-style:dashed}
+.cb-btn.cb-back b{background:#0054A8}
+.cb-old .cb-btn{opacity:.45;pointer-events:none}
+.cb-calls{display:grid;gap:6px;margin-top:9px}
+.cb-call{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:8px 11px;border-radius:12px;background:#0054A8;color:#fff !important;text-decoration:none;font-size:12.5px}
+.cb-call small{font-weight:800;font-size:12.5px;white-space:nowrap}
+.cb-call small::before{content:'📞 '}
+.cb-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.cb-link{display:inline-flex;align-items:center;min-height:40px;padding:7px 12px;border-radius:11px;background:#25D366;color:#fff !important;text-decoration:none;font-size:12.5px}
+.cb-link.cb-fill{background:#F07C1F;font-size:14px;padding:9px 16px}
+.cb-hint{margin-top:7px;font-size:12px;color:var(--muted)}
+:root[data-theme="dark"] .cb-btn{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16)}

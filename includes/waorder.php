@@ -171,6 +171,17 @@ final class WaOrder
             $lines[] = ['en' => '📞 Office — write: office', 'hi' => '📞 ऑफिस — लिखें: office',
                         'ne' => '📞 अफिस — लेख्नुहोस्: office', 'gu' => '📞 ઓફિસ — લખો: office'][$lang];
         }
+        // cb1 (12 Dec 2026): the SHG सहायक number menu (fares, timings, FAQ, agents, staff हिसाब) is one "0" away
+        try {
+            if (is_file(INCLUDE_PATH . '/chatmenu.php')) {
+                require_once INCLUDE_PATH . '/chatmenu.php';
+                if (ChatMenu::waOn()) {
+                    $lines[] = ChatMenu::waHint($lang);
+                }
+            }
+        } catch (Throwable $e) {
+            // the menu stays as it was
+        }
         return implode("\n", $lines);
     }
 

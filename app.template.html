@@ -4363,6 +4363,7 @@ s.addEventListener('click',function(e){e.preventDefault();
     <button type="button" class="ai-close" id="aiClose" aria-label="Close">✕</button>
   </div>
   <div id="aiQuick" style="display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-bottom:1px solid var(--line);scrollbar-width:none">
+    <button type="button" data-go="menu" style="flex:0 0 auto;min-height:38px;padding:0 12px;border-radius:99px;border:0;background:#0054A8;color:#fff;font:inherit;font-weight:800;font-size:13px;cursor:pointer">📋 मेनु · Menu</button>
     <button type="button" data-go="book" style="flex:0 0 auto;min-height:38px;padding:0 12px;border-radius:99px;border:0;background:#F07C1F;color:#fff;font:inherit;font-weight:800;font-size:13px;cursor:pointer">🎫 टिकट काट्ने · Book</button>
     <button type="button" data-go="#/track" style="flex:0 0 auto;min-height:38px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:700;font-size:13px;cursor:pointer">📍 बस कहाँ छ · Track</button>
     <button type="button" data-go="#/my" style="flex:0 0 auto;min-height:38px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:700;font-size:13px;cursor:pointer">🧾 मेरो टिकट · My ticket</button>
@@ -4374,6 +4375,8 @@ s.addEventListener('click',function(e){e.preventDefault();
     q.addEventListener('click', function (ev) {
       var b = ev.target.closest('button[data-go]'); if (!b) return;
       var go = b.getAttribute('data-go'), x = document.getElementById('aiClose');
+      /* cb1 (12 Dec 2026): the SHG सहायक number menu opens inside the chat (16-lazy.js) */
+      if (go === 'menu') { try { document.dispatchEvent(new Event('shg:cbmenu')); } catch (e) {} return; }
       if (x) x.click();
       if (go === 'book') {
         if (location.hash && location.hash !== '#/' && location.hash !== '#/home') location.hash = '#/';

@@ -1906,6 +1906,10 @@ document.addEventListener('click', function(e) {
        don't know one, then the description. Everything else falls through to
        the normal intent engine. */
     if (Complaint.pending && Complaint.consume(q)) return;
+    /* cb1 (12 Dec 2026): the SHG सहायक number menu (api/chatbot.php). "menu" / "0" opens it; while it is
+       open every message goes to it first, and a message it does not know ("miss") comes back here. */
+    if (CB.isStart(q)) { CB.start(); return; }
+    if (CB.active) { CB.send(q, true); return; }
     if (PnrAsk.pending) {
       const d10 = digits(q);
       const held = PnrAsk.pending.pnr;
@@ -1924,6 +1928,135 @@ document.addEventListener('click', function(e) {
     }
     botReply(q);
   }
+
+  /* ================================================================
+     cb1 (12 Dec 2026) — SHG सहायक NUMBER MENU (owner blueprint: tap a
+     number, no typing; 0 = back). The server (includes/chatmenu.php)
+     keeps where this chat is and reads every answer live — fares,
+     timetable, free berths, PNR status, agents, FAQ, staff हिसाब. The
+     last booking step fills the SmartBook card ([data-sb-fill]) so the
+     seat, price and payment are the checkout's own. Offline or switched
+     off (503) = the old assistant, untouched.
+  ================================================================ */
+  var CB = {
+    active: false, busy: false, off: false,
+    START: ['menu', 'मेनु', 'मेनू', 'મેનુ', '0', '०', 'sahayak', 'सहायक', 'main menu', 'full menu', 'पूरा मेनु'],
+    sid: function () {
+      var k = 'shg:cbSid', v = '';
+      try { v = localStorage.getItem(k) || ''; } catch (e) {}
+      if (!/^[A-Za-z0-9_-]{16,64}$/.test(v)) {
+        var a = new Uint8Array(16);
+        try { crypto.getRandomValues(a); } catch (e) { for (var i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256); }
+        v = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+        try { localStorage.setItem(k, v); } catch (e) {}
+      }
+      return v;
+    },
+    isStart: function (q) {
+      if (this.off) return false;
+      var t = String(q || '').trim().toLowerCase();
+      if (this.active && (t === '0' || t === '०')) return false;     // inside the menu 0 = back
+      return this.START.indexOf(t) >= 0;
+    },
+    start: function () { this.active = true; this.call('__open', false, true); },
+    send: function (q, echoed) {
+      if (!echoed) addMsg(q, 'user');
+      this.call(q, true, false);
+    },
+    call: function (input, fromUser, opening) {
+      var self = this;
+      if (self.busy || !navigator.onLine) {
+        if (!navigator.onLine && fromUser) { self.active = false; botReply(input); }
+        return;
+      }
+      self.busy = true;
+      var typing = typingDots();
+      shgApi.post('/chatbot.php', { sid: self.sid(), input: opening ? (input === '__open' ? '' : input) : input, lang: lang() })
+        .then(function (d) {
+          typing.remove(); self.busy = false;
+          if (d && d.miss) { self.active = false; self.oldGrids(); if (fromUser) botReply(input); return; }
+          self.active = true;
+          self.oldGrids();
+          (d && d.msgs || []).forEach(function (m) { self.render(m); });
+          if (d && d.act && d.act.type === 'fill' && d.act.text) self.fill(d.act.text);
+        })
+        .catch(function (er) {
+          typing.remove(); self.busy = false;
+          if (er && er.status === 503) self.off = true;
+          self.active = false;
+          if (fromUser) botReply(input);
+          else if (opening && !self.off) addMsg(greetLine(), 'bot');
+        });
+    },
+    /* a text bubble + the number buttons + tap-to-call + links */
+    render: function (m) {
+      var h = '<div class="cb-msg">' + this.textHtml(m.text || '') + '</div>';
+      if (m.calls && m.calls.length) {
+        h += '<div class="cb-calls">' + m.calls.map(function (c) {
+          return '<a class="cb-call" data-keep="1" href="tel:' + esc(c.tel) + '">' + esc(c.label) + '<small>' + esc(c.show || c.tel) + '</small></a>';
+        }).join('') + '</div>';
+      }
+      if (m.links && m.links.length) {
+        h += '<div class="cb-links">' + m.links.map(function (l) {
+          if (l.fill) return '<a class="cb-link cb-fill" href="#/" data-sb-fill="' + esc(l.fill) + '">' + esc(l.label) + '</a>';
+          return '<a class="cb-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
+        }).join('') + '</div>';
+      }
+      if (m.buttons && m.buttons.length) {
+        var nb = m.buttons.filter(function (b) { return b.n !== '0'; });
+        var zero = m.buttons.filter(function (b) { return b.n === '0'; });
+        h += '<div class="cb-grid' + (nb.length > 6 ? ' cb-one' : '') + '">' + nb.map(function (b) {
+          return '<button type="button" class="cb-btn" data-cb="' + esc(b.n) + '"><b>' + esc(b.n) + '</b><span>' + esc(b.label) + '</span></button>';
+        }).join('') + '</div>';
+        if (zero.length || m.home) {
+          h += '<div class="cb-nav">' + zero.map(function (b) {
+            return '<button type="button" class="cb-btn cb-back" data-cb="0"><b>0</b><span>' + esc(b.label) + '</span></button>';
+          }).join('') + (m.home ? '<button type="button" class="cb-btn cb-back" data-cb="menu"><b>🏠</b><span>' + esc(m.home) + '</span></button>' : '') + '</div>';
+        }
+      }
+      if (m.input === 'text' || m.input === 'tel') {
+        h += '<div class="cb-hint">⌨️ ' + L('Type it below and press ➤', 'नीचे लिखकर ➤ दबाइए', 'तल लेखेर ➤ थिच्नुहोस्', 'નીચે લખી ➤ દબાવો') + '</div>';
+        setTimeout(function () { try { input.setAttribute('inputmode', m.input === 'tel' ? 'tel' : 'text'); input.focus(); } catch (e) {} }, 60);
+      } else {
+        try { input.removeAttribute('inputmode'); } catch (e) {}
+      }
+      addMsg(h, 'bot');
+      remember('assistant', m.text || '');
+    },
+    /* escaped text; links and phone numbers become tappable */
+    textHtml: function (t) {
+      var x = esc(String(t));
+      x = x.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+      x = x.replace(/(^|[\s(:])(\+?(?:91|977)[\s-]?\d{5}[\s-]?\d{5}|\+?(?:91|977)[\s-]?\d{10}|\b[6-9]\d{9}\b)/g, function (all, pre, num) {
+        var d = num.replace(/\D/g, '');
+        var tel = num.charAt(0) === '+' ? '+' + d : (d.length === 10 ? (/^9[78]/.test(d) ? '+977' : '+91') + d : '+' + d);
+        return pre + '<a data-keep="1" href="tel:' + tel + '">' + num + '</a>';
+      });
+      return x.replace(/\n/g, '<br>');
+    },
+    oldGrids: function () {
+      msgs.querySelectorAll('.cb-grid,.cb-nav').forEach(function (g) { g.classList.add('cb-old'); });
+    },
+    fill: function (text) {
+      var a = document.createElement('a');
+      a.href = '#/'; a.setAttribute('data-sb-fill', text); a.style.display = 'none';
+      document.body.appendChild(a);
+      setTimeout(function () { a.click(); a.remove(); }, 450);
+    }
+  };
+  msgs.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cb]');
+    if (!b) return;
+    e.stopPropagation();
+    if (b.closest('.cb-old') || CB.busy) return;
+    var n = b.getAttribute('data-cb');
+    var label = (b.querySelector('span') || b).textContent;
+    addMsg(n === 'menu' ? '🏠' : n + ' — ' + label, 'user');
+    if (n === 'menu') { CB.active = true; CB.call('menu', false, false); return; }
+    CB.active = true;
+    CB.call(n, false, false);
+  });
+  window.shgChatMenu = function () { if (!panel.classList.contains('open')) fab.click(); CB.start(); };
 
   /* ================================================================
      DAILY TIMETABLE (#ttBox) — rendered from /api/timetable.php.
@@ -2368,7 +2501,15 @@ document.addEventListener('click', function(e) {
     fab.classList.remove('has-unread');
     if (panel.classList.contains('open')) {
       renderChips();
-      if (!greeted) { greeted = true; if (!restoreChat()) addMsg(greetLine(), 'bot'); }
+      if (!greeted) {
+        greeted = true;
+        if (!restoreChat()) {
+          /* cb1: a first visit opens on the number menu (a staff / office login keeps its own greeting + chips) */
+          if (!(agentOn() && roleOf() !== 'customer') && navigator.onLine) CB.start(); else addMsg(greetLine(), 'bot');
+        } else {
+          CB.oldGrids();
+        }
+      }
       input.focus();
       try { SFX.pop(); } catch (e) {}
     }
@@ -2376,10 +2517,16 @@ document.addEventListener('click', function(e) {
   $('#aiClose').addEventListener('click', function () { panel.classList.remove('open'); });
   $('#aiSend').addEventListener('click', function () { send(); });
   input.addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
-  langSel.addEventListener('change', function () { msgLang = ''; renderChips(); addMsg(greetLine(), 'bot'); });
+  langSel.addEventListener('change', function () {
+    msgLang = ''; renderChips();
+    if (CB.active) { CB.oldGrids(); CB.call('__lang', false, false); } else addMsg(greetLine(), 'bot');
+  });
+  /* cb1: the "📋 मेनु" key in the quick row (app.template.html) */
+  document.addEventListener('shg:cbmenu', function () { CB.start(); });
   /* links inside bot replies use data-scroll — close the panel so the scroll is visible */
   msgs.addEventListener('click', function (e) {
-    if (e.target.closest('a')) panel.classList.remove('open');
+    var a = e.target.closest('a');
+    if (a && !a.hasAttribute('data-keep')) panel.classList.remove('open');
   });
   /* complaint category buttons rendered inside bot replies */
   msgs.addEventListener('click', function (e) {

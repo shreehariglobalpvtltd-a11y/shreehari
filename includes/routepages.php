@@ -380,7 +380,9 @@ final class RoutePages
     public static function faqAnswer(string $key, string $lang): string
     {
         $w = self::words(in_array($lang, self::LANGS, true) ? $lang : 'en');
-        return in_array($key, ['a1', 'a6'], true) ? (string) ($w[$key] ?? '') : '';
+        // cb1 (12 Dec 2026): the number menu's FAQ also reads a3 (pay from Nepal), a4 (women), a5 (name / date change);
+        // a2 carries a %s town and is never served here
+        return in_array($key, ['a1', 'a3', 'a4', 'a5', 'a6'], true) ? (string) ($w[$key] ?? '') : '';
     }
 
     /* ----------------------------------------------------------------

@@ -517,6 +517,33 @@ final class WaBot
             self::$lastRole = (string) $who['role'];
         }
 
+        /* cb1 (12 Dec 2026, owner: "chatbot ... hisab-kitab WhatsApp ma chalaune"): the SHG सहायक number
+           menu (includes/chatmenu.php). It answers only "0" / "सहायक" / "full menu" and, for 30 minutes after,
+           the numbers tapped in it; anything else returns null and this bot carries on exactly as before.
+           Its booking step hands the same sentence ("13 Dec 2026 2 seat Surat bata") to the sale engine below.
+           Switch chatmenu_wa_on. */
+        if ($senderDigits !== '' && !$pnrOnly && $kind === 'text' && $body !== '' && is_file(INCLUDE_PATH . '/chatmenu.php')) {
+            try {
+                require_once INCLUDE_PATH . '/chatmenu.php';
+                if (ChatMenu::waOn()) {
+                    $cmWho = $who;
+                    if ($cmWho === null) {
+                        require_once INCLUDE_PATH . '/aitools.php';
+                        $cmWho = AiTools::whoIs($from);
+                    }
+                    $cm = ChatMenu::whatsapp($from, $senderDigits, $body, is_array($cmWho) ? $cmWho : null);
+                    if ($cm !== null && isset($cm['pass'])) {
+                        $body = (string) $cm['pass'];
+                    } elseif ($cm !== null && (string) ($cm['text'] ?? '') !== '') {
+                        self::$lastRouter = 'chatmenu';
+                        return self::out((string) $cm['text']);
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::exception($e, 'whatsapp');
+            }
+        }
+
         /* 6 Oct 2026 - a customer's question the knowledge base cannot answer
            yet is written down; tonight the AI drafts the article (AiLearn). */
         /* 9 Oct 2026: staff questions are observed too ("repeated kaam le
