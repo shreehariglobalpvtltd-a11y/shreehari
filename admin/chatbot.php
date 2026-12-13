@@ -127,34 +127,56 @@ if ($ready && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $flash = ['ok', 'हटाइयो · Removed.'];
                 }
             } elseif ($agReady && $do === 'ag_import') {
-                /* Only agents the public website directory already shows with their full number
-                   (approved application: web_live = 1 and public_ok = 1). A private mobile never comes in. */
-                $added = $held = 0;
-                $rows = Database::fetchAll("SELECT ap.admin_id, ap.name, ap.phone, ap.area FROM agent_applications ap
-                    JOIN admins a ON a.id = ap.admin_id AND a.role = 'agent' AND a.is_active = 1
-                    WHERE ap.status = 'approved' AND ap.public_ok = 1 AND COALESCE(ap.web_live, 1) = 1
-                      AND ap.id = (SELECT MAX(x.id) FROM agent_applications x WHERE x.admin_id = ap.admin_id AND x.status = 'approved')
-                    ORDER BY ap.area, ap.name LIMIT 100");
-                foreach ($rows as $r) {
-                    $askI = false;
-                    $ph = $agPhone((string) $r['phone'], $askI);
-                    $nm = trim((string) $r['name']);
-                    if ($ph === '' || $nm === '') {
-                        continue;
-                    }
-                    $have = (int) Database::scalar('SELECT COUNT(*) FROM chatbot_agents WHERE agent_id = :a OR phone = :p', ['a' => (int) $r['admin_id'], 'p' => $ph], 0);
-                    if ($have > 0) {
-                        continue;
-                    }
-                    // a 97…/98… number without a country code comes in switched OFF until the office adds +91 / +977
-                    Database::insert('chatbot_agents', ['agent_id' => (int) $r['admin_id'], 'name' => mb_substr($nm, 0, 100), 'phone' => $ph,
-                        'whatsapp' => $askI ? null : $ph, 'location' => mb_substr(trim((string) $r['area']) ?: 'अन्य', 0, 100), 'sort_order' => 50, 'is_available' => $askI ? 0 : 1]);
-                    $added++;
-                    $held += $askI ? 1 : 0;
+                /* The same list the website shows (api/agent-directory.php: AgentApplications + AgentPro).
+                   Only agents whose FULL number the website may show ("wa" = digits with the country code),
+                   so the +91 / +977 is the website's own, never a guess, and a private mobile never comes in.
+                   An agent already in the list (same number) is skipped, so the button is safe to press again. */
+                require_once INCLUDE_PATH . '/agentapplications.php';
+                $dir = AgentApplications::directory();
+                try {
+                    require_once INCLUDE_PATH . '/agentpro-web.php';
+                    $dir = ApWeb::merge(ApWeb::directory(), $dir);
+                } catch (Throwable $ex2) {
+                    Logger::warning('chatbot agent import (AgentPro): ' . $ex2->getMessage());
                 }
-                Logger::audit('chatbot.agent_import', 'chatbot_agents', '', null, ['added' => $added], 'admin/chatbot.php');
-                $flash = ['ok', $added . ' एजेन्ट website सूचीबाट थपियो · ' . $added . ' agents imported from the public list.'
-                    . ($held > 0 ? ' ' . $held . ' जनाको नम्बर 97/98 बाट सुरु — +91 वा +977 थपेर ON गर्नुहोस् (OFF राखिएको छ).' : '')];
+                $have = [];
+                foreach (Database::fetchAll('SELECT phone FROM chatbot_agents') as $h) {
+                    $have[substr(preg_replace('/\D/', '', (string) $h['phone']) ?? '', -10)] = true;
+                }
+                $TOWN = ['vadodara' => ['वडोदरा', 'BRD'], 'baroda' => ['वडोदरा', 'BRD'], 'ahmedabad' => ['अहमदाबाद', 'AMD'], 'surat' => ['सुरत', 'SRT'],
+                    'mehsana' => ['मेहसाणा', 'MHS'], 'kalol' => ['कलोल', 'KLL'], 'gandhinagar' => ['गान्धीनगर', 'GNR'], 'rupaidiha' => ['रुपैडिहा', 'RPD'],
+                    'nepalgunj' => ['नेपालगन्ज', 'NPJ'], 'baitadi' => ['बैतडी (नेपाल)', 'BTD'], 'dhangadhi' => ['धनगढी (नेपाल)', 'DHN'], 'kathmandu' => ['काठमाडौं (नेपाल)', 'KTM']];
+                $added = $skipped = 0;
+                foreach ($dir as $r) {
+                    $wa = preg_replace('/\D/', '', (string) ($r['wa'] ?? '')) ?? '';
+                    $nm = trim((string) ($r['name'] ?? ''));
+                    if ($nm === '' || !(preg_match('/^91[6-9]\d{9}$/', $wa) === 1 || preg_match('/^977\d{9,10}$/', $wa) === 1)) {
+                        $skipped++;
+                        continue;
+                    }
+                    if (isset($have[substr($wa, -10)])) {
+                        continue;
+                    }
+                    $ph = str_starts_with($wa, '977') ? '+977 ' . substr($wa, 3) : '+91 ' . substr($wa, 2, 5) . ' ' . substr($wa, 7);
+                    $area = mb_strtolower(trim((string) ($r['area'] ?? '')));
+                    [$loc, $code] = [str_starts_with($wa, '977') ? 'नेपाल' : 'गुजरात', null];
+                    foreach ($TOWN as $k => $t) {
+                        if ($area !== '' && str_contains($area, $k)) {
+                            [$loc, $code] = $t;
+                            break;
+                        }
+                    }
+                    if ($code === null && $area !== '') {
+                        $loc = mb_substr(trim((string) $r['area']), 0, 100);
+                    }
+                    Database::insert('chatbot_agents', ['name' => mb_substr($nm, 0, 100), 'phone' => $ph, 'whatsapp' => $ph,
+                        'location' => $loc, 'location_code' => $code, 'sort_order' => !empty($r['verified']) ? 40 : 60, 'is_available' => 1]);
+                    $have[substr($wa, -10)] = true;
+                    $added++;
+                }
+                Logger::audit('chatbot.agent_import', 'chatbot_agents', '', null, ['added' => $added, 'skipped' => $skipped], 'admin/chatbot.php');
+                $flash = ['ok', $added . ' नयाँ एजेन्ट website सूचीबाट थपियो · ' . $added . ' new agents imported from the website list.'
+                    . ($skipped > 0 ? ' ' . $skipped . ' जनाको पूरा नम्बर website मा देखाउने अनुमति छैन — थपिएन।' : '')];
             } elseif ($do === 'faq_delete') {
                 $id = (int) ($_POST['id'] ?? 0);
                 if ($id > 0) {
@@ -347,7 +369,7 @@ admin_header('SHG सहायक मेनु · Chatbot', 'chatbot');
     <?php if ($canEdit): ?>
     <form method="post" data-no-guard style="margin-top:10px"><?= Security::csrfField() ?><input type="hidden" name="do" value="ag_import">
       <button class="btn ghost" type="submit">⬇️ Website को सार्वजनिक एजेन्ट सूचीबाट थप्ने</button>
-      <small class="sub">(जसको नम्बर website मा पूरा देखाउने अनुमति छ, ती मात्र)</small></form>
+      <small class="sub">(website को एजेन्ट सूचीबाट — पूरा नम्बर देखाउने अनुमति भएका मात्र; पहिले नै भएका दोहोरिँदैनन्)</small></form>
     <form method="post" id="agform" data-no-guard style="margin-top:12px">
       <?= Security::csrfField() ?><input type="hidden" name="do" value="ag_save"><input type="hidden" name="id" value="<?= (int) ($agEdit['id'] ?? 0) ?>">
       <h4 style="margin:6px 0"><?= $agEdit ? '✏️ एजेन्ट सम्पादन' : '➕ नयाँ एजेन्ट' ?></h4>
