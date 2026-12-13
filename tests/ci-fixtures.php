@@ -304,5 +304,36 @@ if ($already !== null) {
         }
     }
 }
+/* 8. Tables the app creates itself on first use.
+      wa_outbox / wa_contacts (WaSend::ensure), wa_group_log (WaGroup::ensure),
+      agent_lessons (WaOnboard::ensure) and booking_fines (OpsHub::ensureFines)
+      have no migration: the live database got them the first time the code
+      that writes them ran, months ago. Some screens only READ them (the
+      WhatsApp inbox lists wa_contacts, the social-posts sender counts
+      wa_outbox) and, on a fresh database, met a missing table before any
+      writer had run. Created here by the same functions, so the definition
+      is the app's own and cannot drift. */
+foreach ([
+    ['wasend.php',    'WaSend',    'ensure'],
+    ['wagroup.php',   'WaGroup',   'ensure'],
+    ['waonboard.php', 'WaOnboard', 'ensure'],
+    ['opshub.php',    'OpsHub',    'ensureFines'],
+] as [$file, $class, $fn]) {
+    require_once INCLUDE_PATH . '/' . $file;
+    $log("$class::$fn() " . ($class::$fn() ? 'ready' : 'FAILED'));
+}
+
+/* 9. The demo agent's profile row. On live every agent has an admin_profiles
+      row (AgentWallet writes one when the agent is made); seed.sql's agent1
+      is inserted by upgrade-2026-08-agent-role.sql with none, so a fresh
+      database had no staff profile at all (npj-counter-test: "a clerk with a
+      profile"). Written the way the app writes it. */
+require_once INCLUDE_PATH . '/agentwallet.php';
+$agent1 = (int) Database::scalar("SELECT id FROM admins WHERE username = 'agent1' AND role = 'agent' LIMIT 1", [], 0);
+if ($agent1 > 0 && !Database::exists('SELECT 1 FROM admin_profiles WHERE admin_id = :a', ['a' => $agent1])) {
+    AgentWallet::setAgentKind($agent1, 'org', 1);
+    $log("admin_profiles row for agent1 (id $agent1)");
+}
+
 Settings::flush();
 echo "fixtures ready\n";
