@@ -56,6 +56,20 @@ WaRoute::$transport = static function (string $to, string $text, ?string $image 
 $IN = '919800011122';           // no inbound record = window closed
 $NP = '9779800011122';
 $startLog = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM message_logs', [], 0);
+/* Isolation (CI, 13 Dec 2026): WaRoute::aisensyUsable() reads the last 6 h of
+   AiSensy rows in message_logs. Every earlier suite that sells a ticket on a
+   database whose whatsapp_driver is 'aisensy' but which holds no AiSensy key
+   (a repository-built test database) logs a failed 'aisensy' row, so this
+   suite found "AiSensy not usable" for a reason that is not its own. Those
+   rows are moved 7 h back for the length of the suite and put back after;
+   nothing is deleted. */
+$agedAis = array_map('intval', array_column(Database::fetchAll(
+    "SELECT id FROM message_logs WHERE provider = 'aisensy' AND id <= :s AND created_at >= NOW() - INTERVAL 6 HOUR",
+    ['s' => $startLog]
+), 'id'));
+if ($agedAis !== []) {
+    Database::run('UPDATE message_logs SET created_at = created_at - INTERVAL 7 HOUR WHERE id IN (' . implode(',', $agedAis) . ')');
+}
 
 tset('whatsapp_driver', 'click_to_chat');
 tset('wa_policy', 'meta_first');
@@ -154,6 +168,9 @@ try {
     Notify::$aisCheaperHook = null;
     WaRoute::$transport = null;
     Database::run("DELETE FROM message_logs WHERE id > :s AND (to_number LIKE :t OR purpose = 'cheap_test')", ['s' => $startLog, 't' => '%9800011122']);
+    if ($agedAis !== []) {
+        Database::run('UPDATE message_logs SET created_at = created_at + INTERVAL 7 HOUR WHERE id IN (' . implode(',', $agedAis) . ')');
+    }
 }
 echo "\n  $PASS passed, $FAIL failed\n";
 exit($FAIL === 0 ? 0 : 1);
