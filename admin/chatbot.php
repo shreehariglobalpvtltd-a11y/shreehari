@@ -21,6 +21,7 @@ $SW = [
     'chatmenu_wa_on'    => ['💬 WhatsApp मेनु ("0" / "सहायक")', 'whatsapp'],
     'chatmenu_hisab_on' => ['📒 स्टाफ हिसाब-किताब मेनुमा', 'reports'],
     'chatmenu_fab_on'   => ['🚌 Website को गोल "सहायक" बटन', 'general'],
+    'chatmenu_wa_buttons_on' => ['👆 WhatsApp मेनुमा थिच्ने बटन / सूची', 'whatsapp'],
 ];
 // cb2 (13 Dec 2026): the office's own click-to-call agent list for the menu
 $agReady = false;
@@ -314,7 +315,7 @@ admin_header('SHG सहायक मेनु · Chatbot', 'chatbot');
       <h3 style="margin-top:0">📖 कसरी चलाउने</h3>
       <ol>
         <li><b>Website:</b> तलको गोल <b>🚌 सहायक</b> बटन थिच्नुहोस् → सिधै नम्बर मेनु (वा "⚡ S Hari AI" → "📋 मेनु")।</li>
-        <li><b>WhatsApp:</b> ग्राहक / स्टाफले <b>0</b> वा <b>सहायक</b> लेख्ने → नम्बर मेनु।</li>
+        <li><b>WhatsApp:</b> ग्राहक / स्टाफले <b>0</b> वा <b>सहायक</b> लेख्ने → मेनु आउँछ; ३ सम्म रोजाइ = बटन, धेरै = "📋 छान्नुहोस्" सूची (नम्बर लेखे पनि चल्छ)।</li>
         <li><b>0</b> = पछाडि, <b>menu</b> = मुख्य मेनु। नम्बर बाहेक अरू लेखे सामान्य AI बोटले जवाफ दिन्छ।</li>
         <li><b>स्टाफ:</b> मेनुको <b>9 📒 हिसाब-किताब</b> — आजको बिक्री, कमिसन, क्यास, ड्यू, फारम (अफिसले सबैको)।</li>
         <li>बुकिङको अन्तिम चरणले असली बुकिङ फाराम / WhatsApp बिक्री खोल्छ — भाडा र सिट नियम उही।</li>

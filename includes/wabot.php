@@ -522,7 +522,9 @@ final class WaBot
            the numbers tapped in it; anything else returns null and this bot carries on exactly as before.
            Its booking step hands the same sentence ("13 Dec 2026 2 seat Surat bata") to the sale engine below.
            Switch chatmenu_wa_on. */
-        if ($senderDigits !== '' && !$pnrOnly && $kind === 'text' && $body !== '' && is_file(INCLUDE_PATH . '/chatmenu.php')) {
+        /* cb3 (13 Dec 2026): a tapped menu key (id "shg:<n>", read back as "<n>" by whatsapp/webhook.php) arrives as
+           'interactive' / 'button' - it is the same answer as the number typed. */
+        if ($senderDigits !== '' && !$pnrOnly && in_array($kind, ['text', 'interactive', 'button'], true) && $body !== '' && is_file(INCLUDE_PATH . '/chatmenu.php')) {
             try {
                 require_once INCLUDE_PATH . '/chatmenu.php';
                 if (ChatMenu::waOn()) {
@@ -536,7 +538,7 @@ final class WaBot
                         $body = (string) $cm['pass'];
                     } elseif ($cm !== null && (string) ($cm['text'] ?? '') !== '') {
                         self::$lastRouter = 'chatmenu';
-                        return self::out((string) $cm['text']);
+                        return self::out((string) $cm['text'], null, is_array($cm['ui'] ?? null) ? $cm['ui'] : null);
                     }
                 }
             } catch (Throwable $e) {

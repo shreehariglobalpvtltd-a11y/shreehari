@@ -250,7 +250,8 @@ final class ChatMenu
         self::save($sid, 'whatsapp', $r['st'], $senderDigits, $c['adminId']);
         $text = self::waText($r['msgs'], self::langOf($r['st']));
         self::log($sid, 'out', 'text', $text, (string) $r['st']['s']);
-        return ['text' => $text];
+        $ui = self::waUi($r['msgs'], self::langOf($r['st']));
+        return $ui !== null ? ['text' => $text, 'ui' => $ui] : ['text' => $text];
     }
 
     /** The one line WaOrder's welcome menu adds, so people find the number menu. */
@@ -1782,5 +1783,86 @@ final class ChatMenu
             $out[] = implode("\n", array_filter($lines, static fn($x): bool => $x !== null));
         }
         return trim(implode("\n\n", $out));
+    }
+
+    /**
+     * cb3 (13 Dec 2026, owner: "WhatsApp ma ni button wala banaideu"): the last screen's choices as
+     * WhatsApp tap keys for whatsapp/webhook.php (sendWhatsAppInteractive): up to 3 = reply buttons,
+     * more = one "📋 छान्नुहोस्" key that opens a list (max 10). Each id is "shg:<number>", which the
+     * webhook hands back exactly like the number typed, so the engine itself does not change.
+     * body = the screen without the numbered lines (they are the keys now). null = no keys
+     * (switch chatmenu_wa_buttons_on off, or a screen that waits for typed text); the numbered
+     * text in waText() is still sent whenever WhatsApp refuses the keys.
+     *
+     * @param list<array<string,mixed>> $msgs
+     * @return array<string,mixed>|null
+     */
+    public static function waUi(array $msgs, string $lang): ?array
+    {
+        if (!Settings::getBool('chatmenu_wa_buttons_on', true) || $msgs === []) {
+            return null;
+        }
+        $last = $msgs[count($msgs) - 1];
+        if (in_array((string) ($last['input'] ?? ''), ['text', 'tel'], true)) {
+            return null;
+        }
+        $keys = [];
+        foreach ((array) ($last['buttons'] ?? []) as $b) {
+            if ((string) $b['n'] !== '0') {
+                $keys[] = ['n' => (string) $b['n'], 'label' => (string) $b['label']];
+            }
+        }
+        foreach ((array) ($last['buttons'] ?? []) as $b) {
+            if ((string) $b['n'] === '0') {
+                $keys[] = ['n' => '0', 'label' => (string) $b['label']];
+            }
+        }
+        if (!empty($last['home'])) {
+            $keys[] = ['n' => 'menu', 'label' => '🏠 ' . trim((string) preg_replace('/^←\s*/u', '', (string) $last['home']))];
+        }
+        if ($keys === []) {
+            return null;
+        }
+        // the words: every message's text + call lines + links, but not the numbered lines
+        $parts = [];
+        foreach ($msgs as $m) {
+            $lines = [trim((string) ($m['text'] ?? ''))];
+            foreach ((array) ($m['calls'] ?? []) as $cl) {
+                $lines[] = $cl['label'] . ': ' . ($cl['show'] ?? $cl['tel']);
+            }
+            foreach ((array) ($m['links'] ?? []) as $l) {
+                if (isset($l['url'])) {
+                    $lines[] = $l['label'] . ': ' . $l['url'];
+                }
+            }
+            $parts[] = trim(implode("\n", array_filter($lines, static fn($x): bool => $x !== '')));
+        }
+        $body = trim(implode("\n\n", array_filter($parts, static fn($x): bool => $x !== '')));
+        $body .= "\n\n" . (count($keys) <= 3
+            ? self::t($lang, '👇 तलको बटन थिच्नुहोस्', '👇 नीचे का बटन दबाइए', '👇 Tap a button below', '👇 નીચેનું બટન દબાવો')
+            : self::t($lang, '👇 "📋 छान्नुहोस्" थिचेर रोज्नुहोस्', '👇 "📋 चुनें" दबाकर चुनिए', '👇 Tap "📋 Choose" to pick', '👇 "📋 પસંદ કરો" દબાવો'));
+        $clip = static function (string $t, int $max): string {
+            $t = trim((string) preg_replace('/\s+/u', ' ', $t));
+            return mb_strlen($t) <= $max ? $t : rtrim(mb_substr($t, 0, $max - 1)) . '…';
+        };
+        $id = static fn(string $n): string => 'shg:' . $n;
+        if (count($keys) <= 3) {
+            $buttons = [];
+            foreach ($keys as $k) {
+                $buttons[] = ['id' => $id($k['n']), 'title' => $clip(($k['n'] === '0' || $k['n'] === 'menu' ? '' : $k['n'] . ' ') . $k['label'], 20)];
+            }
+            return ['kind' => 'buttons', 'body' => $body, 'buttons' => $buttons];
+        }
+        $rows = [];
+        foreach (array_slice($keys, 0, 10) as $k) {
+            $title = ($k['n'] === '0' || $k['n'] === 'menu' ? '' : $k['n'] . '. ') . $k['label'];
+            $row = ['id' => $id($k['n']), 'title' => $clip($title, 24)];
+            if (mb_strlen(trim($title)) > 24) {
+                $row['desc'] = $clip($k['label'], 72);
+            }
+            $rows[] = $row;
+        }
+        return ['kind' => 'list', 'body' => $body, 'rows' => $rows,
+                'button' => self::t($lang, '📋 छान्नुहोस्', '📋 चुनें', '📋 Choose', '📋 પસંદ કરો')];
     }
 }
