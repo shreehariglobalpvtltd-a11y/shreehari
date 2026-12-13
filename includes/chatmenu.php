@@ -912,7 +912,7 @@ final class ChatMenu
                             'No agent in this town right now — please call the office.', 'આ સ્થળે હમણાં એજન્ટ નથી — ઓફિસને ફોન કરો.');
                     } else {
                         $txt[] = '📍 ' . $town . ' — ' . self::t($lang, 'थिचेर सिधै फोन गर्नुहोस्:', 'दबाकर सीधे फोन करें:', 'tap to call:', 'દબાવીને સીધો ફોન કરો:');
-                        [$m['calls'], $m['links']] = self::agentCalls($rows);
+                        [$m['calls'], $m['links']] = self::agentCalls($rows, false);
                     }
                     $m['buttons'] = [['n' => '1', 'label' => self::t($lang, '📞 अफिस नम्बरहरू', '📞 ऑफिस नंबर', '📞 Office numbers', '📞 ઓફિસ નંબર')], $back];
                     break;
@@ -1372,7 +1372,7 @@ final class ChatMenu
     }
 
     /** cb2: tap-to-call rows (+ WhatsApp links) for agent rows. @return array{0:list<array<string,string>>,1:list<array<string,string>>} */
-    private static function agentCalls(array $rows): array
+    private static function agentCalls(array $rows, bool $withTown = true): array
     {
         $calls = $links = [];
         foreach (array_slice($rows, 0, 12) as $r) {
@@ -1380,7 +1380,7 @@ final class ChatMenu
             if ($tel === '') {
                 continue;
             }
-            $calls[] = ['label' => '📍 ' . self::short((string) $r['location']) . ' — ' . trim((string) $r['name']), 'tel' => $tel, 'show' => trim((string) $r['phone'])];
+            $calls[] = ['label' => ($withTown ? '📍 ' . self::short((string) $r['location']) . ' — ' : '👤 ') . trim((string) $r['name']), 'tel' => $tel, 'show' => trim((string) $r['phone'])];
             $wa = preg_replace('/\D/', '', self::telOf((string) ($r['whatsapp'] ?? ''))) ?? '';
             if ($wa !== '' && count($links) < 6) {
                 $links[] = ['label' => '💬 ' . trim((string) $r['name']), 'url' => 'https://wa.me/' . $wa];
@@ -1838,6 +1838,14 @@ final class ChatMenu
             $parts[] = trim(implode("\n", array_filter($lines, static fn($x): bool => $x !== '')));
         }
         $body = trim(implode("\n\n", array_filter($parts, static fn($x): bool => $x !== '')));
+        /* A long screen (the fare list ~950 chars, more when fares are added) would pass WhatsApp's 1024 limit for a
+           key message and lose its keys: its words go first as their own message ('pre', sent by whatsapp/webhook.php),
+           and the keys follow under one short line. */
+        $pre = '';
+        if (mb_strlen($body) > 760) {
+            $pre  = $body;
+            $body = self::t($lang, '👆 माथि हेर्नुहोस्।', '👆 ऊपर देखिए।', '👆 See above.', '👆 ઉપર જુઓ.');
+        }
         $body .= "\n\n" . (count($keys) <= 3
             ? self::t($lang, '👇 तलको बटन थिच्नुहोस्', '👇 नीचे का बटन दबाइए', '👇 Tap a button below', '👇 નીચેનું બટન દબાવો')
             : self::t($lang, '👇 "📋 छान्नुहोस्" थिचेर रोज्नुहोस्', '👇 "📋 चुनें" दबाकर चुनिए', '👇 Tap "📋 Choose" to pick', '👇 "📋 પસંદ કરો" દબાવો'));
@@ -1849,9 +1857,9 @@ final class ChatMenu
         if (count($keys) <= 3) {
             $buttons = [];
             foreach ($keys as $k) {
-                $buttons[] = ['id' => $id($k['n']), 'title' => $clip(($k['n'] === '0' || $k['n'] === 'menu' ? '' : $k['n'] . ' ') . $k['label'], 20)];
+                $buttons[] = ['id' => $id($k['n']), 'title' => $clip($k['label'], 20)];
             }
-            return ['kind' => 'buttons', 'body' => $body, 'buttons' => $buttons];
+            return ['kind' => 'buttons', 'body' => $body, 'buttons' => $buttons] + ($pre !== '' ? ['pre' => $pre] : []);
         }
         $rows = [];
         foreach (array_slice($keys, 0, 10) as $k) {
@@ -1863,6 +1871,6 @@ final class ChatMenu
             $rows[] = $row;
         }
         return ['kind' => 'list', 'body' => $body, 'rows' => $rows,
-                'button' => self::t($lang, '📋 छान्नुहोस्', '📋 चुनें', '📋 Choose', '📋 પસંદ કરો')];
+                'button' => self::t($lang, '📋 छान्नुहोस्', '📋 चुनें', '📋 Choose', '📋 પસંદ કરો')] + ($pre !== '' ? ['pre' => $pre] : []);
     }
 }

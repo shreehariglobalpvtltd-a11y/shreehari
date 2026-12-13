@@ -697,6 +697,16 @@ function wh_send_reply(string $from, array $reply, string $heard = ''): array
     }
     $ui = is_array($reply['ui'] ?? null) ? $reply['ui'] : null;
     $r  = null;
+    /* cb3b (13 Dec 2026): a long SHG सहायक screen (ui 'pre', includes/chatmenu.php waUi) - its words go first as a
+       text, then the keys under a short line. If the words cannot go, everything falls back to the one text below. */
+    if ($ui !== null && trim((string) ($ui['pre'] ?? '')) !== '' && Settings::getBool('wa_buttons_on', true)) {
+        $pr = sendWhatsAppText($from, ($heard !== '' ? $heard . "\n" : '') . (string) $ui['pre']);
+        if ($pr['success']) {
+            $heard = '';
+        } else {
+            $ui = null;
+        }
+    }
     if ($ui !== null && Settings::getBool('wa_buttons_on', true)) {
         $uiBody = trim((string) ($ui['body'] ?? '')) !== '' ? (string) $ui['body'] : $reply['text'];
         if ($heard !== '') {
