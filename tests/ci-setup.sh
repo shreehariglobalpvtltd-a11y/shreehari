@@ -18,6 +18,10 @@
 #  lineage, vps/release-20261025-unified4 (243411a6), with every file this
 #  tree's database/ also has left out (this tree's copy wins). tests/ is never
 #  deployed (deploy/deploy-prod.sh), so nothing here reaches the live server.
+#  One more file comes from a sibling lineage the live database also received
+#  (release/merge-live-20260926, 4d483c46), copied unchanged:
+#  upgrade-2026-09-26-payment-engine.sql - payments.match_hint / match_note,
+#  which includes/paycredits.php writes on every provider auto-confirm.
 #
 #  Steps: schema.sql -> seed.sql -> owner account -> every upgrade-*.sql of
 #  baseline + database/ in name order (3 passes) -> the php upgrades ->
