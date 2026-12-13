@@ -147,7 +147,7 @@ function staffSignIn(string $jar, string $user, string $pw): array {
 function pdo(): PDO {
     static $p = null;
     if ($p === null) {
-        $p = new PDO('mysql:host=127.0.0.1;port=3307;dbname=shari_test;charset=utf8mb4', 'root', '',
+        $p = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, // configured test DB (was hard-coded 127.0.0.1:3307 shari_test)
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     }
     return $p;
