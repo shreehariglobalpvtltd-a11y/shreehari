@@ -1978,6 +1978,10 @@ document.addEventListener('click', function(e) {
           self.active = true;
           self.oldGrids();
           (d && d.msgs || []).forEach(function (m) { self.render(m); });
+          /* cb2: a soft sound for each menu reply (a louder chime + 🚌 bounce if the chat is closed) */
+          if (d && d.msgs && d.msgs.length) {
+            try { if (panel.classList.contains('open')) SFX.pop(); else { SFX.notify(); CBFab.bounce(); } } catch (e) {}
+          }
           if (d && d.act && d.act.type === 'fill' && d.act.text) self.fill(d.act.text);
         })
         .catch(function (er) {
@@ -2057,6 +2061,62 @@ document.addEventListener('click', function(e) {
     CB.call(n, false, false);
   });
   window.shgChatMenu = function () { if (!panel.classList.contains('open')) fab.click(); CB.start(); };
+
+  /* cb2 (13 Dec 2026, owner blueprint item 1): the round 🚌 "सहायक" button (#cbFab) — opens the
+     chat straight on the number menu. Customers only (a staff login keeps its own chat), public
+     switch chatmenu_fab_on. It rides just above the "⚡ S Hari AI" pill wherever the page puts that
+     pill (SOS, bottom bar and booking card all move it) and hides whenever the pill hides or the
+     chat is open, so it never covers a booking screen. */
+  var CBFab = (function () {
+    var b = document.getElementById('cbFab'), queued = false;
+    function allowed() {
+      if (!b || CB.off) return false;
+      var s = (window.SHG_BOOT && window.SHG_BOOT.settings) || {}, v = s.chatmenu_fab_on;
+      if (!(v === true || v === 1 || v === '1')) return false;
+      return !(agentOn() && roleOf() !== 'customer');
+    }
+    function sync() {
+      queued = false;
+      var show = allowed() && !panel.classList.contains('open');
+      if (show) {
+        var r = fab.getBoundingClientRect(), cs = getComputedStyle(fab);
+        show = r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0.2;
+        if (show) {
+          var w = b.offsetWidth || 56;
+          b.style.setProperty('right', Math.max(8, Math.round((document.documentElement.clientWidth || window.innerWidth) - r.right + (r.width > w + 8 ? 0 : (r.width - w) / 2))) + 'px', 'important');
+          b.style.setProperty('bottom', Math.round((document.documentElement.clientHeight || window.innerHeight) - r.top + 12) + 'px', 'important');
+        }
+      }
+      if (b.hidden === show) b.hidden = !show;
+    }
+    function later() { if (b && !queued) { queued = true; requestAnimationFrame(sync); } }
+    if (b) {
+      b.addEventListener('click', function () {
+        b.classList.remove('cb-unread', 'cb-bounce');
+        window.shgChatMenu();
+        later();
+      });
+      window.addEventListener('resize', later, { passive: true });
+      window.addEventListener('scroll', later, { passive: true });
+      window.addEventListener('hashchange', later);
+      try {
+        var mo = new MutationObserver(later);
+        mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-off'] });
+        mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+        mo.observe(panel, { attributes: true, attributeFilter: ['class'] });
+        mo.observe(fab, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+      } catch (e) {}
+      setInterval(later, 1500);
+      later();
+    }
+    return {
+      sync: later,
+      bounce: function () {
+        if (!b || b.hidden) return;
+        b.classList.remove('cb-bounce'); void b.offsetWidth; b.classList.add('cb-bounce', 'cb-unread');
+      }
+    };
+  })();
 
   /* ================================================================
      DAILY TIMETABLE (#ttBox) — rendered from /api/timetable.php.

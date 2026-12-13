@@ -20,7 +20,46 @@ $SW = [
     'chatmenu_on'       => ['🌐 Website chat मेनु', 'general'],
     'chatmenu_wa_on'    => ['💬 WhatsApp मेनु ("0" / "सहायक")', 'whatsapp'],
     'chatmenu_hisab_on' => ['📒 स्टाफ हिसाब-किताब मेनुमा', 'reports'],
+    'chatmenu_fab_on'   => ['🚌 Website को गोल "सहायक" बटन', 'general'],
 ];
+// cb2 (13 Dec 2026): the office's own click-to-call agent list for the menu
+$agReady = false;
+try {
+    Database::scalar('SELECT 1 FROM chatbot_agents LIMIT 1');
+    $agReady = true;
+} catch (Throwable $ex) {
+    $agReady = false;
+}
+/* A number the menu can dial: always with its country code. A bare 10-digit 97…/98… number can be an
+   Indian (98250…) or a Nepali (9812…) mobile, so it comes back with $ask = true instead of a guess. */
+$agPhone = static function (string $raw, bool &$ask = false): string {
+    $ask = false;
+    $p = trim((string) preg_replace('/\s+/', ' ', preg_replace('/[^\d+\s-]/', '', $raw) ?? ''));
+    $d = preg_replace('/\D/', '', $p) ?? '';
+    if ($d === '') {
+        return '';
+    }
+    if (str_starts_with($p, '+')) {
+        return strlen($d) >= 11 && strlen($d) <= 15 ? mb_substr('+' . $d, 0, 20) : '';
+    }
+    if (strlen($d) === 12 && str_starts_with($d, '91')) {
+        return '+' . $d;
+    }
+    if (strlen($d) === 13 && str_starts_with($d, '977')) {
+        return '+' . $d;
+    }
+    if (strlen($d) === 11 && str_starts_with($d, '0')) {
+        $d = substr($d, 1);
+    }
+    if (strlen($d) !== 10) {
+        return '';
+    }
+    if (preg_match('/^9[78]/', $d) === 1) {
+        $ask = true;
+        return $d;
+    }
+    return preg_match('/^[6-9]/', $d) === 1 ? '+91' . $d : '';
+};
 
 if ($ready && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!Security::verifyCsrf()) {
@@ -31,7 +70,7 @@ if ($ready && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if ($do === 'switch' && isset($SW[(string) ($_POST['key'] ?? '')])) {
                 $k = (string) $_POST['key'];
                 $v = (string) ($_POST['val'] ?? '0') === '1' ? '1' : '0';
-                Settings::set($k, $v, 'bool', $SW[$k][1]);
+                Settings::set($k, $v, 'bool', $SW[$k][1], $k === 'chatmenu_fab_on');
                 Logger::audit('chatbot.switch', 'setting', $k, null, ['value' => $v], 'admin/chatbot.php');
                 $flash = ['ok', $SW[$k][0] . ($v === '1' ? ' — ON' : ' — OFF')];
             } elseif ($do === 'faq_save') {
@@ -56,6 +95,66 @@ if ($ready && $canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $flash = ['ok', 'थपियो · Added.'];
                 }
                 Logger::audit('chatbot.faq', 'chatbot_faq', (string) $id, null, ['q' => $row['question_ne']], 'admin/chatbot.php');
+            } elseif ($agReady && $do === 'ag_save') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $askP = $askW = false;
+                $row = [
+                    'name'          => Security::clean((string) ($_POST['name'] ?? ''), 100),
+                    'phone'         => $agPhone((string) ($_POST['phone'] ?? ''), $askP),
+                    'whatsapp'      => $agPhone((string) ($_POST['whatsapp'] ?? ''), $askW) ?: null,
+                    'location'      => Security::clean((string) ($_POST['location'] ?? ''), 100),
+                    'location_code' => strtoupper(Security::clean((string) ($_POST['location_code'] ?? ''), 10)) ?: null,
+                    'sort_order'    => max(0, min(999, (int) ($_POST['sort_order'] ?? 0))),
+                    'is_available'  => !empty($_POST['is_available']) ? 1 : 0,
+                ];
+                if ($askP || $askW) {
+                    $flash = ['bad', '97/98 बाट सुरु हुने नम्बरमा देश कोड लेख्नुहोस्: भारत +91… वा नेपाल +977… · Add +91 or +977 to a number starting 97/98.'];
+                } elseif ($row['name'] === '' || $row['phone'] === '' || $row['location'] === '') {
+                    $flash = ['bad', 'नाम, ठाउँ र सही फोन नम्बर चाहिन्छ · Name, town and a valid phone are required.'];
+                } elseif ($id > 0) {
+                    Database::update('chatbot_agents', $row, 'id = :id', ['id' => $id]);
+                    $flash = ['ok', 'एजेन्ट सेभ भयो · Agent saved.'];
+                } else {
+                    Database::insert('chatbot_agents', $row);
+                    $flash = ['ok', 'एजेन्ट थपियो · Agent added.'];
+                }
+                Logger::audit('chatbot.agent', 'chatbot_agents', (string) $id, null, ['name' => $row['name'], 'location' => $row['location']], 'admin/chatbot.php');
+            } elseif ($agReady && $do === 'ag_delete') {
+                $id = (int) ($_POST['id'] ?? 0);
+                if ($id > 0) {
+                    Database::delete('chatbot_agents', 'id = :id', ['id' => $id]);
+                    Logger::audit('chatbot.agent_delete', 'chatbot_agents', (string) $id, null, [], 'admin/chatbot.php');
+                    $flash = ['ok', 'हटाइयो · Removed.'];
+                }
+            } elseif ($agReady && $do === 'ag_import') {
+                /* Only agents the public website directory already shows with their full number
+                   (approved application: web_live = 1 and public_ok = 1). A private mobile never comes in. */
+                $added = $held = 0;
+                $rows = Database::fetchAll("SELECT ap.admin_id, ap.name, ap.phone, ap.area FROM agent_applications ap
+                    JOIN admins a ON a.id = ap.admin_id AND a.role = 'agent' AND a.is_active = 1
+                    WHERE ap.status = 'approved' AND ap.public_ok = 1 AND COALESCE(ap.web_live, 1) = 1
+                      AND ap.id = (SELECT MAX(x.id) FROM agent_applications x WHERE x.admin_id = ap.admin_id AND x.status = 'approved')
+                    ORDER BY ap.area, ap.name LIMIT 100");
+                foreach ($rows as $r) {
+                    $askI = false;
+                    $ph = $agPhone((string) $r['phone'], $askI);
+                    $nm = trim((string) $r['name']);
+                    if ($ph === '' || $nm === '') {
+                        continue;
+                    }
+                    $have = (int) Database::scalar('SELECT COUNT(*) FROM chatbot_agents WHERE agent_id = :a OR phone = :p', ['a' => (int) $r['admin_id'], 'p' => $ph], 0);
+                    if ($have > 0) {
+                        continue;
+                    }
+                    // a 97…/98… number without a country code comes in switched OFF until the office adds +91 / +977
+                    Database::insert('chatbot_agents', ['agent_id' => (int) $r['admin_id'], 'name' => mb_substr($nm, 0, 100), 'phone' => $ph,
+                        'whatsapp' => $askI ? null : $ph, 'location' => mb_substr(trim((string) $r['area']) ?: 'अन्य', 0, 100), 'sort_order' => 50, 'is_available' => $askI ? 0 : 1]);
+                    $added++;
+                    $held += $askI ? 1 : 0;
+                }
+                Logger::audit('chatbot.agent_import', 'chatbot_agents', '', null, ['added' => $added], 'admin/chatbot.php');
+                $flash = ['ok', $added . ' एजेन्ट website सूचीबाट थपियो · ' . $added . ' agents imported from the public list.'
+                    . ($held > 0 ? ' ' . $held . ' जनाको नम्बर 97/98 बाट सुरु — +91 वा +977 थपेर ON गर्नुहोस् (OFF राखिएको छ).' : '')];
             } elseif ($do === 'faq_delete') {
                 $id = (int) ($_POST['id'] ?? 0);
                 if ($id > 0) {
@@ -93,13 +192,44 @@ if ($ready) {
           GROUP BY current_state ORDER BY n DESC LIMIT 10");
     $langs = Database::fetchAll("SELECT lang, COUNT(*) AS n FROM chatbot_sessions WHERE last_active >= NOW() - INTERVAL 30 DAY GROUP BY lang ORDER BY n DESC");
     $faq = Database::fetchAll('SELECT * FROM chatbot_faq ORDER BY sort_order, id');
+    /* cb2: the booking drop-off chart — how many chats (7 days) reached each booking step.
+       An "out" row's state_at is the screen it showed, so a distinct chat per state = reached it. */
+    /* The bot skips a step that has one choice only, so each bar counts the chats that got to that
+       step OR any later one ("got at least this far"). */
+    $chain = [
+        ['🏠 मेनु खोले · opened menu', ['main']],
+        ['🎫 बुक थिचे · tapped Book', ['book_dir', 'book_board']],
+        ['📍 चढ्ने ठाउँ छाने · picked boarding', ['book_drop']],
+        ['🏁 ओर्लने ठाउँ छाने · picked drop', ['book_date', 'book_date_typed']],
+        ['📅 मिति छाने · picked date', ['book_pax']],
+        ['👥 यात्रु छाने · picked passengers', ['book_ready']],
+    ];
+    $funnel = [];
+    foreach ($chain as $i => [$lbl, $unused]) {
+        $states = array_merge(...array_map(static fn(array $c): array => $c[1], array_slice($chain, $i)));
+        $in = implode(',', array_map(static fn(string $x): string => "'" . $x . "'", $states));
+        $n = $q("SELECT COUNT(DISTINCT session_id) FROM chatbot_messages
+                  WHERE created_at >= NOW() - INTERVAL 7 DAY AND (message_type = 'booking' OR (direction = 'out' AND state_at IN ($in)))");
+        $funnel[] = [$lbl, $n];
+    }
+    $funnel[] = ['📝 बुकिङ फाराम खुल्यो · booking form opened', $q("SELECT COUNT(DISTINCT session_id) FROM chatbot_messages WHERE message_type = 'booking' AND created_at >= NOW() - INTERVAL 7 DAY")];
+}
+$agents = [];
+if ($agReady) {
+    $agents = Database::fetchAll('SELECT * FROM chatbot_agents ORDER BY sort_order, location, name');
+}
+$agEdit = null;
+foreach ($agents as $a) {
+    if ((int) $a['id'] === (int) ($_GET['agent'] ?? 0)) {
+        $agEdit = $a;
+    }
 }
 $NAMES = [
     'main' => '🏠 मुख्य मेनु', 'book_dir' => '🎫 बुक: दिशा', 'book_board' => '🎫 बुक: चढ्ने ठाउँ', 'book_drop' => '🎫 बुक: ओर्लने ठाउँ',
     'book_date' => '🎫 बुक: मिति', 'book_date_typed' => '🎫 बुक: मिति लेख्ने', 'book_pax' => '🎫 बुक: यात्रु संख्या', 'book_ready' => '🎫 बुक: तयार',
     'fare' => '💰 भाडा', 'sched' => '🕐 समय तालिका', 'seats' => '💺 खाली सिट', 'status' => '🔍 बुकिङ स्थिति', 'status_pnr' => '🔢 PNR लेख्ने',
     'status_phone' => '📱 मोबाइल लेख्ने', 'status_res' => '🎫 बुकिङ नतिजा', 'track' => '📍 बस कहाँ', 'help' => '📞 एजेन्ट / हेल्पलाइन',
-    'agents' => '👥 एजेन्ट सूची', 'faq' => '❓ FAQ', 'faq_ans' => '❓ FAQ जवाफ', 'lang' => '🗣️ भाषा', 'hisab' => '📒 हिसाब', 'hisab_ans' => '📒 हिसाब जवाफ', 'idle' => '💤 सामान्य बोटमा फर्कियो',
+    'agents' => '👥 एजेन्ट सूची', 'agents_town' => '📍 ठाउँको एजेन्ट', 'faq' => '❓ FAQ', 'faq_ans' => '❓ FAQ जवाफ', 'lang' => '🗣️ भाषा', 'hisab' => '📒 हिसाब', 'hisab_ans' => '📒 हिसाब जवाफ', 'idle' => '💤 सामान्य बोटमा फर्कियो',
 ];
 $editId = (int) ($_GET['edit'] ?? 0);
 $edit = null;
@@ -161,7 +291,7 @@ admin_header('SHG सहायक मेनु · Chatbot', 'chatbot');
     <div class="card">
       <h3 style="margin-top:0">📖 कसरी चलाउने</h3>
       <ol>
-        <li><b>Website:</b> तलको "⚡ S Hari AI" खोल्नुहोस् → मेनु आफैं आउँछ, वा "📋 मेनु" थिच्नुहोस्।</li>
+        <li><b>Website:</b> तलको गोल <b>🚌 सहायक</b> बटन थिच्नुहोस् → सिधै नम्बर मेनु (वा "⚡ S Hari AI" → "📋 मेनु")।</li>
         <li><b>WhatsApp:</b> ग्राहक / स्टाफले <b>0</b> वा <b>सहायक</b> लेख्ने → नम्बर मेनु।</li>
         <li><b>0</b> = पछाडि, <b>menu</b> = मुख्य मेनु। नम्बर बाहेक अरू लेखे सामान्य AI बोटले जवाफ दिन्छ।</li>
         <li><b>स्टाफ:</b> मेनुको <b>9 📒 हिसाब-किताब</b> — आजको बिक्री, कमिसन, क्यास, ड्यू, फारम (अफिसले सबैको)।</li>
@@ -186,6 +316,54 @@ admin_header('SHG सहायक मेनु · Chatbot', 'chatbot');
       <h3>🗣️ भाषा (३० दिन)</h3>
       <table><?php foreach ($langs as $r): ?><tr><td><?= $e(['ne' => 'नेपाली', 'hi' => 'हिन्दी', 'en' => 'English', 'gu' => 'ગુજરાતી'][(string) $r['lang']] ?? $r['lang']) ?></td><td><?= (int) $r['n'] ?></td></tr><?php endforeach; ?></table>
     </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">📉 बुकिङमा कहाँ छोडे (७ दिन) · booking drop-off</h3>
+    <p class="sub">मेनु खोल्नेमध्ये कतिजना कुन चरणसम्म पुगे। ठूलो खसाइ भएको चरण सजिलो बनाउनुपर्ने ठाउँ हो।</p>
+    <?php $f0 = max(1, (int) ($funnel[0][1] ?? 0)); $prevN = null; ?>
+    <table><?php foreach ($funnel as [$lbl, $nn]): $nn = (int) $nn; $pct = (int) round(100 * $nn / $f0); $drop = ($prevN !== null && $prevN > 0) ? (int) round(100 * ($prevN - $nn) / $prevN) : null; ?>
+      <tr><td><?= $e($lbl) ?></td><td style="width:42%"><div class="bar" style="width:<?= max(1, $pct) ?>%"></div></td>
+        <td style="white-space:nowrap"><b><?= $nn ?></b> · <?= $pct ?>%<?= $drop !== null && $drop > 0 ? ' <small class="off">−' . $drop . '%</small>' : '' ?></td></tr>
+    <?php $prevN = $nn; endforeach; ?></table>
+  </div>
+
+  <div class="card" id="agents">
+    <h3 style="margin-top:0">👥 एजेन्ट सूची — मेनुको "📞 एजेन्ट / हेल्पलाइन → 👥"</h3>
+    <?php if (!$agReady): ?>
+      <p class="off">Run <code>database/upgrade-2026-12-13-cb2-chatbot-agents.sql</code> once.</p>
+    <?php else: ?>
+    <p class="sub">यहाँ राखेका एजेन्ट ग्राहकले थिचेर सिधै फोन / WhatsApp गर्छन्। ८ भन्दा धेरै भए पहिले ठाउँ सोधिन्छ। सूची खाली भए पुरानै website एजेन्ट सूची देखिन्छ।</p>
+    <table>
+      <tr><th>#</th><th>ठाउँ</th><th>नाम</th><th>फोन</th><th>WhatsApp</th><th>स्थिति</th><th></th></tr>
+      <?php foreach ($agents as $a): ?>
+        <tr><td><?= (int) $a['sort_order'] ?></td><td><?= $e($a['location']) ?><?= $a['location_code'] ? ' <small>' . $e($a['location_code']) . '</small>' : '' ?></td><td><?= $e($a['name']) ?></td>
+          <td><a href="tel:<?= $e(preg_replace('/[^\d+]/', '', (string) $a['phone'])) ?>"><?= $e($a['phone']) ?></a></td><td><?= $e($a['whatsapp'] ?? '') ?></td>
+          <td><?= (int) $a['is_available'] === 1 ? '<span class="on">ON</span>' : '<span class="off">OFF</span>' ?></td>
+          <td style="white-space:nowrap"><?php if ($canEdit): ?><a class="btn ghost" href="?agent=<?= (int) $a['id'] ?>#agform">सम्पादन</a>
+            <form method="post" data-no-guard style="display:inline" onsubmit="return confirm('हटाउने?')"><?= Security::csrfField() ?><input type="hidden" name="do" value="ag_delete"><input type="hidden" name="id" value="<?= (int) $a['id'] ?>"><button class="btn ghost" type="submit">🗑</button></form><?php endif; ?></td></tr>
+      <?php endforeach; if ($agents === []): ?><tr><td colspan="7">अहिले कुनै छैन · none yet</td></tr><?php endif; ?>
+    </table>
+    <?php if ($canEdit): ?>
+    <form method="post" data-no-guard style="margin-top:10px"><?= Security::csrfField() ?><input type="hidden" name="do" value="ag_import">
+      <button class="btn ghost" type="submit">⬇️ Website को सार्वजनिक एजेन्ट सूचीबाट थप्ने</button>
+      <small class="sub">(जसको नम्बर website मा पूरा देखाउने अनुमति छ, ती मात्र)</small></form>
+    <form method="post" id="agform" data-no-guard style="margin-top:12px">
+      <?= Security::csrfField() ?><input type="hidden" name="do" value="ag_save"><input type="hidden" name="id" value="<?= (int) ($agEdit['id'] ?? 0) ?>">
+      <h4 style="margin:6px 0"><?= $agEdit ? '✏️ एजेन्ट सम्पादन' : '➕ नयाँ एजेन्ट' ?></h4>
+      <div class="row2">
+        <div><label>नाम *</label><input type="text" name="name" maxlength="100" value="<?= $e($agEdit['name'] ?? '') ?>" required>
+          <label>ठाउँ (जस्तै सुरत, अहमदाबाद, रुपैडिहा) *</label><input type="text" name="location" maxlength="100" value="<?= $e($agEdit['location'] ?? '') ?>" required>
+          <label>ठाउँ कोड (SRT, AMD…)</label><input type="text" name="location_code" maxlength="10" value="<?= $e($agEdit['location_code'] ?? '') ?>"></div>
+        <div><label>फोन * (+91… / +977…)</label><input type="text" name="phone" maxlength="20" inputmode="tel" value="<?= $e($agEdit['phone'] ?? '') ?>" required>
+          <label>WhatsApp</label><input type="text" name="whatsapp" maxlength="20" inputmode="tel" value="<?= $e($agEdit['whatsapp'] ?? '') ?>">
+          <label>क्रम · order</label><input type="text" name="sort_order" value="<?= (int) ($agEdit['sort_order'] ?? 0) ?>">
+          <label><input type="checkbox" name="is_available" value="1" <?= (int) ($agEdit['is_available'] ?? 1) === 1 ? 'checked' : '' ?>> देखाउने · Available</label>
+          <p><button class="btn" type="submit">💾 सेभ</button> <?php if ($agEdit): ?><a class="btn ghost" href="chatbot.php#agents">रद्द</a><?php endif; ?></p></div>
+      </div>
+    </form>
+    <?php endif; ?>
+    <?php endif; ?>
   </div>
 
   <div class="card">

@@ -539,6 +539,18 @@ final class ChatMenu
                 return $n === 1 ? self::go($c, $st, 'agents', $lang) : ($n === 2 ? self::go($c, $st, 'faq', $lang) : self::again($c, $st, $lang));
 
             case 'agents':
+                // cb2: with the office's own list split by town, the numbers are the towns
+                $towns = self::agentTowns();
+                if ($towns !== []) {
+                    if (!isset($towns[$n - 1])) {
+                        return self::again($c, $st, $lang);
+                    }
+                    $st['d']['town'] = $towns[$n - 1];
+                    return self::go($c, $st, 'agents_town', $lang);
+                }
+                return $n === 1 ? self::go($c, $st, 'help', $lang) : self::again($c, $st, $lang);
+
+            case 'agents_town':
                 return $n === 1 ? self::go($c, $st, 'help', $lang) : self::again($c, $st, $lang);
 
             case 'faq':
@@ -866,8 +878,41 @@ final class ChatMenu
                     break;
 
                 case 'agents':
+                    // cb2: the office's own list (admin/chatbot.php) — all on one screen, or a town first when it is long
+                    $rows = self::agentRows();
+                    if ($rows !== []) {
+                        $towns = self::agentTowns();
+                        if ($towns !== []) {
+                            $txt[] = self::t($lang, '👥 कुन ठाउँको एजेन्ट चाहियो? नम्बर थिच्नुहोस्।', '👥 किस जगह का एजेंट चाहिए? नंबर दबाइए।',
+                                '👥 Agent in which town? Tap a number.', '👥 કયા સ્થળનો એજન્ટ જોઈએ? નંબર દબાવો.');
+                            foreach ($towns as $i => $town) {
+                                $cnt = count(array_filter($rows, static fn(array $r): bool => (string) $r['location'] === $town));
+                                $m['buttons'][] = ['n' => (string) ($i + 1), 'label' => '📍 ' . self::short($town) . ' (' . $cnt . ')'];
+                            }
+                            $m['buttons'][] = $back;
+                            break;
+                        }
+                        $txt[] = self::t($lang, '👥 हाम्रा एजेन्ट — थिचेर सिधै फोन गर्नुहोस्:', '👥 हमारे एजेंट — दबाकर सीधे फोन करें:',
+                            '👥 Our agents — tap to call:', '👥 અમારા એજન્ટ — દબાવીને સીધો ફોન કરો:');
+                        [$m['calls'], $m['links']] = self::agentCalls($rows);
+                        $m['buttons'] = [['n' => '1', 'label' => self::t($lang, '📞 अफिस नम्बरहरू', '📞 ऑफिस नंबर', '📞 Office numbers', '📞 ઓફિસ નંબર')], $back];
+                        break;
+                    }
                     $a = self::local($c, 'agent list', $lang);
                     $txt[] = $a !== '' ? $a : self::t($lang, 'एजेन्ट सूची अहिले खाली छ — अफिसमा फोन गर्नुहोस्।', 'एजेंट सूची अभी खाली है — ऑफिस को फोन करें।', 'The agent list is empty right now — please call the office.', 'એજન્ટ યાદી હમણાં ખાલી છે.');
+                    $m['buttons'] = [['n' => '1', 'label' => self::t($lang, '📞 अफिस नम्बरहरू', '📞 ऑफिस नंबर', '📞 Office numbers', '📞 ઓફિસ નંબર')], $back];
+                    break;
+
+                case 'agents_town':
+                    $town = (string) ($st['d']['town'] ?? '');
+                    $rows = array_values(array_filter(self::agentRows(), static fn(array $r): bool => (string) $r['location'] === $town));
+                    if ($rows === []) {
+                        $txt[] = self::t($lang, 'यो ठाउँमा अहिले एजेन्ट छैनन् — अफिसमा फोन गर्नुहोस्।', 'इस जगह अभी एजेंट नहीं हैं — ऑफिस को फोन करें।',
+                            'No agent in this town right now — please call the office.', 'આ સ્થળે હમણાં એજન્ટ નથી — ઓફિસને ફોન કરો.');
+                    } else {
+                        $txt[] = '📍 ' . $town . ' — ' . self::t($lang, 'थिचेर सिधै फोन गर्नुहोस्:', 'दबाकर सीधे फोन करें:', 'tap to call:', 'દબાવીને સીધો ફોન કરો:');
+                        [$m['calls'], $m['links']] = self::agentCalls($rows);
+                    }
                     $m['buttons'] = [['n' => '1', 'label' => self::t($lang, '📞 अफिस नम्बरहरू', '📞 ऑफिस नंबर', '📞 Office numbers', '📞 ઓફિસ નંબર')], $back];
                     break;
 
@@ -1287,6 +1332,60 @@ final class ChatMenu
             $add(self::t($lang, '🕐 २४ घण्टा लाइन', '🕐 24 घंटे लाइन', '🕐 24-hour line', '🕐 24 કલાક લાઇન'), (string) $co['phone247']);
         }
         return array_slice($out, 0, $max);
+    }
+
+    /**
+     * cb2: the office's own agent list (chatbot_agents, admin/chatbot.php), available rows only.
+     * [] when the table is missing or empty — the menu then keeps the old public directory answer.
+     * @return list<array<string,mixed>>
+     */
+    public static function agentRows(bool $fresh = false): array
+    {
+        static $rows = null;
+        if ($rows === null || $fresh) {
+            try {
+                $rows = Database::fetchAll('SELECT id, name, phone, whatsapp, location, location_code FROM chatbot_agents
+                    WHERE is_available = 1 AND name <> \'\' AND phone <> \'\' ORDER BY sort_order, location, name LIMIT 200');
+            } catch (Throwable $e) {
+                $rows = [];
+            }
+        }
+        return $rows;
+    }
+
+    /** cb2: the towns, in list order, when the list is long enough to ask for a town first (> 8 agents in 2+ towns). @return list<string> */
+    private static function agentTowns(): array
+    {
+        $rows = self::agentRows();
+        if (count($rows) <= 8) {
+            return [];
+        }
+        $towns = [];
+        foreach ($rows as $r) {
+            $t = trim((string) $r['location']);
+            if ($t !== '' && !in_array($t, $towns, true)) {
+                $towns[] = $t;
+            }
+        }
+        return count($towns) >= 2 ? array_slice($towns, 0, 9) : [];
+    }
+
+    /** cb2: tap-to-call rows (+ WhatsApp links) for agent rows. @return array{0:list<array<string,string>>,1:list<array<string,string>>} */
+    private static function agentCalls(array $rows): array
+    {
+        $calls = $links = [];
+        foreach (array_slice($rows, 0, 12) as $r) {
+            $tel = self::telOf((string) $r['phone']);
+            if ($tel === '') {
+                continue;
+            }
+            $calls[] = ['label' => '📍 ' . self::short((string) $r['location']) . ' — ' . trim((string) $r['name']), 'tel' => $tel, 'show' => trim((string) $r['phone'])];
+            $wa = preg_replace('/\D/', '', self::telOf((string) ($r['whatsapp'] ?? ''))) ?? '';
+            if ($wa !== '' && count($links) < 6) {
+                $links[] = ['label' => '💬 ' . trim((string) $r['name']), 'url' => 'https://wa.me/' . $wa];
+            }
+        }
+        return [$calls, $links];
     }
 
     /** "+91 91048 01507" -> "+919104801507"; a bare Nepali mobile gets +977, a bare 10-digit Indian +91. */

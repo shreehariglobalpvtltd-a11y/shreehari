@@ -408,3 +408,21 @@ html[data-theme="dark"] .shg-offline-bar{background:#3A2A0A;color:#FFD48A;border
 .topbar .tb-right > a,.topbar .tb-right > a span{color:#fff !important}
 .topbar .tb-right > a[href^="tel:"],.topbar .tb-right > a[href^="tel:"] span{color:#FFD84D !important}
 @media (hover:hover){ .topbar .tb-right > a[href^="tel:"]:hover span{color:#fff !important} }
+
+/* cb2 (13 Dec 2026): the round 🚌 SHG सहायक button — navy + gold (owner blueprint). 16-lazy.js (CBFab)
+   sets right/bottom so it sits just above the "⚡ S Hari AI" pill; the values here are the fallback. */
+.cb-fab{position:fixed;right:16px;bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:91;width:56px;height:56px;padding:0;border-radius:50%;border:2px solid #d4a537;background:radial-gradient(circle at 30% 25%,#1b3358 0%,#0a1628 72%);color:#fff;font-size:27px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 8px 22px rgba(10,22,40,.45);transition:transform .2s ease;-webkit-tap-highlight-color:transparent}
+.cb-fab[hidden]{display:none!important}
+.cb-fab:hover{transform:translateY(-2px) scale(1.04)}
+.cb-fab:active{transform:scale(.94)}
+.cb-fab:focus-visible{outline:3px solid #d4a537;outline-offset:3px}
+.cb-fab-tag{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);background:#d4a537;color:#0a1628;font:800 10px/1.45 Poppins,system-ui,sans-serif;padding:0 7px;border-radius:99px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25);pointer-events:none}
+.cb-fab::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #d4a537;opacity:0;pointer-events:none}
+.cb-fab.cb-unread::before{content:"";position:absolute;top:1px;right:1px;width:12px;height:12px;border-radius:50%;background:#E53935;border:2px solid #fff}
+@media (prefers-reduced-motion:no-preference){
+  .cb-fab::after{animation:cbFabPulse 2.4s ease-out 1.2s 4}
+  .cb-fab.cb-bounce{animation:cbFabBounce .7s ease 2}
+}
+@keyframes cbFabPulse{0%{opacity:.85;transform:scale(1)}100%{opacity:0;transform:scale(1.55)}}
+@keyframes cbFabBounce{0%,100%{transform:translateY(0)}30%{transform:translateY(-9px)}60%{transform:translateY(0)}80%{transform:translateY(-4px)}}
+@media print{.cb-fab{display:none!important}}
