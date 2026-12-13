@@ -93,7 +93,14 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, gd, intl, curl, pdo_mysql, mysqli, sodium, zip, exif, fileinfo
-          ini-values: date.timezone=Asia/Kolkata, memory_limit=512M
+          # sodium is compiled into this PHP (no sodium.so), but many suites
+          # start child processes with "-d extension=sodium" - the idiom for
+          # the Windows dev PHP, where it is a DLL. Here that prints a startup
+          # warning ("Unable to load dynamic library 'sodium'") into the
+          # child's output, ahead of the JSON / HTML the suite parses. Startup
+          # errors are kept off the output and the PHP error log goes to a
+          # file (printed below when the battery fails).
+          ini-values: date.timezone=Asia/Kolkata, memory_limit=512M, display_startup_errors=Off, error_log=/tmp/php-errors.log
           coverage: none
           tools: none
       - name: Set up Node
@@ -111,7 +118,15 @@ jobs:
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8899/index.php && break; sleep 1; done
           curl -s -o /dev/null -w "dev server: HTTP %{http_code}\n" http://127.0.0.1:8899/index.php
       - name: Run the battery
+        # The HTTP suites read their server from SHG_TEST_BASE; without it
+        # each falls back to the port its author used (8963, 9012, 8983 ...)
+        # where nothing listens here, and every request reads HTTP 0.
+        env:
+          SHG_TEST_BASE: http://127.0.0.1:8899
         run: php tests/run-all.php --http
       - name: Server log on failure
         if: failure()
-        run: tail -n 100 /tmp/php-server.log || true
+        run: |
+          tail -n 100 /tmp/php-server.log || true
+          echo '--- PHP error log (startup "sodium" warnings filtered) ---'
+          grep -v "dynamic library 'sodium'" /tmp/php-errors.log | tail -n 100 || true
