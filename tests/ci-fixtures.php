@@ -218,92 +218,101 @@ if ($parked > 0) { $log("parked $parked auto-apply offer(s) - fare assertions st
 require_once INCLUDE_PATH . '/seats.php';
 require_once INCLUDE_PATH . '/ticket.php';
 $fxPnrPrefix = 'SHG-CIFX-';
-$already = Database::fetch(
-    "SELECT b.id FROM bookings b JOIN tickets t ON t.booking_id = b.id
-      WHERE b.pnr LIKE :p AND b.status = 'confirmed' AND t.is_void = 0 LIMIT 1",
-    ['p' => $fxPnrPrefix . '%']
-);
-if ($already !== null) {
-    $log('fixture booking already present (id ' . (int) $already['id'] . ')');
-} else {
-    $route = Database::fetch("SELECT id, coach_type FROM routes WHERE is_active = 1 ORDER BY id LIMIT 1");
-    if ($route === null) {
-        $log('no active route - skipping the fixture booking');
+/* 7b (14 Dec 2026). A second copy of the same sale, 9 days ahead. missed-bus-test
+      clears EVERY booking_legs row on the dates it uses (two days either side of
+      today), so today's fixture sale loses its leg there, and the suites that
+      later read "a booking with a leg" (gender-blank, feedback) found none.
+      The +9 day sale is outside that window; today's sale stays for the suites
+      that read today. */
+foreach ([date('Y-m-d'), date('Y-m-d', (int) strtotime('+9 days'))] as $fxDate) {
+    $already = Database::fetch(
+        "SELECT b.id FROM bookings b JOIN tickets t ON t.booking_id = b.id
+           JOIN booking_legs bl ON bl.booking_id = b.id AND bl.travel_date = :d
+          WHERE b.pnr LIKE :p AND b.status = 'confirmed' AND t.is_void = 0 LIMIT 1",
+        ['p' => $fxPnrPrefix . '%', 'd' => $fxDate]
+    );
+    if ($already !== null) {
+        $log('fixture booking already present (id ' . (int) $already['id'] . ')');
     } else {
-        $rid   = (int) $route['id'];
-        $coach = (string) $route['coach_type'];
-        $date  = date('Y-m-d');
-        $sid   = (int) Seats::schedule($rid, $date)['id'];
-        /* Which berth matters, because one sale on today's bus is visible to
-           every suite that reads today. The FRONT berths (L1, L3, L5, L6 ...)
-           are hard-coded by dozens of suites. The LAST berth is what the
-           planner suites read as "the last free berth", and a single-gender
-           booking locks its shared CABIN, so taking U36 put U35 out of reach
-           of a customer plan and bot-ladder asked for a berth it could not be
-           given. So: the middle of the upper deck, a cabin no suite names,
-           and only if it is genuinely free - otherwise the first berth that
-           is, which is better than no fixture at all. */
-        $seats = [];
-        try { $seats = array_values(array_map('strval', Seats::seatIdsForSchedule($sid))); } catch (Throwable $e) { $seats = []; }
-        if ($seats === []) { try { $seats = array_values(array_map('strval', Seats::seatIds($coach, 'sharing'))); } catch (Throwable $e) { $seats = []; } }
-        /* Never a staff / emergency berth (only a super-admin may sell one)
-           and never a balcony EX seat, which is staff-only too. */
-        $reserved = [];
-        try { $reserved = array_map('strval', Seats::staffSeats($coach)); } catch (Throwable $e) { $reserved = []; }
-        $quiet = ['U27', 'U28', 'U25', 'U26', 'U31', 'U32', 'U33', 'U29'];
-        $order = array_values(array_unique(array_merge(array_intersect($quiet, $seats), $seats)));
-        $pick = '';
-        foreach ($order as $no) {
-            if ($no === '' || in_array($no, $reserved, true) || str_starts_with($no, 'EX')) { continue; }
-            try {
-                Seats::assertAvailable($sid, [$no], 'cifx' . bin2hex(random_bytes(3)));
-                Seats::assertGenderAllowed($sid, $coach, 'sharing', [$no], ['Male']);
-            } catch (Throwable $e) { continue; }
-            $pick = $no;
-            break;
-        }
-        if ($pick === '') {
-            $log('no free seat on ' . $date . ' - skipping the fixture booking');
+        $route = Database::fetch("SELECT id, coach_type FROM routes WHERE is_active = 1 ORDER BY id LIMIT 1");
+        if ($route === null) {
+            $log('no active route - skipping the fixture booking');
         } else {
-            try {
-                $bid = Database::transaction(static function () use ($sid, $coach, $pick, $date, $fxPnrPrefix): int {
-                    Seats::assertAvailable($sid, [$pick], 'cifx' . bin2hex(random_bytes(3)));
-                    Seats::assertGenderAllowed($sid, $coach, 'sharing', [$pick], ['Male']);
-                    $bid = Database::insert('bookings', [
-                        'pnr'              => $fxPnrPrefix . strtoupper(bin2hex(random_bytes(3))),
-                        'trip_type'        => 'oneway',
-                        'booking_mode'     => 'sharing',
-                        'contact_phone'    => '919000000111',
-                        'fare_per_seat'    => 1800,
-                        'base_total'       => 1800,
-                        'total_amount'     => 1800,
-                        'currency'         => 'INR',
-                        'status'           => 'confirmed',
-                        'confirmed_at'     => date('Y-m-d H:i:s'),
-                        'source'           => 'counter',
-                        'sold_by_admin_id' => 1,
-                    ]);
-                    $lid = Database::insert('booking_legs', [
-                        'booking_id'    => $bid, 'schedule_id' => $sid, 'leg_type' => 'outbound',
-                        'travel_date'   => $date, 'fare_per_seat' => 1800, 'seat_count' => 1, 'leg_total' => 1800,
-                    ]);
-                    Seats::claim($sid, [$pick], $bid, $lid);
-                    Database::insert('booking_passengers', [
-                        'booking_id' => $bid, 'leg_id' => $lid,
-                        'passenger_ref' => 'CIFX' . strtoupper(bin2hex(random_bytes(4))),
-                        'seat_no' => $pick, 'full_name' => 'Fixture Passenger', 'gender' => 'Male', 'is_primary' => 1,
-                    ]);
-                    Database::insert('payments', [
-                        'booking_id' => $bid, 'payment_ref' => 'CIFXP' . strtoupper(bin2hex(random_bytes(4))),
-                        'method' => 'cash', 'mode' => 'offline', 'amount' => 1800, 'currency' => 'INR',
-                        'status' => 'verified', 'verified_at' => date('Y-m-d H:i:s'),
-                    ]);
-                    Ticket::issue($bid);
-                    return $bid;
-                });
-                $log("confirmed fixture sale on route $rid, $date, seat $pick (booking $bid) with a ticket");
-            } catch (Throwable $e) {
-                $log('fixture booking skipped: ' . $e->getMessage());
+            $rid   = (int) $route['id'];
+            $coach = (string) $route['coach_type'];
+            $date  = $fxDate;
+            $sid   = (int) Seats::schedule($rid, $date)['id'];
+            /* Which berth matters, because one sale on today's bus is visible to
+               every suite that reads today. The FRONT berths (L1, L3, L5, L6 ...)
+               are hard-coded by dozens of suites. The LAST berth is what the
+               planner suites read as "the last free berth", and a single-gender
+               booking locks its shared CABIN, so taking U36 put U35 out of reach
+               of a customer plan and bot-ladder asked for a berth it could not be
+               given. So: the middle of the upper deck, a cabin no suite names,
+               and only if it is genuinely free - otherwise the first berth that
+               is, which is better than no fixture at all. */
+            $seats = [];
+            try { $seats = array_values(array_map('strval', Seats::seatIdsForSchedule($sid))); } catch (Throwable $e) { $seats = []; }
+            if ($seats === []) { try { $seats = array_values(array_map('strval', Seats::seatIds($coach, 'sharing'))); } catch (Throwable $e) { $seats = []; } }
+            /* Never a staff / emergency berth (only a super-admin may sell one)
+               and never a balcony EX seat, which is staff-only too. */
+            $reserved = [];
+            try { $reserved = array_map('strval', Seats::staffSeats($coach)); } catch (Throwable $e) { $reserved = []; }
+            $quiet = ['U27', 'U28', 'U25', 'U26', 'U31', 'U32', 'U33', 'U29'];
+            $order = array_values(array_unique(array_merge(array_intersect($quiet, $seats), $seats)));
+            $pick = '';
+            foreach ($order as $no) {
+                if ($no === '' || in_array($no, $reserved, true) || str_starts_with($no, 'EX')) { continue; }
+                try {
+                    Seats::assertAvailable($sid, [$no], 'cifx' . bin2hex(random_bytes(3)));
+                    Seats::assertGenderAllowed($sid, $coach, 'sharing', [$no], ['Male']);
+                } catch (Throwable $e) { continue; }
+                $pick = $no;
+                break;
+            }
+            if ($pick === '') {
+                $log('no free seat on ' . $date . ' - skipping the fixture booking');
+            } else {
+                try {
+                    $bid = Database::transaction(static function () use ($sid, $coach, $pick, $date, $fxPnrPrefix): int {
+                        Seats::assertAvailable($sid, [$pick], 'cifx' . bin2hex(random_bytes(3)));
+                        Seats::assertGenderAllowed($sid, $coach, 'sharing', [$pick], ['Male']);
+                        $bid = Database::insert('bookings', [
+                            'pnr'              => $fxPnrPrefix . strtoupper(bin2hex(random_bytes(3))),
+                            'trip_type'        => 'oneway',
+                            'booking_mode'     => 'sharing',
+                            'contact_phone'    => '919000000111',
+                            'fare_per_seat'    => 1800,
+                            'base_total'       => 1800,
+                            'total_amount'     => 1800,
+                            'currency'         => 'INR',
+                            'status'           => 'confirmed',
+                            'confirmed_at'     => date('Y-m-d H:i:s'),
+                            'source'           => 'counter',
+                            'sold_by_admin_id' => 1,
+                        ]);
+                        $lid = Database::insert('booking_legs', [
+                            'booking_id'    => $bid, 'schedule_id' => $sid, 'leg_type' => 'outbound',
+                            'travel_date'   => $date, 'fare_per_seat' => 1800, 'seat_count' => 1, 'leg_total' => 1800,
+                        ]);
+                        Seats::claim($sid, [$pick], $bid, $lid);
+                        Database::insert('booking_passengers', [
+                            'booking_id' => $bid, 'leg_id' => $lid,
+                            'passenger_ref' => 'CIFX' . strtoupper(bin2hex(random_bytes(4))),
+                            'seat_no' => $pick, 'full_name' => 'Fixture Passenger', 'gender' => 'Male', 'is_primary' => 1,
+                        ]);
+                        Database::insert('payments', [
+                            'booking_id' => $bid, 'payment_ref' => 'CIFXP' . strtoupper(bin2hex(random_bytes(4))),
+                            'method' => 'cash', 'mode' => 'offline', 'amount' => 1800, 'currency' => 'INR',
+                            'status' => 'verified', 'verified_at' => date('Y-m-d H:i:s'),
+                        ]);
+                        Ticket::issue($bid);
+                        return $bid;
+                    });
+                    $log("confirmed fixture sale on route $rid, $date, seat $pick (booking $bid) with a ticket");
+                } catch (Throwable $e) {
+                    $log('fixture booking skipped: ' . $e->getMessage());
+                }
             }
         }
     }
