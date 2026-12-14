@@ -218,13 +218,26 @@ if ($parked > 0) { $log("parked $parked auto-apply offer(s) - fare assertions st
 require_once INCLUDE_PATH . '/seats.php';
 require_once INCLUDE_PATH . '/ticket.php';
 $fxPnrPrefix = 'SHG-CIFX-';
+/* 7d. A signed-up customer per fixture number (users), as live has: the
+      assistant suites act as "a test customer" (sec1). */
+foreach (['9000000111' => 'Fixture Customer A', '9000000112' => 'Fixture Customer B', '9000000113' => 'Fixture Customer C'] as $uPh => $uName) {
+    if (!Database::exists('SELECT 1 FROM users WHERE phone = :p', ['p' => $uPh])) {
+        Database::insert('users', ['phone' => $uPh, 'country_code' => '91', 'full_name' => $uName, 'role' => 'customer', 'phone_verified' => 1]);
+        $log("customer $uName ($uPh) created");
+    }
+}
+
 /* 7b (14 Dec 2026). A second copy of the same sale, 9 days ahead. missed-bus-test
       clears EVERY booking_legs row on the dates it uses (two days either side of
       today), so today's fixture sale loses its leg there, and the suites that
       later read "a booking with a leg" (gender-blank, feedback) found none.
       The +9 day sale is outside that window; today's sale stays for the suites
       that read today. */
-foreach ([date('Y-m-d'), date('Y-m-d', (int) strtotime('+9 days'))] as $fxDate) {
+/* 7c. Three sales on three numbers: the customer directory (and every
+      marketing / campaign suite, e.g. sec1's "at least 3 marketable
+      customers") counts people by booking contact phone. */
+$fxPhones = [date('Y-m-d') => '919000000111', date('Y-m-d', (int) strtotime('+9 days')) => '919000000112', date('Y-m-d', (int) strtotime('+10 days')) => '919000000113'];
+foreach ($fxPhones as $fxDate => $fxPhone) {
     $already = Database::fetch(
         "SELECT b.id FROM bookings b JOIN tickets t ON t.booking_id = b.id
            JOIN booking_legs bl ON bl.booking_id = b.id AND bl.travel_date = :d
@@ -274,14 +287,14 @@ foreach ([date('Y-m-d'), date('Y-m-d', (int) strtotime('+9 days'))] as $fxDate) 
                 $log('no free seat on ' . $date . ' - skipping the fixture booking');
             } else {
                 try {
-                    $bid = Database::transaction(static function () use ($sid, $coach, $pick, $date, $fxPnrPrefix): int {
+                    $bid = Database::transaction(static function () use ($sid, $coach, $pick, $date, $fxPnrPrefix, $fxPhone): int {
                         Seats::assertAvailable($sid, [$pick], 'cifx' . bin2hex(random_bytes(3)));
                         Seats::assertGenderAllowed($sid, $coach, 'sharing', [$pick], ['Male']);
                         $bid = Database::insert('bookings', [
                             'pnr'              => $fxPnrPrefix . strtoupper(bin2hex(random_bytes(3))),
                             'trip_type'        => 'oneway',
                             'booking_mode'     => 'sharing',
-                            'contact_phone'    => '919000000111',
+                            'contact_phone'    => $fxPhone,
                             'fare_per_seat'    => 1800,
                             'base_total'       => 1800,
                             'total_amount'     => 1800,
