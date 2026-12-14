@@ -133,6 +133,10 @@ jobs:
       - name: Run the battery
         # No SHG_TEST_BASE: as on the authors' machines, each HTTP suite
         # starts its own server or uses the port it names (started above).
+        # The 360 px measurements (u11-Y4) take SHG_TEST_BROWSER first; the
+        # runner's Edge returns nothing headless, its Chrome does.
+        env:
+          SHG_TEST_BROWSER: /usr/bin/google-chrome
         run: php tests/run-all.php --http
       - name: Server log on failure
         if: failure()
