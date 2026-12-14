@@ -1527,6 +1527,7 @@ function admin_ai_link_bars(): array
         '.co-save',                             // company.php save bar (always pinned)
         '.ct-save',                             // places.php / tours.php save bar (includes/contentpages.php)
         '.cp-act',                              // card-print.php Print / PDF footer (mc2, sticky on desktop)
+        '.vc-actions',                          // visiting-cards.php Download / Share row (vc1-vc6, always sticky)
     ];
 }
 
