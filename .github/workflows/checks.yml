@@ -112,21 +112,31 @@ jobs:
         run: mysql -h127.0.0.1 -P3307 -uroot -e "SET GLOBAL time_zone = '+05:30'; SELECT @@global.time_zone, NOW();"
       - name: Build shari_test from the repository
         run: bash tests/ci-setup.sh
-      - name: Start the dev server on :8899
-        run: |
-          (php -S 127.0.0.1:8899 -t . > /tmp/php-server.log 2>&1 &)
-          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8899/index.php && break; sleep 1; done
-          curl -s -o /dev/null -w "dev server: HTTP %{http_code}\n" http://127.0.0.1:8899/index.php
-      - name: Run the battery
-        # The HTTP suites read their server from SHG_TEST_BASE; without it
-        # each falls back to the port its author used (8963, 9012, 8983 ...)
-        # where nothing listens here, and every request reads HTTP 0.
+      - name: Start the dev servers (:8899 + the ports the suites name)
+        # Most HTTP suites start their own php -S when SHG_TEST_BASE is unset
+        # (the battery passes none). A few fall back to the port their author
+        # served on (8961, 8963, 8983 ...): one php -S per such port, all on
+        # this checkout, each in its own process, so no single server is
+        # shared by every suite. PHP_CLI_SERVER_WORKERS lets a page that calls
+        # back into its own server (or a slow request) not stall the rest.
         env:
-          SHG_TEST_BASE: http://127.0.0.1:8899
+          PHP_CLI_SERVER_WORKERS: 4
+        run: |
+          for p in 8899 8951 8961 8963 8983 8984 8985 9012 9201 9202 9302; do
+            (php -S 0.0.0.0:$p -t . > /tmp/php-server-$p.log 2>&1 &)
+          done
+          for p in 8899 8951 8961 8963 8983 8984 8985 9012 9201 9202 9302; do
+            for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:$p/index.php && break; sleep 1; done
+            curl -s -o /dev/null -w "dev server :$p HTTP %{http_code}\n" http://127.0.0.1:$p/index.php
+          done
+          curl -s -o /dev/null -w "idc.localhost:8951 HTTP %{http_code}\n" http://idc.localhost:8951/index.php || true
+      - name: Run the battery
+        # No SHG_TEST_BASE: as on the authors' machines, each HTTP suite
+        # starts its own server or uses the port it names (started above).
         run: php tests/run-all.php --http
       - name: Server log on failure
         if: failure()
         run: |
-          tail -n 100 /tmp/php-server.log || true
+          for f in /tmp/php-server-*.log; do echo "--- $f"; grep -vE "Accepted|Closing|\\[200\\]|\\[30[0-9]\\]" "$f" | tail -n 40; done || true
           echo '--- PHP error log (startup "sodium" warnings filtered) ---'
           grep -v "dynamic library 'sodium'" /tmp/php-errors.log | tail -n 100 || true
