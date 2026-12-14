@@ -62,10 +62,6 @@ if ($ownerOnly) { echo "owner ready\n"; exit(0); }
 $want = [
     // paid-pending-hold, manifest and launch-fixes book in 2099.
     ['booking_horizon_days', '30000', 'int', 'booking', 'Booking horizon (days)', 1],
-    // Live value since 25 Nov 2026 (the migration default is 0). The
-    // counter-mode suite expects the live rule: with the team registry
-    // present, a withdrawal waits for the office's payout-details tick.
-    ['agent_payout_verify_required', '1', 'bool', 'agent', 'Withdraw request only after the office ticks "payout details checked"', 0],
 ];
 foreach ($want as [$k, $v, $t, $g, $label, $pub]) {
     $row = Database::fetch('SELECT skey FROM settings WHERE skey = :k', ['k' => $k]);

@@ -348,8 +348,11 @@ try {
     check('the post redirects back to the panel (PRG, no re-send on refresh)',
         $prPost['code'] === 302 && (string) preg_replace('~^https?://[^/]+~', '', $prPost['location']) === '/admin/agent.php', 'HTTP ' . $prPost['code'] . ' → ' . $prPost['location']);
     $reqs = Database::fetchAll('SELECT amount, status, note FROM agent_payout_requests WHERE agent_admin_id = :a', ['a' => $agentId]);
-    if (TeamRegistry::ready()) {
-        /* A database with the team registry (team_identity) holds every withdrawal
+    if (TeamRegistry::ready() && Settings::getBool('agent_payout_verify_required', false)) {
+        /* 14 Dec 2026 (phase0): the hold also needs agent_payout_verify_required ON - the exact
+           condition AgentWallet::payoutVerified() uses; with it OFF (its default, which u5 and
+           u11-F2 rely on) the request is accepted and the else branch below checks that.
+           A database with the team registry (team_identity) holds every withdrawal
            until the office has verified the agent's payout recipient details
            (AgentWallet::requestPayout). This throwaway agent has no verified
            identity there, so the right answer is the refusal - and no row. */
