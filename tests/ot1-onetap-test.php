@@ -175,7 +175,9 @@ check('H8 pickup: AI picks, tap lists the stops ahead, the choice is sent as boa
 check('H9 pickup resets on ⇄ and on the next passenger', substr_count($js, "s.board = ''") >= 3);
 $cssC = (string) file_get_contents($root . '/assets/css/onetap.css');
 check('H10 CSS: SmartBook folds behind the card, the card stands even with sb-on', str_contains($cssC, 'html.ot-cust-on:not(.ot-full) #smartBook{display:none!important}') && str_contains($cssC, 'html.ot-cust-on #quick-ticket{display:block!important'));
-check('H11 sw cache bumped for the new home', (bool) preg_match("~^var VERSION = 'shg-v35[3-9]'~m", (string) file_get_contents($root . '/sw.js')));
+/* 14 Dec 2026 (phase0): the ot1c bump was shg-v353; every later release bumps it again (v363 on 13 Dec),
+   so "bumped for the new home" = v353 or newer - the old v35[3-9] pattern failed on every release after v359. */
+check('H11 sw cache bumped for the new home', preg_match("~^var VERSION = 'shg-v(\\d+)'~m", (string) file_get_contents($root . '/sw.js'), $swm) === 1 && (int) $swm[1] >= 353, (string) ($swm[1] ?? ''));
 /* the server keeps a tapped pickup: ask for the plan's second stop and get it back */
 $base = TicketBot::suggest(['name' => 'Ram Bahadur', 'phone' => '', 'seats' => 1], $staff);
 $alt = null;
