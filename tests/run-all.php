@@ -792,6 +792,10 @@ if ($failed !== []) {
         echo "\n  ── {$file} " . str_repeat('─', max(0, 40 - strlen($file))) . "\n";
         // The tail is where the assertions and the summary live.
         $lines = explode("\n", rtrim($out));
+        // ... but a long suite fails far above its tail: name those lines first (p1, 14 Dec 2026).
+        foreach (array_slice($lines, 0, -25) as $line) {
+            if (preg_match('/^\s*(\x1b\[[0-9;]*m)*\s*(FAIL\b|✗|✘|not ok\b)/u', $line) === 1) { echo '  ' . $line . "\n"; }
+        }
         foreach (array_slice($lines, -25) as $line) {
             echo '  ' . $line . "\n";
         }
