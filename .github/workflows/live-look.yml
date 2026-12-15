@@ -1,0 +1,22 @@
+# p2 (16 Dec 2026): does a fresh Chrome on a neutral machine get and paint the public home page? Push to look-*.
+name: Live look
+on:
+  push:
+    branches: ['look-*']
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: |
+          node tests/speed/live-look.js https://www.shreehariglobal.in/ look.png
+          for i in $(seq 1 45); do curl -s -o /dev/null -m 10 -w "%{http_code}\n" "https://www.shreehariglobal.in/assets/img/logo-nav-tmw.png?x=$i" & done | sort | uniq -c | sed 's/^/RESULT burst of 45: /'
