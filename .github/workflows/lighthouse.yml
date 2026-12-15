@@ -57,6 +57,7 @@ jobs:
       - name: Switches as on the live page, Noto fonts
         run: |
           mysql -h127.0.0.1 -P3307 -uroot shari_test < tests/speed/home-switches.sql
+          mysql -h127.0.0.1 -P3307 -uroot shari_test -e "DELETE FROM settings WHERE skey='first_paint_on'; INSERT INTO settings (skey,svalue,stype,sgroup,label,is_public) VALUES ('first_paint_on','1','bool','speed','',0); SELECT skey,svalue FROM settings WHERE skey IN ('app_theme_palette','app_ui_style')"
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji > /dev/null
           curl -s -o /dev/null -m 20 -w "RESULT live site from here: HTTP %{http_code} %{time_total}s\n" https://www.shreehariglobal.in/ || echo "RESULT live site: no connection from this machine"
       - name: Serve the builds
@@ -64,18 +65,19 @@ jobs:
           PHP_CLI_SERVER_WORKERS: 4
         run: |
           n=0
-          for b in p1:783aaef7 p2:404cd407 new:HEAD; do
+          for b in p2b:0f96d8f7 off:HEAD new:HEAD; do
             l=${b%%:*}; d=/tmp/build-$l; git worktree add -q --detach "$d" "${b#*:}"; cp config/config.local.php "$d/config/"
+            [ $l != off ] || sed -i "s/Settings::getBool('first_paint_on', false)/false/" "$d/index.php"
             (php -S 127.0.0.1:$((9100+n)) -t "$d" > /tmp/s-$l.log 2>&1 &)
             (node tests/speed/gzip-proxy.js $((9000+n)) $((9100+n)) > /dev/null 2>&1 &)
             n=$((n+1))
           done
           sleep 3
-          for n in 0 1 2; do for k in 1 2; do curl -s --compressed -o /dev/null -w "build $n HTTP %{http_code} %{size_download}\n" http://127.0.0.1:$((9000+n))/; done; done
+          for n in 0 1 2; do echo "RESULT build $n first-paint blocks: $(curl -s --compressed http://127.0.0.1:$((9000+n))/ | grep -c 'id="fpCss"')"; for k in 1 2; do curl -s --compressed -o /dev/null -w "RESULT build $n HTTP %{http_code} %{size_download}\n" http://127.0.0.1:$((9000+n))/; done; done
       - name: Measure
         run: |
           mkdir -p /tmp/o && cd /tmp/o && npm i --silent lighthouse@12 > /dev/null 2>&1
-          for i in 1 2 3 4 5 6 7; do n=0; for l in p1 p2 new; do
+          for i in 1 2 3 4 5 6 7; do n=0; for l in p2b off new; do
             npx lighthouse http://127.0.0.1:$((9000+n))/ --only-categories=performance --output=json --output-path=$l-$i.json --quiet --chrome-flags="--headless=new --no-sandbox" > /dev/null 2>&1 || true
             n=$((n+1)); done; done
-          node "$GITHUB_WORKSPACE/tests/speed/summary.js" p1 p2 new
+          node "$GITHUB_WORKSPACE/tests/speed/summary.js" p2b off new

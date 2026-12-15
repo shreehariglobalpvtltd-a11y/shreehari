@@ -1142,6 +1142,17 @@ try {
     Logger::error('AssetPipe failed: ' . $shgErr->getMessage());
 }
 
+/* p2c (16 Dec 2026): the first screen is drawn before the stylesheets and scripts are in - includes/firstpaint.php.
+   Switch first_paint_on (default off); the staff desk keeps the old page. */
+try {
+    if (empty($boot['staff']) && Settings::getBool('first_paint_on', false) && is_file(INCLUDE_PATH . '/firstpaint.php')) {
+        require_once INCLUDE_PATH . '/firstpaint.php';
+        $html = FirstPaint::apply($html, (string) Settings::get('app_theme_palette', ''), (string) Settings::get('app_ui_style', 'pixel'));
+    }
+} catch (Throwable $shgErr) {
+    Logger::error('FirstPaint failed: ' . $shgErr->getMessage());
+}
+
 header('Content-Type: text/html; charset=UTF-8');
 /* Oct 2026: a page that carries a signed-in customer's or staff member's data
    (phone, name, CSRF token, the staff agent list) is marked personal, and
