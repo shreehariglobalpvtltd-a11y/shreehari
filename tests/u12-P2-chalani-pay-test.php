@@ -297,7 +297,8 @@ try {
     $qr = http($srcA);
     check('QR (office): a PNG', $qr['code'] === 200 && str_starts_with($qr['body'], "\x89PNG") && stripos($qr['headers'], 'image/png') !== false, 'HTTP ' . $qr['code']);
     $want = QrCode::dataUri($linkA, 8, 2);
-    check('QR (office): it encodes exactly the pay link', base64_encode($qr['body']) === substr($want, (int) strpos($want, ',') + 1));
+    check('QR (office): it encodes exactly the pay link', base64_encode($qr['body']) === substr($want, (int) strpos($want, ',') + 1),
+        /* p2b: fails now and then on GitHub only - say what differs */ strlen($qr['body']) . ' bytes, wanted ' . strlen((string) base64_decode(substr($want, (int) strpos($want, ',') + 1))) . '; after IEND: ' . substr((string) strstr($qr['body'], 'IEND'), 8, 200));
     foreach (['B' => $B, 'C' => $C, 'D' => $D] as $k => $bk) {
         $no = http('/admin/manifest.php?format=payqr&pnr=' . rawurlencode((string) $bk['pnr']));
         check("QR (office): none for $k (nothing due on boarding)", $no['code'] === 404, 'HTTP ' . $no['code']);
