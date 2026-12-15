@@ -968,5 +968,5 @@
   ask(0);
   geoAuto();
   /* p2: after the first paint - focus() forces a layout, and the page is still being built here */
-  if (!('ontouchstart' in w)) w.requestAnimationFrame(function () { if (d.activeElement && d.activeElement !== d.body) return; try { el.name.focus({ preventScroll: true }); } catch (e) { el.name.focus(); } });
+  if (!('ontouchstart' in w)) (w.requestAnimationFrame ? w.requestAnimationFrame.bind(w) : setTimeout)(function () { if (d.activeElement && d.activeElement !== d.body) return; try { el.name.focus({ preventScroll: true }); } catch (e) { el.name.focus(); } });
 }(window, document));

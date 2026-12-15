@@ -100,7 +100,7 @@ jobs:
           # child's output, ahead of the JSON / HTML the suite parses. Startup
           # errors are kept off the output and the PHP error log goes to a
           # file (printed below when the battery fails).
-          ini-values: date.timezone=Asia/Kolkata, memory_limit=512M, display_startup_errors=Off, error_log=/tmp/php-errors.log
+          ini-values: date.timezone=Asia/Kolkata, memory_limit=512M, session.gc_probability=0, display_startup_errors=Off, error_log=/tmp/php-errors.log
           coverage: none
           tools: none
       - name: Set up Node
