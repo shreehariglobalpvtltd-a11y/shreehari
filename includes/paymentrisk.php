@@ -57,8 +57,18 @@
  *    CANCEL_FLAG     the mobile has brain_cancel_flag+ cancellations     +10
  *    HIGH_VALUE      total >= risk_high_value (5000) or 6+ seats         +10
  *    NO_PROOF        no UTR and no screenshot at all                     +20
- *    BANK_SIGNED     ICICI gateway proof (UTR ICICI-…, method bank)      -40
+ *    BANK_SIGNED     ICICI gateway proof: UTR ICICI-…, method bank AND
+ *                    payments.match_hint = 'icici_paid' (the PRODUCTION
+ *                    signed Status Check wrote it - p1 14 Dec 2026; the
+ *                    "ICICI-" prefix alone is never trusted)             -40
+ *    UAT_TEST        payments.match_hint = 'icici_uat_test': ICICI UAT
+ *                    test money, not real. Fixed +100 (no setting) and
+ *                    assertApprovable() refuses it outright - reject it  +100
  *  Levels: below risk_medium_at (20) low, from risk_high_at (50) high.
+ *
+ *  bankFeedMany() (p1 P5-2, read-only): what the bank / Fonepay feed
+ *  (bank_credits) knows of each typed UTR - seen, already paid another
+ *  PNR, or not seen. Uses PayCredits' public refKey / refSame only.
  * =====================================================================
  */
 
@@ -107,7 +117,19 @@ final class PaymentRisk
         'NO_PROOF'          => [20,  'No UTR and no screenshot',             'UTR वा स्क्रिनसट केही छैन'],
         'AMOUNT_SEEN_SHORT' => [40,  'Reviewer saw less than the fare',      'जाँचमा भाडाभन्दा कम रकम देखियो'],
         'BANK_SIGNED'       => [-40, 'Bank-verified (ICICI gateway)',        'बैंकले प्रमाणित (ICICI)'],
+        'UAT_TEST'          => [100, 'ICICI UAT test - not real money',      'ICICI UAT परीक्षण - वास्तविक पैसा होइन'],
     ];
+
+    /** payments.match_hint the PRODUCTION ICICI Status Check writes (payment/icici_booking.php). */
+    public const HINT_ICICI_PAID = 'icici_paid';
+    /** payments.match_hint of ICICI UAT (test) money - never real, never approvable. */
+    public const HINT_ICICI_UAT = 'icici_uat_test';
+
+    /** Shown when an approval of UAT test money is refused. */
+    public const UAT_REFUSED = 'यो ICICI UAT परीक्षण पैसा हो, वास्तविक भुक्तानी होइन — स्वीकृत गर्न मिल्दैन, अस्वीकार (Reject) गर्नुहोस्। / This is ICICI UAT TEST money, not a real payment — it cannot be approved. Reject it.';
+
+    /** Shown when staff type a reference that only the bank flow may write. */
+    public const ICICI_REF_REFUSED = '"ICICI-" बाट सुरु हुने रेफरेन्स बैंकको अनलाइन भुक्तानीले मात्र लेख्छ — कर्मचारीले टाइप गर्न मिल्दैन। ग्राहकको आफ्नै UPI / बैंक UTR टाइप गर्नुहोस्। / A reference that starts with "ICICI-" is written only by the bank\'s online payment — staff cannot type it. Type the customer\'s own UPI / bank UTR.';
 
     /**
      * Reject reason codes => [chip label, customer text English, customer text Nepali].
@@ -151,6 +173,9 @@ final class PaymentRisk
     {
         if (!isset(self::SIGNALS[$code])) {
             return 0;
+        }
+        if ($code === 'UAT_TEST') {
+            return self::SIGNALS['UAT_TEST'][0];   // a fact, not a tunable guess: no risk_w_ setting can hide it
         }
         $key = $code === 'AMOUNT_SEEN_SHORT' ? 'amount_mismatch' : strtolower($code);
         $w = Settings::getInt('risk_w_' . $key, self::SIGNALS[$code][0]);
@@ -221,12 +246,13 @@ final class PaymentRisk
 
         $claimCol   = self::hasCol('payments', 'claimed_amount') ? 'p.claimed_amount' : 'NULL';
         $channelCol = self::hasCol('bookings', 'channel_tag') ? 'b.channel_tag' : 'NULL';
+        $hintCol    = self::hasCol('payments', 'match_hint') ? 'p.match_hint' : 'NULL';
 
         $rows = Database::fetchAll(
             "SELECT b.id, b.pnr, b.status, b.is_cod, b.total_amount, b.contact_phone, b.ip_address,
                     b.created_at, b.sold_by_admin_id, b.source, {$channelCol} AS channel_tag,
                     p.id AS pay_id, p.method, p.mode, p.utr_number, p.status AS pay_status,
-                    p.verified_by, p.gateway_payload, {$claimCol} AS claimed_amount,
+                    p.verified_by, p.gateway_payload, {$claimCol} AS claimed_amount, {$hintCol} AS match_hint,
                     (SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.id) AS seat_count
                FROM bookings b
                LEFT JOIN payments p ON p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id)
@@ -477,10 +503,16 @@ final class PaymentRisk
             $channel = strtoupper((string) ($r['channel_tag'] ?? ''));
             $nShots  = (int) ($shots[$bid]['n'] ?? 0);
             $hasProof = $utr !== '' || $nShots > 0;
-            $bankSigned = $method === 'bank' && str_starts_with($utrU, 'ICICI-');
+            $hint    = (string) ($r['match_hint'] ?? '');
+            /* p1 (14 Dec 2026): bank-signed only when the PRODUCTION Status Check marked the row - a staff-typed
+               "ICICI-…" or UAT test money never earns the -40 or the badge. */
+            $bankSigned = self::isBankSigned($method, $utr, $hint);
+            $uatTest    = $r['pay_id'] !== null && self::isUatHint($hint);
 
             $skip = null;
-            if ((int) $r['is_cod'] === 1) {
+            if ($uatTest) {
+                $skip = null;   // test money is never skipped as COD / a seller's sale: it is shown and refused
+            } elseif ((int) $r['is_cod'] === 1) {
                 $skip = 'cod';
             } elseif ($r['pay_id'] === null) {
                 $skip = 'nopay';
@@ -529,7 +561,7 @@ final class PaymentRisk
                 }
 
                 // UTR shape
-                if ($utr !== '' && !$bankSigned) {
+                if ($utr !== '' && !$bankSigned && !$uatTest) {
                     $bad = self::utrLooksWrong($utr, $method);
                     if ($bad !== null) {
                         $add('UTR_FORMAT', $bad);
@@ -622,6 +654,9 @@ final class PaymentRisk
                 if ($bankSigned) {
                     $add('BANK_SIGNED', 'Bank reference ' . $utr);
                 }
+                if ($uatTest) {
+                    $add('UAT_TEST', 'Reference ' . ($utr !== '' ? $utr : '-') . ' was paid on the ICICI UAT (test) gateway - reject it · परीक्षण भुक्तानी, अस्वीकार गर्नुहोस्');
+                }
             }
 
             usort($reasons, static fn(array $a, array $b): int => $b['weight'] <=> $a['weight']);
@@ -639,6 +674,7 @@ final class PaymentRisk
                 'skip'       => $skip,
                 'hasProof'   => $hasProof,
                 'bankSigned' => $bankSigned,
+                'uatTest'    => $uatTest,
                 'codes'      => implode(',', array_map(static fn(array $x): string => (string) $x['code'], $reasons)),
                 'reasons'    => $reasons,
             ];
@@ -744,6 +780,202 @@ final class PaymentRisk
     }
 
     /* -----------------------------------------------------------------
+     *  p1 (14 Dec 2026): who may say "the bank signed this"
+     * ----------------------------------------------------------------- */
+
+    /**
+     * Bank-signed (BANK_SIGNED -40, "Bank-verified (ICICI)") = method bank, the proof the ICICI bridge
+     * writes (ICICI-…) AND match_hint 'icici_paid', which only the PRODUCTION signed Status Check sets
+     * (payment/icici_booking.php). The prefix alone is never trusted: staff or an old row could carry it.
+     */
+    public static function isBankSigned(string $method, string $utr, ?string $matchHint): bool
+    {
+        return strtolower(trim($method)) === 'bank'
+            && str_starts_with(strtoupper(trim($utr)), 'ICICI-')
+            && strtolower(trim((string) $matchHint)) === self::HINT_ICICI_PAID;
+    }
+
+    /** match_hint of ICICI UAT (test) money. */
+    public static function isUatHint(?string $matchHint): bool
+    {
+        return strtolower(trim((string) $matchHint)) === self::HINT_ICICI_UAT;
+    }
+
+    /** Is the LATEST payment row of this booking ICICI UAT test money? */
+    public static function isUatPayment(int $bookingId): bool
+    {
+        if ($bookingId <= 0 || !self::hasCol('payments', 'match_hint')) {
+            return false;
+        }
+        $hint = (string) Database::scalar(
+            'SELECT match_hint FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bookingId], '');
+        return self::isUatHint($hint);
+    }
+
+    /**
+     * A reference that starts with "ICICI-" in any case or spacing ("icici - 123", " ICICI_123",
+     * "I C I C I-…", a Unicode dash). Only the bank flow writes those; staff may never type one.
+     * A real ICICI NEFT / RTGS UTR ("ICICN…", "ICICR…") has no separator after the bank code and passes.
+     */
+    public static function isIciciRef(string $s): bool
+    {
+        $t = (string) preg_replace('/\s+/u', '', $s);
+        return preg_match('/^ICICI[\-\x{2010}-\x{2015}\x{2212}_:\/.]/iu', $t) === 1;
+    }
+
+    /**
+     * Where else a reference staff are about to save is already recorded (P2-4, staff side).
+     * kind: 'credit'  = a bank / Fonepay credit already PAID that booking (hard stop, as submitPaymentProof)
+     *       'deposit' = an agent's deposit to the company (hard stop)
+     *       'order'   = a service-module order's proof (hard stop)
+     *       'booking' = another booking's payment / part-payment (a warning: saving needs a typed reason)
+     *       ''        = nowhere.
+     * Any spelling: "UTR 1234…", spaces, dashes, Devanagari digits (WaPayProof / PayCredits normalisation).
+     *
+     * @return array{kind:string, pnr:string}
+     */
+    public static function utrElsewhere(string $utr, int $bookingId): array
+    {
+        $none = ['kind' => '', 'pnr' => ''];
+        $utr = trim($utr);
+        if ($utr === '') {
+            return $none;
+        }
+        foreach (['wapayproof.php' => 'WaPayProof', 'paycredits.php' => 'PayCredits'] as $f => $cls) {
+            if (!class_exists($cls) && is_file(__DIR__ . '/' . $f)) {
+                require_once __DIR__ . '/' . $f;
+            }
+        }
+        $cands = [$utr];
+        $ascii = class_exists('WaPayProof') ? WaPayProof::asciiDigits($utr) : $utr;
+        if (preg_match_all('/\d{6,}/', $ascii, $m) === 1 && $m[0][0] !== $ascii) {
+            $cands[] = $m[0][0];   // "UTR 123456789012" also asked as its one number
+        }
+        $booking = '';
+        foreach ($cands as $c) {
+            try {
+                if (class_exists('PayCredits')) {
+                    $paid = PayCredits::creditPaidElsewhere($c, $bookingId);
+                    if ($paid !== '') {
+                        return ['kind' => 'credit', 'pnr' => $paid];
+                    }
+                }
+                if (class_exists('WaPayProof')) {
+                    $hit = WaPayProof::utrUsedElsewhere($c, $bookingId);
+                    if ($hit !== '') {
+                        if (str_starts_with($hit, class_exists('AgentDeposits') ? AgentDeposits::LEDGER_PREFIX : 'AGD-')) {
+                            return ['kind' => 'deposit', 'pnr' => $hit];
+                        }
+                        if (!Database::exists('SELECT 1 FROM bookings WHERE pnr = :p', ['p' => $hit])) {
+                            return ['kind' => 'order', 'pnr' => $hit];
+                        }
+                        $booking = $booking !== '' ? $booking : $hit;
+                    }
+                }
+                if ($booking === '' && class_exists('PayCredits')) {
+                    $booking = PayCredits::txnClaimedElsewhere($c, $bookingId);
+                }
+            } catch (Throwable $e) {
+                Logger::warning('PaymentRisk::utrElsewhere failed', ['e' => $e->getMessage()]);
+            }
+        }
+        return $booking !== '' ? ['kind' => 'booking', 'pnr' => $booking] : $none;
+    }
+
+    /**
+     * P5-2 (read-only): what the bank / Fonepay feed (bank_credits) knows of each typed UTR.
+     * Per booking id: kind = 'seen' (a credit with this reference is in the feed; 'self' when it is already
+     * on this booking) | 'paid_other' (that credit already PAID another booking: pnr) | 'unseen' (the feed has
+     * credits for these dates but not this one) | 'nofeed' (the feed is empty for these dates) - and nothing
+     * for a booking with no typed UTR or a system proof (ICICI-… / GIME-…). One query for the whole page,
+     * then PayCredits::refKey / refSame decide (any spelling). Never writes anything.
+     *
+     * @param list<array<string,mixed>> $rows each: id, utr_number, created_at
+     * @return array<int, array{kind:string, state:string, pnr:string, amount:string, source:string, self:bool}>
+     */
+    public static function bankFeedMany(array $rows): array
+    {
+        if (!class_exists('PayCredits') && is_file(__DIR__ . '/paycredits.php')) {
+            require_once __DIR__ . '/paycredits.php';
+        }
+        if (!class_exists('PayCredits') || !PayCredits::ready()) {
+            return [];
+        }
+        $claims = [];
+        $oldest = PHP_INT_MAX;
+        foreach ($rows as $r) {
+            $bid = (int) ($r['id'] ?? 0);
+            $utr = trim((string) ($r['utr_number'] ?? ''));
+            if ($bid <= 0 || $utr === '' || PayCredits::isSystemRef($utr) || strlen(PayCredits::refKey($utr)) < 6) {
+                continue;
+            }
+            $claims[$bid] = $utr;
+            $oldest = min($oldest, strtotime((string) ($r['created_at'] ?? '')) ?: time());
+        }
+        if ($claims === []) {
+            return [];
+        }
+        $since = date('Y-m-d H:i:s', ($oldest === PHP_INT_MAX ? time() : $oldest) - 30 * 86400);
+        try {
+            $credits = Database::fetchAll(
+                "SELECT c.id, c.source, c.currency, c.amount, c.txn_id, c.state, c.booking_id, c.acted_at,
+                        COALESCE(b.pnr, c.pnr, '') AS paid_pnr
+                   FROM bank_credits c LEFT JOIN bookings b ON b.id = c.booking_id
+                  WHERE c.txn_id IS NOT NULL AND c.txn_id <> ''
+                    AND COALESCE(c.received_at, c.created_at) >= :s
+                  ORDER BY c.id DESC LIMIT 20000",
+                ['s' => $since]
+            );
+        } catch (Throwable $e) {
+            Logger::warning('PaymentRisk::bankFeedMany failed', ['e' => $e->getMessage()]);
+            return [];
+        }
+        /* index by the credit's own key; a claim is looked up by its key, every key-suffix of 6+ (a label
+           word in front: "RRN 1239…") and its one digit run - refSame() has the last word */
+        $byKey = [];
+        foreach ($credits as $c) {
+            $k = PayCredits::refKey((string) $c['txn_id']);
+            if (strlen($k) >= 6) {
+                $byKey[$k][] = $c;
+            }
+        }
+        $out = [];
+        foreach ($claims as $bid => $utr) {
+            $c0 = PayCredits::refKey($utr);
+            $keys = [];
+            for ($i = 0, $n = strlen($c0); $n - $i >= 6; $i++) {
+                $keys[substr($c0, $i)] = true;
+            }
+            $digits = (string) preg_replace('/\D/', '', strtr($utr, ['०' => '0', '१' => '1', '२' => '2', '३' => '3', '४' => '4', '५' => '5', '६' => '6', '७' => '7', '८' => '8', '९' => '9']));
+            if (strlen($digits) >= 6) {
+                $keys[$digits] = true;
+            }
+            $best = null;
+            foreach (array_keys($keys) as $k) {
+                foreach ($byKey[(string) $k] ?? [] as $c) {
+                    if (!PayCredits::refSame($utr, (string) $c['txn_id'])) {
+                        continue;
+                    }
+                    $paidOther = in_array((string) $c['state'], ['matched', 'linked'], true) && $c['acted_at'] !== null
+                        && (int) ($c['booking_id'] ?? 0) > 0 && (int) $c['booking_id'] !== $bid;
+                    if ($best === null || ($paidOther && $best['kind'] !== 'paid_other')) {
+                        $best = [
+                            'kind'   => $paidOther ? 'paid_other' : 'seen',
+                            'state'  => (string) $c['state'],
+                            'pnr'    => $paidOther ? (string) $c['paid_pnr'] : '',
+                            'amount' => (string) $c['currency'] . ' ' . number_format((float) $c['amount'], 2),
+                            'source' => (string) $c['source'],
+                            'self'   => (int) ($c['booking_id'] ?? 0) === $bid,
+                        ];
+                    }
+                }
+            }
+            $out[$bid] = $best ?? ['kind' => $credits === [] ? 'nofeed' : 'unseen', 'state' => '', 'pnr' => '', 'amount' => '', 'source' => '', 'self' => false];
+        }
+        return $out;
+    }
+
+    /* -----------------------------------------------------------------
      *  The approval gate
      * ----------------------------------------------------------------- */
 
@@ -762,6 +994,11 @@ final class PaymentRisk
         $risk = self::score($bookingId);
         if ($risk === null) {
             throw new RuntimeException('Booking not found.');
+        }
+        /* p1 (14 Dec 2026): ICICI UAT test money is never a payment - no tick, note or second person
+           makes it approvable, on any path (queue, booking page, bulk, WhatsApp, chalani, PayAuto). */
+        if (!empty($risk['uatTest'])) {
+            throw new PaymentRiskGate(self::UAT_REFUSED, 'uat', $risk);
         }
         $risk = self::withAmountSeen($risk, $bookingId, $opts['amountSeen'] ?? null);
 

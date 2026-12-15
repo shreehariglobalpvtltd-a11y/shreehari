@@ -180,6 +180,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         : 'Hold recorded for ' . $pnr . '. WhatsApp did not go out by itself — tap "Send on WhatsApp" to send it.'];
                 } elseif ($action === 'cod_settle') {
                     Auth::requireAdmin('payments.verify');
+                    /* p1 (14 Dec 2026): ICICI UAT test money is never "online received" either. */
+                    if (PaymentRisk::isUatPayment($bookingId)) {
+                        throw new RuntimeException(PaymentRisk::UAT_REFUSED);
+                    }
                     /* S2 (17 Nov 2026): who has the cash - बस स्टाफ / अफिस (default) or the
                        selling एजेन्ट. Only 'agent' puts a cash_due on the agent. */
                     $holder = (string) ($_POST['cod_holder'] ?? '') === 'agent' ? 'agent' : 'office';
@@ -435,6 +439,7 @@ $rows = Database::fetchAll($sql, $params);
    One grouped scoring pass for the page, then risky first, oldest first. */
 $isQueue = $tab === 'pending';
 $risk = [];
+$bankFeed = [];
 $firstApprovals = [];
 $lastHolds = [];
 if ($isQueue && $rows !== []) {
@@ -443,6 +448,13 @@ if ($isQueue && $rows !== []) {
     } catch (Throwable $e) {
         Logger::warning('PaymentRisk::scoreMany failed on the queue', ['e' => $e->getMessage()]);
         $risk = [];
+    }
+    /* p1 P5-2 (14 Dec 2026): what the bank / Fonepay feed knows of each typed UTR - read-only, a badge only. */
+    try {
+        $bankFeed = PaymentRisk::bankFeedMany($rows);
+    } catch (Throwable $e) {
+        Logger::warning('PaymentRisk::bankFeedMany failed on the queue', ['e' => $e->getMessage()]);
+        $bankFeed = [];
     }
     usort($rows, static function (array $a, array $b) use ($risk): int {
         $sa = (int) ($risk[(int) $a['id']]['score'] ?? 0);
@@ -585,6 +597,11 @@ tr.row-done td{background:var(--hover)}
 .pq-badge.bank{background:var(--success-soft);color:var(--success)}
 .pq-badge.two{background:var(--royal-tint);color:var(--royal)}
 .pq-badge.held{background:var(--warning-soft);color:var(--warning)}
+.pq-badge.uat{background:var(--danger-soft,#fde8e8);color:var(--danger,#b42318)}
+.pq-feed{display:block;font-size:12px;font-weight:700;margin-top:4px}
+.pq-feed.ok{color:var(--success)}
+.pq-feed.bad{color:var(--danger,#b42318)}
+.pq-feed.mut{color:var(--mut)}
 .pq-top .grow{flex:1}
 .pq-main{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:6px 18px;align-items:start}
 .pq-amt b{display:block;font-size:24px;font-weight:900;line-height:1.1;color:var(--ink);letter-spacing:-.01em}
@@ -881,7 +898,9 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
 <?php else: foreach ($rows as $q):
     $bId    = (int) $q['id'];
     $bPnr   = (string) $q['pnr'];
-    $rk     = $risk[$bId] ?? ['score' => 0, 'level' => 'low', 'reasons' => [], 'hasProof' => ($q['utr_number'] ?? '') !== '' || !empty($q['shot']), 'bankSigned' => false, 'skip' => null];
+    $rk     = $risk[$bId] ?? ['score' => 0, 'level' => 'low', 'reasons' => [], 'hasProof' => ($q['utr_number'] ?? '') !== '' || !empty($q['shot']), 'bankSigned' => false, 'uatTest' => false, 'skip' => null];
+    $isUat  = !empty($rk['uatTest']);
+    $feed   = $bankFeed[$bId] ?? null;
     $level  = (string) $rk['level'];
     $total  = (float) $q['total_amount'];
     $soldBy = (int) ($q['sold_by_admin_id'] ?? 0);
@@ -893,7 +912,7 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
     }
     $claimed = ($q['claimed_amount'] ?? null) !== null && (float) $q['claimed_amount'] > 0 ? (float) $q['claimed_amount'] : null;
     $first   = $firstApprovals[$bId] ?? null;
-    $canApprove = Auth::can('payments.verify');
+    $canApprove = Auth::can('payments.verify') && !$isUat;   // p1: UAT test money can only be rejected
     $canReject  = Auth::can('payments.reject');
     $pickable   = $level === 'low' && !empty($rk['hasProof']) && $canApprove && $first === null;
     $levelText  = ['high' => 'HIGH', 'medium' => 'MEDIUM', 'low' => 'LOW', 'skip' => 'COD'][$level] ?? strtoupper($level);
@@ -901,7 +920,7 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
         'id' => $bId, 'pnr' => $bPnr, 'total' => $total, 'totalFmt' => inr($total),
         'utr' => (string) ($q['utr_number'] ?? ''), 'method' => strtoupper((string) ($q['method'] ?? '')),
         'level' => $level, 'score' => (int) $rk['score'], 'reasons' => array_values($rk['reasons']),
-        'shots' => $shots, 'hasProof' => !empty($rk['hasProof']), 'bankSigned' => !empty($rk['bankSigned']),
+        'shots' => $shots, 'hasProof' => !empty($rk['hasProof']), 'bankSigned' => !empty($rk['bankSigned']), 'uatTest' => $isUat,
         'claimed' => $claimed, 'first' => $first !== null ? (string) (($first['full_name'] ?? '') ?: ($first['username'] ?? '')) : '',
         'phone' => maskPhone((string) $q['contact_phone']),
     ];
@@ -915,6 +934,7 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
       <span class="pq-age">· <?= Security::e(timeAgo((string) $q['created_at'])) ?></span>
       <span class="grow"></span>
       <?php if (!empty($rk['bankSigned'])): ?><span class="pq-badge bank">🏦 Bank-verified (ICICI)</span><?php endif; ?>
+      <?php if ($isUat): ?><span class="pq-badge uat" title="<?= Security::e(PaymentRisk::UAT_REFUSED) ?>">🧪 UAT test - not real money · परीक्षण पैसा</span><?php endif; ?>
       <?php if ($first !== null): ?><span class="pq-badge two">👥 1st approval: <?= Security::e((string) (($first['full_name'] ?? '') ?: ($first['username'] ?? ''))) ?></span><?php endif; ?>
       <?php if (isset($lastHolds[$bId])): ?><span class="pq-badge held">⏸ Asked for clearer proof <?= Security::e(timeAgo($lastHolds[$bId])) ?></span><?php endif; ?>
     </div>
@@ -929,6 +949,15 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
         <?php if ($soldBy > 0 && ($sCode !== '' || !empty($q['seller_name']))): ?><span class="agent-tag"> · <strong><?= Security::e($sCode) ?></strong> <?= Security::e((string) ($q['seller_name'] ?? '')) ?></span><?php endif; ?>
         <?php if (!empty($q['utr_number'])): ?>
           <div><span class="pq-utr"><span>UTR <?= Security::e((string) $q['utr_number']) ?></span><button type="button" class="pq-copy" data-copy="<?= Security::e((string) $q['utr_number']) ?>" aria-label="Copy UTR">⧉</button></span></div>
+          <?php if ($feed !== null): /* p1 P5-2: read-only - the bank / Fonepay feed (bank_credits) */ ?>
+            <?php if ($feed['kind'] === 'paid_other'): ?>
+              <span class="pq-feed bad" data-feed="paid_other">⚠ यो रकमले पहिले नै <a href="<?= $base ?>/admin/booking-view.php?pnr=<?= urlencode((string) $feed['pnr']) ?>"><?= Security::e((string) $feed['pnr']) ?></a> तिरिसक्यो · This credit already paid PNR <?= Security::e((string) $feed['pnr']) ?> (<?= Security::e($feed['amount']) ?>)</span>
+            <?php elseif ($feed['kind'] === 'seen'): ?>
+              <span class="pq-feed ok" data-feed="seen">🏦 बैंक फिडले यो रकम देख्यो · Bank feed saw this credit (<?= Security::e($feed['state']) ?><?= $feed['self'] ? ', this booking' : '' ?> · <?= Security::e($feed['amount']) ?>)</span>
+            <?php elseif ($feed['kind'] === 'unseen'): ?>
+              <span class="pq-feed mut" data-feed="unseen">बैंक फिडमा देखिएन · Not seen in bank feed</span>
+            <?php endif; /* 'nofeed' (no credits at all for these dates - the feed is off): nothing, not a warning on every card */ ?>
+          <?php endif; ?>
         <?php else: ?>
           <div class="muted" style="font-size:12px;margin-top:4px">No UTR typed</div>
         <?php endif; ?>

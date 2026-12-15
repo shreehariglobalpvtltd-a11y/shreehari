@@ -24,6 +24,7 @@ if ($pnr !== '' && !CounterDesk::bookingVisible(null, $pnr)) {
     $pnr = '';
 }
 $waManualLink = '';   // click-to-chat URL when no WhatsApp API is configured
+$bvDupWarn = null;   // p1: a typed UTR already on another booking - the form asks for a reason (bv_staff_utr_check)
 
 /**
  * May the signed-in staff member cancel the booking behind this PNR?
@@ -130,6 +131,74 @@ function bv_apply_payment(array $b, string $method, string $utr, string $note, i
     // (office-side: REV + redraw + audit, no passenger message)
     return ['changed' => array_keys($upd), 'flash' => 'Payment record updated (' . implode(', ', array_keys($upd)) . ').'
         . bv_sync_ticket((int) $b['id'], $pnr, 'payment', ['new' => implode(', ', array_keys($upd))], null, $note)];
+}
+
+/**
+ * p1 (14 Dec 2026) - a UTR / reference staff type on this page, before anything is stored:
+ *  - one that starts with "ICICI-" (any case / spacing) is refused: only the bank's own signed flow
+ *    writes those, and PaymentRisk trusts them (P1-1);
+ *  - one a bank / Fonepay credit already PAID another ticket with, an agent's deposit or a service
+ *    order's proof is refused (the same money never counts twice - as submitPaymentProof);
+ *  - one already on ANOTHER booking is a warning: saving anyway needs a typed reason (>= 5 letters),
+ *    and the override is audited 'payment.dup_utr_override' with before / after / reason / IP / device (P2-4).
+ * Throws RuntimeException to stop the save; sets $GLOBALS['bvDupWarn'] so the form shows the reason box.
+ *
+ * @return array<string,mixed>|null the override to audit once the save succeeded, null = nothing to audit
+ */
+function bv_staff_utr_check(array $b, string $utr, string $curUtr, string $reason, string $via): ?array
+{
+    require_once INCLUDE_PATH . '/paymentrisk.php';
+    $utr = trim($utr);
+    if ($utr === trim($curUtr)) {
+        return null;   // nothing new typed (the Quick Edit form posts the stored value back)
+    }
+    /* the bank's own proof is never replaced (or emptied) by hand while it stands - reject the payment first */
+    $row = Database::fetch('SELECT utr_number, status, match_hint FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $b['id']]);
+    if ($row !== null && str_starts_with((string) $row['utr_number'], 'ICICI-')
+        && in_array((string) $row['match_hint'], [PaymentRisk::HINT_ICICI_PAID, PaymentRisk::HINT_ICICI_UAT], true)
+        && !in_array((string) $row['status'], ['rejected', 'refunded'], true)
+        && ($via === 'edit_payment' || $utr !== '')) {
+        throw new RuntimeException('यो बुकिङमा बैंकको अनलाइन भुक्तानी (ICICI) रेकर्ड छ — UTR बदल्न मिल्दैन। / This booking holds the bank\'s own online payment proof (ICICI) — its reference cannot be changed by hand.');
+    }
+    if ($utr === '') {
+        return null;
+    }
+    if (PaymentRisk::isIciciRef($utr)) {
+        throw new RuntimeException(PaymentRisk::ICICI_REF_REFUSED);
+    }
+    $hit = PaymentRisk::utrElsewhere($utr, (int) $b['id']);
+    if ($hit['kind'] === '') {
+        return null;
+    }
+    if ($hit['kind'] !== 'booking') {
+        Logger::audit('payment.dup_utr_refused', 'booking', (string) $b['pnr'], null,
+            ['utr_tail' => substr($utr, -4), 'also_on' => $hit['pnr'], 'kind' => $hit['kind'], 'via' => $via], 'Staff-typed reference already used elsewhere');
+        throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ (' . $hit['pnr'] . ') — सेभ गर्न मिल्दैन। / This UTR was already used for another payment (' . $hit['pnr'] . ') — it cannot be saved here.');
+    }
+    $reason = trim($reason);
+    if (mb_strlen($reason) < 5) {
+        $GLOBALS['bvDupWarn'] = ['via' => $via, 'utr' => $utr, 'pnr' => $hit['pnr']];
+        throw new RuntimeException('⚠ UTR ' . $utr . ' पहिले नै ' . $hit['pnr'] . ' मा छ। फेरि पनि सेभ गर्न कारण लेख्नुहोस्। / UTR ' . $utr . ' is already on booking ' . $hit['pnr'] . '. To save it anyway, type the reason in "Reason to save anyway" and save again.');
+    }
+    return [
+        'before' => ['utr' => $curUtr !== '' ? $curUtr : null],
+        'after'  => [
+            'utr' => $utr, 'also_on' => $hit['pnr'], 'reason' => mb_substr($reason, 0, 255), 'via' => $via,
+            'ip' => Security::clientIp(), 'device' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+            'at' => date('Y-m-d H:i:s'),
+        ],
+        'reason' => mb_substr($reason, 0, 255),
+    ];
+}
+
+/** Write the audit row of a duplicate-UTR override once the save went through. */
+function bv_audit_dup_override(?array $ov, string $pnr, int $adminId): void
+{
+    if ($ov === null) {
+        return;
+    }
+    Logger::audit('payment.dup_utr_override', 'booking', $pnr, $ov['before'], $ov['after'] + ['admin_id' => $adminId],
+        'UTR already on ' . $ov['after']['also_on'] . ' saved anyway by admin #' . $adminId, $ov['reason']);
 }
 
 /**
@@ -729,11 +798,17 @@ if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['
                 if (!Auth::can('payments.verify')) { Auth::requireAdmin('payments.verify'); }
                 throw new RuntimeException('Your role may not change the payment record — use “Request correction”.');
             }
+            $epUtr = Security::clean($_POST['utr_number'] ?? '', 60);
+            $epCur = (string) Database::scalar('SELECT utr_number FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $b['id']], '');
+            $epOverride = bv_staff_utr_check($b, $epUtr, $epCur, Security::clean($_POST['dup_reason'] ?? '', 255), 'edit_payment');
             $payRes = bv_apply_payment($b,
                 (string) ($_POST['pay_method'] ?? ''),
-                Security::clean($_POST['utr_number'] ?? '', 60),
+                $epUtr,
                 Security::clean($_POST['pay_note'] ?? '', 255),
                 (int) $admin['id'], $pnr);
+            if (in_array('utr_number', $payRes['changed'], true)) {
+                bv_audit_dup_override($epOverride, $pnr, (int) $admin['id']);
+            }
             $flash = ['ok', $payRes['flash']];
             $bvEdited = $payRes['changed'] !== [];
             $b = BookingService::detail($pnr);
@@ -932,6 +1007,9 @@ if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['
             if (!$hasFile && $utr === '') {
                 throw new RuntimeException('Attach a screenshot or type the transaction reference.');
             }
+            /* p1: checked BEFORE the file is stored - a refused reference leaves nothing behind */
+            $upCur = (string) Database::scalar('SELECT utr_number FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => (int) $b['id']], '');
+            $upOverride = bv_staff_utr_check($b, $utr, $upCur, Security::clean($_POST['dup_reason'] ?? '', 255), 'staff_upload');
 
             $stored = null;
             if ($hasFile) {
@@ -944,11 +1022,12 @@ if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['
                 'payerName'     => Security::clean($_POST['proof_payer'] ?? '', 120),
                 'method'        => $method,
                 'hasScreenshot' => $hasFile,
-            ]);
+            ] + ($upOverride !== null ? ['dupOverride' => (string) $upOverride['reason']] : []));   // p1: the reason the person typed (BookingService audits it too)
 
             Logger::audit('payment.proof.staff_upload', 'booking', $pnr, null,
                 ['file' => $stored, 'utr' => $utr, 'method' => $method],
                 'Proof uploaded on behalf of the customer by admin #' . $admin['id']);
+            bv_audit_dup_override($upOverride, $pnr, (int) $admin['id']);
 
             $flash = ['ok', 'Proof recorded for ' . $pnr . ' — it is now in the verification queue.'];
             $b = BookingService::detail($pnr);
@@ -2225,7 +2304,11 @@ $qePhone = Notify::usablePhone($b['contact_phone'] ?? '') !== '' ? (string) $b['
               <?php foreach (TicketEdit::PAY_METHODS as $pm): ?><option value="<?= $pm ?>" <?= ($pay['method'] ?? '') === $pm ? 'selected' : '' ?>><?= strtoupper($pm) ?></option><?php endforeach; ?>
             </select></div>
           <div class="qe-row"><label for="qe-utr">UTR / reference</label>
-            <input type="text" name="utr_number" id="qe-utr" maxlength="60" value="<?= Security::e((string) ($pay['utr_number'] ?? '')) ?>" data-old="<?= Security::e((string) ($pay['utr_number'] ?? '')) ?>" data-label="UTR"></div>
+            <input type="text" name="utr_number" id="qe-utr" maxlength="60" value="<?= Security::e(($bvDupWarn['via'] ?? '') === 'edit_payment' ? (string) $bvDupWarn['utr'] : (string) ($pay['utr_number'] ?? '')) ?>" data-old="<?= Security::e((string) ($pay['utr_number'] ?? '')) ?>" data-label="UTR"></div>
+          <?php if (($bvDupWarn['via'] ?? '') === 'edit_payment'): ?>
+          <div class="qe-row" style="background:var(--warning-soft);border-radius:8px;padding:6px 8px"><label for="qe-dup">⚠ Reason to save anyway · किन?</label>
+            <input type="text" name="dup_reason" id="qe-dup" maxlength="255" required minlength="5" placeholder="UTR already on <?= Security::e((string) $bvDupWarn['pnr']) ?> — why is it this booking's too?" data-add-label="Reason (duplicate UTR)"></div>
+          <?php endif; ?>
           <div class="qe-actions"><input type="text" name="pay_note" maxlength="255" placeholder="Office note (optional)" aria-label="Office note" data-add-label="Office note">
             <button type="submit" class="btn ok">💾 Save payment</button></div>
           <p class="qe-hint">Status is <?= admin_pill((string) ($pay['status'] ?? 'pending')) ?> — Approve / Reject / Cash collected change it. Cash ↔ UPI moves the seller's cash held.</p>
@@ -2824,7 +2907,13 @@ $ticket = $b['ticket'] ?? null;
           <?php endforeach; ?>
         </select></label>
       <input type="text" name="proof_utr" placeholder="UTR / txn reference" maxlength="60"
+             value="<?= Security::e(($bvDupWarn['via'] ?? '') === 'staff_upload' ? (string) $bvDupWarn['utr'] : '') ?>"
              style="padding:7px 9px;border:1px solid var(--line);border-radius:8px;min-width:170px">
+      <?php if (($bvDupWarn['via'] ?? '') === 'staff_upload'): ?>
+      <input type="text" name="dup_reason" maxlength="255" required minlength="5" aria-label="Reason to save anyway"
+             placeholder="⚠ UTR already on <?= Security::e((string) $bvDupWarn['pnr']) ?> — reason to save anyway · किन?"
+             style="padding:7px 9px;border:1px solid var(--warning);border-radius:8px;min-width:260px;background:var(--warning-soft)">
+      <?php endif; ?>
       <input type="text" name="proof_payer" placeholder="Paid by (optional)" maxlength="120"
              style="padding:7px 9px;border:1px solid var(--line);border-radius:8px;min-width:150px">
       <button type="submit" class="btn ok">📎 Record proof</button>
@@ -2874,6 +2963,7 @@ $ticket = $b['ticket'] ?? null;
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <span class="rv-chip"><?= Security::e(['high' => 'HIGH RISK', 'medium' => 'MEDIUM RISK', 'low' => 'LOW RISK', 'skip' => 'NOT SCORED'][$bvLvl] ?? strtoupper($bvLvl)) ?> <small><?= (int) $bvRisk['score'] ?></small></span>
     <?php if (!empty($bvRisk['bankSigned'])): ?><span class="rv-chip rv-lv-low">🏦 Bank-verified (ICICI)</span><?php endif; ?>
+    <?php if (!empty($bvRisk['uatTest'])): ?><span class="rv-chip rv-lv-high" title="<?= Security::e(PaymentRisk::UAT_REFUSED) ?>">🧪 UAT test - not real money · परीक्षण पैसा — reject it</span><?php endif; ?>
     <span class="muted" style="font-size:12.5px">
       <?php if ($bvLvl === 'skip'): ?><?= $bvRisk['skip'] === 'cod' ? 'Cash on delivery — collected at boarding.' : 'Seller sale — the money was taken at the desk.' ?>
       <?php elseif ($bvLvl === 'high'): ?>Approve only after the bank statement check and a written reason<?= PaymentRisk::twoStepOn() ? ', plus a second person' : '' ?>.
