@@ -38,6 +38,16 @@ html.sc-io .sc-reveal,#homeFeat.sc-stagger .sc-perks > li{transition:opacity .38
 @supports (content-visibility:auto){
   #view-home > #homeFares,#view-home > #homeRoute,#view-home > #homeIndiaNepal,#view-home > #homeExplore,
   #view-home > #homeBiz,#view-home > #homeCeo,#view-home > #trust,#view-home > #agrBar{content-visibility:auto;contain-intrinsic-size:auto 760px}
+  /* p2b (16 Dec 2026): the four-part home (cp1, 25 Nov) came later and its cards never got the rule, so a phone
+     laid out every office, agent and luggage row before the booking card could be used. One estimate per card,
+     close to its real height at 360-412 px; overflow-clip-margin keeps the card shadows (paint containment clips them). */
+  html.cp1 #view-home > :is(#cpOffices,#cpAgents,#cpGuide,#cpLuggage,#homeLive){content-visibility:auto;contain-intrinsic-size:auto 400px;overflow-clip-margin:40px}
+  html.cp1 #view-home > #cpOffices{contain-intrinsic-size:auto 1700px}
+  html.cp1 #view-home > #homeLive{contain-intrinsic-size:auto 514px}
+  html.cp1 #view-home > #cpGuide{contain-intrinsic-size:auto 217px}
+  /* the admin provider form is a closed overlay on this page: its fields are laid out only when it opens */
+  .pv-overlay > .pv-modal{transition:transform .3s,content-visibility .3s allow-discrete}
+  .pv-overlay:not(.show) > .pv-modal{content-visibility:hidden}
 }
 
 /* ---------------------------------------------------------------------

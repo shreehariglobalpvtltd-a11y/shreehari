@@ -1,0 +1,31 @@
+# p2 (16 Dec 2026): a neutral speed reading of the public home page - Linux + Noto fonts (Android's own), not the
+# office PC. Runs only on a push to a speed-* branch. Opens the public page a few times; signs in nowhere.
+name: Lighthouse
+on:
+  push:
+    branches: ['speed-*']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji > /dev/null
+      - name: Measure
+        run: |
+          for i in 1 2 3 4 5; do
+            npx --yes lighthouse@12 https://www.shreehariglobal.in/ --only-categories=performance --output=json --output-path=r$i.json --quiet --chrome-flags="--headless=new --no-sandbox" || true
+          done
+          node -e '
+            const fs=require("fs");
+            for (const f of fs.readdirSync(".").filter(x=>/^r\d\.json$/.test(x))) {
+              const r=JSON.parse(fs.readFileSync(f)), a=r.audits, n=k=>Math.round(a[k].numericValue);
+              console.log("RESULT", f, "score", Math.round(r.categories.performance.score*100), "bench", r.environment.benchmarkIndex, "LCP", n("largest-contentful-paint"), "TBT", n("total-blocking-time"), "CLS", a["cumulative-layout-shift"].numericValue.toFixed(3), "SI", n("speed-index"), "FCP", n("first-contentful-paint"));
+            }
+            const r=JSON.parse(fs.readFileSync("r3.json")), a=r.audits;
+            console.log("RESULT main", a["mainthread-work-breakdown"].details.items.map(i=>i.groupLabel+":"+Math.round(i.duration)).join(" | "));
+            for (const t of (a["long-tasks"]?.details.items||[]).slice(0,14)) console.log("RESULT long", Math.round(t.startTime), Math.round(t.duration), t.url.slice(-60));
+            console.log("RESULT lcp", JSON.stringify(a["largest-contentful-paint-element"]?.details||a["lcp-breakdown-insight"]?.details||"").slice(0,900));
+          '
