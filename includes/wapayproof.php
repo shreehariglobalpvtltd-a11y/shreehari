@@ -101,11 +101,13 @@ final class WaPayProof
             if (!class_exists('BookingService')) {
                 require_once INCLUDE_PATH . '/booking.php';
             }
+            /* p1 (14 Dec 2026, P2-4): the proof core now refuses a reference already on another booking too;
+               with wa_pay_dup_utr_block switched OFF by the owner it lets this one through as before (audited). */
             BookingService::submitPaymentProof((string) $match['pnr'], [
                 'utr'           => $read['utr'],
                 'method'        => 'upi',
                 'claimedAmount' => $read['amount'],
-            ]);
+            ] + (self::dupBlockOn() ? [] : ['dupOverride' => 'wa_pay_dup_utr_block is OFF (WhatsApp screenshot)']));
         } catch (RuntimeException $e) {
             return '⚠️ ' . $e->getMessage();
         }

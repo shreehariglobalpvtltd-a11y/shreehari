@@ -2051,72 +2051,115 @@ final class BookingService
             }
         }
 
-        /* A REJECTED booking may re-submit proof (§3) — but only if that
-           actually re-opens it. Rejection released the seats and the admin
-           verify queue only lists 'pending', so without this the new proof
-           would be written to a dead row and the customer would wait forever
-           for a review that can never happen. Re-claim the seats first; if
-           they were resold, Seats::claim throws a user-safe message rather
-           than reviving a booking with no seats behind it. */
-        if ($booking['status'] === 'rejected') {
-            $bid = (int) $booking['id'];
-            Database::transaction(static function () use ($bid, $booking): void {
-                if (!Database::exists('SELECT 1 FROM booking_seats WHERE booking_id = :b', ['b' => $bid])) {
-                    self::reclaimSeatsFor($bid);
+        /* p1 (14 Dec 2026, P2-4 + P2-1): the proof rules that must hold whoever calls this, run under a MySQL
+           named lock on the reference's normalised key (PayCredits::refKey), so two claims of the same UTR racing
+           on two bookings cannot both be stored. The callers' early checks stay (they answer first, in their own
+           words); this is the one check nobody can skip (the staff upload, a WhatsApp screenshot, a race). */
+        $proofLock = $utrIn !== '' ? self::proofLockName($utrIn) : '';
+        /* The BOOKING's lock first (two different references on one booking: a typed UTR against the bank's proof, or two
+           ICICI payments from two tabs), then the reference's. Always in that order, so the two can never deadlock. */
+        $bkLock = 'proof_bk_' . (int) $booking['id'];
+        $proofBusy = (int) Database::scalar('SELECT GET_LOCK(:n, 10)', ['n' => $bkLock], 0) !== 1;
+        if (!$proofBusy && $proofLock !== '' && (int) Database::scalar('SELECT GET_LOCK(:n, 10)', ['n' => $proofLock], 0) !== 1) {
+            $proofBusy = true;
+            Database::scalar('SELECT RELEASE_LOCK(:n)', ['n' => $bkLock], 0);
+        }
+        if ($proofBusy) {
+            throw new RuntimeException('अहिले अर्को भुक्तानी जाँच हुँदैछ — एकछिनपछि फेरि प्रयास गर्नुहोस् · Another payment check is running - please try again in a moment.');
+        }
+        $replacedUtr = '';
+        try {
+            if ($utrIn !== '') {
+                $replacedUtr = self::proofRules($booking, $pnr, $utrIn, $data);
+            }
+
+            /* A REJECTED booking may re-submit proof (§3) — but only if that
+               actually re-opens it. Rejection released the seats and the admin
+               verify queue only lists 'pending', so without this the new proof
+               would be written to a dead row and the customer would wait forever
+               for a review that can never happen. Re-claim the seats first; if
+               they were resold, Seats::claim throws a user-safe message rather
+               than reviving a booking with no seats behind it. */
+            if ($booking['status'] === 'rejected') {
+                $bid = (int) $booking['id'];
+                Database::transaction(static function () use ($bid, $booking): void {
+                    if (!Database::exists('SELECT 1 FROM booking_seats WHERE booking_id = :b', ['b' => $bid])) {
+                        self::reclaimSeatsFor($bid);
+                    }
+                    Database::update('bookings', [
+                        'status'        => 'pending',
+                        'cancel_reason' => null,
+                        'expires_at'    => date('Y-m-d H:i:s', time() + Settings::getInt('booking_expiry_minutes', 120) * 60),
+                    ], 'id = :id', ['id' => $bid]);
+                    Logger::audit('booking.reopen', 'booking', (string) $booking['pnr'],
+                        ['status' => 'rejected'], ['status' => 'pending'],
+                        'Customer re-submitted payment proof');
+                });
+            }
+
+            $payment = Database::fetch(
+                'SELECT * FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1',
+                ['b' => $booking['id']]
+            );
+            if ($payment === null) {
+                throw new RuntimeException('No payment record for this booking.');
+            }
+
+            /* Already paid: a second proof (a re-tap on the pay page, a screenshot
+               sent twice, or a stranger who knows the PNR) used to write
+               payments.status back to 'pending' on a CONFIRMED, verified booking,
+               dropping a paid ticket into the verify queue and letting a reject
+               there cancel it. Money that is in hand stays verified. */
+            if (in_array((string) $payment['status'], ['verified', 'settled'], true)) {
+                throw new RuntimeException('This booking is already paid and confirmed — no more proof is needed. / यो टिकटको भुक्तानी पहिले नै पुष्टि भइसक्यो।');
+            }
+
+            $utr        = Security::clean($data['utr'] ?? '', 60);
+            $payerName  = Security::clean($data['payerName'] ?? '', 120);
+            $method     = self::normaliseMethod($data['method'] ?? $payment['method']);
+
+            $payUpd = [
+                'utr_number' => $utr !== '' ? $utr : $payment['utr_number'],
+                'payer_name' => $payerName !== '' ? $payerName : $payment['payer_name'],
+                'method'     => $method,
+                'mode'       => !empty($data['hasScreenshot']) ? 'both' : 'utr',
+                'status'     => 'pending',
+            ];
+            /* 9 Oct 2026: the amount the customer says they paid (optional field
+               on the proof form) - the risk score compares it with the fare. Only
+               a plausible positive number is kept; nothing is decided on it. */
+            $claimed = $data['claimedAmount'] ?? null;
+            if ($claimed !== null && $claimed !== '' && is_numeric($claimed) && (float) $claimed > 0 && (float) $claimed < 10000000) {
+                try {
+                    require_once __DIR__ . '/paymentrisk.php';
+                    if (PaymentRisk::hasCol('payments', 'claimed_amount')) {
+                        $payUpd['claimed_amount'] = round((float) $claimed, 2);
+                    }
+                } catch (Throwable $e) {
                 }
-                Database::update('bookings', [
-                    'status'        => 'pending',
-                    'cancel_reason' => null,
-                    'expires_at'    => date('Y-m-d H:i:s', time() + Settings::getInt('booking_expiry_minutes', 120) * 60),
-                ], 'id = :id', ['id' => $bid]);
-                Logger::audit('booking.reopen', 'booking', (string) $booking['pnr'],
-                    ['status' => 'rejected'], ['status' => 'pending'],
-                    'Customer re-submitted payment proof');
-            });
-        }
-
-        $payment = Database::fetch(
-            'SELECT * FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1',
-            ['b' => $booking['id']]
-        );
-        if ($payment === null) {
-            throw new RuntimeException('No payment record for this booking.');
-        }
-
-        /* Already paid: a second proof (a re-tap on the pay page, a screenshot
-           sent twice, or a stranger who knows the PNR) used to write
-           payments.status back to 'pending' on a CONFIRMED, verified booking,
-           dropping a paid ticket into the verify queue and letting a reject
-           there cancel it. Money that is in hand stays verified. */
-        if (in_array((string) $payment['status'], ['verified', 'settled'], true)) {
-            throw new RuntimeException('This booking is already paid and confirmed — no more proof is needed. / यो टिकटको भुक्तानी पहिले नै पुष्टि भइसक्यो।');
-        }
-
-        $utr        = Security::clean($data['utr'] ?? '', 60);
-        $payerName  = Security::clean($data['payerName'] ?? '', 120);
-        $method     = self::normaliseMethod($data['method'] ?? $payment['method']);
-
-        $payUpd = [
-            'utr_number' => $utr !== '' ? $utr : $payment['utr_number'],
-            'payer_name' => $payerName !== '' ? $payerName : $payment['payer_name'],
-            'method'     => $method,
-            'mode'       => !empty($data['hasScreenshot']) ? 'both' : 'utr',
-            'status'     => 'pending',
-        ];
-        /* 9 Oct 2026: the amount the customer says they paid (optional field
-           on the proof form) - the risk score compares it with the fare. Only
-           a plausible positive number is kept; nothing is decided on it. */
-        $claimed = $data['claimedAmount'] ?? null;
-        if ($claimed !== null && $claimed !== '' && is_numeric($claimed) && (float) $claimed > 0 && (float) $claimed < 10000000) {
-            try {
-                require_once __DIR__ . '/paymentrisk.php';
-                if (PaymentRisk::hasCol('payments', 'claimed_amount')) {
-                    $payUpd['claimed_amount'] = round((float) $claimed, 2);
+            }
+            /* A rejected ICICI / UAT-test proof followed by a typed reference: the row no longer holds the bank's proof, so
+               its mark goes too - else a REAL payment would stay "UAT test money" and could never be approved. */
+            if ($utr !== '' && !str_starts_with($utr, 'ICICI-') && str_starts_with((string) ($payment['match_hint'] ?? ''), 'icici_')) {
+                $payUpd['match_hint'] = null;
+            }
+            Database::update('payments', $payUpd, 'id = :id', ['id' => $payment['id']]);
+        } finally {
+            foreach ([$proofLock, $bkLock] as $lk) {
+                if ($lk === '') { continue; }
+                try {
+                    Database::scalar('SELECT RELEASE_LOCK(:n)', ['n' => $lk], 0);
+                } catch (Throwable $e) {
+                    // the lock ends with the connection anyway
                 }
-            } catch (Throwable $e) {
             }
         }
-        Database::update('payments', $payUpd, 'id = :id', ['id' => $payment['id']]);
+
+        /* p1 (P2-1): the bank's own proof replaced a reference the customer had typed - the typed one may be a
+           SECOND payment (UPI and card). It stays on the row's note, and the office is told once. */
+        if ($replacedUtr !== '') {
+            self::proofKeepReplaced((int) $booking['id'], $pnr, (int) $payment['id'], $replacedUtr, $utr);
+        }
 
         /* The customer has paid and told us so -- from here the booking waits
            on the admin, not on them, so it must stop auto-expiring. Read the
@@ -2132,7 +2175,12 @@ final class BookingService
 
         self::notifyAdmin('💳', 'Payment proof · ' . $pnr, 'UTR ' . ($utr ?: '—') . ' submitted for verification.', (int) $booking['id']);
 
-        Logger::audit('payment.proof', 'booking', $pnr, null, null, 'UTR ' . $utr);
+        /* p1 (P3-4): the trail keeps what the row held before and what it holds now (it was null / null) */
+        Logger::audit('payment.proof', 'booking', $pnr,
+            ['utr' => (string) ($payment['utr_number'] ?? ''), 'method' => (string) ($payment['method'] ?? ''), 'status' => (string) ($payment['status'] ?? '')],
+            ['utr' => (string) $payUpd['utr_number'], 'method' => (string) $payUpd['method'], 'status' => (string) $payUpd['status']]
+                + ($replacedUtr !== '' ? ['replaced_utr' => $replacedUtr] : []),
+            'UTR ' . $utr);
 
         // Outside any transaction here — the listener WhatsApps the admin
         // and reassures the customer (deduped hourly per booking, so the
@@ -2157,6 +2205,191 @@ final class BookingService
         }
 
         return Database::fetch('SELECT * FROM payments WHERE id = :id', ['id' => $payment['id']]) ?? [];
+    }
+
+    /* -----------------------------------------------------------------
+     *  p1 (14 Dec 2026): proof rules inside submitPaymentProof
+     *  P2-1  a typed UTR and the bank's ICICI proof never silently replace each other
+     *  P2-4  one payment reference is stored on one booking only (any spelling)
+     * ----------------------------------------------------------------- */
+
+    /** A reference as letters and digits, upper-case - the same key PayCredits uses (refKey). */
+    private static function proofRefKey(string $s): string
+    {
+        self::proofLoadPayCredits();
+        if (class_exists('PayCredits')) {
+            return PayCredits::refKey($s);
+        }
+        return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $s));
+    }
+
+    /** A proof the system wrote itself (ICICI-…, GIME-…, INBANK-…, UPIAPI-…, BANK-…). */
+    private static function proofIsSystemRef(string $s): bool
+    {
+        self::proofLoadPayCredits();
+        return class_exists('PayCredits') ? PayCredits::isSystemRef($s) : preg_match('/^\s*(?:GIME|UPIAPI|INBANK|ICICI|BANK)-/i', $s) === 1;
+    }
+
+    private static function proofLoadPayCredits(): void
+    {
+        if (!class_exists('PayCredits') && is_file(__DIR__ . '/paycredits.php')) {
+            require_once __DIR__ . '/paycredits.php';
+        }
+    }
+
+    /** The part every spelling of one reference shares: its longest run of 6+ digits ("UTR 1234…" = "1234…"), else the whole key. */
+    private static function proofRefCore(string $key): string
+    {
+        $core = $key;
+        if (preg_match_all('/\d{6,}/', $key, $m) && $m[0] !== []) {
+            $core = '';
+            foreach ($m[0] as $run) {
+                if (strlen($run) > strlen($core)) {
+                    $core = $run;
+                }
+            }
+        }
+        return $core;
+    }
+
+    /** MySQL named-lock name for one reference ('' = too short to be a reference: no lock, no dedupe). */
+    private static function proofLockName(string $utr): string
+    {
+        $key = self::proofRefKey($utr);
+        return strlen($key) < 6 ? '' : 'utr_' . substr(self::proofRefCore($key), 0, 59);
+    }
+
+    /** Is $a the same reference as $b in any spelling PayCredits::refSame accepts, either way round ("UTR 1234…" / "1234…")? */
+    private static function proofRefSameSpelling(string $a, string $b): bool
+    {
+        if (self::proofRefKey($a) === self::proofRefKey($b)) {
+            return true;
+        }
+        if (self::proofIsSystemRef($a) || self::proofIsSystemRef($b) || !class_exists('PayCredits')) {
+            return false;
+        }
+        return PayCredits::refSame($a, $b) || PayCredits::refSame($b, $a);
+    }
+
+    /**
+     * The PNR of ANOTHER booking that already carries this reference - '' when none:
+     *  - the same letters and digits (PayCredits::refKey) on a payment (any status) or part-payment share:
+     *    always (what pay.php / api/payment.php already refuse, now for every caller and under the lock);
+     *  - another spelling PayCredits::refSame accepts ("RRN 1234…" vs "1234…") only where that money is
+     *    already COUNTED (payment verified / settled, share verified). Two PENDING claims in two spellings
+     *    stay possible on purpose: fp1's "several bookings - a person chooses" rule (PayCredits) is built on it.
+     * A system proof (ICICI-…) only ever matches the very same proof.
+     */
+    private static function proofRefOnOtherBooking(string $utr, int $bookingId): string
+    {
+        $key = self::proofRefKey($utr);
+        if (strlen($key) < 6) {
+            return '';
+        }
+        $sys  = self::proofIsSystemRef($utr);
+        $norm = static fn(string $c): string => "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE($c, ''), ' ', ''), '-', ''), '.', ''), '/', ''), ':', ''))";
+        foreach ([
+            "SELECT p.utr_number AS u, p.status IN ('verified', 'settled') AS counted, b.pnr FROM payments p JOIN bookings b ON b.id = p.booking_id
+              WHERE p.booking_id <> :b AND " . $norm('p.utr_number') . ' LIKE :lk ORDER BY p.id DESC LIMIT 50',
+            "SELECT s.utr AS u, s.status = 'verified' AS counted, b.pnr FROM payment_shares s JOIN bookings b ON b.id = s.booking_id
+              WHERE s.booking_id <> :b AND " . $norm('s.utr') . ' LIKE :lk ORDER BY s.id DESC LIMIT 50',
+        ] as $sql) {
+            try {
+                $rows = Database::fetchAll($sql, ['b' => $bookingId, 'lk' => '%' . self::proofRefCore($key) . '%']);
+            } catch (Throwable $e) {
+                continue;                                        // no payment_shares table on this database
+            }
+            foreach ($rows as $r) {
+                $u = (string) ($r['u'] ?? '');
+                if (self::proofRefKey($u) === $key) {
+                    return (string) $r['pnr'];
+                }
+                if (!$sys && (int) ($r['counted'] ?? 0) === 1 && self::proofRefSameSpelling($u, $utr)) {
+                    return (string) $r['pnr'];
+                }
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Runs under the reference's lock, before anything is stored. Throws (nothing stored) when:
+     *  - the booking's payment already holds the bank's own ICICI proof and a typed reference arrives (P2-1);
+     *  - the reference is already on another booking (P2-4), unless the caller passes $data['dupOverride']
+     *    (a reason, audited) - a person's deliberate choice, never the customer's.
+     * Returns the typed reference the bank's ICICI proof is about to replace ('' = none).
+     *
+     * @param array<string, mixed> $booking
+     * @param array<string, mixed> $data
+     */
+    private static function proofRules(array $booking, string $pnr, string $utrIn, array $data): string
+    {
+        $bid    = (int) $booking['id'];
+        $cur    = Database::fetch('SELECT id, utr_number, method, status, match_hint, payer_name FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bid]);
+        $curUtr = trim((string) ($cur['utr_number'] ?? ''));
+        $inBank = str_starts_with($utrIn, 'ICICI-');
+        $before = $cur !== null ? ['utr' => $curUtr, 'method' => (string) ($cur['method'] ?? ''), 'status' => (string) ($cur['status'] ?? '')] : null;
+
+        $rowBank = $cur !== null && str_starts_with($curUtr, 'ICICI-')
+            && !in_array((string) ($cur['status'] ?? ''), ['rejected', 'refunded'], true)
+            /* the ICICI bridge writes its mark a moment AFTER the proof: until then its payer tag says whose row it is */
+            && ($inBank || in_array((string) ($cur['match_hint'] ?? ''), ['icici_paid', 'icici_uat_test'], true)
+                || str_starts_with((string) ($cur['payer_name'] ?? ''), 'ICICI '));
+        /* A second, DIFFERENT ICICI proof is refused too: the bridge then holds that money and tells the office. */
+        if ($rowBank && (!$inBank || self::proofRefKey($curUtr) !== self::proofRefKey($utrIn))) {
+            Logger::audit('payment.proof_refused', 'booking', $pnr, $before, ['utr_tail' => substr($utrIn, -4)],
+                ($inBank ? 'A second ICICI reference' : 'A typed reference') . ' was refused: an online bank payment (ICICI) is already recorded on this booking (nothing stored)');
+            throw new RuntimeException('यो बुकिङको अनलाइन बैंक भुक्तानी पहिले नै प्राप्त भइसकेको छ — फेरि भुक्तानी नगर्नुहोस् · An online bank payment is already recorded for this booking - do not pay again.');
+        }
+
+        /* the booking sending the reference it ALREADY carries (a re-tap, return + webhook) adds no duplicate */
+        $own   = $curUtr !== '' && self::proofRefKey($curUtr) === self::proofRefKey($utrIn);
+        $other = $own ? '' : self::proofRefOnOtherBooking($utrIn, $bid);
+        if ($other !== '') {
+            $why = trim((string) ($data['dupOverride'] ?? ''));
+            if (mb_strlen($why) < 3) {
+                Logger::audit('payment.dup_utr_refused', 'booking', $pnr, null, ['utr_tail' => substr($utrIn, -4), 'also_on' => $other, 'via' => 'proof_core'],
+                    'A payment reference already on another booking was refused (nothing stored)');
+                try {
+                    self::notifyAdmin('⚠️', 'Duplicate UTR refused · ' . $pnr,
+                        'दोहोरो UTR: …' . substr($utrIn, -4) . ' पहिले नै ' . $other . ' मा छ — ' . $pnr . ' मा राखिएन। · Duplicate UTR: …' . substr($utrIn, -4)
+                        . ' is already on ' . $other . ' - it was not stored on ' . $pnr . '. Check with the passenger.', $bid);
+                } catch (Throwable $e) {
+                    // the audit row is the record
+                }
+                throw new RuntimeException('यो UTR पहिले नै अर्को भुक्तानीमा प्रयोग भइसकेको छ — अफिसमा सम्पर्क गर्नुहोस् · This UTR has already been used for another payment. Please contact the office.');
+            }
+            Logger::audit('payment.dup_utr_override', 'booking', $pnr, ['also_on' => $other], ['utr' => $utrIn],
+                'A payment reference already on ' . $other . ' was stored on purpose', mb_substr($why, 0, 255));
+        }
+
+        return ($inBank && $curUtr !== '' && $curUtr !== $utrIn && !str_starts_with($curUtr, 'ICICI-')) ? $curUtr : '';
+    }
+
+    /** P2-1: the typed reference the bank proof replaced stays on the row's note, and the office is told once. */
+    private static function proofKeepReplaced(int $bookingId, string $pnr, int $paymentId, string $oldUtr, string $bankRef): void
+    {
+        try {
+            Database::run(
+                "UPDATE payments SET match_note = LEFT(CONCAT_WS(' · ', NULLIF(match_note, ''), :n), 255) WHERE id = :i",
+                ['n' => 'customer also sent UTR ' . $oldUtr, 'i' => $paymentId]
+            );
+        } catch (Throwable $e) {
+            Logger::warning('Proof: keeping the replaced UTR failed', ['pnr' => $pnr, 'err' => $e->getMessage()], 'payment');
+        }
+        try {
+            $title = 'Double payment? · ' . $pnr;
+            if (!Database::exists(
+                "SELECT 1 FROM notifications WHERE audience = 'admin' AND booking_id = :b AND title = :t AND created_at > NOW() - INTERVAL 1 DAY",
+                ['b' => $bookingId, 't' => Security::clean($title, 191)]
+            )) {
+                self::notifyAdmin('⚠️', $title,
+                    'ग्राहकले UTR ' . $oldUtr . ' पनि पठाएका थिए — दोहोरो भुक्तानी भयो कि जाँच गर्नुहोस्। · customer also sent UTR ' . $oldUtr
+                    . ', check for double payment (the bank proof ' . $bankRef . ' is now on the booking; if both were paid, refund one by hand).', $bookingId);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('Proof: double-payment alert failed', ['pnr' => $pnr, 'err' => $e->getMessage()], 'payment');
+        }
     }
 
     /**

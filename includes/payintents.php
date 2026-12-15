@@ -232,12 +232,54 @@ final class PayIntents
             return false;
         }
         try {
-            return Database::run(
+            $moved = Database::run(
                 "UPDATE pay_intents SET state = :s, last_code = :c WHERE id = :i AND state = 'open'",
                 ['s' => $state, 'c' => substr($code, 0, 20), 'i' => $id]
             ) === 1;
         } catch (Throwable $e) {
             return false;
+        }
+        if ($moved) {
+            self::auditMove($id, $state, $code);
+        }
+        return $moved;
+    }
+
+    /**
+     * p1 (14 Dec 2026, P3-4): every money state change of an attempt leaves an audit row - paid, paid but
+     * HELD (code 'HELD': the bank took it, the booking could not), failed, expired. Only the call that really
+     * moved the row writes it (the UPDATE above hit exactly 1 row), so return + advice + sweep write one.
+     */
+    private static function auditMove(int $id, string $state, string $code): void
+    {
+        try {
+            $r = Database::fetch(
+                'SELECT i.booking_id, i.provider, i.kind, i.ref, i.amount, i.currency, b.pnr
+                   FROM pay_intents i LEFT JOIN bookings b ON b.id = i.booking_id WHERE i.id = :i',
+                ['i' => $id]
+            );
+            if ($r === null) {
+                return;
+            }
+            $pnr = (string) ($r['pnr'] ?? '');
+            Logger::audit('pay_intent.' . $state,
+                $pnr !== '' ? 'booking' : 'pay_intent',
+                $pnr !== '' ? $pnr : (string) $id,
+                ['state' => 'open'],
+                [
+                    'state'    => $state,
+                    'code'     => substr($code, 0, 20),
+                    'ref_tail' => substr((string) ($r['ref'] ?? ''), -6),
+                    'amount'   => round((float) ($r['amount'] ?? 0), 2),
+                    'currency' => (string) ($r['currency'] ?? ''),
+                    'provider' => (string) ($r['provider'] ?? ''),
+                    'kind'     => (string) ($r['kind'] ?? ''),
+                    'intent'   => $id,
+                ],
+                'Online payment attempt ' . $state . ($code === 'HELD' ? ' (HELD: paid at the bank, the booking could not take it - settle by hand)' : '')
+            );
+        } catch (Throwable $e) {
+            // the pay_intents row itself is the record
         }
     }
 

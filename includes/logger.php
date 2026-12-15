@@ -323,6 +323,15 @@ final class Logger
                 $actorType = 'cron';
             }
 
+            /* p1 (14 Dec 2026, P3-4): the DEVICE too - the request's User-Agent (cut to 180 bytes) rides at the
+               end of detail as " · ua: …". audit_logs has no user_agent column and none is added; CLI / cron
+               rows (no User-Agent) are written exactly as before. */
+            $ua = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')));
+            if ($ua !== '') {
+                $uaTail = ($detail !== '' ? ' · ' : '') . 'ua: ' . mb_strcut($ua, 0, 180, 'UTF-8');
+                $detail = mb_strcut($detail, 0, max(0, 500 - strlen($uaTail)), 'UTF-8') . $uaTail;
+            }
+
             $row = [
                 'actor_type'  => $actorType,
                 'actor_id'    => $actorId,
