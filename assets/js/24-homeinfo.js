@@ -457,18 +457,18 @@
     if (bot || !('IntersectionObserver' in window)) { secs.forEach(function (s) { s.classList.add('hx-on'); }); return; }
     var io = STATE.io = new IntersectionObserver(function (es) {
       es.forEach(function (en) {
-        if (!en.isIntersecting) return;
+        /* p2 (15 Dec 2026): the first answer carries the position - no forced layout while the page loads */
+        var r = en.boundingClientRect;
+        if (!en.target._hxSeen) {
+          en.target._hxSeen = true;
+          if (!en.isIntersecting && !(r.height > 0 && r.top < (window.innerHeight || 800) * 0.9 && r.bottom > 0)) { en.target.classList.add('hx-armed'); return; }
+        }
+        if (!en.isIntersecting && !(r.height > 0 && r.top < (window.innerHeight || 800) * 0.9 && r.bottom > 0)) return;
         en.target.classList.add('hx-on');
         io.unobserve(en.target);
       });
     }, { rootMargin: '0px 0px -10% 0px', threshold: 0.01 });
-    var vh = window.innerHeight || 800;
-    secs.forEach(function (s) {
-      var r = s.getBoundingClientRect();
-      if (r.height > 0 && r.top < vh * 0.9 && r.bottom > 0) { s.classList.add('hx-on'); return; }
-      s.classList.add('hx-armed');
-      io.observe(s);
-    });
+    secs.forEach(function (s) { io.observe(s); });
   }
   function syncHrefs() {
     qa('.hx [data-hx-href]').forEach(function (a) { a.setAttribute('href', hrefFor(a.getAttribute('data-hx-href'))); });

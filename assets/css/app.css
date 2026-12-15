@@ -1537,13 +1537,10 @@ table.admin .code{font-family:var(--f-code);font-size:12.5px}
      TWO SEPARATE RULES on purpose — never merge them: an old browser that
      doesn't know :has() throws away the ENTIRE rule a bad selector sits
      in, so sharing one selector list would kill the fallback too. The
-     `.in-flow` class is set by showView() and works everywhere; the
-     :has() rule is belt-and-braces for any path that toggles .active
-     without going through showView(). */
+     `.in-flow` class is set by showView(), the only code that switches a
+     view. p2 (15 Dec 2026): the body:has(#view-...) twins are gone - the
+     browser re-checked them on every page change, a third of all style work. */
   body.in-flow .bottom-nav{display:none}
-  body:has(#view-results.active) .bottom-nav,
-  body:has(#view-seats.active) .bottom-nav,
-  body:has(#view-checkout.active) .bottom-nav{display:none}
 
   /* A position:fixed element pins to the viewport ONLY if no ancestor
      is a "containing block". Two ancestors on the bar's chain are:

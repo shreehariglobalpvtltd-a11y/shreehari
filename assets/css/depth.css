@@ -322,10 +322,10 @@ body { background-image: var(--dp-ground) !important; background-repeat: no-repe
   .mobile-menu.open { max-height: calc(100vh - 80px - var(--bottomnav-h) - env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - 80px - var(--bottomnav-h) - env(safe-area-inset-bottom, 0px)); }
 }
 /* the floating WhatsApp / assistant / SOS buttons step aside while the menu is open */
-body:has(#mobileMenu.open) .whatsapp-fab,
-body:has(#mobileMenu.open) .ai-fab,
-body:has(#mobileMenu.open) .sos-fab,
-body:has(#mobileMenu.open) .ct-fab { visibility: hidden !important; }
+body.ov-menu:not(#_) .whatsapp-fab,
+body.ov-menu:not(#_) .ai-fab,
+body.ov-menu:not(#_) .sos-fab,
+body.ov-menu:not(#_) .ct-fab { visibility: hidden !important; }
 .nav .nav-drop-list { box-shadow: var(--dp-sheet) !important; }
 .notif-panel { box-shadow: var(--dp-sheet) !important; border-top-color: var(--dp-rim-top) !important; }
 .whatsapp-fab, .ai-fab { box-shadow: 0 2px 0 rgba(0, 0, 0, .28), 0 4px 0 rgba(0, 0, 0, .22), 0 12px 16px -4px rgba(0, 0, 0, .45) !important; }
@@ -1314,21 +1314,23 @@ html[data-off~="wabook"] #waBookBtn { display: none !important; }
 .ai-fab, .whatsapp-fab, .ct-fab, .sos-fab { left: auto !important; right: 16px !important; }
 .whatsapp-fab, .ct-fab, .sos-fab { bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important; }
 .ai-fab { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
-body:has(#sosFab.show) .whatsapp-fab, body:has(#sosFab.show) .ct-fab { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
-body:has(#sosFab.show) .ai-fab { bottom: calc(144px + env(safe-area-inset-bottom, 0px)) !important; }
+body.ov-sos:not(#_) .whatsapp-fab, body.ov-sos:not(#_) .ct-fab { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
+body.ov-sos:not(#_) .ai-fab { bottom: calc(144px + env(safe-area-inset-bottom, 0px)) !important; }
 @media (max-width: 760px) {
   .whatsapp-fab, .ct-fab, .sos-fab { bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important; }
   .ai-fab { bottom: calc(150px + env(safe-area-inset-bottom, 0px)) !important; }
-  body:has(#sosFab.show) .whatsapp-fab, body:has(#sosFab.show) .ct-fab { bottom: calc(150px + env(safe-area-inset-bottom, 0px)) !important; }
-  body:has(#sosFab.show) .ai-fab { bottom: calc(208px + env(safe-area-inset-bottom, 0px)) !important; }
+  body.ov-sos:not(#_) .whatsapp-fab, body.ov-sos:not(#_) .ct-fab { bottom: calc(150px + env(safe-area-inset-bottom, 0px)) !important; }
+  body.ov-sos:not(#_) .ai-fab { bottom: calc(208px + env(safe-area-inset-bottom, 0px)) !important; }
   .ai-fab, .whatsapp-fab, .ct-fab { width: 48px !important; height: 48px !important; }
 }
+/* p2 (15 Dec 2026): body.ov-* = that panel is open (05-router.js); it replaced body:has(...), which the browser
+   re-checked on every page change. :not(#_) only keeps the old weight of the id inside :has(). */
 /* the floating buttons step aside while a sheet, the sign-in dialog or a panel is open */
 body.wa-open .whatsapp-fab, body.wa-open .ai-fab, body.wa-open .ct-fab, body.wa-open .sos-fab,
-body:has(#shgModal.open) .whatsapp-fab, body:has(#shgModal.open) .ai-fab, body:has(#shgModal.open) .ct-fab, body:has(#shgModal.open) .sos-fab,
-body:has(#ctSheet:not([hidden])) .whatsapp-fab, body:has(#ctSheet:not([hidden])) .ai-fab,
-body:has(#aiPanel.open) .whatsapp-fab, body:has(#aiPanel.open) .ct-fab, body:has(#aiPanel.open) .sos-fab,
-body:has(#pwaSheet) .whatsapp-fab, body:has(#pwaSheet) .ai-fab, body:has(#pwaSheet) .ct-fab {
+body.ov-modal:not(#_) .whatsapp-fab, body.ov-modal:not(#_) .ai-fab, body.ov-modal:not(#_) .ct-fab, body.ov-modal:not(#_) .sos-fab,
+body.ov-ct:not(#_) .whatsapp-fab, body.ov-ct:not(#_) .ai-fab,
+body.ov-ai:not(#_) .whatsapp-fab, body.ov-ai:not(#_) .ct-fab, body.ov-ai:not(#_) .sos-fab,
+body.ov-pwa:not(#_) .whatsapp-fab, body.ov-pwa:not(#_) .ai-fab, body.ov-pwa:not(#_) .ct-fab {
   visibility: hidden !important; pointer-events: none !important;
 }
 /* ...and while the booking card is on screen (body.fab-quiet, 05-router.js):
@@ -1337,7 +1339,7 @@ body:has(#pwaSheet) .whatsapp-fab, body:has(#pwaSheet) .ai-fab, body:has(#pwaShe
 body.fab-quiet .whatsapp-fab, body.fab-quiet .ai-fab, body.fab-quiet .ct-fab { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
 .whatsapp-fab, .ai-fab, .ct-fab { transition: opacity .2s ease, visibility .2s ease, transform .2s ease !important; }
 /* the install sheet never covers an open assistant (it waits until it closes) */
-body:has(#aiPanel.open) #pwaSheet, body:has(#aiPanel.open) #pwaBackdrop { display: none !important; }
+body.ov-ai:not(#_) #pwaSheet, body.ov-ai:not(#_) #pwaBackdrop { display: none !important; }
 
 /* ---- 5b. the contact-numbers strip (wide screens): its row is reserved
    until renderContactStrip() has decided (html.ns-done), so revealing it no

@@ -688,7 +688,9 @@ document.addEventListener('click', (e) => {
       if (sp === 'shg') d.removeAttribute('data-palette');
       else if (sp) d.setAttribute('data-palette', sp);
       else if (!d.hasAttribute('data-palette')) { const op = String(owner('app_theme_palette', '')); if (SHG_PAL_IDS.indexOf(op) >= 0) d.setAttribute('data-palette', op); }
-      shgPalGuard();   /* 10 Oct 2026 (review fix): never undo index.php's stale-stylesheet guard */
+      /* 10 Oct 2026 (review fix): never undo index.php's stale-stylesheet guard.
+         p2: asked after the first paint - asking here forced a style pass of the whole page while it loads */
+      requestAnimationFrame(() => setTimeout(() => { if (!shgPalGuard()) shgPaintChrome(currentTheme()); }, 0));
       const su = lsGet('shg:ui');
       if (su === 'pixel' || su === 'classic' || su === 'glass') d.setAttribute('data-ui', su);
       else if (!d.hasAttribute('data-ui')) d.setAttribute('data-ui', String(owner('app_ui_style', 'pixel')) === 'classic' ? 'classic' : 'pixel');

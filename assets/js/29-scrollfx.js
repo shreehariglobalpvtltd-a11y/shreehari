@@ -32,14 +32,22 @@
   var pending = [];
   var io = new IntersectionObserver(function (entries) {
     entries.forEach(function (en) {
+      var el = en.target;
+      /* p2 (15 Dec 2026): a block is hidden only AFTER the observer said it is off screen. tag() used to
+         measure every block itself, one forced layout per block, while the page was still loading. */
+      if (!el._p3io) {
+        el._p3io = true;
+        el.classList.add('p3-rv');
+        if (!en.isIntersecting) { pending.push(el); if (!tick) tick = setInterval(checkPending, 3000); return; }
+      }
       if (!en.isIntersecting) return;
-      en.target.classList.add('p3-seen');
-      io.unobserve(en.target);
+      el.classList.add('p3-seen');
+      io.unobserve(el);
     });
   }, { rootMargin: '0px 0px 18% 0px', threshold: 0 });
   /* belt and braces: a throttled observer or a paused rAF (background tab, slow
      phone) must never leave a block that is on screen invisible - the pending
-     ones are checked on every scroll and once a second while any remain */
+     ones are checked on every scroll and every 3 seconds while any remain */
   var tick = 0;
   function checkPending() {
     if (!pending.length) { if (tick) { clearInterval(tick); tick = 0; } return; }
@@ -49,25 +57,19 @@
       if (b.top < vh * 1.15 && b.bottom > 0) { el.classList.add('p3-seen'); io.unobserve(el); } else keep.push(el);
     }
     pending = keep;
-    if (!tick && pending.length) tick = setInterval(checkPending, 1000);
+    if (!tick && pending.length) tick = setInterval(checkPending, 3000);
   }
   function tag() {
-    var h = window.innerHeight || 800;
     document.querySelectorAll(SEL).forEach(function (el) {
       if (el._p3rv) return;
       el._p3rv = true;
       var i = 0, s = el;
       while ((s = s.previousElementSibling) && i < 4) i++;
       el.style.setProperty('--p3-i', String(i));
-      el.classList.add('p3-rv');
-      var r = el.getBoundingClientRect();
-      if (r.top < h * 1.1 && r.bottom > 0) { el.classList.add('p3-seen'); return; }   /* already on screen: never hide it */
-      pending.push(el);
-      io.observe(el);
+      io.observe(el);                                  /* on screen already: never hidden (see the observer) */
     });
   }
   tag();
-  checkPending();
   var mo = new MutationObserver(function () { clearTimeout(mo._t); mo._t = setTimeout(tag, 120); });
   var home = document.getElementById('view-home');
   if (home) mo.observe(home, { childList: true, subtree: true });
@@ -88,6 +90,7 @@
   var lastProg = '';
   function paint() {
     raf = 0;
+    checkPending();
     if (!progEls.length || (window.innerHeight || 0) !== lastVh) measure();   /* a resize re-measures inside the frame */
     var y = window.scrollY || de.scrollTop || 0;
     var prog = Math.min(1, y / maxY).toFixed(3);
@@ -100,7 +103,7 @@
       scene.style.transform = y < hh ? 'translate3d(0,' + (y * 0.28).toFixed(1) + 'px,0)' : '';
     }
   }
-  function onScroll() { checkPending(); if (!raf) raf = requestAnimationFrame(paint); }
+  function onScroll() { if (!raf) raf = requestAnimationFrame(paint); }
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', onScroll, { passive: true });
   /* the home page grows as sections load: re-measure now and then, never per frame */
@@ -115,8 +118,7 @@
     au.innerHTML = '<i></i><i></i><i></i>';
     document.body.insertBefore(au, document.body.firstChild);
   }
-  measure();
-  paint();
+  /* p2: measured after load (above) or on the first scroll, never while the page is being built */
 
   /* ---- 3. touch ------------------------------------------------------ */
   var TAP = '.hx-tile, .hx-card, .p3-feats li, #homeHero .hh-act, #smartBook .sb-chip, #smartBook .sb-dir-b, #smartBook .sb-pay, '

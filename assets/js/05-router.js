@@ -265,6 +265,22 @@ window.openTrackMyBus = openTrackMyBus;
    WhatsApp / assistant buttons step aside (body.fab-quiet, depth.css) - in
    the right-hand column they would cover the date strip, the town picker
    and Search. Leaving home hides the card, which clears the flag. */
+/* p2 (15 Dec 2026): body.ov-* while a panel is open, for the floating buttons (depth.css). It replaced
+   body:has(#panel.open), which cost a style check of the whole page on every change. The observer runs
+   before the next paint, so nothing flashes. */
+(function panelFlags() {
+  if (!window.MutationObserver || !document.body) return;
+  const flag = (c, on) => { if (document.body.classList.contains(c) !== on) document.body.classList.toggle(c, on); };
+  [['mobileMenu', 'ov-menu', 'open'], ['sosFab', 'ov-sos', 'show'], ['shgModal', 'ov-modal', 'open'], ['aiPanel', 'ov-ai', 'open'], ['ctSheet', 'ov-ct', '']].forEach(([id, cls, on]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const sync = () => flag(cls, on ? el.classList.contains(on) : !el.hidden);
+    sync();
+    new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  });
+  /* the install sheet is added to and removed from <body> itself (17-pwa.js) */
+  new MutationObserver(() => flag('ov-pwa', !!document.getElementById('pwaSheet'))).observe(document.body, { childList: true });
+})();
 (function fabQuietOverBookingCard() {
   /* the booking card, and the two office lists full of call / WhatsApp keys */
   /* mg3-p4: + the customer one-tap card (#otCard, 43-onetap.js) and the Sajilo home (#sjCust, 41-sajilo.js) -

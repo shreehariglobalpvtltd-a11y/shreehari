@@ -52,14 +52,16 @@
   if (HAS_IO) de.classList.add('sc-io');
 
   /* ---- 1. reveal on scroll ------------------------------------------- */
-  function onScreen(el) {
-    if (!el || el.offsetParent === null) return false;     // hidden view / collapsed block
-    var r = el.getBoundingClientRect(), h = window.innerHeight || de.clientHeight || 800;
-    return r.top < h && r.bottom > 0;
-  }
   var revealIO = HAS_IO ? new IntersectionObserver(function (entries) {
     entries.forEach(function (en) {
-      if (!en.isIntersecting) return;
+      /* p2 (15 Dec 2026): the first answer also says where the block is, so nothing is measured while loading */
+      var el = en.target, r = en.boundingClientRect, first = !el._scSeen;
+      if (first) {
+        el._scSeen = true;
+        el.classList.add(el._scCls);
+      }
+      var on = en.isIntersecting || (first && r.height > 0 && r.top < (window.innerHeight || 800) && r.bottom > 0);
+      if (!on) return;
       en.target.classList.add('sc-in');
       revealIO.unobserve(en.target);
     });
@@ -67,8 +69,8 @@
   function reveal(el, cls) {
     if (!el || el._scReveal) return;
     el._scReveal = true;
-    el.classList.add(cls || 'sc-reveal');
-    if (!revealIO || reduced() || onScreen(el)) { el.classList.add('sc-in'); return; }
+    el._scCls = cls || 'sc-reveal';
+    if (!revealIO || reduced()) { el.classList.add(el._scCls); el.classList.add('sc-in'); return; }
     revealIO.observe(el);
   }
 

@@ -215,13 +215,12 @@
     if (!txt || !HINT.test(txt)) return 0;                        // the cheap common case
     if (root.nodeType === 1 && insideRejected(root)) return 0;
     var hits = [];
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: function (n) {
-        if (n.nodeType === 1) return rejected(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-        return HINT.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-      }
-    });
-    while (walker.nextNode()) hits.push(walker.currentNode);
+    /* p2 (15 Dec 2026): text nodes only; the skip rules are asked for the few texts that hold a flag,
+       not for every element of the page */
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), tn;
+    while ((tn = walker.nextNode())) {
+      if (HINT.test(tn.data) && tn.parentNode && !insideRejected(tn.parentNode)) hits.push(tn);
+    }
     var n = 0;
     for (var i = 0; i < hits.length; i++) n += swapNode(hits[i]);
     return n;
