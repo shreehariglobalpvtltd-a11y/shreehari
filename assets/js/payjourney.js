@@ -360,6 +360,8 @@
     var a = e.target && e.target.closest ? e.target.closest('a[href*="/payment/initiate_payment.php"]') : null;
     if (!a || a.target === '_blank') return;
     e.preventDefault();
+    /* p1: already on the way to the bank - a second tap / Enter must not open a second bank payment */
+    if (state === 'open' || state === 'bank') return;
     opening(a.href, { bank: 'icici' });
   }, false);
   /* the bank page came back via the browser's back button (bfcache): never leave the layer up */

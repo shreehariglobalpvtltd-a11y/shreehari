@@ -101,6 +101,7 @@ check('D PaySheet.held / fail run first too', str_contains($js, 'var r = orig.he
 check('D the UPI / QR / office-check sheets stay PaySheet\'s (no confirming layer over them)', str_contains($js, "m !== 'verify' && o && !o.qr && !o.apps && !o.again && !o.other"));
 check('D a held / success is never replaced by a fail', str_contains($js, "if (state === 'ok' || state === 'held') return;"));
 check('D reduced motion: JS and CSS both honour it', str_contains($js, 'prefers-reduced-motion: reduce') && str_contains($css, '@media (prefers-reduced-motion:reduce)'));
+check('D p1 a second tap while the bank page is opening does nothing (one bank payment, not two)', preg_match("/if \(state === 'open' \|\| state === 'bank'\) return;\s+opening\(a\.href/", $js) === 1);
 check('D the bank link opens in the same tab only (new-tab / modifier clicks untouched)', str_contains($js, "a.target === '_blank'") && str_contains($js, 'e.metaKey || e.ctrlKey'));
 check('D a vibration only after the customer touched the page', str_contains($js, 'userActivation'));
 check('D two-panel layout on a computer, one panel on a phone', str_contains($css, '@media (min-width:860px)') && str_contains($css, 'env(safe-area-inset-bottom)'));
