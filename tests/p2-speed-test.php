@@ -29,6 +29,10 @@ $tag = substr($sfx, (int) strpos($sfx, 'function tag()'), (int) strpos($sfx, 'va
 check('29-scrollfx tag() reads no position', $tag !== '' && !preg_match('/getBoundingClientRect|offset(Top|Height|Width)|innerHeight/', $tag));
 check('21-showcase / 24-homeinfo arm their blocks from the observer', !str_contains($rd('assets/js/21-showcase.js'), 'onScreen(') && str_contains($rd('assets/js/24-homeinfo.js'), 'secs.forEach(function (s) { io.observe(s); });'));
 
+$lq = $code($rd('assets/css/liquid.css'));
+check('the four-part home skips its off-screen cards (content-visibility), shadows kept', (bool) preg_match('/html\.cp1 #view-home > :is\(#cpOffices,#cpAgents,#cpGuide,#cpLuggage,#homeLive\)\{content-visibility:auto;[^}]*overflow-clip-margin:40px/', $lq));
+check('... never the booking card', !preg_match('/#(quick-ticket|otCard|sjCust|search-anchor)[^{}]*\{[^}]*content-visibility:(auto|hidden)/', $lq));
+
 /* 3. small photo copies */
 $dir = $ROOT . '/uploads/locations'; @mkdir($dir, 0755, true);
 $nm = 'p2test-' . bin2hex(random_bytes(4)); $src = "$dir/$nm.jpg"; $small = "$dir/s/$nm-w160.webp";
