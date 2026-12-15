@@ -528,8 +528,8 @@ html #view-home > #hero3d{order: -2 !important;}
 .p3{position: relative; isolation: isolate; overflow: hidden; margin: 0px 0px 2px; color: rgb(255, 255, 255); background: linear-gradient(rgb(7, 28, 82) 0%, rgb(10, 42, 143) 50%, rgb(15, 63, 184) 100%); --p3x: 0; --p3y: 0;}
 .p3-scene{position: absolute; inset: 0px; z-index: 0; pointer-events: none; overflow: hidden;}
 .p3-scene > span{position: absolute; display: block;}
-.p3-india{left: 0px; top: 0px; bottom: 0px; width: 50%; opacity: 0.55; background: url("/assets/img/hd/gujarat-city-m.webp?v=20261215b") center 40% / cover no-repeat; mask-image: linear-gradient(90deg, rgb(0, 0, 0) 15%, transparent 100%); transform: translate3d(calc(var(--p3x) * -8px),calc(var(--p3y) * -5px),0) scale(1.06);}
-.p3-nepal{right: 0px; top: 0px; bottom: 0px; width: 56%; opacity: 0.6; background: url("/assets/img/hd/nepal-heritage-m.webp?v=20261215b") center 35% / cover no-repeat; mask-image: linear-gradient(270deg, rgb(0, 0, 0) 22%, transparent 100%); transform: translate3d(calc(var(--p3x) * -12px),calc(var(--p3y) * -6px),0) scale(1.06);}
+.p3-india{left: 0px; top: 0px; bottom: 0px; width: 50%; opacity: 0.55; background: url("/assets/img/hd/gujarat-city-m.webp?v=20261215c") center 40% / cover no-repeat; mask-image: linear-gradient(90deg, rgb(0, 0, 0) 15%, transparent 100%); transform: translate3d(calc(var(--p3x) * -8px),calc(var(--p3y) * -5px),0) scale(1.06);}
+.p3-nepal{right: 0px; top: 0px; bottom: 0px; width: 56%; opacity: 0.6; background: url("/assets/img/hd/nepal-heritage-m.webp?v=20261215c") center 35% / cover no-repeat; mask-image: linear-gradient(270deg, rgb(0, 0, 0) 22%, transparent 100%); transform: translate3d(calc(var(--p3x) * -12px),calc(var(--p3y) * -6px),0) scale(1.06);}
 .p3-tint{inset: 0px; background: linear-gradient(rgba(6, 26, 74, 0.18) 0%, rgba(6, 26, 74, 0.5) 55%, rgba(6, 26, 74, 0.92) 100%);}
 .p3-glow{left: 32%; top: -40%; width: 48%; height: 150%; border-radius: 50%; background: radial-gradient(closest-side, rgba(47, 107, 255, 0.55), rgba(47, 107, 255, 0) 72%); filter: blur(14px); animation: 7s ease-in-out 0s infinite normal none running p3Breathe;}
 .p3-orb{right: 4%; bottom: -30%; width: 36%; height: 90%; border-radius: 50%; background: radial-gradient(closest-side, rgba(240, 122, 30, 0.38), rgba(240, 122, 30, 0) 72%); filter: blur(12px); animation: 9s ease-in-out -3s infinite normal none running p3Breathe;}
@@ -598,7 +598,7 @@ html #view-home > #hero3d{order: -2 !important;}
 92% { transform: scaleX(1); opacity: 1; }
 100% { transform: scaleX(1); opacity: 0; }
 }
-.p3-mover{position: absolute; left: 0px; top: 50%; width: 100%; height: 30px; margin-top: -15px; background: url("/assets/img/anim/shg-route-bus-marker.webp?v=20261215b") 0px 50% / 60px 30px no-repeat; filter: drop-shadow(rgba(0, 0, 0, 0.55) 0px 6px 8px); transform: translateX(-60px); animation: 7s linear 0s infinite normal none running p3Drive;}
+.p3-mover{position: absolute; left: 0px; top: 50%; width: 100%; height: 30px; margin-top: -15px; background: url("/assets/img/anim/shg-route-bus-marker.webp?v=20261215c") 0px 50% / 60px 30px no-repeat; filter: drop-shadow(rgba(0, 0, 0, 0.55) 0px 6px 8px); transform: translateX(-60px); animation: 7s linear 0s infinite normal none running p3Drive;}
 @keyframes p3Drive { 
 0% { transform: translateX(-60px); }
 92% { transform: translateX(100%); opacity: 1; }
@@ -623,8 +623,8 @@ html #view-home > #hero3d{order: -2 !important;}
 .p3-fi .ic{width: 19px; height: 19px;}
 .p3-bus{max-width: 100%; filter: drop-shadow(rgba(0, 0, 0, 0.5) 0px 16px 14px) drop-shadow(rgba(47, 107, 255, 0.28) 0px 0px 20px);}
 .p3-tag,.p3-route{display: none;}
-.p3-india{background-image: url("/assets/img/hd/gujarat-city-t.webp?v=20261215b");}
-.p3-nepal{background-image: url("/assets/img/hd/nepal-heritage-t.webp?v=20261215b");}
+.p3-india{background-image: url("/assets/img/hd/gujarat-city-t.webp?v=20261215c");}
+.p3-nepal{background-image: url("/assets/img/hd/nepal-heritage-t.webp?v=20261215c");}
 .p3-glow,.p3-orb{filter: blur(8px);}
 }@media (max-width: 420px){.p3-sub{display: none;}
 .p3-in{padding-top: 12px;}

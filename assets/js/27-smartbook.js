@@ -2881,7 +2881,7 @@
   // buttons hidden, so they no longer flash over the form while the page loads.
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(function (en) {
-      document.documentElement.classList.toggle('sb-in-view', !!(en[0] && en[0].isIntersecting));
+      document.documentElement.classList.toggle('sb-in-view', !!(en.length && en[en.length - 1].isIntersecting));   // p2c: the LATEST answer - shown + folded at once left the buttons hidden for the whole visit
       document.documentElement.classList.add('sb-fab-ok');
     }, { threshold: 0.25 }).observe($('sbCard'));
   } else { document.documentElement.classList.add('sb-fab-ok'); }

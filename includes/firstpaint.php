@@ -128,15 +128,20 @@ final class FirstPaint
   /* a button tapped while the page is drawn but its scripts are not in yet: the last tap is kept and done at the end */
   var tap = null, early = function (e) { var b = e.target && e.target.closest ? e.target.closest('button') : null; if (b && !b.disabled) { tap = b; e.preventDefault(); e.stopImmediatePropagation(); } };
   wAdd.call(W, 'click', early, true);
+  /* each listener in a task of its own, in order, so the phone can answer a touch between two of them */
   var finish = function () {
-    if (done) return; done = true;
-    W.removeEventListener('click', early, true);
-    delete D.addEventListener; delete W.addEventListener; delete D.readyState;
+    var dq = qd.slice(), i = 0;
     try { if (W.shgAccent) W.shgAccent.apply(); } catch (e) {}
-    qd.forEach(function (x) { run(x, 'DOMContentLoaded'); });
-    var over = st() === 'complete';
-    ql.forEach(function (x) { if (over) run(x, 'load'); else wAdd.call(W, 'load', x[1], x[2]); });
-    if (tap) setTimeout(function () { if (tap.isConnected && tap.getClientRects().length) tap.click(); }, 60);
+    (function next() {
+      if (i < dq.length) { run(dq[i++], 'DOMContentLoaded'); setTimeout(next, 0); return; }
+      done = true;
+      W.removeEventListener('click', early, true);
+      delete D.addEventListener; delete W.addEventListener; delete D.readyState;
+      var lq = ql.slice(), k = 0, over = st() === 'complete';
+      if (!over) lq.forEach(function (x) { wAdd.call(W, 'load', x[1], x[2]); });
+      else (function more() { if (k < lq.length) { run(lq[k++], 'load'); setTimeout(more, 0); } })();
+      if (tap) setTimeout(function () { if (tap.isConnected && tap.getClientRects().length) tap.click(); }, 60);
+    })();
   };
   /* 2. the stylesheets: fetched beside the page, switched on together, in their order */
   var links = [], left = 0, cssIn = false, dom = false, started = false, me = D.currentScript;
@@ -153,7 +158,8 @@ final class FirstPaint
     try { l.fetchPriority = 'high'; } catch (e) {}
     links.push(l); left++;
   });
-  links.forEach(function (l) { me.parentNode.insertBefore(l, me); });
+  var mark = D.createComment('fp'); me.parentNode.insertBefore(mark, me);
+  var fetchCss = function () { if (!mark.parentNode) return; links.forEach(function (l) { mark.parentNode.insertBefore(l, mark); }); mark.parentNode.removeChild(mark); };
   /* 3. the scripts: after the DOM, the stylesheets and one drawn frame */
   var add = function () {
     if (started) return; started = true;
@@ -161,8 +167,9 @@ final class FirstPaint
     js.forEach(function (u) { var s = D.createElement('script'); s.async = false; s.src = u; s.onload = s.onerror = function () { if (!--n) finish(); }; f.appendChild(s); });
     D.head.appendChild(f);
   };
-  var start = function () { if (!cssIn || !dom) return; requestAnimationFrame(function () { requestAnimationFrame(add); }); setTimeout(add, 400); };
-  dAdd.call(D, 'DOMContentLoaded', function () { dom = true; start(); });
+  var start = function () { if (!cssIn || !dom || started) return; requestAnimationFrame(function () { requestAnimationFrame(add); }); setTimeout(add, 400); };
+  /* the page itself first: the stylesheets are asked for once it is read and its first frame is drawn */
+  dAdd.call(D, 'DOMContentLoaded', function () { dom = true; requestAnimationFrame(function () { requestAnimationFrame(fetchCss); }); setTimeout(fetchCss, 400); });
   W.SHG_FP = { on: true, js: function () {} };
 })(window, document);
 JS;

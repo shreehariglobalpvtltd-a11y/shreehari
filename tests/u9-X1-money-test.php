@@ -324,7 +324,7 @@ try {
     $raw  = is_file($pdf1) ? (string) file_get_contents($pdf1) : '';
     $plain = $raw;
     if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $m)) {
-        foreach ($m[1] as $s) { $z = @gzuncompress($s); if ($z !== false) { $plain .= $z; } }
+        foreach ($m[1] as $s) { $z = @gzuncompress($s); if ($z === false) { $z = @gzuncompress($s . "\r"); /* the last data byte was 0x0D: the pattern took it for a line end (1 PDF in ~256) */ } if ($z !== false) { $plain .= $z; } }
     }
     check('PDF renders and carries the extras line', str_starts_with($raw, '%PDF') && str_contains($plain, 'Extra luggage 2 pc = INR 300'));
 

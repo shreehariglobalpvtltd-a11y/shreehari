@@ -37,5 +37,7 @@ check('the offline copy (sw.js storeShell) still finds every file', $names($tpl)
 $tmp = tempnam(sys_get_temp_dir(), 'fp') . '.js'; preg_match('~</style>\s*<script>(.*?)</script>~s', $out, $j);
 file_put_contents($tmp, $j[1] ?? '('); exec('node --check ' . escapeshellarg($tmp) . ' 2>&1', $o, $rc); @unlink($tmp);
 check('the loader parses', $rc === 0 || $rc === 127 || $rc === 9009, implode(' ', array_slice($o, 0, 4)));
+$sb = (string) file_get_contents($root . '/assets/js/27-smartbook.js');
+check('27-smartbook: the help buttons follow the latest observer answer, not the first of a batch', str_contains($sb, 'en[en.length - 1].isIntersecting') && !str_contains($sb, 'en[0].isIntersecting'));
 echo "\n  p2-firstpaint: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);
