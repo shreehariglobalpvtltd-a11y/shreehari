@@ -341,13 +341,15 @@ final class SiteFacts
             'nepal'    => $board['nepal'],
         ];
 
+        require_once __DIR__ . '/imgsmall.php';
         $facts = [
             'brand'     => $brand,
             'ceo'       => $ceo,
             'head'      => $head,
             'buses'     => self::busLines(),       // crew1 (30 Nov 2026): bus staff phones, top of the customer home
-            'offices'   => $offices,
-            'places'    => self::pickupPlaces(),   // 25 Nov 2026 (wx1-c1): home "main pickup points" map links
+            /* p2 (15 Dec 2026): small copies of the photos - the originals are 350-600 KB each */
+            'offices'   => ImgSmall::rows($offices, 'officePhoto', 640),
+            'places'    => ImgSmall::rows(self::pickupPlaces(), 'photo', 160),   // 25 Nov 2026 (wx1-c1): home "main pickup points" map links
             'expanding' => true,
             'nepal'     => $nepal,
             'support'   => $support,
