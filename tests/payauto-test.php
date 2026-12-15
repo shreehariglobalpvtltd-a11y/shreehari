@@ -59,6 +59,10 @@ function check(string $l, bool $ok, string $extra = ''): void {
 }
 
 $wroteCfg = false;
+if (is_file($CFG) && !str_contains((string) file_get_contents($CFG), 'LOCAL TEST CONFIG')) {
+    echo "  SKIP  a real payment/icici_config.php is here - this test never signs with a real key or asks a real bank\n";
+    exit(0);
+}
 if (!is_file($CFG)) {
     $wroteCfg = true;
     file_put_contents($CFG, <<<'PHP'
@@ -118,7 +122,7 @@ function cleanup(): void {
     global $keep, $wroteCfg, $CFG;
     foreach (Database::fetchAll('SELECT id, pnr FROM bookings WHERE contact_phone = :p', ['p' => PA_PHONE]) as $r) {
         foreach (glob(TICKET_PATH . '/ticket_' . $r['pnr'] . '*') ?: [] as $f) { @unlink($f); }
-        foreach (['booking_collections', 'agent_ledger', 'pay_events', 'payment_reviews', 'notifications'] as $t) {
+        foreach (['booking_collections', 'agent_ledger', 'payment_events', 'payment_reviews', 'notifications'] as $t) {
             try { Database::run("DELETE FROM $t WHERE booking_id = :b", ['b' => (int) $r['id']]); } catch (Throwable $e) {}
         }
         try { Database::run("DELETE FROM audit_logs WHERE entity_id = :p", ['p' => $r['pnr']]); } catch (Throwable $e) {}

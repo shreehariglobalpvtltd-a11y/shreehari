@@ -94,6 +94,10 @@ if (($argv[1] ?? '') === '--page') {
 define('SHG_APP', true);
 require_once $ROOT . '/includes/bootstrap.php';
 if (!defined('DB_NAME') || DB_NAME !== 'shari_test') { echo "  SKIP  not shari_test\n"; exit(0); }
+if (is_file($CFG) && !str_contains((string) file_get_contents($CFG), 'LOCAL TEST CONFIG')) {
+    echo "  SKIP  a real payment/icici_config.php is here - this test never signs with a real key or asks a real bank\n";
+    exit(0);
+}
 require_once INCLUDE_PATH . '/fare.php';
 require_once INCLUDE_PATH . '/seats.php';
 require_once INCLUDE_PATH . '/booking.php';
@@ -130,7 +134,7 @@ function cleanup(): void {
     global $keep, $credIds, $tmpFiles, $wroteCfg, $CFG, $madeAdmins, $bellFloor;
     foreach (Database::fetchAll('SELECT id, pnr FROM bookings WHERE contact_phone = :p', ['p' => MP_PHONE]) as $r) {
         foreach (glob(TICKET_PATH . '/ticket_' . $r['pnr'] . '*') ?: [] as $f) { @unlink($f); }
-        foreach (['booking_collections', 'agent_ledger', 'pay_events', 'payment_reviews', 'notifications'] as $t) {
+        foreach (['booking_collections', 'agent_ledger', 'payment_events', 'payment_reviews', 'notifications'] as $t) {
             try { Database::run("DELETE FROM $t WHERE booking_id = :b", ['b' => (int) $r['id']]); } catch (Throwable $e) {}
         }
         try { Database::run('DELETE FROM bank_credits WHERE booking_id = :b', ['b' => (int) $r['id']]); } catch (Throwable $e) {}

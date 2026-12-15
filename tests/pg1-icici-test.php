@@ -190,7 +190,7 @@ function cleanup(): void {
     global $keep, $wroteCfg, $CFG;
     foreach (Database::fetchAll('SELECT id, pnr FROM bookings WHERE contact_phone = :p', ['p' => PG_PHONE]) as $r) {
         foreach (glob(TICKET_PATH . '/ticket_' . $r['pnr'] . '*') ?: [] as $f) { @unlink($f); }
-        foreach (['booking_collections', 'agent_ledger', 'pay_events', 'payment_reviews', 'notifications', 'pay_intents'] as $t) {
+        foreach (['booking_collections', 'agent_ledger', 'payment_events', 'payment_reviews', 'notifications', 'pay_intents'] as $t) {
             try { Database::run("DELETE FROM $t WHERE booking_id = :b", ['b' => (int) $r['id']]); } catch (Throwable $e) {}
         }
         try { Database::run('DELETE FROM audit_logs WHERE entity_id = :p', ['p' => $r['pnr']]); } catch (Throwable $e) {}

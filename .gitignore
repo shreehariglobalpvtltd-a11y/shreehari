@@ -7,6 +7,8 @@ config/config.local.php
 # placeholder credentials, so any deploy that included it would have
 # overwritten the live database password and taken the site down.
 config/config.php
+# The live-only ICICI merchant config (keys). Tests write a throw-away one and delete it.
+payment/icici_config.php
 .claude/
 
 # Generated PDFs / uploads — per-booking, never tracked
