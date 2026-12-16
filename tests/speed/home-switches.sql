@@ -71,3 +71,10 @@ INSERT INTO settings (skey,svalue,stype,sgroup,label,is_public) SELECT 'voice_re
 -- a running bus rotation, so the routine box (#rtBox) is on the page as it is on the live one
 DELETE FROM settings WHERE skey='bus_rotation';
 INSERT INTO settings (skey,svalue,stype,sgroup,label,is_public) VALUES ('bus_rotation','{"enabled":true,"cycleDays":4,"startDate":"2026-12-02","buses":[1,2,3,4],"mode":"round_trip","stagger":1,"backAfter":3,"routes":{}}','json','speed','',0);
+-- the payment page, as on live (read there 17 Dec 2026)
+UPDATE settings SET svalue='1' WHERE skey='pay_one_page_on';
+INSERT INTO settings (skey,svalue,stype,sgroup,label,is_public) SELECT 'pay_one_page_on','1','bool','speed','',1 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE skey='pay_one_page_on');
+UPDATE settings SET svalue='1' WHERE skey='pay_journey_on';
+INSERT INTO settings (skey,svalue,stype,sgroup,label,is_public) SELECT 'pay_journey_on','1','bool','speed','',1 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE skey='pay_journey_on');
+UPDATE settings SET svalue='1' WHERE skey='pay_checkout_book_first_on';
+INSERT INTO settings (skey,svalue,stype,sgroup,label,is_public) SELECT 'pay_checkout_book_first_on','1','bool','speed','',1 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE skey='pay_checkout_book_first_on');
