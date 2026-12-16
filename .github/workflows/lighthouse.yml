@@ -65,7 +65,7 @@ jobs:
           PHP_CLI_SERVER_WORKERS: 4
         run: |
           n=0
-          for b in p2b:0f96d8f7 off:HEAD new:HEAD; do
+          for b in p2c:5fa0d152 off:HEAD new:HEAD; do
             l=${b%%:*}; d=/tmp/build-$l; git worktree add -q --detach "$d" "${b#*:}"; cp config/config.local.php "$d/config/"
             [ $l != off ] || sed -i "s/Settings::getBool('first_paint_on', false)/false/" "$d/index.php"
             (php -S 127.0.0.1:$((9100+n)) -t "$d" > /tmp/s-$l.log 2>&1 &)
@@ -77,7 +77,7 @@ jobs:
       - name: Measure
         run: |
           mkdir -p /tmp/o && cd /tmp/o && npm i --silent lighthouse@12 > /dev/null 2>&1
-          for i in 1 2 3 4 5 6 7; do n=0; for l in p2b off new; do
+          for i in 1 2 3 4 5 6 7; do n=0; for l in p2c off new; do
             npx lighthouse http://127.0.0.1:$((9000+n))/ --only-categories=performance --output=json --output-path=$l-$i.json --quiet --chrome-flags="--headless=new --no-sandbox" > /dev/null 2>&1 || true
             n=$((n+1)); done; done
-          node "$GITHUB_WORKSPACE/tests/speed/summary.js" p2b off new
+          node "$GITHUB_WORKSPACE/tests/speed/summary.js" p2c off new

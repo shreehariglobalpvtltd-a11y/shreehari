@@ -22,31 +22,9 @@ try {
     Security::requireRateLimit('routine', Security::clientIp(), 120, 60);   // 15 Nov 2026: per-IP ceiling
 
     $days = max(1, min(30, (int) ($_GET['days'] ?? 14)));
-    $out  = [];
-    $now = date('H:i');
-    foreach (BusRoutine::departures(todayISO(), $days) as $d) {
-        // Today's bus that has already left is not offered.
-        if ($d['date'] === todayISO() && $d['depTime'] !== '' && $d['depTime'] <= $now) {
-            continue;
-        }
-        $out[] = [
-            'date'      => $d['date'],
-            'line'      => $d['line'],
-            'toNepal'   => $d['direction'] === BusRoutine::DIR_TO_NEPAL,
-            'from'      => $d['from'],
-            'to'        => $d['to'],
-            'depTime'   => $d['depTime'],
-            'busNumber' => $d['busNumber'],
-        ];
-    }
-
     Response::$publicCacheSeconds = 60;
     HttpCache::optIn();   // wc1 SRV-2: ETag / 304 while api_etag_on is on
-    Response::success([
-        'on'         => BusRoutine::enabled(),
-        'today'      => todayISO(),
-        'departures' => $out,
-    ]);
+    Response::success(BusRoutine::publicList($days));
 } catch (Throwable $e) {
     Response::serverError($e);
 }

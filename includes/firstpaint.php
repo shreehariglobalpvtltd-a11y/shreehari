@@ -75,12 +75,24 @@ final class FirstPaint
         }
         /* the original tags stay in the page, readable for a browser without scripts and for sw.js storeShell() */
         $cssBlock = '<noscript id="fpCss">' . implode("\n", $css[0]) . '</noscript>' . "\n"
+            /* on a short phone the booking script takes the blessing bar and the ribbon away (smartbook.css); not shown first, so
+               nothing moves up later. The class goes when the scripts are in: without SmartBook the bar is back. */
+            . '<style>@media (max-width:859px) and (max-height:780px){html.fp-top .divine-bar,html.fp-top #offerRibbon{display:none !important}}</style>'
             . '<style id="fpCrit">' . $crit . '</style>' . "\n"
             . '<script>' . str_replace('/*ATTRS*/', $head[2], self::LOADER) . '</script>';
         $jsBlock = '<noscript id="fpJs">' . implode("\n", $js[0]) . '</noscript><script>window.SHG_FP.js();</script>';
+        /* the card that ends up on top of the home page (#sjCust) is drawn by one small script that needs only SHG_BOOT:
+           it runs right where the card stands, so the first frame already has the final order of the page */
+        $rest = substr($html, $end);
+        $spot = '<div id="sjCust" class="sj" hidden></div>';
+        $src  = @file_get_contents(dirname(__DIR__) . '/assets/js/41-sajilo.js');
+        if (substr_count($rest, $spot) === 1 && is_string($src) && stripos($src, '</script') === false && preg_match('~41-sajilo\.js~', implode('', $js[0]))) {
+            $min  = class_exists('AssetPipe') ? AssetPipe::minifyJs($src) : null;
+            $rest = str_replace($spot, $spot . '<script>if (window.SHG_FP && SHG_FP.on) { SHG_FP.early = 1;' . "\n" . ($min ?? $src) . "\n" . '}</script>', $rest);
+        }
         $top = self::swap($top, $css[0], $cssBlock);
         $top = self::swap($top, $js[0], $jsBlock);
-        return $top . substr($html, $end);
+        return $top . $rest;
     }
 
     /** @param list<string> $tags */
@@ -113,7 +125,8 @@ final class FirstPaint
     W.SHG_FP = { on: false, js: function () { D.write(txt('fpJs')); } };
     return;
   }
-  R.classList.add('fp-wait');
+  R.classList.add('fp-wait', 'fp-top');
+  var FP = W.SHG_FP = { on: true, wait: true, js: function () {} };
   /* 1. what scripts see: DOMContentLoaded / load come after the last of them, as with defer */
   var done = false, qd = [], ql = [], rs = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState').get, st = function () { return rs.call(D); };
   var dAdd = D.addEventListener, wAdd = W.addEventListener;
@@ -126,7 +139,8 @@ final class FirstPaint
   Object.defineProperty(D, 'readyState', { configurable: true, get: function () { var s = st(); return !done && s === 'complete' ? 'interactive' : s; } });
   var run = function (x, n) { try { var e = new Event(n); if (typeof x[1] === 'function') x[1].call(x[0], e); else if (x[1]) x[1].handleEvent(e); } catch (er) { setTimeout(function () { throw er; }); } };
   /* a button tapped while the page is drawn but its scripts are not in yet: the last tap is kept and done at the end */
-  var tap = null, early = function (e) { var b = e.target && e.target.closest ? e.target.closest('button') : null; if (b && !b.disabled) { tap = b; e.preventDefault(); e.stopImmediatePropagation(); } };
+  var tap = null, at = -1, card = function () { return [].slice.call(D.querySelectorAll('#sjCust button')); };   /* the top card draws itself again: its button is found by its place */
+  var early = function (e) { var b = e.target && e.target.closest ? e.target.closest('button') : null; if (b && !b.disabled) { tap = b; at = card().indexOf(b); e.preventDefault(); e.stopImmediatePropagation(); } };
   wAdd.call(W, 'click', early, true);
   /* each listener in a task of its own, in order, so the phone can answer a touch between two of them */
   var finish = function () {
@@ -140,7 +154,9 @@ final class FirstPaint
       var lq = ql.slice(), k = 0, over = st() === 'complete';
       if (!over) lq.forEach(function (x) { wAdd.call(W, 'load', x[1], x[2]); });
       else (function more() { if (k < lq.length) { run(lq[k++], 'load'); setTimeout(more, 0); } })();
-      if (tap) setTimeout(function () { if (tap.isConnected && tap.getClientRects().length) tap.click(); }, 60);
+      FP.wait = false; R.classList.remove('fp-top');
+      try { if (FP.early && W.shgSjCust) W.shgSjCust(); } catch (e) {}
+      if (tap) setTimeout(function () { var b = tap.isConnected ? tap : at >= 0 ? card()[at] : null; if (b && b.getClientRects().length) b.click(); }, 60);
     })();
   };
   /* 2. the stylesheets: fetched beside the page, switched on together, in their order */
@@ -163,14 +179,13 @@ final class FirstPaint
   /* 3. the scripts: after the DOM, the stylesheets and one drawn frame */
   var add = function () {
     if (started) return; started = true;
-    var js = urls(txt('fpJs'), /src="([^"]+)"/g), n = js.length, f = D.createDocumentFragment();
+    var js = urls(txt('fpJs'), /src="([^"]+)"/g).filter(function (u) { return !(FP.early && u.indexOf('41-sajilo.js') > 0); }), n = js.length, f = D.createDocumentFragment();
     js.forEach(function (u) { var s = D.createElement('script'); s.async = false; s.src = u; s.onload = s.onerror = function () { if (!--n) finish(); }; f.appendChild(s); });
     D.head.appendChild(f);
   };
   var start = function () { if (!cssIn || !dom || started) return; requestAnimationFrame(function () { requestAnimationFrame(add); }); setTimeout(add, 400); };
   /* the page itself first: the stylesheets are asked for once it is read and its first frame is drawn */
   dAdd.call(D, 'DOMContentLoaded', function () { dom = true; requestAnimationFrame(function () { requestAnimationFrame(fetchCss); }); setTimeout(fetchCss, 400); });
-  W.SHG_FP = { on: true, js: function () {} };
 })(window, document);
 JS;
 }

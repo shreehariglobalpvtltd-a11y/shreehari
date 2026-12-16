@@ -13,7 +13,7 @@ const inPage = function (H) {
   const skip = e => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|LINK)$/.test(e.tagName);
   const kept = [document.documentElement, document.body], home = document.getElementById('view-home'), main = home.parentElement;
   const R0 = n => { for (const e of n.children) { if (skip(e)) continue; if (e === main || e === home) { kept.push(e); R.keep.add(name(e)); R0(e); continue; }
-    if (onScreen(e) || [...e.querySelectorAll('*')].some(onScreen)) { R.keep.add(name(e)); kept.push(e, ...e.querySelectorAll('*')); } } };
+    if (/^(search-anchor|quick-ticket|rtBox|nextTripBox|offerRibbon|noticeBar|sjCust)$/.test(e.id) /* the booking card, and what is shown only on some days: never hidden by the copy */ || onScreen(e) || [...e.querySelectorAll('*')].some(onScreen)) { R.keep.add(name(e)); kept.push(e, ...e.querySelectorAll('*')); } } };
   R0(document.body);
   const els = kept.filter(e => !skip(e));
   const hit = s => { const t = s.replace(/::?(before|after|placeholder|marker|selection|backdrop|-webkit-[\w-]+|-moz-[\w-]+|details-content|first-letter|first-line|file-selector-button)(\([^)]*\))?/g, '') ;
@@ -44,6 +44,8 @@ const dump = () => { const R = window.__fp, a = [...R.rules.entries()].sort((x, 
   const size = (W, H) => S('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 700 });
   await size(412, 915); await S('Page.navigate', { url: U }); await sl(6000);
   await E("document.getElementById('appSplash')&&document.getElementById('appSplash').remove()");
+  /* the top card is in the first frame (firstpaint.php runs this one script early) */
+  await E("window.SHG_FP={wait:true};document.documentElement.classList.add('ot-cust-on');0"); await E(fs.readFileSync(path.join(__dirname, '../../assets/js/41-sajilo.js'), 'utf8') + ';0'); await sl(400);
   for (const [W, H] of [[360, 780], [412, 915], [768, 1024], [1280, 800]]) { await size(W, H); for (const l of ['ne', 'hi', 'en']) { await E(`document.documentElement.lang='${l}'`); await sl(250); await E(`(${inPage})(${H})`); } }
   const r = JSON.parse(await E(`(${dump})()`)); c.kill(); await sl(400); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
   const used = r.rules.filter(x => x.sel).map(x => x.body).join(' ');

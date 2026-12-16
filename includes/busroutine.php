@@ -121,6 +121,33 @@ final class BusRoutine
     }
 
     /**
+     * The coming departures as the public sees them (home page box, api/routine.php): no personal data, the plate
+     * only once the office has entered it, nothing that has already left.
+     *
+     * @return array{on: bool, today: string, departures: list<array<string, mixed>>}
+     */
+    public static function publicList(int $days): array
+    {
+        $out = [];
+        $now = date('H:i');
+        foreach (self::departures(todayISO(), $days) as $d) {
+            if ($d['date'] === todayISO() && $d['depTime'] !== '' && $d['depTime'] <= $now) {
+                continue;   // today's bus that has already left is not offered
+            }
+            $out[] = [
+                'date'      => $d['date'],
+                'line'      => $d['line'],
+                'toNepal'   => $d['direction'] === self::DIR_TO_NEPAL,
+                'from'      => $d['from'],
+                'to'        => $d['to'],
+                'depTime'   => $d['depTime'],
+                'busNumber' => $d['busNumber'],
+            ];
+        }
+        return ['on' => self::enabled(), 'today' => todayISO(), 'departures' => $out];
+    }
+
+    /**
      * The rotation's lines: code, poster name, coach, route ids and the
      * poster's "day" columns.
      *

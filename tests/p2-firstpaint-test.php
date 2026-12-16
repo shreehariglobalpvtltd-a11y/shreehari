@@ -23,7 +23,10 @@ $css = strpos($out, 'id="fpCss"'); $fold = strpos($out, '<style id="homeFold">')
 check('the stylesheets keep their place before the inline styles that follow them', $css !== false && $fold !== false && $css < $fold);
 $no = static fn(string $h): string => (string) preg_replace('~<noscript.*?</noscript>~s', '', $h);
 check('no stylesheet or script tag is left outside <noscript>', $tags($no($out), $cssRe) === [] && $tags($no($out), $jsRe) === []);
-check('body untouched', substr($out, (int) stripos($out, '</head>')) === substr($tpl, (int) stripos($tpl, '</head>')));
+$bodyOf = static fn(string $h): string => substr($h, (int) stripos($h, '</head>'));
+$card = '~<script>if \(window\.SHG_FP && SHG_FP\.on\) \{ SHG_FP\.early = 1;.*?\n\}</script>~s';
+check('body: only the top card\'s own script is added, right behind the card', preg_match_all($card, $out) === 1 && (string) preg_replace($card, '', $bodyOf($out)) === $bodyOf($tpl) && str_contains($out, '<div id="sjCust" class="sj" hidden></div><script>if (window.SHG_FP'));
+check('the routine box is drawn from the page, the request is only the fallback', str_contains($tpl, 'window.SHG_ROUTINE') && str_contains((string) file_get_contents($root . '/index.php'), 'BusRoutine::publicList(14)') && str_contains((string) file_get_contents($root . '/api/routine.php'), 'BusRoutine::publicList('));
 check('another default palette: the old page', FirstPaint::apply($tpl, 'lotus', 'pixel') === $tpl);
 check('another default style: the old page', FirstPaint::apply($tpl, 'professional', 'classic') === $tpl);
 $less = (string) preg_replace('~<link rel="stylesheet" href="/assets/css/depth\.css[^>]*>~', '', $tpl, 1);
@@ -37,6 +40,9 @@ check('the offline copy (sw.js storeShell) still finds every file', $names($tpl)
 $tmp = tempnam(sys_get_temp_dir(), 'fp') . '.js'; preg_match('~</style>\s*<script>(.*?)</script>~s', $out, $j);
 file_put_contents($tmp, $j[1] ?? '('); exec('node --check ' . escapeshellarg($tmp) . ' 2>&1', $o, $rc); @unlink($tmp);
 check('the loader parses', $rc === 0 || $rc === 127 || $rc === 9009, implode(' ', array_slice($o, 0, 4)));
+$w41 = (string) file_get_contents($root . '/assets/js/41-sajilo.js'); $w43 = (string) file_get_contents($root . '/assets/js/43-onetap.js');
+preg_match_all("~c_o([123]): ?'([^']+)'~", $w43, $x43); preg_match_all("~c_o([123]): ?'([^']+)'~", $w41, $x41);
+check('the one-tap step words of the first frame are the ones 43-onetap.js uses', count($x43[2]) === 9 && $x41[2] === $x43[2]);
 $sb = (string) file_get_contents($root . '/assets/js/27-smartbook.js');
 check('27-smartbook: the help buttons follow the latest observer answer, not the first of a batch', str_contains($sb, 'en[en.length - 1].isIntersecting') && !str_contains($sb, 'en[0].isIntersecting'));
 echo "\n  p2-firstpaint: $ok passed, $bad failed\n";

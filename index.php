@@ -705,6 +705,21 @@ $seoHead = '<link rel="canonical" href="' . $e($baseUrl) . '/">'
     . '<meta name="twitter:image" content="' . $e($ogImage) . '">'
     . '<script type="application/ld+json">' . $ldJson . '</script>';
 
+/* p2d (16 Dec 2026): the "which day, which bus" box (#rtBox) stands above the booking card. It was fetched after the page
+   and pushed the card down under the customer's finger; now its list comes with the page. '' = the box asks by itself. */
+$routineJs = '';
+try {
+    if (is_file(INCLUDE_PATH . '/busroutine.php')) {
+        require_once INCLUDE_PATH . '/busroutine.php';
+        if (method_exists('BusRoutine', 'publicList')) {
+            $routineJs = 'window.SHG_ROUTINE = ' . json_encode(BusRoutine::publicList(14), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR) . ';';
+        }
+    }
+} catch (Throwable $shgErr) {
+    $routineJs = '';
+    Logger::error('Home routine: ' . $shgErr->getMessage());
+}
+
 /* ---------------------------------------------------------------------
  *  The injected head script: exposes SHG_BOOT and points the app's
  *  window.storage seam at /api/kv.php. The bridge always keeps a local
@@ -715,6 +730,7 @@ $inject = <<<HTML
 {$seoHead}
 <script>
 window.SHG_BOOT = {$bootJson};
+{$routineJs}
 /* 16 Nov 2026 (X2, P5-3): the template's accent script ran before SHG_BOOT existed - one more pass for today's special date (nothing to do without SHG_BOOT.festival). */
 try { if (window.shgAccent && window.SHG_BOOT && window.SHG_BOOT.festival) window.shgAccent.apply(); } catch (e) {}
 /* 8 Oct 2026 (D2-05): <html lang> is the visitor's language from the first frame (saved choice, else a Hindi / Nepali phone, else Nepali) - the same pick 04-i18n.js makes. */
