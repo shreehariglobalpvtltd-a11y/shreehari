@@ -59,5 +59,21 @@ check('the third copy in one request waits (the original is shown)', ImgSmall::p
 file_put_contents("$dir/$nm-broken.jpg", 'not an image');
 check('a broken file keeps its own path', ImgSmall::path("/uploads/locations/$nm-broken.jpg", 160) === "/uploads/locations/$nm-broken.jpg");
 check('rows(): only the photo key changes', ImgSmall::rows([['photo' => '', 'name' => 'A']], 'photo', 160) === [['photo' => '', 'name' => 'A']]);
+/* p2e (16 Dec 2026): direct links, the customer's own-seat button, the call button over the pay keys */
+$html = (string) file_get_contents(__DIR__ . '/../app.template.html');
+$router = (string) file_get_contents(__DIR__ . '/../assets/js/05-router.js');
+preg_match('~if \(!/(.+?)/\.test\(location\.hash\)\) return;~', $html, $gw);
+$re = '~' . str_replace('~', '\\~', $gw[1] ?? 'missing') . '~';
+foreach (['#/ticket/SHG-2026-00001', '#/trip/SHG-2026-00001', '#/my', '#/my?pnr=SHG-2026-00001', '#/terms'] as $h) {
+    check("a direct link does not draw the home page first: $h", preg_match($re, $h) === 1);
+}
+foreach (['', '#/', '#/results', '#/ticket/', '#/my-bookings', '#top'] as $h) {
+    check("the home page as before: \"$h\"", preg_match($re, $h) === 0);
+}
+check('the loading shape stands before the home section', strpos($html, 'id="goWait"') !== false && strpos($html, 'id="goWait"') < strpos($html, 'id="view-home"'));
+check('... showView() takes it away, and so does a 15 s timer', strpos($router, "classList.remove('go-wait')") !== false && strpos($html, 'setTimeout(off, 15000)') !== false);
+preg_match_all('~#view-home(?::not\(\.home-full\))? > :not\(#smartBook\)[^{]*\{display:none~', $html, $hide);
+check('"choose my own seat" is on the list of shown blocks in both hide rules', count($hide[0]) === 2 && count(array_filter($hide[0], static fn($r) => strpos($r, ':not(#otMore)') !== false)) === 2, (string) count($hide[0]));
+check('the call button steps aside on the SmartBook form too', preg_match("~const cards = \\[[^;]*getElementById\\('smartBook'\\)~", $router) === 1);
 echo "\n  p2-speed: $pass passed, $fail failed\n";
 exit($fail === 0 ? 0 : 1);

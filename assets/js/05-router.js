@@ -71,6 +71,7 @@ function showView(name) {
   if (name !== 'track' && typeof cleanupTracker === 'function') cleanupTracker();
   if (name !== 'trip' && typeof cleanupTrip === 'function') cleanupTrip();
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  document.documentElement.classList.remove('go-wait');   // p2e: the loading shape of a direct link (app.template.html)
   shgViewName = name;
   shgViewTitle();
   shgFocusView(name);
@@ -285,7 +286,7 @@ window.openTrackMyBus = openTrackMyBus;
   /* the booking card, and the two office lists full of call / WhatsApp keys */
   /* mg3-p4: + the customer one-tap card (#otCard, 43-onetap.js) and the Sajilo home (#sjCust, 41-sajilo.js) -
      the ⚡AI pill and 📞 would sit over their 📍 pickup and 👥 + keys */
-  const cards = [document.getElementById('searchForm'), document.querySelector('#topHero .th-brand'), document.getElementById('contact'),
+  const cards = [document.getElementById('searchForm'), document.querySelector('#topHero .th-brand'), document.getElementById('contact'), document.getElementById('smartBook'),
     document.getElementById('otCard'), document.getElementById('sjCust')].filter(Boolean);
   if (!cards.length || !('IntersectionObserver' in window)) return;
   const seen = new Set();
@@ -1839,7 +1840,7 @@ function initQuickTicket() {
     var autoTag = function (k) { return (p.ladder === 'highlight' && (qt.missing || []).indexOf(k) >= 0) ? ' <i class="qt-auto">' + esc(t('qtAuto')) + '</i>' : ''; };
     var html = askHtml + sameHtml
       + '<div class="qt-plan-head"><b>' + esc(t('qtPlanT')) + '</b><span>' + esc(p.seatsLeft != null ? tf('qtLeft', { n: p.seatsLeft }) : '') + '</span></div>'
-      + (p.from && p.to ? '<div class="qt-route" aria-hidden="true"><span>' + esc(p.boardingCode || p.from) + '</span><i><b><img src="/assets/img/bus-side.svg?v=20261216a" alt="" width="640" height="200" decoding="async"></b></i><span>' + esc(p.to) + '</span></div>' : '')
+      + (p.from && p.to ? '<div class="qt-route" aria-hidden="true"><span>' + esc(p.boardingCode || p.from) + '</span><i><b><img src="/assets/img/bus-side.svg?v=20261216b" alt="" width="640" height="200" decoding="async"></b></i><span>' + esc(p.to) + '</span></div>' : '')
       + '<div class="qt-plan-facts">'
       + '<div><small>' + esc(t('qtDateLbl')) + '</small><b>' + esc(when) + autoTag('date') + '</b><em>' + esc(p.dateLabel) + '</em></div>'
       + '<div><small>' + esc(t('qtBoardLbl')) + '</small><b>' + esc(p.boardingCode) + ' · ' + esc(p.boardingName) + autoTag('boarding') + '</b><em>' + esc(p.boardingTime || p.depTime || '') + ' · ' + esc(p.from) + ' → ' + esc(p.to) + '</em></div>'

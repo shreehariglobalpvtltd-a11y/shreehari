@@ -65,7 +65,7 @@ jobs:
           PHP_CLI_SERVER_WORKERS: 4
         run: |
           n=0
-          for b in p2c:5fa0d152 off:HEAD new:HEAD; do
+          for b in old:74d3cab1 off:HEAD new:HEAD; do
             l=${b%%:*}; d=/tmp/build-$l; git worktree add -q --detach "$d" "${b#*:}"; cp config/config.local.php "$d/config/"
             [ $l != off ] || sed -i "s/Settings::getBool('first_paint_on', false)/false/" "$d/index.php"
             (php -S 127.0.0.1:$((9100+n)) -t "$d" > /tmp/s-$l.log 2>&1 &)
@@ -77,7 +77,10 @@ jobs:
       - name: Measure
         run: |
           mkdir -p /tmp/o && cd /tmp/o && npm i --silent lighthouse@12 > /dev/null 2>&1
-          for i in 1 2 3 4 5 6 7; do n=0; for l in p2c off new; do
-            npx lighthouse http://127.0.0.1:$((9000+n))/ --only-categories=performance --output=json --output-path=$l-$i.json --quiet --chrome-flags="--headless=new --no-sandbox" > /dev/null 2>&1 || true
-            n=$((n+1)); done; done
-          node "$GITHUB_WORKSPACE/tests/speed/summary.js" p2c off new
+          F="$GITHUB_WORKSPACE/tests/speed/flow.js"
+          for l in old:9000 new:9002; do echo "RESULT --- booking steps, ${l%%:*}"; node "$F" "http://127.0.0.1:${l#*:}/" 4 "/tmp/o/f-${l%%:*}" || true; done
+          run() { npx lighthouse "$2" --only-categories=performance --output=json --output-path="$1.json" --quiet --chrome-flags="--headless=new --no-sandbox" > /dev/null 2>&1 || true; }
+          for i in 1 2 3 4 5; do for l in old:9000 new:9002; do
+            b="http://127.0.0.1:${l#*:}/"; n=${l%%:*}; pay=$(sed "s#127.0.0.1:9002#127.0.0.1:${l#*:}#" /tmp/o/f-new-pay.txt 2>/dev/null); pnr=$(echo "$pay" | grep -oE 'SHG-[0-9]+-[0-9]+' | head -1)
+            run "home$n-$i" "$b"; run "pay$n-$i" "$pay"; run "ticket$n-$i" "$b#/ticket/$pnr"; run "my$n-$i" "$b#/my"; done; done
+          node "$GITHUB_WORKSPACE/tests/speed/summary.js" homeold homenew payold paynew ticketold ticketnew myold mynew
