@@ -1086,7 +1086,7 @@ s.addEventListener('click',function(e){e.preventDefault();
 <!-- p2e (16 Dec 2026): a link to a ticket, a trip, My Bookings or the terms drew the whole home page first and
      then threw it away. Until showView() (05-router.js) has the asked page: a plain loading shape. Home comes
      back by itself if the scripts do not arrive in 15 s, or when another link is followed first. -->
-<style>#goWait{display:none}html.go-wait #goWait{display:block;min-height:100vh;padding-top:20px}html.go-wait #view-home{display:none!important}#goWait .skel{border-radius:16px;margin-bottom:14px}#view-status,#view-trip{min-height:100vh}</style>
+<style>#goWait{display:none}html.go-wait #goWait{display:block;min-height:100vh;padding-top:20px}html.go-wait #view-home{display:none!important}#goWait .skel{border-radius:16px;margin-bottom:14px}#view-status,#view-trip{min-height:100vh}#view-home>#otMore.ot-more--cust{width:calc(100% - 32px);margin:4px auto 14px}</style>
 <div class="container" id="goWait" aria-hidden="true"><span class="skel" style="height:56px"></span><span class="skel" style="height:150px"></span><span class="skel" style="height:220px"></span></div>
 <script>
 (function (e) {

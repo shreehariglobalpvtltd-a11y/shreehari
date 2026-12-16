@@ -315,8 +315,10 @@
   function paintAi() {
     var box = el.ai;
     if (!box) return;
-    box.textContent = '';
     var p = s.plan;
+    /* p2e: the card keeps its height while the next plan is fetched - it used to fold up and push the page down again */
+    if (box.style) box.style.minHeight = s.loading && !p && box.firstChild ? box.offsetHeight + 'px' : '';
+    box.textContent = '';
     if (s.loading && !p) {
       add(box, h('div', { 'class': 'ot-stub is-think' }, [h('p', { 'class': 'ot-think' }, ['🤖 S Hari AI सोच्दै छ', h('span', { 'class': 'ot-dots' }, [h('i'), h('i'), h('i')])]), h('div', { 'class': 'ot-skel' }), h('div', { 'class': 'ot-skel ot-skel--s' })]));
       paintGo();
