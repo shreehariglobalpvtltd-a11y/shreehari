@@ -40,7 +40,7 @@ check('the offline copy (sw.js storeShell) still finds every file', $names($tpl)
 $tmp = tempnam(sys_get_temp_dir(), 'fp') . '.js'; preg_match('~</style>\s*<script>(.*?)</script>~s', $out, $j);
 file_put_contents($tmp, $j[1] ?? '('); exec('node --check ' . escapeshellarg($tmp) . ' 2>&1', $o, $rc); @unlink($tmp);
 check('the loader parses', $rc === 0 || $rc === 127 || $rc === 9009, implode(' ', array_slice($o, 0, 4)));
-$w41 = (string) file_get_contents($root . '/assets/js/41-sajilo.js'); $w43 = (string) file_get_contents($root . '/assets/js/43-onetap.js');
+$w41 = (string) file_get_contents($root . '/includes/firstpaint.php'); $w43 = (string) file_get_contents($root . '/assets/js/43-onetap.js');
 preg_match_all("~c_o([123]): ?'([^']+)'~", $w43, $x43); preg_match_all("~c_o([123]): ?'([^']+)'~", $w41, $x41);
 check('the one-tap step words of the first frame are the ones 43-onetap.js uses', count($x43[2]) === 9 && $x41[2] === $x43[2]);
 $sb = (string) file_get_contents($root . '/assets/js/27-smartbook.js');

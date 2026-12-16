@@ -45,7 +45,7 @@ const dump = () => { const R = window.__fp, a = [...R.rules.entries()].sort((x, 
   await size(412, 915); await S('Page.navigate', { url: U }); await sl(6000);
   await E("document.getElementById('appSplash')&&document.getElementById('appSplash').remove()");
   /* the top card is in the first frame (firstpaint.php runs this one script early) */
-  await E("window.SHG_FP={wait:true};document.documentElement.classList.add('ot-cust-on');0"); await E(fs.readFileSync(path.join(__dirname, '../../assets/js/41-sajilo.js'), 'utf8') + ';0'); await sl(400);
+  await E("document.documentElement.classList.add('ot-cust-on');0"); await E(fs.readFileSync(path.join(__dirname, '../../assets/js/41-sajilo.js'), 'utf8') + ';0'); await sl(400);
   for (const [W, H] of [[360, 780], [412, 915], [768, 1024], [1280, 800]]) { await size(W, H); for (const l of ['ne', 'hi', 'en']) { await E(`document.documentElement.lang='${l}'`); await sl(250); await E(`(${inPage})(${H})`); } }
   const r = JSON.parse(await E(`(${dump})()`)); c.kill(); await sl(400); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
   const used = r.rules.filter(x => x.sel).map(x => x.body).join(' ');

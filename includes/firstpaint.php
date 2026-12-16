@@ -88,7 +88,7 @@ final class FirstPaint
         $src  = @file_get_contents(dirname(__DIR__) . '/assets/js/41-sajilo.js');
         if (substr_count($rest, $spot) === 1 && is_string($src) && stripos($src, '</script') === false && preg_match('~41-sajilo\.js~', implode('', $js[0]))) {
             $min  = class_exists('AssetPipe') ? AssetPipe::minifyJs($src) : null;
-            $rest = str_replace($spot, $spot . '<script>if (window.SHG_FP && SHG_FP.on) { SHG_FP.early = 1;' . "\n" . ($min ?? $src) . "\n" . '}</script>', $rest);
+            $rest = str_replace($spot, $spot . '<script>if (window.SHG_FP && SHG_FP.on) { SHG_FP.early = 1;' . "\n" . self::CARD_BEFORE . "\n" . ($min ?? $src) . "\n" . self::CARD_AFTER . "\n" . '}</script>', $rest);
         }
         $top = self::swap($top, $css[0], $cssBlock);
         $top = self::swap($top, $js[0], $jsBlock);
@@ -107,6 +107,30 @@ final class FirstPaint
         }
         return str_replace("\x01FP\x01", $block, $html);
     }
+
+    /**
+     * 41-sajilo.js is sent as it is. What it asks other scripts for, and they are not in yet, stands in here: the two
+     * routes (from the routine in the page) and, behind it, the words of the one-tap steps. 02-config.js and
+     * 43-onetap.js put the real ones in the same names later, and finish() draws the card once more.
+     */
+    private const CARD_BEFORE = <<<'JS'
+window.seedRoutes = function () {
+  var a = (window.SHG_ROUTINE && SHG_ROUTINE.departures) || [], o = [], s = {}, i, id;
+  for (i = 0; i < a.length; i++) { id = a[i].toNepal ? 'r2' : 'r7'; if (a[i].depTime && !s[id]) { s[id] = 1; o.push({ id: id, from: a[i].from, to: a[i].to, depTime: a[i].depTime }); } }
+  return o;
+};
+JS;
+    private const CARD_AFTER = <<<'JS'
+if (window.SHGSajilo && window.shgSjCust && !/^(false|0)$/.test(((window.SHG_BOOT || {}).settings || {}).onetap_cust_on)) {
+  window.shgOneTapLand = function () { return false; };
+  SHGSajilo.add({
+    ne: { c_o1: 'नाम · Name', c_o2: 'मोबाइल · Mobile', c_o3: '⚡ एक ट्याप · One tap' },
+    hi: { c_o1: 'नाम · Name', c_o2: 'मोबाइल · Mobile', c_o3: '⚡ एक टैप · One tap' },
+    en: { c_o1: 'Name', c_o2: 'Mobile', c_o3: '⚡ One tap' }
+  });
+  shgSjCust();
+}
+JS;
 
     private const LOADER = <<<'JS'
 (function (W, D) {
