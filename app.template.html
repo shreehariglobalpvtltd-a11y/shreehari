@@ -1109,28 +1109,31 @@ window.shgGoDraw = function (hash) {
     var stop = function (s) { return String(s || '').replace(/\[[^\]]*\]\s*$/, '').replace(/@\s*[0-2]?\d:\d{2}\s*$/, '').split('·')[0].trim(); };
     var at = function (s) { var m = String(s || '').replace(/\[[^\]]*\]\s*$/, '').match(/@\s*([0-2]?\d:\d{2})\s*$/); return m ? m[1] : ''; };
     var day = function (d) { var p = String(d || '').split('-').map(Number), l = document.documentElement.lang; return p[2] ? new Date(p[0], p[1] - 1, p[2]).toLocaleDateString(l === 'hi' ? 'hi-IN' : l === 'ne' ? 'ne-NP' : 'en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+    /* never a cancelled or unpaid ticket without its state */
+    var state = function (b) { var s = b.status; return b.tripStatus === 'cancelled' ? w.tripCxT : s === 'confirmed' ? w.stConfT : s === 'pending' ? '⏳' : '✕ ' + (s === 'cancelled' ? w.stCancT : s === 'expired' || s === 'completed' ? w.stExpT : w.stRejT); };
     var way = function (b) { var f = stop(b.boarding), t = stop(b.drop); return f || t ? esc(f) + (f && t ? ' <em>→</em> ' : '') + esc(t) : ''; };
     var all = get('shg:bookings'), m = hash.match(/^#\/ticket\/([A-Za-z0-9-]{4,40})$/), h = '';
     all = (Array.isArray(all) ? all : []).filter(function (b) { return b && b.id; });
     if (m) {
       var b = all.filter(function (x) { return x.id === m[1]; })[0];
       h = '<div class="flow-body"><div class="container">' + (b
-        ? '<div class="gw-tk"><b>' + esc(b.id) + '</b><p>' + way(b) + '</p><small>' + esc(day(b.date)) + (at(b.boarding) ? ' · ' + esc(at(b.boarding)) : '') + '</small></div>'
+        ? '<div class="gw-tk"><b>' + esc(b.id) + '</b><p>' + state(b) + '</p><p>' + way(b) + '</p><small>' + esc(day(b.date)) + (at(b.boarding) ? ' · ' + esc(at(b.boarding)) : '') + '</small></div>'
         : '<div class="empty-state"><div class="big">🔍</div><h3>' + w.stNotFoundT + '</h3><p>' + w.stNotFoundP.replace('{id}', m[1]) + '</p><a class="btn btn-blue">' + w.btnHome + '</a></div>') + '</div></div>';
     } else if (/^#\/my(\?|$)/.test(hash)) {
       var u = get('shg:user'), ph = u && u.phone ? dg(u.phone) : '';
       var mine = all.filter(function (x) { return !ph || dg(x.contact && x.contact.phone) === ph; }).sort(function (x, y) { return y.createdAt - x.createdAt; });
       h = '<div class="flow-head"><div class="container"><h2>' + w.myTitle + '</h2><p class="sub">' + w.mySub + '</p></div></div><div class="flow-body"><div class="container" style="max-width:760px">'
         + (ph ? '<span class="skel" style="height:96px"></span>' : '<div class="my-hello"><div><b>🎫 All Bookings</b></div><button class="btn btn-orange btn-sm" type="button">👤 ' + w.lgTitle + '</button></div>')
-        + (mine.length ? mine.slice(0, 6).map(function (x) { return '<div class="mybk-card"><div class="mybk-head"><b>' + esc(x.id) + '</b><small>' + esc(day(x.date)) + '</small></div><div class="mybk-route">' + way(x) + '</div></div>'; }).join('')
+        + (mine.length ? mine.slice(0, 6).map(function (x) { return '<div class="mybk-card"><div class="mybk-head"><b>' + esc(x.id) + '</b><span>' + state(x) + '</span><small>' + esc(day(x.date)) + '</small></div><div class="mybk-route">' + way(x) + '</div></div>'; }).join('')
           : '<div class="empty-state"><div class="big">🎫</div><p>' + w.myNone + '</p></div>')
         + '<div class="c-card" style="margin-top:18px"><b style="font-family:var(--f-display);font-size:17px">🔎 ' + w.myTrackT + '</b><p style="font-size:13.5px;color:var(--muted);margin:6px 0 14px">' + w.myTrackP + '</p></div></div></div>';
     }
     if (h) box.innerHTML = h;
+    document.documentElement.goDrawn = !!(m ? b : mine && mine.length);   /* a kept ticket is on screen */
     return !!h;
   } catch (x) { return false; }
 };
-if (document.documentElement.classList.contains('go-wait')) document.documentElement.goDrawn = window.shgGoDraw(location.hash);
+if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(location.hash);
 </script>
 <!-- ================================================================
      [HTML] VIEW: HOME

@@ -275,15 +275,19 @@
      the person has touched or scrolled the page - it used to slide over the ticket a second after it opened. */
   var touched = false, asking = false;
   function ready() {
+    if (!touched) {
+      if (!asking) {
+        asking = true;
+        var ev = ['pointerdown', 'scroll', 'keydown'], go = function () { touched = true; ev.forEach(function (n) { window.removeEventListener(n, go, true); }); setTimeout(offer, 1200); };
+        ev.forEach(function (n) { window.addEventListener(n, go, true); });
+      }
+      return false;
+    }
     var a; try { a = JSON.parse(localStorage.getItem('shg:bookings') || '[]'); } catch (e) { a = []; }
     if (!(a && a.length)) return false;
-    if (touched) return true;
-    if (!asking) {
-      asking = true;
-      var ev = ['pointerdown', 'scroll', 'keydown'], go = function () { touched = true; ev.forEach(function (n) { window.removeEventListener(n, go, true); }); setTimeout(offer, 1200); };
-      ev.forEach(function (n) { window.addEventListener(n, go, true); });
-    }
-    return false;
+    /* not over an open sheet (cancel, sign in, contact): asked again when it is closed */
+    if (/(^|\s)ov-(menu|modal|ai|ct|pwa)(\s|$)/.test(document.body.className)) { clearTimeout(asking); asking = setTimeout(offer, 2500); return false; }
+    return true;
   }
   function offer() {
     var v = lsGet(LS_ON);

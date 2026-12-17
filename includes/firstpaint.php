@@ -189,21 +189,30 @@ JS;
   /* 2. the stylesheets: fetched beside the page, switched on together, in their order */
   var links = [], left = 0, lost = false, cssIn = false, dom = false, started = false, me = D.currentScript;
   var urls = function (s, re) { var o = [], m; while ((m = re.exec(s))) o.push(m[1]); return o; };
-  var one = function () {
-    if (--left) return;
+  var go = function () {
+    if (cssIn) return;
     links.forEach(function (l) { l.media = 'all'; });
-    if (!lost && crit.parentNode) crit.parentNode.removeChild(crit);   /* a stylesheet that never came: the copy keeps the top of the page in shape */
+    if (!lost && crit.parentNode) crit.parentNode.removeChild(crit);   /* a stylesheet that never came: the copy keeps the page in shape */
     R.classList.remove('fp-wait');
     cssIn = true; start();
   };
-  urls(txt('fpCss'), /href="([^"]+)"/g).forEach(function (u) {
-    var l = D.createElement('link'); l.rel = 'stylesheet'; l.media = 'print'; l.href = u; l.onload = function () { l.onload = l.onerror = null; one(); };
-    l.onerror = function () { if (!l.again) { l.again = 1; setTimeout(function () { l.href = u; }, 400); return; } l.onload = l.onerror = null; lost = true; one(); };   /* a weak line: asked for once more */
+  var one = function () { if (!--left) go(); };
+  var mk = function (u, i) {
+    var l = D.createElement('link'); l.rel = 'stylesheet'; l.media = cssIn ? 'all' : 'print'; l.href = u;
+    l.onload = function () { l.onload = l.onerror = null; one(); };
+    l.onerror = function () {
+      l.onload = l.onerror = null;
+      if (tries[i]++) { lost = true; one(); return; }
+      setTimeout(function () { var n = mk(u, i); if (l.parentNode) l.parentNode.replaceChild(n, l); links[i] = n; }, 400);   /* a weak line: asked for once more, as a new element in the same place */
+    };
     try { l.fetchPriority = 'high'; } catch (e) {}
-    links.push(l); left++;
-  });
+    return l;
+  };
+  var tries = [];
+  urls(txt('fpCss'), /href="([^"]+)"/g).forEach(function (u, i) { tries[i] = 0; links.push(mk(u, i)); left++; });
   var mark = D.createComment('fp'); me.parentNode.insertBefore(mark, me);
-  var fetchCss = function () { if (!mark.parentNode) return; links.forEach(function (l) { mark.parentNode.insertBefore(l, mark); }); mark.parentNode.removeChild(mark); };
+  var fetchCss = function () { if (!mark.parentNode) return; links.forEach(function (l) { mark.parentNode.insertBefore(l, mark); }); mark.parentNode.removeChild(mark);
+    setTimeout(function () { if (!cssIn) { lost = true; go(); } }, 20000); };   /* one that hangs does not hold the page back */
   /* 3. the scripts: after the DOM, the stylesheets and one drawn frame */
   var add = function () {
     if (started) return; started = true;

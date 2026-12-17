@@ -1102,7 +1102,7 @@ if ($firstPaint !== []) {
 }
 
 /* tk2 (17 Dec 2026): the words of My Bookings / a kept ticket for shgGoDraw() in the template - all of them or none. */
-$shgGoKeys  = ['myTitle', 'mySub', 'myNone', 'myTrackT', 'myTrackP', 'lgTitle', 'stNotFoundT', 'stNotFoundP', 'btnHome'];
+$shgGoKeys  = ['myTitle', 'mySub', 'myNone', 'myTrackT', 'myTrackP', 'lgTitle', 'stNotFoundT', 'stNotFoundP', 'btnHome', 'stConfT', 'stCancT', 'stRejT', 'stExpT', 'tripCxT'];
 $shgGoWords = array_filter(shg_first_paint_strings($shgGoKeys, true), static fn(array $w): bool => count($w) === count($shgGoKeys));
 if (isset($shgGoWords['en'])) {
     $html = str_replace('/*GO_WORDS*/null', (string) json_encode($shgGoWords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP), $html);
