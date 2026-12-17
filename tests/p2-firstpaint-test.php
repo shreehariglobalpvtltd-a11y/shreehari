@@ -24,7 +24,7 @@ check('the stylesheets keep their place before the inline styles that follow the
 $no = static fn(string $h): string => (string) preg_replace('~<noscript.*?</noscript>~s', '', $h);
 check('no stylesheet or script tag is left outside <noscript>', $tags($no($out), $cssRe) === [] && $tags($no($out), $jsRe) === []);
 $bodyOf = static fn(string $h): string => substr($h, (int) stripos($h, '</head>'));
-$card = '~<script>if \(window\.SHG_FP && SHG_FP\.on\) \{ SHG_FP\.early = 1;.*?\n\}</script>~s';
+$card = '~<script>if \(window\.SHG_FP && SHG_FP\.on && !SHG_FP\.deep\) \{ SHG_FP\.early = 1;.*?\n\}</script>~s';
 check('body: only the top card\'s own script is added, right behind the card', preg_match_all($card, $out) === 1 && (string) preg_replace($card, '', $bodyOf($out)) === $bodyOf($tpl) && str_contains($out, '<div id="sjCust" class="sj" hidden></div><script>if (window.SHG_FP'));
 check('the routine box is drawn from the page, the request is only the fallback', str_contains($tpl, 'window.SHG_ROUTINE') && str_contains((string) file_get_contents($root . '/index.php'), 'BusRoutine::publicList(14)') && str_contains((string) file_get_contents($root . '/api/routine.php'), 'BusRoutine::publicList('));
 check('another default palette: the old page', FirstPaint::apply($tpl, 'lotus', 'pixel') === $tpl);

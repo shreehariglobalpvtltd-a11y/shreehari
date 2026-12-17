@@ -71,7 +71,7 @@ foreach (['', '#/', '#/results', '#/ticket/', '#/my-bookings', '#top'] as $h) {
     check("the home page as before: \"$h\"", preg_match($re, $h) === 0);
 }
 check('the loading shape stands before the home section', strpos($html, 'id="goWait"') !== false && strpos($html, 'id="goWait"') < strpos($html, 'id="view-home"'));
-check('... showView() takes it away, and so does a 15 s timer', strpos($router, "classList.remove('go-wait')") !== false && strpos($html, 'setTimeout(off, 15000)') !== false);
+check('... showView() takes it away, and so does a 15 s timer while nothing is drawn', strpos($router, "classList.remove('go-wait')") !== false && strpos($html, 'setTimeout(function () { if (!e.goDrawn) off(); }, 15000)') !== false);
 preg_match_all('~#view-home(?::not\(\.home-full\))? > :not\(#smartBook\)[^{]*\{display:none~', $html, $hide);
 check('"choose my own seat" is on the list of shown blocks in both hide rules', count($hide[0]) === 2 && count(array_filter($hide[0], static fn($r) => strpos($r, ':not(#otMore)') !== false)) === 2, (string) count($hide[0]));
 check('the call button steps aside on the SmartBook form too', preg_match("~const cards = \\[[^;]*getElementById\\('smartBook'\\)~", $router) === 1);

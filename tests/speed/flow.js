@@ -46,6 +46,7 @@ const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program
   const open = async (name, url) => { await S('Page.navigate', { url: 'about:blank' }); await S('Page.navigate', { url }); await step(name, '', 9000); };
   await open('pay page', pay);
   await open('ticket page', U + '#/ticket/' + pnr);
+  if (PNG) { const b = await E("localStorage.getItem('shg:bookings')"); fs.writeFileSync(PNG + '-store.json', JSON.stringify({ 'shg:bookings': b || '[]', 'shg:onboard': 'done', 'shg:boot1': '1' })); }
   await step('my tickets', "location.hash='#/my';0", 4500);
   await step('back home', "location.hash='#/';0", 4000);
   console.log('RESULT flow errors', JSON.stringify(err.slice(0, 5)));

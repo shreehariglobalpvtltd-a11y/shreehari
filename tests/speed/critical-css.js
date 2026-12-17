@@ -20,9 +20,14 @@ const inPage = function (H) {
     if (/:(hover|active|focus|focus-visible|focus-within|target)\b/.test(t)) return false;
     try { return els.some(e => e.matches(t.trim() || '*')); } catch (x) { return false; } };
   const split = s => { const o = []; let d = 0, c = ''; for (const ch of s) { if (ch === '(' || ch === '[') d++; if (ch === ')' || ch === ']') d--; if (ch === ',' && !d) { o.push(c); c = ''; } else c += ch; } o.push(c); return o.map(x => x.trim()); };
+  /* `background: var(--x); background-image: none` reads back from the browser with empty values: take the words of the file */
+  const own = (r, href) => { const c = r.style.cssText; if (!/: *(!important)?;/.test(c)) return c;
+    for (const m of (window.__src[href] || '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) { if (!/var\(/.test(m[2])) continue; const t = new CSSStyleSheet(); try { t.replaceSync(m[1] + '{' + m[2] + '}'); } catch (e) { continue; }
+      const q = t.cssRules[0]; if (q && q.selectorText === r.selectorText && q.style.cssText === c) return m[2].trim().replace(/\s+/g, ' ').replace(/;?$/, ';'); }
+    throw new Error('no source for ' + r.selectorText); };
   let n = 0;
   const walk = (rules, wrap, base) => { for (const r of rules) { n++;
-    if (r instanceof CSSStyleRule) { const ok = split(r.selectorText).filter(hit); if (ok.length) { const k = R.rules.get(n) || { sel: new Set(), wrap, body: r.style.cssText.replace(/url\((["']?)(?!data:|\/|#|https?:)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, base).pathname + new URL(u, base).search + '")') }; ok.forEach(s => k.sel.add(s)); R.rules.set(n, k); } }
+    if (r instanceof CSSStyleRule) { const ok = split(r.selectorText).filter(hit); if (ok.length) { const k = R.rules.get(n) || { sel: new Set(), wrap, body: own(r, base).replace(/url\((["']?)(?!data:|\/|#|https?:)([^"')]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, base).pathname + new URL(u, base).search + '")') }; ok.forEach(s => k.sel.add(s)); R.rules.set(n, k); } }
     else if (r instanceof CSSMediaRule) { if (!/print/.test(r.conditionText)) walk(r.cssRules, [...wrap, '@media ' + r.conditionText], base); else n += r.cssRules.length; }
     else if (r instanceof CSSSupportsRule) { if (CSS.supports(r.conditionText)) walk(r.cssRules, [...wrap, '@supports ' + r.conditionText], base); }
     else if (r instanceof CSSKeyframesRule) R.rules.set(n, { kf: r.name, body: r.cssText, wrap });
@@ -46,7 +51,15 @@ const dump = () => { const R = window.__fp, a = [...R.rules.entries()].sort((x, 
   await E("document.getElementById('appSplash')&&document.getElementById('appSplash').remove()");
   /* the top card is in the first frame (firstpaint.php runs this one script early) */
   await E("document.documentElement.classList.add('ot-cust-on');0"); await E(fs.readFileSync(path.join(__dirname, '../../assets/js/41-sajilo.js'), 'utf8') + ';0'); await sl(400);
+  await E("(async()=>{window.__src={};for(const s of document.styleSheets)if(s.href)__src[s.href]=(await (await fetch(s.href)).text()).replace(/\\/\\*[^]*?\\*\\//g,'')})()");
   for (const [W, H] of [[360, 780], [412, 915], [768, 1024], [1280, 800]]) { await size(W, H); for (const l of ['ne', 'hi', 'en']) { await E(`document.documentElement.lang='${l}'`); await sl(250); await E(`(${inPage})(${H})`); } }
+  /* tk2: the first frame of a link to My Bookings / a ticket (shgGoDraw in app.template.html) */
+  const bk = JSON.stringify([{ id: 'SHG-2026-00001', date: '2026-12-20', createdAt: 1, boarding: 'Surat @16:00', drop: 'Rupaidiha', contact: { phone: '9800000001' } }]), me = JSON.stringify({ phone: '9800000001' });
+  await E("document.documentElement.classList.add('go-wait');0");
+  for (const [b, u, h] of [['[]', '', '#/my'], [bk, '', '#/my'], [bk, me, '#/my'], ['[]', '', '#/ticket/SHG-2026-00001'], [bk, '', '#/ticket/SHG-2026-00001']]) {
+    await E(`localStorage.setItem('shg:bookings',${JSON.stringify(b)});${u ? `localStorage.setItem('shg:user',${JSON.stringify(u)})` : "localStorage.removeItem('shg:user')"};0`);
+    for (const l of ['ne', 'hi', 'en']) { if (await E(`document.documentElement.lang='${l}';shgGoDraw('${h}')`) !== true) throw new Error('shgGoDraw drew nothing: ' + h + ' ' + l);
+      for (const [W, H] of [[360, 780], [412, 915], [768, 1024], [1280, 800]]) { await size(W, H); await sl(120); await E(`(${inPage})(${H})`); } } }
   const r = JSON.parse(await E(`(${dump})()`)); c.kill(); await sl(400); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
   const used = r.rules.filter(x => x.sel).map(x => x.body).join(' ');
   let css = '', open = []; const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);

@@ -11,6 +11,9 @@
  *   - scripts see the old sequence: DOM complete, stylesheets in, then each script, then DOMContentLoaded, then load
  *     (listeners added meanwhile are held back and run at that point).
  *
+ * tk2 (17 Dec 2026): a link to My Bookings or to a ticket goes the same way; there the first screen is what shgGoDraw()
+ * (app.template.html) draws from the phone's own copy.
+ *
  * The old way is used, decided in the page before anything is drawn, for: a link into another screen (#/...), a dark or
  * own colour theme, the counter desk. And by the server: switch first_paint_on off (the default), or any home stylesheet
  * changed since the copy was made (signature below) - a stale copy is never sent.
@@ -88,7 +91,7 @@ final class FirstPaint
         $src  = @file_get_contents(dirname(__DIR__) . '/assets/js/41-sajilo.js');
         if (substr_count($rest, $spot) === 1 && is_string($src) && stripos($src, '</script') === false && preg_match('~41-sajilo\.js~', implode('', $js[0]))) {
             $min  = class_exists('AssetPipe') ? AssetPipe::minifyJs($src) : null;
-            $rest = str_replace($spot, $spot . '<script>if (window.SHG_FP && SHG_FP.on) { SHG_FP.early = 1;' . "\n" . self::CARD_BEFORE . "\n" . ($min ?? $src) . "\n" . self::CARD_AFTER . "\n" . '}</script>', $rest);
+            $rest = str_replace($spot, $spot . '<script>if (window.SHG_FP && SHG_FP.on && !SHG_FP.deep) { SHG_FP.early = 1;' . "\n" . self::CARD_BEFORE . "\n" . ($min ?? $src) . "\n" . self::CARD_AFTER . "\n" . '}</script>', $rest);
         }
         $top = self::swap($top, $css[0], $cssBlock);
         $top = self::swap($top, $js[0], $jsBlock);
@@ -134,11 +137,11 @@ JS;
 
     private const LOADER = <<<'JS'
 (function (W, D) {
-  var R = D.documentElement, A = /*ATTRS*/, h = location.hash, g = function (k) { return R.getAttribute('data-' + k) || ''; };
+  var R = D.documentElement, A = /*ATTRS*/, h = location.hash, deep = /^#\/(ticket\/[A-Za-z0-9-]+|my(\?.*)?)$/.test(h), g = function (k) { return R.getAttribute('data-' + k) || ''; };
   var txt = function (id) { return D.getElementById(id).textContent; }, crit = D.getElementById('fpCrit'), ok = false;
   var own = function (k) { return (localStorage.getItem('shg:' + k) || '').replace(/"/g, ''); };
   try {
-    ok = (!h || h === '#' || h === '#/' || h === '#/home') && !/[?&](counter|fp)=/.test(location.search)
+    ok = (!h || h === '#' || h === '#/' || h === '#/home' || deep) && !/[?&](counter|fp)=/.test(location.search)
       /* the owner's default look is stamped further down (index.php); apply() has checked it is the one copied here */
       && (!own('palette') || own('palette') === A.palette) && (!own('ui') || own('ui') === A.ui) && g('display') === A.display && (g('theme') || 'light') === (A.theme || 'light')
       && !!(W.CSS && CSS.supports && CSS.supports('selector(:is(a))')) && !!W.requestAnimationFrame;
@@ -149,8 +152,8 @@ JS;
     W.SHG_FP = { on: false, js: function () { D.write(txt('fpJs')); } };
     return;
   }
-  R.classList.add('fp-wait', 'fp-top');
-  var FP = W.SHG_FP = { on: true, wait: true, js: function () {} };
+  R.classList.add('fp-wait'); if (!deep) R.classList.add('fp-top');
+  var FP = W.SHG_FP = { on: true, deep: deep, wait: true, js: function () {} };
   /* 1. what scripts see: DOMContentLoaded / load come after the last of them, as with defer */
   var done = false, qd = [], ql = [], rs = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState').get, st = function () { return rs.call(D); };
   var dAdd = D.addEventListener, wAdd = W.addEventListener;
@@ -184,17 +187,18 @@ JS;
     })();
   };
   /* 2. the stylesheets: fetched beside the page, switched on together, in their order */
-  var links = [], left = 0, cssIn = false, dom = false, started = false, me = D.currentScript;
+  var links = [], left = 0, lost = false, cssIn = false, dom = false, started = false, me = D.currentScript;
   var urls = function (s, re) { var o = [], m; while ((m = re.exec(s))) o.push(m[1]); return o; };
   var one = function () {
     if (--left) return;
     links.forEach(function (l) { l.media = 'all'; });
-    if (crit.parentNode) crit.parentNode.removeChild(crit);
+    if (!lost && crit.parentNode) crit.parentNode.removeChild(crit);   /* a stylesheet that never came: the copy keeps the top of the page in shape */
     R.classList.remove('fp-wait');
     cssIn = true; start();
   };
   urls(txt('fpCss'), /href="([^"]+)"/g).forEach(function (u) {
-    var l = D.createElement('link'); l.rel = 'stylesheet'; l.media = 'print'; l.href = u; l.onload = l.onerror = function () { l.onload = l.onerror = null; one(); };
+    var l = D.createElement('link'); l.rel = 'stylesheet'; l.media = 'print'; l.href = u; l.onload = function () { l.onload = l.onerror = null; one(); };
+    l.onerror = function () { if (!l.again) { l.again = 1; setTimeout(function () { l.href = u; }, 400); return; } l.onload = l.onerror = null; lost = true; one(); };   /* a weak line: asked for once more */
     try { l.fetchPriority = 'high'; } catch (e) {}
     links.push(l); left++;
   });

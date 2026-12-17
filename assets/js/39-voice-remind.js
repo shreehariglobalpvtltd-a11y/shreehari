@@ -271,10 +271,25 @@
     refresh(true);
   }
   function turnOff() { lsSet(LS_ON, '0'); V.stop(); V.closeCard(); drawRow(); }
+  /* tk2 (17 Dec 2026): on My Bookings / a ticket the question waits until this phone has a ticket to remind about and
+     the person has touched or scrolled the page - it used to slide over the ticket a second after it opened. */
+  var touched = false, asking = false;
+  function ready() {
+    var a; try { a = JSON.parse(localStorage.getItem('shg:bookings') || '[]'); } catch (e) { a = []; }
+    if (!(a && a.length)) return false;
+    if (touched) return true;
+    if (!asking) {
+      asking = true;
+      var ev = ['pointerdown', 'scroll', 'keydown'], go = function () { touched = true; ev.forEach(function (n) { window.removeEventListener(n, go, true); }); setTimeout(offer, 1200); };
+      ev.forEach(function (n) { window.addEventListener(n, go, true); });
+    }
+    return false;
+  }
   function offer() {
     var v = lsGet(LS_ON);
     if (v === '1' || v === '0' || ssGet('shg:vr:later') === '1') return;
     if (!TRACK && !/^#\/(my|ticket\/)/.test(location.hash || '')) return;
+    if (!TRACK && !ready()) return;
     var l = lang();
     var sub = (l === 'en' ? 'Speaks only while the app or this page is open. When it is closed you get the notification - tap it to listen. '
       : l === 'hi' ? 'ऐप या यह पेज खुला होने पर ही बोलता है। बंद होने पर सूचना आती है — दबाकर सुन सकते हैं। '

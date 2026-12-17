@@ -812,14 +812,14 @@ HTML;
  * @param list<string> $keys
  * @return array<string,array<string,string>> lang => key => text
  */
-function shg_first_paint_strings(array $keys): array
+function shg_first_paint_strings(array $keys, bool $en = false): array
 {
     $src = __DIR__ . '/assets/js/04-i18n.js';
     $mt  = (int) @filemtime($src);
     if ($mt <= 0) {
         return [];
     }
-    $cache = sys_get_temp_dir() . '/shg-firstpaint-' . md5(implode(',', $keys) . '|' . $mt . '|' . __DIR__) . '.json';
+    $cache = sys_get_temp_dir() . '/shg-firstpaint-' . md5(implode(',', $keys) . ($en ? '+en' : '') . '|' . $mt . '|' . __DIR__) . '.json';
     $hit = @file_get_contents($cache);
     if (is_string($hit) && is_array($dec = json_decode($hit, true))) {
         return $dec;
@@ -833,6 +833,9 @@ function shg_first_paint_strings(array $keys): array
     $end  = strpos($js, "\n};", $neAt);
     $out  = [];
     $sections = ['hi' => substr($js, $hiAt, $neAt - $hiAt), 'ne' => substr($js, $neAt, ($end === false ? strlen($js) : $end) - $neAt)];
+    if ($en && ($enAt = strpos($js, "\nen: {")) !== false && $enAt < $hiAt) {
+        $sections['en'] = substr($js, $enAt, $hiAt - $enAt);
+    }
     foreach ($sections as $lang => $body) {
         foreach ($keys as $k) {
             // key: 'plain text'  or  key: "plain text" - no escapes, nothing to reinterpret
@@ -1096,6 +1099,13 @@ if ($firstPaint !== []) {
     if ($p2 !== false) {
         $html = substr($html, 0, $p2 + 4) . $fp . substr($html, $p2 + 4);
     }
+}
+
+/* tk2 (17 Dec 2026): the words of My Bookings / a kept ticket for shgGoDraw() in the template - all of them or none. */
+$shgGoKeys  = ['myTitle', 'mySub', 'myNone', 'myTrackT', 'myTrackP', 'lgTitle', 'stNotFoundT', 'stNotFoundP', 'btnHome'];
+$shgGoWords = array_filter(shg_first_paint_strings($shgGoKeys, true), static fn(array $w): bool => count($w) === count($shgGoKeys));
+if (isset($shgGoWords['en'])) {
+    $html = str_replace('/*GO_WORDS*/null', (string) json_encode($shgGoWords, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP), $html);
 }
 
 /* 8 Oct 2026 (D8-08): the counter desk bundle (14-counter.js, ~70 KB) is a

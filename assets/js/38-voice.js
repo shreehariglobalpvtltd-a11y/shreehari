@@ -184,7 +184,7 @@
       'background:#111827;color:#fff;font:600 15px/44px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25)}' +
       '.vr-card{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:9997;max-width:520px;margin:0 auto;background:#fff;color:#111827;' +
       'border-radius:16px;padding:14px 14px 12px;box-shadow:0 8px 28px rgba(0,0,0,.22);font:15px/1.5 system-ui,sans-serif;border-top:4px solid #f59e0b}' +
-      '.vr-card.urgent{border-top-color:#dc2626}.vr-card b{display:block;font-size:15px;margin:0 32px 4px 0}.vr-card p{margin:0 0 10px;overflow-wrap:anywhere}' +
+      '.vr-card.urgent{border-top-color:#dc2626}.vr-card b{display:block;font-size:15px;margin:0 32px 4px 0;min-height:30px}.vr-card p{margin:0 0 10px;overflow-wrap:anywhere}' +
       '.vr-card small{display:block;color:#6b7280;font-size:12.5px;margin:-4px 0 10px}' +
       '.vr-card .vr-row{display:flex;gap:8px;flex-wrap:wrap}.vr-card button{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid #d1d5db;background:#fff;color:#111827;font:600 15px system-ui,sans-serif}' +
       '.vr-card button.vr-go{background:#16a34a;border-color:#16a34a;color:#fff}.vr-card .vr-x{position:absolute;top:6px;right:6px;width:44px;padding:0;border:0;font-size:20px}' +
