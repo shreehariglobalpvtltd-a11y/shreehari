@@ -650,6 +650,13 @@
         sh.href = 'https://wa.me/?text=' + encodeURIComponent(txt);
       }
       self.liveRate();
+      /* tk3: the check-list stands under the ticket now - the 🛂 chip in My Bookings still opens ON it. Three times: the parts
+         above get their real height when they come near. */
+      if (this.goTo === b.id && Date.now() - this.goAt < 5000) {
+        card.open = true;
+        var show = function () { var c = q('#borderCard'); if (c) c.scrollIntoView({ block: 'start', behavior: 'instant' }); };
+        setTimeout(show, 60); setTimeout(show, 450); setTimeout(show, 1100);
+      }
     },
     /* INR→NPR is a fixed peg (1.60); the live check only confirms it. Best
        effort, 5 s cap, and the card is complete without it. */
@@ -669,10 +676,14 @@
     badge: function (b) {
       if (!b || b.status !== 'confirmed' || !this.toNepal(b)) return '';
       var ph = this.phase(b);
-      return (ph.show && ph.open) ? '<a class="chip bc-badge" href="#/ticket/' + E(b.id) + '">🛂 ' + E(T('bcBadge')) + '</a>' : '';
+      return (ph.show && ph.open) ? '<a class="chip bc-badge" data-bcgo="' + E(b.id) + '" href="#/ticket/' + E(b.id) + '">🛂 ' + E(T('bcBadge')) + '</a>' : '';
     }
   };
   window.SHGBorder = SHGBorder;
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('[data-bcgo]') : null;
+    if (a) { SHGBorder.goTo = a.getAttribute('data-bcgo'); SHGBorder.goAt = Date.now(); }
+  });
 
   /* ================================================================
      4. SPLIT-PAY — a pending online booking for 2+ passengers can be

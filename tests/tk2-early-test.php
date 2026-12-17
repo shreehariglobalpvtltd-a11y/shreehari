@@ -50,5 +50,8 @@ $draw = substr($co, (int) strpos($co, '  body.innerHTML = `'));
 check('the ticket stands before the border check-list, which is there once', ($c = strpos($draw, 'id="ticketCard"')) !== false && $c < strpos($draw, '${borderCard') && substr_count($draw, '${borderCard') === 1);
 check('the download note waits until the ticket is on screen', !preg_match('~persist\(.bookings.\);\s*toast\(t\(.autoDlToast~', $co) && str_contains($co, "toast(t('autoDlToast')); try { downloadTicketImage(b);"));
 check('lower parts of a ticket are laid out late on screen only, never in print', str_contains((string) file_get_contents($root . '/assets/css/views.css'), '@media screen{#statusBody .border-card,'));
+$bo = (string) file_get_contents($root . '/assets/js/17-pwa.js'); $ini = (string) file_get_contents($root . '/assets/js/13-admin-routes.js');
+check('the border chip still opens on the check-list', str_contains($bo, 'data-bcgo=') && str_contains($bo, "closest('[data-bcgo]')") && str_contains($bo, 'this.goTo === b.id'));
+check('from the words to markReady() the start routine is one piece', preg_match('~\n  applyLang\(\);.*?Splash\.markReady\(\);~s', $ini, $one) === 1 && !str_contains($one[0], 'await'));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);

@@ -1475,6 +1475,7 @@ async function init() {
     }
   } catch (e) {}
 
+  await new Promise(r => setTimeout(r, 0));   // tk3: a breath, so the phone can answer a touch. Before the words: from here to markReady() is one piece (shgLangLate relies on it)
   applyLang();          // translate static text + mark active language
   updateNavUser();      // sign-in chip
   renderNotice();       // seasonal banner (admin-controlled)
@@ -1485,7 +1486,6 @@ async function init() {
   startNextDeparture();
   Splash.tick('Almost ready…');
 
-  await new Promise(r => setTimeout(r, 0));   // tk3: a breath between the words and the page itself - the phone can answer a touch
   router();             // open whichever view the URL points at
   observeReveals();
 
