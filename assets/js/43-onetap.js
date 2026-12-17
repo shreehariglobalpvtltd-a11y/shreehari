@@ -909,7 +909,8 @@
       more.setAttribute('aria-expanded', on ? 'true' : 'false');
       more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : (C.cust ? '🪑 सिट आफैँ छान्नुहोस् · Choose my own seat ' : '⚙️ पूरा फारम · Full form ');
       if (on && more.nextElementSibling) {
-        try { more.scrollIntoView({ behavior: RMf() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { /* old browser */ }
+        /* tk4: at once, in the same frame as the form - the card above it is gone, a slow glide only showed the jump */
+        try { more.scrollIntoView({ behavior: 'instant', block: 'start' }); } catch (e) { /* old browser */ }
       }
     });
   }

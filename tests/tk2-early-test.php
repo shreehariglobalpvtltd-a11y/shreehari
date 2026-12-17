@@ -53,5 +53,10 @@ check('lower parts of a ticket are laid out late on screen only, never in print'
 $bo = (string) file_get_contents($root . '/assets/js/17-pwa.js'); $ini = (string) file_get_contents($root . '/assets/js/13-admin-routes.js');
 check('the border chip still opens on the check-list', str_contains($bo, 'data-bcgo=') && str_contains($bo, "closest('[data-bcgo]')") && str_contains($bo, 'this.goTo === b.id'));
 check('from the words to markReady() the start routine is one piece', preg_match('~\n  applyLang\(\);.*?Splash\.markReady\(\);~s', $ini, $one) === 1 && !str_contains($one[0], 'await'));
+/* tk4 (17 Dec 2026): the sound engine never holds a tap */
+$pr = (string) file_get_contents($root . '/assets/js/19-premium.js');
+check('the sound engine is built in an idle moment, and only while Sound is on', str_contains($pr, "if (!read(LS_SOUND)) return;\n      var build") && str_contains($pr, 'requestIdleCallback(build'));
+check('a tap sound never builds the engine itself', str_contains($pr, 'tap: function () { if (!ac && ctx._soon) return;'));
+check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);

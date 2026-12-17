@@ -117,7 +117,7 @@
   var VOICES = {
     /* Barely there. This one fires on ordinary buttons, so it has to be
        felt more than heard — 25ms, low gain, no tail. */
-    tap: function () { voice(1180, 0, 0.025, 0.020, 'sine'); },
+    tap: function () { if (!ac && ctx._soon) return; /* never build the engine inside a tap (tk4) */ voice(1180, 0, 0.025, 0.020, 'sine'); },
     /* A seat is picked: a warm two-note pluck, up. */
     select: function () { voice(659.25, 0, 0.055, 0.055, 'sine'); voice(987.77, 0.035, 0.07, 0.035, 'sine'); },
     /* A seat is released: the same two notes, down. */
@@ -522,7 +522,12 @@
     window.addEventListener(ev, function () {
       if (ac) { ctx(); return; }
       if (ctx._soon) return;
-      ctx._soon = setTimeout(function () { ctx._soon = 0; ctx(); }, 0);
+      /* tk4 (17 Dec 2026): right after the tap is still too early - the page could not draw what the tap opened until
+         the phone's sound was up. Now in the first idle moment, and not at all while Sound is off. A browser without
+         requestIdleCallback (iPhone) keeps the old way: there the sound must start close to the tap. */
+      if (!read(LS_SOUND)) return;
+      var build = function () { ctx._soon = 0; ctx(); };
+      ctx._soon = window.requestIdleCallback ? (window.requestIdleCallback(build, { timeout: 2500 }) || 1) : setTimeout(build, 0);
     }, { passive: true, once: false });
   });
 
