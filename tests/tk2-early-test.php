@@ -109,7 +109,7 @@ foreach (['pixel-success', 'pixel-ticket', 'pixel-notify', 'pixel-error', 'class
 }
 $one = (string) file_get_contents($root . '/assets/js/43-onetap.js');
 check('one-tap Book: the bell is only fetched in the tap; the engine is for Apple browsers', str_contains($one, "if (!APPLE) ringEl('bell');") && str_contains($one, "if (ring('bell')) return true;") && str_contains($one, "if (ring('beep')) return;"));
-check('the reminder and the home page's "paid" chime open no engine either', str_contains((string) file_get_contents($root . '/assets/js/38-voice.js'), "SHGFeel.clip('remind')")
+check('the reminder and the home-page "paid" chime open no engine either', str_contains((string) file_get_contents($root . '/assets/js/38-voice.js'), "SHGFeel.clip('remind')")
     && str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "SHGFeel.clip('paid-home')"));
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
