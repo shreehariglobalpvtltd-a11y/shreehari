@@ -2047,13 +2047,14 @@ function applyStaticLang() {
   if (!late) $$('[data-i18n]').forEach(el => {
     const k = el.getAttribute('data-i18n');
     const s = t(k);
-    if (s !== k) el.innerHTML = s;
+    /* tk3 (17 Dec 2026): this runs twice on every load - words that are already there are left alone */
+    if (s !== k && el.innerHTML !== s) el.innerHTML = s;
   });
-  if (!late) $$('[data-i18n-ph]').forEach(el => { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
+  if (!late) $$('[data-i18n-ph]').forEach(el => { const s = t(el.getAttribute('data-i18n-ph')); if (el.getAttribute('placeholder') !== s) el.setAttribute('placeholder', s); });
   /* 20 Sep 2026: an icon-only control (the office 📍, the mic, the sheet's
      close X) has no text to translate - its label is the title / aria-label.
      data-i18n-title was already in the markup but nothing ever read it. */
-  if (!late) $$('[data-i18n-title]').forEach(el => { const s = t(el.getAttribute('data-i18n-title')); el.setAttribute('title', s); el.setAttribute('aria-label', s); });
+  if (!late) $$('[data-i18n-title]').forEach(el => { const s = t(el.getAttribute('data-i18n-title')); if (el.getAttribute('title') === s && el.getAttribute('aria-label') === s) return; el.setAttribute('title', s); el.setAttribute('aria-label', s); });
   $$('.lang-btn').forEach(b => b.classList.toggle('on', b.getAttribute('data-lang') === LANG));
   /* the phone header's language pill (19-premium.js) follows at once (D2-06) */
   if (typeof window.shgLangMiniLabel === 'function') { try { window.shgLangMiniLabel(); } catch (e) {} }

@@ -43,5 +43,12 @@ check('a language without its own words gets English', str_contains($t('gu'), $w
 $v = (string) file_get_contents($root . '/assets/js/39-voice-remind.js');
 check('the read-aloud question waits for a kept ticket and a touch', str_contains($v, 'if (!TRACK && !ready()) return;') && str_contains($v, "['pointerdown', 'scroll', 'keydown']"));
 check('a lost stylesheet is asked for once more, then the copied styles stay', str_contains((string) file_get_contents($root . '/includes/firstpaint.php'), 'if (!lost && crit.parentNode)'));
+/* tk3 (17 Dec 2026): shorter freezes */
+$co = (string) file_get_contents($root . '/assets/js/07-checkout.js'); $i18 = (string) file_get_contents($root . '/assets/js/04-i18n.js');
+check('words already on the page are not written again', str_contains($i18, 's !== k && el.innerHTML !== s'));
+$draw = substr($co, (int) strpos($co, '  body.innerHTML = `'));
+check('the ticket stands before the border check-list, which is there once', ($c = strpos($draw, 'id="ticketCard"')) !== false && $c < strpos($draw, '${borderCard') && substr_count($draw, '${borderCard') === 1);
+check('the download note waits until the ticket is on screen', !preg_match('~persist\(.bookings.\);\s*toast\(t\(.autoDlToast~', $co) && str_contains($co, "toast(t('autoDlToast')); try { downloadTicketImage(b);"));
+check('lower parts of a ticket are laid out late on screen only, never in print', str_contains((string) file_get_contents($root . '/assets/css/views.css'), '@media screen{#statusBody .border-card,'));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);

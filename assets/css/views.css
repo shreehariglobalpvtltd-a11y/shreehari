@@ -3637,6 +3637,8 @@ body.bk-regular .qt-collapsed{display:flex}
 
 /* -- border crossing prep card -- */
 .border-card{margin:0 0 14px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-sm);overflow:hidden}
+/* tk3 (17 Dec 2026): what is below the first screen of a ticket is laid out when it comes near */
+@media screen{#statusBody .border-card,#ticketCard .premium-passengers,#ticketCard .tk2-foot,#ticketCard .premium-ticket-support{content-visibility:auto;contain-intrinsic-size:auto 160px}}
 .border-card summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;min-height:56px;touch-action:manipulation;
   background:linear-gradient(120deg,var(--blue-50),var(--card))}
 .border-card summary::-webkit-details-marker{display:none}
