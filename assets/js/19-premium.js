@@ -29,7 +29,7 @@
    Silent mode: on iOS, Web Audio follows the hardware ring/silent switch,
    and on Android it follows the media volume — so "respect silent mode"
    is honoured there by the platform. Since tk5 (17 Dec 2026) the spoken-
-   for sounds play from 12 small files (assets/audio/ui-*.mp3, ~50 KB in
+   for sounds play from 15 small files (assets/audio/ui-*.mp3, ~65 KB in
    all, fetched only when needed) everywhere except on an Apple browser.
 
    Also here, because they are the same "how the shell feels" pass:
@@ -79,7 +79,8 @@
   var APPLE = /^Apple/.test(navigator.vendor || '');
   var CLIP = { success: 1, ticket: 1, notify: 1, error: 1 }, clips = {};
   function clipEl(name) {
-    if (!clips[name]) { clips[name] = new Audio('/assets/audio/ui-' + name + '.mp3'); clips[name].preload = 'auto'; }
+    /* a file that failed to load (no signal for a moment) is asked for again, not kept broken */
+    if (!clips[name] || clips[name].error) { clips[name] = new Audio('/assets/audio/ui-' + name + '.mp3'); clips[name].preload = 'auto'; }
     return clips[name];
   }
   /* true = the file answers for this sound; false = an Apple browser, the caller uses its own tones */

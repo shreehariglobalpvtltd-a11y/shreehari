@@ -1,6 +1,6 @@
 // node tests/speed/make-sounds.js <path to ffmpeg>
 // Makes assets/audio/ui-*.mp3 from the site's own tones: 19-premium.js (both sound packs), 30-hyperos.js (ticket ready),
-// 43-onetap.js (bell, beep) and the "paid" chime run on a silent OfflineAudioContext in Chrome, then ffmpeg packs the result.
+// 43-onetap.js (bell, beep), 38-voice.js, 42-cphome.js and the pay sheet's "paid" chime (includes/paysheet.php, copied below) run on a silent OfflineAudioContext in Chrome, then ffmpeg packs the result.
 // Run it again only after one of those tones is changed. Needs Chrome; nothing is played and no page of the site is opened.
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const ff = process.argv[2], root = path.join(__dirname, '..', '..'), sl = ms => new Promise(r => setTimeout(r, ms));
@@ -13,6 +13,9 @@ const tones = name => `const w=window,actx0=1;let actx=null;const ring=()=>false
 const SOUNDS = {};
 for (const p of ['pixel', 'classic']) for (const k of ['success', 'ticket', 'notify', 'error']) SOUNDS[p + '-' + k] = [feel(p, k), 2.2];
 SOUNDS.magic = [`${hyper};hyperOS.initAudio();hyperOS.playAiTicketMagic()`, 1.7];
+SOUNDS.swap = [`${hyper};hyperOS.initAudio();hyperOS.playRouteSwap()`, 0.4];
+SOUNDS.remind = [`const A=window.AudioContext;let ac=null;${cut(read('assets/js/38-voice.js'), '      ac = ac || new A();', '    } catch (e) {}')}`, 0.7];
+SOUNDS['paid-home'] = [`const C=window.AudioContext;${cut(read('assets/js/42-cphome.js'), 'var c = new C();', '      setTimeout(').replace(/if \(c\.state[^}]*\}/, '')}`, 0.8];
 SOUNDS.bell = [tones('bell(0)'), 3.4];
 SOUNDS.beep = [tones('beep()'), 0.5];
 SOUNDS.paid = ["const c=new AudioContext();[[880,0],[1318.5,.11]].forEach(f=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=f[0];g.gain.setValueAtTime(.0001,f[1]);g.gain.exponentialRampToValueAtTime(.16,f[1]+.02);g.gain.exponentialRampToValueAtTime(.0001,f[1]+.16);o.connect(g);g.connect(c.destination);o.start(f[1]);o.stop(f[1]+.17)})", 0.29];

@@ -163,6 +163,7 @@
   /* ---------- soft chime (WebAudio, no file) ---------- */
   var ac = null;
   function chime() {
+    if (window.SHGFeel && SHGFeel.clip && SHGFeel.clip('remind')) return;   /* tk5: a ready-made file never holds the page */
     try {
       var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
       ac = ac || new A(); if (ac.state === 'suspended' && ac.resume) ac.resume();

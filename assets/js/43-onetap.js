@@ -815,12 +815,12 @@
     } catch (e) { mAudio = null; }
     return mAudio;
   }
-  /* tk5 (17 Dec 2026): the bell and the beep from small files (assets/audio/ui-*.mp3) - `new AudioContext()` held the
+  /* tk5 (17 Dec 2026): the bell and the beep from small files (assets/audio/ui-*.mp3) - building an AudioContext held the
      page for up to a second right at the Book tap. An Apple browser keeps its own tones: there a file may only
      start inside a tap. true = the file answers. */
   var APPLE = /^Apple/.test(w.navigator.vendor || ''), rings = {};
   function ringEl(name) {
-    if (!rings[name]) { rings[name] = new w.Audio('/assets/audio/ui-' + name + '.mp3'); rings[name].preload = 'auto'; }
+    if (!rings[name] || rings[name].error) { rings[name] = new w.Audio('/assets/audio/ui-' + name + '.mp3'); rings[name].preload = 'auto'; }
     return rings[name];
   }
   function ring(name) {

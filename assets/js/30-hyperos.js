@@ -110,7 +110,7 @@
   // 6D: route swap whoosh
   P.playRouteSwap = function () {
     this.haptic([10, 25, 14]);
-    var c = this._ready(); if (!c) return;
+    var c = this._ready('swap'); if (!c) return;
     this._sweep(c, 'triangle', [[0, 150], [0.13, 620], [0.23, 190]], 0.06, 0.24);
   };
 
