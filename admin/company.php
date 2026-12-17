@@ -39,7 +39,7 @@ $INDIA = [
     'company_whatsapp' => ['WhatsApp (with +91)', '+91 91048 01507', 40, false],
     'company_email'    => ['Email', 'shreehariglobalpvtltd@gmail.com', 120, false],
     'company_cin'      => ['CIN', 'U52291GJ2026PTC174029', 40, false],
-    'company_gstin'    => ['GSTIN (invoice says TAX INVOICE only when filled)', 'not registered yet', 20, false],
+    'company_gstin'    => ['GSTIN (prints beside the CIN on every ticket)', '24XXXXXXXXXX1Z0', 20, false],
     'company_tm_no'    => ['Trade mark no. (shown in the footer once filled)', 'e.g. 6312845 · Class 39', 40, false],
     'upi_id'           => ['UPI ID customers pay to', '', 80, false],
     'esewa_id'         => ['eSewa ID (used by every desk until the Nepal one is filled)', '', 80, false],
@@ -147,6 +147,14 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         if ($isIndia && $v === '') {
                             continue;
                         }
+                        /* gst1: the number prints on every ticket - a mistyped one is refused */
+                        if ($key === 'company_gstin') {
+                            $v = strtoupper(str_replace(' ', '', $v));
+                            if (preg_match('/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $v) !== 1) {
+                                $flash = ['bad', 'GSTIN मिलेन — 15 अक्षर हुनुपर्छ · That GSTIN is not valid (15 characters, e.g. 24XXXXXXXXXX1Z0)'];
+                                continue;
+                            }
+                        }
                         /* 25 Nov 2026 (mp1): the payment ids (UPI / eSewa) are a super-admin's -
                            AiOps::superOnlySetting, the same rule as Settings and Payment Management. */
                         if (!Auth::isSuperadmin() && AiOps::superOnlySetting($key) && $v !== $cur) {
@@ -164,8 +172,8 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 if ($new !== []) {
                     Logger::audit('company.details', 'settings', 'company', $old, $new, 'company details edited by admin #' . (int) $admin['id']);
                     Settings::touchTicketIdentity();
-                    $flash = ['ok', count($new) . ' field(s) saved. Tickets opened from now on use them. / सेभ भयो।'];
-                } else {
+                    $flash = $flash !== null ? ['bad', $flash[1] . ' (' . count($new) . ' other field(s) saved)'] : ['ok', count($new) . ' field(s) saved. Tickets opened from now on use them. / सेभ भयो।'];
+                } elseif ($flash === null) {
                     $flash = ['ok', 'Nothing changed.'];
                 }
             }

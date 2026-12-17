@@ -505,6 +505,7 @@ final class PublicLayout
         $mailList = array_values(array_unique(array_filter([trim((string) ($f['brand']['email2'] ?? '')), trim((string) ($co['email'] ?? ''))], 'strlen')));
         $mails = implode(' · ', array_map(static fn(string $m): string => '<a href="mailto:' . $e($m) . '">' . $e($m) . '</a>', $mailList));
         $soc = $f !== null && class_exists('SiteFacts', false) ? SiteFacts::socialHtml(true) : '';
+        $gstLine = trim(Settings::getString('company_gstin', '')) !== '' ? ' · GSTIN ' . $e(trim(Settings::getString('company_gstin', ''))) : '';   // gst1
         $regLine = ($addr !== '' ? '<small>' . $e($w['regOffice']) . ': ' . $e($addr) . '</small>' : '') . ($mails !== '' ? '<small>' . $mails . '</small>' : '');
         $socRow = $soc !== '' ? '<div class="foot-soc">' . $soc . '</div>' : '';
         $logo = '<picture><source srcset="/assets/img/logo-mark-96h-tm.webp" type="image/webp"><img class="logo" src="/assets/img/logo-mark-96h-tm.png" width="185" height="96" alt="' . $e($co['name']) . '"></picture>';
@@ -548,7 +549,7 @@ final class PublicLayout
 </main>
 <footer class="foot">
   <div class="foot-in">
-    <div class="foot-brand">{$logo}<div><b>{$e($co['legal'])}</b><small>{$e($w['tag'])}</small><small>CIN {$e($co['cin'])}</small>{$regLine}</div>{$fl}</div>
+    <div class="foot-brand">{$logo}<div><b>{$e($co['legal'])}</b><small>{$e($w['tag'])}</small><small>CIN {$e($co['cin'])}{$gstLine}</small>{$regLine}</div>{$fl}</div>
     {$socRow}
     <div class="foot-cols">
       <section><h2>{$e($w['ourOffices'])}</h2><ul class="foot-off">{$offices}</ul></section>

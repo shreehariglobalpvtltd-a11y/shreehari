@@ -32,6 +32,8 @@ function waitForJsPDF(btn) {
     return ok;
   });
 }
+/* 17 Dec 2026 (gst1): 'CIN: X  ·  GSTIN: Y' - both registrations in one place, each only when set */
+function companyRegLine() { var c = CONFIG.company; return [c.cin ? 'CIN: ' + c.cin : '', c.gstin ? 'GSTIN: ' + c.gstin : ''].filter(Boolean).join('  ·  '); }
 /* What Helvetica can print (24 Sep 2026). jsPDF has no Devanagari shaping, and
    a Devanagari string handed to its standard fonts comes out as symbols
    ('सीता शर्मा' -> '8@$> 60M.>'), letter-spaced with the rest of the line —
@@ -258,9 +260,9 @@ async function buildTicketCanvas(b) {
   g.fillText(_coName().toUpperCase(), tx, 76);
   g.fillStyle = '#C8D2E6'; g.font = '20px sans-serif';
   g.fillText('भारत–नेपाल बस सेवा  ·  India–Nepal Bus Service', tx, 110);
-  if (CONFIG.company.cin) {
+  if (companyRegLine()) {
     g.font = '16px sans-serif';
-    g.fillText('CIN: ' + CONFIG.company.cin, tx, 138);
+    g.fillText(companyRegLine(), tx, 138);
   }
   g.fillStyle = '#FFD268'; g.font = 'bold 22px sans-serif'; g.textAlign = 'right';
   g.fillText('यात्रा टिकट · BOARDING PASS', W - pad, 66);
@@ -699,8 +701,8 @@ async function downloadTicketPDF(b) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
   doc.setTextColor(200, 210, 230);
   _dt(doc, hasDev, hx, 61,'भारत–नेपाल बस सेवा  ·  India–Nepal Bus Service', 'Bharat-Nepal Bus Sewa  ·  India-Nepal Bus Service');
-  if (CONFIG.company && CONFIG.company.cin) {
-    doc.text('CIN: ' + CONFIG.company.cin, hx, 74);
+  if (companyRegLine()) {
+    doc.text(pdfSafe(companyRegLine()), hx, 74);
   }
 
   /* PNR block on the right, airline-style */
@@ -1066,7 +1068,7 @@ async function downloadTimetablePDF() {
   });
   y += 10;
   doc.setFontSize(8); doc.setTextColor(120);
-  doc.text('CEO: ' + (CONFIG.company.ceo || '') + '  |  CIN: ' + CONFIG.company.cin + '  |  Contact: ' + S().phone, mx, y);
+  doc.text('CEO: ' + (CONFIG.company.ceo || '') + '  |  ' + pdfSafe(companyRegLine()) + '  |  Contact: ' + S().phone, mx, y);
   doc.save('SHG-Bus-Timetable.pdf');
   toast('Timetable downloaded!');
 }
@@ -1115,7 +1117,7 @@ async function downloadRouteMapPDF() {
     y += 16;
   });
   doc.setFontSize(8); doc.setTextColor(120);
-  doc.text('S Hari Global Pvt Ltd · CIN: ' + CONFIG.company.cin + ' · CEO: ' + (CONFIG.company.ceo || ''), mx, y);
+  doc.text('S Hari Global Pvt Ltd · ' + pdfSafe(companyRegLine()) + ' · CEO: ' + (CONFIG.company.ceo || ''), mx, y);
   doc.text('Route data from OpenStreetMap. Distances approximate.', mx, y + 12);
   doc.save('SHG-Route-Map.pdf');
   toast('Route map downloaded!');

@@ -103,7 +103,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 <div class="c sm"><?= $e(implode(' · ', array_filter([(string) ($co80['regLine'] ?? ''), (string) $co80['phone']], 'strlen'))) ?></div>
 <?php else: ?>
 <h1><?= $e(strtoupper((string) $F['brand']['name'])) ?></h1>
-<div class="c sm">CIN <?= $e($F['brand']['cin']) ?> · <?= $e($F['support']['phone']) ?></div>
+<div class="c sm">CIN <?= $e($F['brand']['cin']) ?><?php if ((string) ($F['brand']['gstin'] ?? '') !== ''): ?><br>GSTIN <?= $e($F['brand']['gstin']) ?><?php endif; ?><br><?= $e($F['support']['phone']) ?></div>
 <?php endif; ?>
 <hr>
 <div class="pnr"><?= $e($pnr) ?></div>

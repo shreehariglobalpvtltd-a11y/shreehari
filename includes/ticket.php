@@ -4295,7 +4295,8 @@ final class Ticket
         }
         self::devText($pdf, $textX, 49, 'भारत–नेपाल बस सेवा', 10.5, $F7, self::GOLD);
         if ($cin !== '') {
-            $pdf->text($textX, 68, (string) ($coId['regLine'] ?? '') !== '' ? self::latin((string) $coId['regLine']) : $coId['regLabel'] . ': ' . self::latin($cin), 7.5, 'F1', [200, 190, 170]);
+            $pdf->text($textX, 68, ((string) ($coId['regLine'] ?? '') !== '' ? self::latin((string) $coId['regLine']) : $coId['regLabel'] . ': ' . self::latin($cin))
+                . ((string) ($coId['gstin'] ?? '') !== '' ? '  ·  GSTIN ' . self::latin((string) $coId['gstin']) : ''), 7.5, 'F1', [200, 190, 170]);   // gst1: both numbers in one place
         }
         /* The desk, directly under the company name (owner, 24 Sep 2026:
            "company ko name ko tala location lekhne thau"). It takes the last
@@ -4961,7 +4962,7 @@ final class Ticket
            website written once ("refund rules: /refund-policy"). Only a
            website longer than any real one would still shrink below 5 pt. */
         [$st0, $st1] = self::statutoryParts($booking, $ticket, $coId);
-        $stGst  = (string) ($coId['gstin'] ?? '') !== '' ? '  ·  GSTIN ' . self::latin((string) $coId['gstin']) : '';
+        $stGst  = $cin === '' && (string) ($coId['gstin'] ?? '') !== '' ? '  ·  GSTIN ' . self::latin((string) $coId['gstin']) : '';
         $stWeb  = self::latin(trim((string) ($coId['web'] ?? '')));
         $statPdf = implode('  ·  ', array_filter([$st0, $st1], 'strlen')) . $stGst;
         $stShort = $stWeb !== '' ? $st0 . '  ·  Verify: ' . $stWeb . '/verify-ticket.php, refund rules: /refund-policy' . $stGst : $statPdf;
@@ -5121,6 +5122,9 @@ final class Ticket
         return $pdf;
     }
 
+    /** First day of the GST registration (Form GST REG-06, issued 15/12/2026). */
+    private const GST_FROM = '2026-12-15';
+
     private static function renderInvoicePdf(array $booking): Pdf
     {
         $pdf = new Pdf();
@@ -5130,7 +5134,11 @@ final class Ticket
         $company = self::latin((string) $coId['name']);
         $address = self::latin((string) $coId['address']);
         $cin     = (string) $coId['regNo'];
-        $gstin   = (string) $coId['gstin'];
+        /* gst1 (17 Dec 2026): the registration certificate is valid from GST_FROM - an invoice for an
+           earlier booking must not carry the number. "TAX INVOICE" is said only when tax was really
+           charged on this booking (tax_amount); until then it is an invoice with the GSTIN on it. */
+        $gstin   = substr((string) ($booking['created_at'] ?? ''), 0, 10) >= self::GST_FROM ? (string) $coId['gstin'] : '';
+        $taxed   = $gstin !== '' && (float) ($booking['tax_amount'] ?? 0) > 0;
 
         $pdf->rect(0, 0, $W, 70, self::NAVY, true);
         $invTextX = 40;
@@ -5141,8 +5149,7 @@ final class Ticket
         }
         $pdf->text($invTextX, 20, strtoupper($company), 16, 'F2', [255, 255, 255]);
         DocArt::pdfFlags($pdf, $invTextX, 44, 11, 3, self::flagFirst($booking));
-        // "TAX INVOICE" is a claim: only a company with a GSTIN on file may make it.
-        $pdf->textRight($W - 40, 22, $gstin !== '' ? 'TAX INVOICE' : 'INVOICE', 16, 'F2', self::GOLD);
+        $pdf->textRight($W - 40, 22, $taxed ? 'TAX INVOICE' : 'INVOICE', 16, 'F2', self::GOLD);
 
         $pdf->textBlock(40, 84, 320, $address, 9, 'F1', self::MUTE);
         if ($cin !== '')   $pdf->text(40, 120, (string) ($coId['regLine'] ?? '') !== '' ? self::latin((string) $coId['regLine']) : $coId['regLabel'] . ': ' . self::latin($cin), 9, 'F1', self::INK);
@@ -5191,6 +5198,8 @@ final class Ticket
 
         if ($gstin === '') {
             $pdf->text(40, $y + 40, 'Note: This is a fare receipt. GST is not charged as the operator is not currently GST-registered for this service.', 8, 'F3', self::MUTE);
+        } elseif (!$taxed) {
+            $pdf->text(40, $y + 40, 'Note: This is a fare receipt. No separate GST amount is charged on this booking.', 8, 'F3', self::MUTE);
         }
 
         $pdf->textCenter(40, $W - 40, $pdf->height() - 40, 'Thank you for travelling with ' . $company, 10, 'F1', self::MUTE);
