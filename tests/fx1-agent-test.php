@@ -157,7 +157,7 @@ function ahMain(string $body): string {
 /** A PDF's text: the raw bytes plus every Flate stream inflated (so a name inside a compressed page is found). */
 function pdfText(string $pdf): string {
     $out = $pdf;
-    if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $m) > 0) {
+    if (preg_match_all('/stream\r?\n(.*?)\nendstream/s', $pdf, $m) > 0) {
         foreach ($m[1] as $s) {
             $u = @gzuncompress($s);
             if ($u === false) { $u = @gzinflate($s); }

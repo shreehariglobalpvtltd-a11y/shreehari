@@ -25,7 +25,7 @@ $texts = static function (array $over) : string {
     $m->setAccessible(true);
     $raw = $m->invoke(null, $b)->output();
     $out = $raw;
-    if (preg_match_all('~stream\r?\n(.*?)\r?\nendstream~s', $raw, $s)) {
+    if (preg_match_all('~stream\r?\n(.*?)\nendstream~s', $raw, $s)) {
         foreach ($s[1] as $z) { $u = @gzuncompress($z); $out .= $u === false ? '' : $u; }
     }
     return $out;

@@ -113,7 +113,7 @@ try {
     }
     check('the PDF renders', str_starts_with($pdf, '%PDF'), $pdfPath);
     $plain = $pdf;
-    if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $m)) {
+    if (preg_match_all('/stream\r?\n(.*?)\nendstream/s', $pdf, $m)) {
         foreach ($m[1] as $s) { $z = @gzuncompress($s); if ($z !== false) { $plain .= $z; } }
     }
     // the PDF writer escapes ( ) inside a text string: "Disc INR 1,125 \(9%\)"

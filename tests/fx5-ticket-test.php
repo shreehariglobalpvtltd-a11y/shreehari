@@ -155,7 +155,7 @@ $parse = static function (string $path): array {
     $raw = (string) file_get_contents($path);
     $H   = (new Pdf())->height();
     $best = '';
-    if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $m)) {
+    if (preg_match_all('/stream\r?\n(.*?)\nendstream/s', $raw, $m)) {
         foreach ($m[1] as $s) {
             $z = @gzuncompress($s);
             $z = $z === false ? $s : $z;

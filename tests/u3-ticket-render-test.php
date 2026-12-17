@@ -315,7 +315,7 @@ try {
     $pdfD = (string) file_get_contents(Ticket::pdfPath($D));
     $plain = static function (string $pdf): string {
         $t = '';
-        if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $m)) {
+        if (preg_match_all('/stream\r?\n(.*?)\nendstream/s', $pdf, $m)) {
             foreach ($m[1] as $s) { $z = @gzuncompress($s); $t .= ($z === false ? $s : $z) . "\n"; }
         }
         return $t;

@@ -79,10 +79,12 @@ function csrfFrom(string $h): string {
 function noWarn(string $body): bool {
     return !preg_match('/(Warning|Notice|Deprecated|Fatal error|Uncaught)\b.*(on line|in \/)/i', $body);
 }
+/* 17 Dec 2026: only the \n that includes/pdf.php writes ends a stream. The old \r?\n also ate the last byte of the data
+   itself when that byte was 0x0D (1 ticket in 250), and the words of a correct PDF were "missing". */
 function pdfPlain(string $path): string {
     $raw = is_file($path) ? (string) file_get_contents($path) : '';
     $plain = $raw;
-    if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $m)) {
+    if (preg_match_all('/stream\r?\n(.*?)\nendstream/s', $raw, $m)) {
         foreach ($m[1] as $s) { $z = @gzuncompress($s); if ($z !== false) { $plain .= $z; } }
     }
     return $plain;
@@ -421,7 +423,8 @@ try {
     check('G: the ticket says भुक्तानी भयो · PAID · अनलाइन/ONLINE · UPI - not नगद/CASH', $wG['state'] === 'paid' && $wG['way'] === 'online' && $wG['detail'] === 'UPI'
         && in_array('भुक्तानी भयो · PAID · अनलाइन/ONLINE · UPI', $wG['pill'], true) && !str_contains(implode('|', $wG['pill']), 'CASH'), implode(' | ', $wG['pill']));
     $pdfG = pdfPlain(Ticket::pdfPath((int) $g['id']));
-    check('G: the PDF band (drawn after the settle) says ONLINE (UPI), no CASH', (bool) preg_match('/\(ONLINE \\\\\(UPI\\\\\)\) Tj/', $pdfG) && !str_contains($pdfG, '(CASH) Tj'));
+    check('G: the PDF band (drawn after the settle) says ONLINE (UPI), no CASH', (bool) preg_match('/\(ONLINE \\\\\(UPI\\\\\)\) Tj/', $pdfG) && !str_contains($pdfG, '(CASH) Tj'),
+        strlen($pdfG) . ' bytes - ' . implode(' | ', array_slice(preg_match_all('/\((?:PAID|ONLINE|CASH|PAY)[^\n]{0,60}\) Tj/', $pdfG, $mG) ? $mG[0] : ['no pay words'], 0, 4)));
     [$rG, $gG, $bG] = pillRgb(Ticket::pngPath((int) $g['id']));
     check('G: the PNG the settle redrew has the green PAID pill', $gG > $rG && $gG > $bG, "$rG,$gG,$bG");
 
