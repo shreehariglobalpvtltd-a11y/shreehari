@@ -334,8 +334,6 @@ HTML;
   function chime() {
     if (reduce || document.hidden || !(gestured || (navigator.userActivation && navigator.userActivation.hasBeenActive))) return;
     try {
-      /* tk5: the same two tones from a file - opening the phone's sound engine held the page; an Apple browser keeps the engine */
-      if (!/^Apple/.test(navigator.vendor || '')) { var f = new Audio('/assets/audio/ui-paid.mp3').play(); if (f && f.catch) f.catch(function () {}); return; }
       var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
       var c = new A(), n = c.currentTime;
       [[880, 0], [1318.5, .11]].forEach(function (f) {

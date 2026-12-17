@@ -103,14 +103,14 @@ else {
     $f = $run('Apple Computer, Inc.', $book);
     check('an iPhone keeps its engine (opened by the tap, once) and plays no file', $f['ac'] === 1 && $f['files'] === [], json_encode($f));
 }
-foreach (['pixel-success', 'pixel-ticket', 'pixel-notify', 'pixel-error', 'classic-success', 'classic-ticket', 'classic-notify', 'classic-error', 'magic', 'swap', 'bell', 'beep', 'paid', 'paid-home', 'remind'] as $snd) {
+foreach (['pixel-success', 'pixel-ticket', 'pixel-notify', 'pixel-error', 'classic-success', 'classic-ticket', 'classic-notify', 'classic-error', 'magic', 'swap', 'bell', 'beep', 'paid-home', 'remind'] as $snd) {
     $mp = $root . '/assets/audio/ui-' . $snd . '.mp3'; $head = is_file($mp) ? (string) file_get_contents($mp, false, null, 0, 3) : '';
     if (!($head === 'ID3' || str_starts_with($head, "\xFF")) || filesize($mp) > 20000) { check('sound file ui-' . $snd . '.mp3 is a small MP3', false); }
 }
 $one = (string) file_get_contents($root . '/assets/js/43-onetap.js');
 check('one-tap Book: the bell is only fetched in the tap; the engine is for Apple browsers', str_contains($one, "if (!APPLE) ringEl('bell');") && str_contains($one, "if (ring('bell')) return true;") && str_contains($one, "if (ring('beep')) return;"));
-check('the reminder and the two "paid" chimes open no engine either', str_contains((string) file_get_contents($root . '/assets/js/38-voice.js'), "SHGFeel.clip('remind')")
-    && str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "SHGFeel.clip('paid-home')") && str_contains((string) file_get_contents($root . '/includes/paysheet.php'), "new Audio('/assets/audio/ui-paid.mp3')"));
+check('the reminder and the home page's "paid" chime open no engine either', str_contains((string) file_get_contents($root . '/assets/js/38-voice.js'), "SHGFeel.clip('remind')")
+    && str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "SHGFeel.clip('paid-home')"));
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);

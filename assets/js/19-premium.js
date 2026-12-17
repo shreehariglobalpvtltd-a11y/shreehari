@@ -29,7 +29,7 @@
    Silent mode: on iOS, Web Audio follows the hardware ring/silent switch,
    and on Android it follows the media volume — so "respect silent mode"
    is honoured there by the platform. Since tk5 (17 Dec 2026) the spoken-
-   for sounds play from 15 small files (assets/audio/ui-*.mp3, ~65 KB in
+   for sounds play from 14 small files (assets/audio/ui-*.mp3, ~65 KB in
    all, fetched only when needed) everywhere except on an Apple browser.
 
    Also here, because they are the same "how the shell feels" pass:
