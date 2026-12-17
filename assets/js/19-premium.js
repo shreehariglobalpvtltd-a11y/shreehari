@@ -117,7 +117,7 @@
   var VOICES = {
     /* Barely there. This one fires on ordinary buttons, so it has to be
        felt more than heard — 25ms, low gain, no tail. */
-    tap: function () { if (!ac && ctx._soon) return; /* never build the engine inside a tap (tk4) */ voice(1180, 0, 0.025, 0.020, 'sine'); },
+    tap: function () { voice(1180, 0, 0.025, 0.020, 'sine'); },
     /* A seat is picked: a warm two-note pluck, up. */
     select: function () { voice(659.25, 0, 0.055, 0.055, 'sine'); voice(987.77, 0.035, 0.07, 0.035, 'sine'); },
     /* A seat is released: the same two notes, down. */
@@ -307,6 +307,7 @@
     play: function (kind) {
       var V = PACKS[readPack()] || VOICES;
       if (!V[kind] || !read(LS_SOUND)) return;
+      if (kind === 'tap' && !ac && ctx._soon) return;   /* tk4: a tap never builds the engine itself, in any sound pack */
       if (document.hidden) return;                  /* never from a background tab */
       /* Rate limit. Two sounds inside 45ms are one mis-tap, not two
          events, and stacking them is what makes UI audio sound broken. */
