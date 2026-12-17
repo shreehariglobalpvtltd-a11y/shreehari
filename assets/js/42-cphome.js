@@ -479,6 +479,7 @@
   });
   function chime() {
     try { if (navigator.vibrate) navigator.vibrate([60, 40, 120]); } catch (e) {}
+    if (window.SHGFeel && SHGFeel.clip && SHGFeel.clip('paid')) return;   /* tk5: a ready-made file never holds the page */
     try {
       var C = window.AudioContext || window.webkitAudioContext; if (!C) return; var c = new C(); if (c.state !== 'running') { c.close(); return; }
       [[880, 0], [1320, .14]].forEach(function (n) { var o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = n[0]; g.gain.setValueAtTime(0, c.currentTime + n[1]); g.gain.linearRampToValueAtTime(.18, c.currentTime + n[1] + .02); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + n[1] + .5); o.connect(g); g.connect(c.destination); o.start(c.currentTime + n[1]); o.stop(c.currentTime + n[1] + .55); });

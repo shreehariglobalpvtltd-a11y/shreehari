@@ -815,13 +815,34 @@
     } catch (e) { mAudio = null; }
     return mAudio;
   }
+  /* tk5 (17 Dec 2026): the bell and the beep from small files (assets/audio/ui-*.mp3) - `new AudioContext()` held the
+     page for up to a second right at the Book tap. An Apple browser keeps its own tones: there a file may only
+     start inside a tap. true = the file answers. */
+  var APPLE = /^Apple/.test(w.navigator.vendor || ''), rings = {};
+  function ringEl(name) {
+    if (!rings[name]) { rings[name] = new w.Audio('/assets/audio/ui-' + name + '.mp3'); rings[name].preload = 'auto'; }
+    return rings[name];
+  }
+  function ring(name) {
+    if (APPLE) return false;
+    try {
+      var a = ringEl(name);
+      if (a.currentTime) a.currentTime = 0;
+      var p = a.play();
+      if (p && p.then) p.then(null, function () { /* blocked or no net: the ticket is there anyway */ });
+    } catch (e) { /* no audio */ }
+    return true;
+  }
   function mantraUnlock() {
     if (!mantraOn() || mUnlocked) return;
     var a = mantraEl();
     if (!a) return;
     try {
-      actx = actx || new (w.AudioContext || w.webkitAudioContext)();
-      if (actx.state === 'suspended' && actx.resume) actx.resume();
+      if (!APPLE) ringEl('bell');   /* fetched now, rings with the ticket */
+      else {
+        actx = actx || new (w.AudioContext || w.webkitAudioContext)();
+        if (actx.state === 'suspended' && actx.resume) actx.resume();
+      }
     } catch (e) { /* no Web Audio */ }
     try {
       a.muted = true;
@@ -831,6 +852,7 @@
     } catch (e) { a.muted = false; }
   }
   function bell(t0) {
+    if (ring('bell')) return true;
     try {
       actx = actx || new (w.AudioContext || w.webkitAudioContext)();
       var base = 528, parts = [[1, 0.22, 3.2], [2.76, 0.09, 1.6], [5.4, 0.05, 0.9], [8.93, 0.025, 0.5]];
@@ -876,6 +898,7 @@
 
   var actx = null;
   function beep() {
+    if (ring('beep')) return;
     try {
       actx = actx || new (w.AudioContext || w.webkitAudioContext)();
       [660, 990].forEach(function (f, i) {

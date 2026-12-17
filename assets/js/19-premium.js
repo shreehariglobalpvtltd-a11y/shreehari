@@ -28,9 +28,9 @@
 
    Silent mode: on iOS, Web Audio follows the hardware ring/silent switch,
    and on Android it follows the media volume — so "respect silent mode"
-   is honoured by the platform as long as we never route through an
-   <audio> element, which this does not. There are no sound files to
-   download: every tone is generated, so this costs 0 bytes of network.
+   is honoured there by the platform. Since tk5 (17 Dec 2026) the spoken-
+   for sounds play from 12 small files (assets/audio/ui-*.mp3, ~50 KB in
+   all, fetched only when needed) everywhere except on an Apple browser.
 
    Also here, because they are the same "how the shell feels" pass:
      • the compact language pill for the phone header (premium.css §2)
@@ -69,6 +69,30 @@
      tiny lowpass so nothing is ever shrill on a phone speaker.
      ----------------------------------------------------------------- */
   var ac = null, master = null, lastAt = 0, lastSuccessAt = -1e9;
+
+  /* tk5 (17 Dec 2026): `new AudioContext()` opens the phone's sound hardware and holds the whole page while it does
+     (0.2-1.1 s measured, whenever it runs). A booking never builds it now. The sounds that say something - done,
+     ticket, notice, refused - play from small ready-made files (assets/audio/ui-*.mp3, the same tones, made by
+     tests/speed/make-sounds.js); playing a file does not hold the page. The tiny ticks (tap, seat, tab, sheet) stay
+     silent until the passenger asks for sound in the menu, which builds the engine. An Apple browser keeps the engine:
+     there a file may only start inside a tap, and these sounds come after one. */
+  var APPLE = /^Apple/.test(navigator.vendor || '');
+  var CLIP = { success: 1, ticket: 1, notify: 1, error: 1 }, clips = {};
+  function clipEl(name) {
+    if (!clips[name]) { clips[name] = new Audio('/assets/audio/ui-' + name + '.mp3'); clips[name].preload = 'auto'; }
+    return clips[name];
+  }
+  /* true = the file answers for this sound; false = an Apple browser, the caller uses its own tones */
+  function clip(name) {
+    if (APPLE) return false;
+    try {
+      var a = clipEl(name);
+      if (a.currentTime) a.currentTime = 0;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});      /* no tap on this page yet, or no net: silence, never an error */
+    } catch (e) {}
+    return true;
+  }
 
   function ctx() {
     if (ac) {
@@ -295,19 +319,22 @@
     setPack: function (p) {
       if (!Object.prototype.hasOwnProperty.call(PACKS, p)) return;
       try { localStorage.setItem(LS_PACK, p); } catch (e) {}
-      Feel.fire('select');                          /* a sample of the pack just chosen */
+      Feel.play('select', true); Feel.buzz('select');   /* a sample of the pack just chosen */
     },
-    setSound: function (on) { write(LS_SOUND, on); if (on) Feel.play('toggleOn'); },
+    setSound: function (on) { write(LS_SOUND, on); if (on) Feel.play('toggleOn', true); },
     setHaptics: function (on) { write(LS_HAPTIC, on); if (on) Feel.buzz('select'); },
 
     /* One entry point for both channels, so a call site never has to ask
        whether the device does sound, vibration, both or neither. */
     fire: function (kind) { Feel.play(kind); Feel.buzz(kind); },
 
-    play: function (kind) {
-      var V = PACKS[readPack()] || VOICES;
+    /* tk5: `ask` = the passenger asked to hear it (sound switched on, a pack picked) - only that builds the engine */
+    play: function (kind, ask) {
+      var pack = readPack(), V = PACKS[pack] || VOICES;
       if (!V[kind] || !read(LS_SOUND)) return;
       if (kind === 'tap' && !ac && ctx._soon) return;   /* tk4: a tap never builds the engine itself, in any sound pack */
+      var file = !ac && !ask && !APPLE;
+      if (file && !CLIP[kind]) return;                  /* tk5: a tick is not worth the engine */
       if (document.hidden) return;                  /* never from a background tab */
       /* Rate limit. Two sounds inside 45ms are one mis-tap, not two
          events, and stacking them is what makes UI audio sound broken. */
@@ -315,6 +342,7 @@
       if (now - lastAt < 45) return;
       lastAt = now;
       if (kind === 'success') lastSuccessAt = now;
+      if (file) { clip(pack + '-' + kind); return; }
       try { V[kind](); } catch (e) {}
     },
 
@@ -328,6 +356,7 @@
     }
   };
 
+  Feel.clip = clip;                                 /* tk5: for the pages' own chimes (30-hyperos, 42-cphome) */
   window.SHGFeel = Feel;
 
   /* -------------------------------------------------------------------
@@ -512,7 +541,7 @@
     Feel.buzz('tap');
   }, { passive: true, capture: true });
 
-  /* The AudioContext can only be built once the browser has seen a real
+  /* An Apple browser only (tk5): the AudioContext can only be built once the browser has seen a real
      gesture. Building it on the FIRST one (rather than on the first sound)
      means the first sound is on time instead of being the one that gets
      swallowed. */
@@ -522,13 +551,12 @@
        and the engine is built right after it; later taps only resume it. */
     window.addEventListener(ev, function () {
       if (ac) { ctx(); return; }
-      if (ctx._soon) return;
-      /* tk4 (17 Dec 2026): right after the tap is still too early - the page could not draw what the tap opened until
-         the phone's sound was up. Now in the first idle moment, and not at all while Sound is off. A browser without
-         requestIdleCallback (iPhone) keeps the old way: there the sound must start close to the tap. */
-      if (!read(LS_SOUND)) return;
-      var build = function () { ctx._soon = 0; ctx(); };
-      ctx._soon = window.requestIdleCallback ? (window.requestIdleCallback(build, { timeout: 2500 }) || 1) : setTimeout(build, 0);
+      if (ctx._soon || !read(LS_SOUND)) return;
+      if (APPLE) { ctx._soon = setTimeout(function () { ctx._soon = 0; ctx(); }, 0); return; }
+      /* tk5: everyone else only fetches the two sounds a booking may need, in an idle moment, so they are on time */
+      ctx._soon = 1;
+      var get = function () { try { var k = readPack(); clipEl(k + '-success'); clipEl(k + '-error'); } catch (e) {} };
+      if (window.requestIdleCallback) window.requestIdleCallback(get, { timeout: 4000 }); else setTimeout(get, 1500);
     }, { passive: true, once: false });
   });
 

@@ -55,8 +55,48 @@ check('the border chip still opens on the check-list', str_contains($bo, 'data-b
 check('from the words to markReady() the start routine is one piece', preg_match('~\n  applyLang\(\);.*?Splash\.markReady\(\);~s', $ini, $one) === 1 && !str_contains($one[0], 'await'));
 /* tk4 (17 Dec 2026): the sound engine never holds a tap */
 $pr = (string) file_get_contents($root . '/assets/js/19-premium.js');
-check('the sound engine is built in an idle moment, and only while Sound is on', str_contains($pr, "if (!read(LS_SOUND)) return;\n      var build") && str_contains($pr, 'requestIdleCallback(build'));
-check('a tap sound never builds the engine itself', (bool) preg_match("~if \\(!V\\[kind\\] \\|\\| !read\\(LS_SOUND\\)\\) return;\\s*if \\(kind === 'tap' && !ac && ctx\\._soon\\) return;~", $pr));
+/* tk5 (17 Dec 2026): opening the engine holds the page whenever it runs, so a booking never opens it. The real script runs
+   here with a stand-in browser that counts engines opened and files played. */
+$node = trim((string) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where node 2>NUL' : 'command -v node 2>/dev/null'));
+$run = static function (string $vendor, string $steps, string $sound = '') use ($node, $root): array {
+    $js = "const fs=require('fs'),vm=require('vm');let ac=0,files=[],made=[],on={};const par=()=>({setValueAtTime(){},exponentialRampToValueAtTime(){},linearRampToValueAtTime(){},value:0});"
+        . "const nd=()=>({connect(){},start(){},stop(){},gain:par(),frequency:par(),Q:par(),type:''});"
+        . "function AC(){ac++;return{state:'running',currentTime:0,sampleRate:8000,destination:{},createGain:nd,createOscillator:nd,createBiquadFilter:nd,createConvolver:nd,createBufferSource:nd,createBuffer:()=>({getChannelData:()=>new Float32Array(9)}),resume(){}}}"
+        . "function Audio(u){made.push(u);this.play=()=>{files.push(u.split('/').pop());return Promise.reject(new Error('no tap yet'))}}"
+        . "const ls={" . ($sound === '' ? '' : "'shg:sound':'" . $sound . "'") . "};let now=1000;const add=(e,f)=>{(on[e]=on[e]||[]).push(f)};"
+        . "const el=()=>({getAttribute:()=>null,setAttribute(){},appendChild(){},querySelector:()=>null,classList:{contains:()=>false}});"
+        . "const doc={documentElement:el(),hidden:false,readyState:'loading',addEventListener:add,querySelector:()=>null,getElementById:()=>null,createElement:el,querySelectorAll:()=>[]};"
+        . "const w={document:doc,navigator:{vendor:" . json_encode($vendor) . "},location:{hash:''},localStorage:{getItem:k=>k in ls?ls[k]:null,setItem:(k,v)=>{ls[k]=v}},performance:{now:()=>now+=100},setTimeout:f=>{f();return 1},requestIdleCallback:f=>{f();return 1},clearTimeout(){},AudioContext:AC,Audio,addEventListener:add,matchMedia:()=>({matches:false})};w.window=w;"
+        . "const c=vm.createContext(w);vm.runInContext(fs.readFileSync(" . json_encode($root . '/assets/js/19-premium.js') . ",'utf8'),c);const F=w.SHGFeel,tap=()=>(on.pointerdown||[]).forEach(f=>f({pointerType:'touch',target:null}));"
+        . $steps . ";setTimeout(()=>console.log(JSON.stringify({ac,files,made:made.length})),20)";
+    $tmp = tempnam(sys_get_temp_dir(), 'snd') . '.js'; file_put_contents($tmp, $js);
+    $out = (string) shell_exec('node ' . escapeshellarg($tmp) . ' 2>&1'); @unlink($tmp);
+    return json_decode(trim($out), true) ?: ['ac' => -1, 'files' => [$out], 'made' => -1];
+};
+if ($node === '') { check('node is here to run the sound script', false); }
+else {
+    $book = "tap();['tap','select','deselect','nav','sheetOpen','sheetClose','error','notify','success','ticket'].forEach(k=>F.fire(k));tap()";
+    $a = $run('Google Inc.', $book);
+    check('a whole booking opens no sound engine; refused, notice, done and ticket ring from files, the ticks stay silent', $a['ac'] === 0
+        && $a['files'] === ['ui-pixel-error.mp3', 'ui-pixel-notify.mp3', 'ui-pixel-success.mp3', 'ui-pixel-ticket.mp3'], json_encode($a));
+    $b = $run('Google Inc.', $book, '0');
+    check('Sound off: no engine, no file played or fetched', $b === ['ac' => 0, 'files' => [], 'made' => 0], json_encode($b));
+    $d = $run('Google Inc.', "F.setSound(true);F.play('tap')");
+    check('Sound switched on in the menu: the engine opens once and the ticks come back', $d['ac'] === 1 && $d['files'] === [], json_encode($d));
+    $e = $run('Google Inc.', "F.setPack('classic')");
+    $g = $run('Google Inc.', "F.setPack('classic');F.setSound(false);F.setSound(true)");
+    check('picking a sound pack plays its sample, one engine for all', $e['ac'] === 1 && $g['ac'] === 1, json_encode([$e, $g]));
+    $f = $run('Apple Computer, Inc.', $book);
+    check('an iPhone keeps its engine (opened by the tap, once) and plays no file', $f['ac'] === 1 && $f['files'] === [], json_encode($f));
+}
+foreach (['pixel-success', 'pixel-ticket', 'pixel-notify', 'pixel-error', 'classic-success', 'classic-ticket', 'classic-notify', 'classic-error', 'magic', 'bell', 'beep', 'paid'] as $snd) {
+    $mp = $root . '/assets/audio/ui-' . $snd . '.mp3'; $head = is_file($mp) ? (string) file_get_contents($mp, false, null, 0, 3) : '';
+    if (!($head === 'ID3' || str_starts_with($head, "\xFF")) || filesize($mp) > 20000) { check('sound file ui-' . $snd . '.mp3 is a small MP3', false); }
+}
+$one = (string) file_get_contents($root . '/assets/js/43-onetap.js');
+check('one-tap Book: the bell is only fetched in the tap; the engine is for Apple browsers', str_contains($one, "if (!APPLE) ringEl('bell');") && str_contains($one, "if (ring('bell')) return true;") && str_contains($one, "if (ring('beep')) return;"));
+check('direction swap, ticket sweep and the two "paid" chimes open no engine either', str_contains((string) file_get_contents($root . '/assets/js/30-hyperos.js'), "this._ready('magic')")
+    && str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "SHGFeel.clip('paid')") && str_contains((string) file_get_contents($root . '/includes/paysheet.php'), "new Audio('/assets/audio/ui-paid.mp3')"));
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);

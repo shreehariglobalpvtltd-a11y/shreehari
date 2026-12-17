@@ -66,7 +66,7 @@
     var on = !this.soundEnabled;
     if (window.SHGFeel && SHGFeel.setSound) SHGFeel.setSound(on);
     else { try { localStorage.setItem(LS_SOUND, on ? '1' : '0'); } catch (e) {} }
-    if (on) this.playTouchTick();
+    if (on) this.playTouchTick(true);
     return on;
   };
 
@@ -76,11 +76,14 @@
   };
 
   /* Plays only from a visible tab, only with sound on, never two inside 45 ms. */
-  P._ready = function () {
+  var APPLE = /^Apple/.test(navigator.vendor || '');
+  P._ready = function (file, ask) {
     if (!this.soundEnabled || document.hidden) return null;
     var now = (window.performance && performance.now) ? performance.now() : Date.now();
     if (now - this.lastAt < 45) return null;
     this.lastAt = now;
+    /* tk5: building the engine holds the page - only an Apple browser or an engine that is already up plays the tones */
+    if (!this.ctx && !ask && window.SHGFeel && SHGFeel.clip && !APPLE) { if (file) SHGFeel.clip(file); return null; }
     return this.initAudio();
   };
 
@@ -98,9 +101,9 @@
   };
 
   // 5D/6D: luxury micro-tick
-  P.playTouchTick = function () {
+  P.playTouchTick = function (ask) {
     this.haptic(8);
-    var c = this._ready(); if (!c) return;
+    var c = this._ready('', ask); if (!c) return;
     this._sweep(c, 'sine', [[0, 360], [0.038, 85]], 0.07, 0.042);
   };
 
@@ -114,7 +117,7 @@
   // 10D: ticket ready - C5 E5 G5 B5 E6
   P.playAiTicketMagic = function () {
     this.haptic([15, 35, 20, 45, 30]);
-    var c = this._ready(); if (!c) return;
+    var c = this._ready('magic'); if (!c) return;
     [523.25, 659.25, 783.99, 987.77, 1318.51].forEach(function (freq, i) {
       var start = c.currentTime + i * 0.06, osc = c.createOscillator(), g = c.createGain();
       osc.type = 'sine';
