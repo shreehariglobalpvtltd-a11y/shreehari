@@ -111,15 +111,30 @@ $one = (string) file_get_contents($root . '/assets/js/43-onetap.js');
 check('one-tap Book: the bell is only fetched in the tap; the engine is for Apple browsers', str_contains($one, "if (!APPLE) ringEl('bell');") && str_contains($one, "if (ring('bell')) return true;") && str_contains($one, "if (ring('beep')) return;"));
 check('the reminder and the home-page "paid" chime open no engine either', str_contains((string) file_get_contents($root . '/assets/js/38-voice.js'), "SHGFeel.clip('remind')")
     && str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "SHGFeel.clip('paid-home')"));
-/* tk6 (18 Dec 2026): the ticket card's signs are found before the ticket arrives */
+/* tk6 (18 Dec 2026): the ticket card's signs are found before the ticket arrives. The real warm-up code runs here. */
 $one6 = str_replace("\r", '', (string) file_get_contents($root . '/assets/js/43-onetap.js'));
-preg_match("~  var WARM = \\[(.*?)\\n  \\];~s", $one6, $wm); $wtxt = $wm[1] ?? '';
-preg_match('~  function done\\(\\) \\{.*?\\n  \\}\\n~s', $one6, $dn); $dtxt = $dn[0] ?? '';
-$signs = static function (string $t): array { preg_match_all('/[\\x{2190}-\\x{21FF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{1F300}-\\x{1FAFF}]/u', $t, $m); return array_values(array_unique($m[0])); };
-$missing = array_values(array_diff($signs($dtxt), $signs($wtxt)));
-check('every sign on the ticket card is laid out ahead, off screen, in the card\'s own classes', $wtxt !== '' && $dtxt !== '' && $missing === [] && substr_count($wtxt, "\n    [[") >= 8, implode(' ', $missing));
-check('... only once the passenger is on the form, one piece per idle moment, then taken away', str_contains($one6, "root.addEventListener('focusin', function () { warmGlyphs(); });") && str_contains($one6, 'idle(step, { timeout: 4000 });')
-    && str_contains($one6, "visibility:hidden;pointer-events:none") && str_contains($one6, 'box.parentNode.removeChild(box)'));
+$cut6 = static function (string $a, string $b) use ($one6): string { $x = strpos($one6, $a); $y = $x === false ? false : strpos($one6, $b, $x); return ($x === false || $y === false) ? '' : substr($one6, $x, $y - $x); };
+$warm6 = $cut6('  var WARM = [', '  /* mg3-p4:');
+$card6 = $cut6('  function hiBox(', '  function paxKeep(') . $cut6('  function paintDlAuto(', '  function saveTicket(') . $cut6('  function extras(x)', '  var actx = null;');
+$signs = static function (string $t): array { preg_match_all('/[\x{2190}-\x{21FF}\x{2300}-\x{23FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{1F300}-\x{1FAFF}]/u', $t, $m); return array_values(array_unique($m[0])); };
+$missing = array_values(array_diff($signs($card6), $signs($warm6)));
+check('every sign the ticket card can draw is laid out ahead (card, pickup / pay, staff QR box, save line, mantra)', $warm6 !== '' && $card6 !== '' && $missing === [], implode(' ', $missing));
+if ($node !== '') {
+    $js6 = "const vm=require('vm');let idleQ=[],made=0,inBox=0,removed=0,on={};"
+        . "const mk=t=>({tagName:t,kids:[],style:{},setAttribute(k,v){this[k]=v},appendChild(c){this.kids.push(c);if(this.box)inBox++;return c},addEventListener(){},get offsetHeight(){return 1},get parentNode(){return this.box?{removeChild(){removed++}}:null}});"
+        . "const d={createElement:t=>{made++;return mk(t)},createTextNode:x=>({text:x})};const root=mk('div');root.addEventListener=(e,f,o)=>{on[e]=f};"
+        . "root.appendChild=function(c){c.box=1;return c};const w={requestIdleCallback:f=>{idleQ.push(f);return 1}},s={res:null};"
+        . "function add(el,k){(Array.isArray(k)?k:[k]).forEach(c=>c&&el.appendChild(c));return el}"
+        . "function h(t,a,k){const e=d.createElement(t);for(const x in a)if(a[x]!=null)e.setAttribute(x,a[x]);add(e,k);return e}"
+        . "vm.runInNewContext(" . json_encode($warm6) . "+';this.go=warmGlyphs',Object.assign(this,{w,d,root,s,h,add}));"
+        . "const r={listens:Object.keys(on).sort().join(),before:made};on.pointerdown&&on.pointerdown();r.inTouch=made-r.before;r.queued=idleQ.length;"
+        . "let n=0;while(idleQ.length&&n<50){idleQ.shift()();n++}r.steps=n;r.removed=removed;on.focusin&&on.focusin();r.again=idleQ.length;console.log(JSON.stringify(r))";
+    $tmp6 = tempnam(sys_get_temp_dir(), 'tk6') . '.js'; file_put_contents($tmp6, $js6);
+    $o6 = json_decode(trim((string) shell_exec('node ' . escapeshellarg($tmp6) . ' 2>&1')), true); @unlink($tmp6);
+    $o6 = is_array($o6) ? $o6 : [];
+    check('the first touch or focus on the card starts it, and nothing is drawn inside the touch itself', ($o6['listens'] ?? '') === 'focusin,pointerdown' && ($o6['inTouch'] ?? -1) <= 1 && ($o6['queued'] ?? 0) === 1, json_encode($o6));
+    check('... then one piece per idle moment, the box taken away at the end, and only once per page', ($o6['steps'] ?? 0) >= 10 && ($o6['removed'] ?? 0) === 1 && ($o6['again'] ?? -1) === 0, json_encode($o6));
+}
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);
