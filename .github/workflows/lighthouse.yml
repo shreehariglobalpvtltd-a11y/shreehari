@@ -65,7 +65,7 @@ jobs:
           PHP_CLI_SERVER_WORKERS: 4
         run: |
           n=0
-          for b in old:83f73d78a343b7e0f0115b0ce397add9cd498ee5 off:HEAD new:HEAD; do
+          for b in old:16bbec6d9d12c5e70c92576fe00c0a03221f40fc off:HEAD new:HEAD; do
             l=${b%%:*}; d=/tmp/build-$l; git worktree add -q --detach "$d" "${b#*:}"; cp config/config.local.php "$d/config/"
             [ $l != off ] || sed -i "s/Settings::getBool('first_paint_on', false)/false/" "$d/index.php"
             (php -S 127.0.0.1:$((9100+n)) -t "$d" > /tmp/s-$l.log 2>&1 &)
