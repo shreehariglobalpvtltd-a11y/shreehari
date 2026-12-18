@@ -669,6 +669,44 @@
     var top = root.getBoundingClientRect().top + (w.pageYOffset || 0) - 70;
     try { w.scrollTo({ top: Math.max(0, top), behavior: RMf() ? 'auto' : 'smooth' }); } catch (e) { w.scrollTo(0, Math.max(0, top)); }
   }
+  /* tk6 (18 Dec 2026): the first time a phone draws an emoji (📅 🕐 📍 💺 …) at a given size and weight it has to find
+     the font for it. The ticket card brings about twenty at once, and that search was most of the hold when the ticket
+     arrived (4x slowed CPU: the card's first layout 175 ms, 65-90 ms once warmed). So once the passenger is on the form,
+     the same signs in the card's own classes are laid out off screen, one small piece (of ten) per idle moment. Nothing is shown,
+     nothing is fetched, and the pieces are removed again. */
+  /* [tag, class, text or children] - the card's own shapes and signs, no data */
+  var WARM = [
+    [['p', 'ot-ok', '✅']],
+    [['div', 'ot-steps', [['span', 'ot-st', '🖨️📲⬇️']]]],
+    [['div', 'ot-tk', [['div', 'ot-tk-band', [['b', '', 'S'], ['span', '', '🎫']]], ['div', 'ot-tk-main', [['div', 'ot-tk-pnr', [['small', '', 'P'], ['b', '', '0']]], ['div', 'ot-tk-seat', [['small', '', '💺'], ['b', '', '0']]]]]]]],
+    [['div', 'ot-tk', [['div', 'ot-tk-main', [['div', 'ot-tk-name', [['b', '', 'A'], ['span', 'is-f', '♀'], ['span', 'is-m', '♂'], ['small', '', '·']]], ['div', 'ot-tk-route', '→']]]]]],
+    [['div', 'ot-tk', [['div', 'ot-tk-main', [['div', 'ot-tk-meta', [['span', '', '📅'], ['span', '', '🕐'], ['span', '', '📍']]]]], ['div', 'ot-tk-foot', [['span', 'ot-stamp', '✓⏳'], ['b', '', '₹']]]]]],
+    [['div', 'ot-x', [['div', 'ot-xc', [['div', 'ot-xh', '📍💳'], ['b', 'ot-xn', '·']]]]]],
+    [['div', 'ot-x', [['div', 'ot-xc', [['a', 'ot-xa', '🧭📲'], ['small', 'ot-xs', '📱']]]]]],
+    [['p', 'ot-wa', '✅⚠️🎫🖨️'], ['p', 'ot-why', '↩️']],
+    [['a', 'ot-act ot-act--wa ot-hi', '💬—'], ['div', 'ot-acts', [['a', 'ot-act ot-act--main', '💳🎫'], ['button', 'ot-act ot-act--dl', '⬇️']]]],
+    [['div', 'ot-acts', [['a', 'ot-act', '📄🖨️✏️📲']]], ['button', 'ot-dl-auto', '⬇️'], ['button', 'ot-mantra', '🔔🔇'], ['button', 'ot-go ot-go--again', '➕']]
+  ];
+  function warmEl(n) { return h(n[0], n[1] ? { 'class': n[1] } : {}, typeof n[2] === 'string' ? [d.createTextNode(n[2])] : n[2].map(warmEl)); }
+  var warmed = false;
+  function warmGlyphs() {
+    if (warmed || !root) return;
+    warmed = true;
+    var box = h('div', { 'class': 'ot-done', 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;top:0;width:360px;visibility:hidden;pointer-events:none' });
+    root.appendChild(box);
+    var i = 0, idle = w.requestIdleCallback || function (f) { return setTimeout(f, 80); };
+    (function step() {
+      if (i >= WARM.length || s.res) { if (box.parentNode) box.parentNode.removeChild(box); return; }
+      var p = h('div', {}, WARM[i++].map(warmEl)); box.appendChild(p);
+      void p.offsetHeight;                              /* laid out now, inside this idle moment */
+      idle(step, { timeout: 4000 });
+    })();
+  }
+  if (root && root.addEventListener) {   /* the first touch on the card, or a field of it taking focus */
+    root.addEventListener('pointerdown', function () { warmGlyphs(); }, { passive: true, capture: true });
+    root.addEventListener('focusin', function () { warmGlyphs(); });
+  }
+
   /* mg3-p4: the first ticket on this phone leaves the name + mobile for the next visit (PaxMemory's
      shg:pax record) - only when there is none yet, never over a real booking's or the onboarding's record */
   function paxKeep(x) {

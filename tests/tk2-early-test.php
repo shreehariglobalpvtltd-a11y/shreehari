@@ -111,6 +111,15 @@ $one = (string) file_get_contents($root . '/assets/js/43-onetap.js');
 check('one-tap Book: the bell is only fetched in the tap; the engine is for Apple browsers', str_contains($one, "if (!APPLE) ringEl('bell');") && str_contains($one, "if (ring('bell')) return true;") && str_contains($one, "if (ring('beep')) return;"));
 check('the reminder and the home-page "paid" chime open no engine either', str_contains((string) file_get_contents($root . '/assets/js/38-voice.js'), "SHGFeel.clip('remind')")
     && str_contains((string) file_get_contents($root . '/assets/js/42-cphome.js'), "SHGFeel.clip('paid-home')"));
+/* tk6 (18 Dec 2026): the ticket card's signs are found before the ticket arrives */
+$one6 = str_replace("\r", '', (string) file_get_contents($root . '/assets/js/43-onetap.js'));
+preg_match("~  var WARM = \\[(.*?)\\n  \\];~s", $one6, $wm); $wtxt = $wm[1] ?? '';
+preg_match('~  function done\\(\\) \\{.*?\\n  \\}\\n~s', $one6, $dn); $dtxt = $dn[0] ?? '';
+$signs = static function (string $t): array { preg_match_all('/[\\x{2190}-\\x{21FF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{1F300}-\\x{1FAFF}]/u', $t, $m); return array_values(array_unique($m[0])); };
+$missing = array_values(array_diff($signs($dtxt), $signs($wtxt)));
+check('every sign on the ticket card is laid out ahead, off screen, in the card\'s own classes', $wtxt !== '' && $dtxt !== '' && $missing === [] && substr_count($wtxt, "\n    [[") >= 8, implode(' ', $missing));
+check('... only once the passenger is on the form, one piece per idle moment, then taken away', str_contains($one6, "root.addEventListener('focusin', function () { warmGlyphs(); });") && str_contains($one6, 'idle(step, { timeout: 4000 });')
+    && str_contains($one6, "visibility:hidden;pointer-events:none") && str_contains($one6, 'box.parentNode.removeChild(box)'));
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);
