@@ -84,8 +84,6 @@ html.sb-on #search-anchor, html.sb-on #quick-ticket{display:none}
 #smartBook .sb-date-in{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
 
 /* passengers */
-#smartBook .sb-pax-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
-#smartBook .sb-pax-top .sb-l{margin:0}
 #smartBook .sb-step{display:flex;align-items:center;gap:4px}
 #smartBook .sb-step button{width:44px;height:36px;border:1px solid var(--sb-line);border-radius:9px;background:var(--sb-chip);color:var(--sb-text);font-size:20px;line-height:1;cursor:pointer}
 #smartBook .sb-step output{min-width:28px;text-align:center;font-weight:800;font-size:17px}

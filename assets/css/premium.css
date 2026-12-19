@@ -234,27 +234,10 @@ button,.btn,a.btn,.nav-link,.bn-item,.seat,.num-pill,.lang-btn,
    them. The spelling is the one the company uses everywhere else in this
    app (admin/login.php, the footer, the ticket): Sher Bahadur Bishwokarma.
    ------------------------------------------------------------------- */
-.splash-by{
-  margin-top:14px;font-size:11.5px;font-weight:700;letter-spacing:.14em;
-  text-transform:uppercase;color:#7A8AA6;
-  opacity:0;animation:splashByIn var(--m-slow) 420ms var(--m-spring) forwards;
-}
-.splash-by b{color:var(--blue-deep);letter-spacing:.08em;font-weight:800}
 
 /* The CEO's own 24/7 line, under the name on the startup screen. Same
    number the ticket and the credit ribbon print. */
-.splash-ceo-num{
-  /* block, not the inline the sibling spans use: inline let it wrap up
-     beside "S HARI GLOBAL" and break the number across two lines. */
-  display:block;width:100%;
-  font-family:var(--f-code);font-size:11.5px;font-weight:700;
-  letter-spacing:.02em;color:var(--orange-600);margin-top:4px;white-space:nowrap;
-}
-:root[data-theme="dark"] .splash-ceo-num{color:#FFB765}
 @keyframes splashByIn{to{opacity:1}}
-:root[data-theme="dark"] .splash-by{color:#8296B4}
-:root[data-theme="dark"] .splash-by b{color:#EAF1FF}
-@media (prefers-reduced-motion:reduce){.splash-by{opacity:1;animation:none}}
 
 
 /* ---------------------------------------------------------------------
@@ -422,7 +405,6 @@ button,.btn,a.btn,.nav-link,.bn-item,.seat,.num-pill,.lang-btn,
 @media (max-width:360px){
   .steps .step span:last-child:is(:lang(ne),:lang(hi)){font-size:11.5px}
 }
-.ec-head:is(:lang(ne),:lang(hi)){font-size:13px}
 .date-strip-30 button .d-bs:is(:lang(ne),:lang(hi)){font-size:11px;font-weight:700}
 /* The Bikram Sambat date is var(--orange) (#F07800) on the white chip:
    2.84:1. Section 8's rule — saffron TEXT on white uses #A84300 — gives
@@ -459,49 +441,15 @@ button,.btn,a.btn,.nav-link,.bn-item,.seat,.num-pill,.lang-btn,
      #0C306C on the white route pill 12.7
      chips: white on white-13% over the gradient >= 6.0
    ------------------------------------------------------------------- */
-.brand-wrap{display:none}
 @media (max-width:760px){
   /* The id outranks views.css "#view-home > *:not(.hero):not(.search-wrap)"
      (1,2,0), which a class selector here would lose to. */
   #view-home > #brandBand{display:block;order:-1;width:100%;min-width:0;margin-top:12px}
-  .brand-band{
-    position:relative;overflow:hidden;isolation:isolate;
-    padding:16px 14px 18px;border-radius:20px;text-align:center;color:#fff;
-    background:
-      radial-gradient(120% 90% at 100% 0%,rgba(240,120,0,.30),transparent 55%),
-      linear-gradient(135deg,#0C306C 0%,#0A3F8A 55%,#0054A8 100%);
-    box-shadow:0 10px 26px rgba(12,48,108,.26);
-  }
   /* Orange -> gold keyline along the bottom: the arrow in the logo. */
-  .brand-band::after{
-    content:"";position:absolute;left:0;right:0;bottom:0;height:4px;
-    background:linear-gradient(90deg,#F07800,#FFB547 50%,#F07800);
-  }
-  .bb-route{
-    display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;
-    padding:2px 12px;border-radius:999px;background:#fff;color:#0C306C;
-    font-size:12.5px;font-weight:800;line-height:1.6;
-  }
   /* One line from 320px up: "S HARI GLOBAL PVT LTD" measures 257px at 22px
      in Cinzel 800, and the clamp keeps it under the band's inner width
      (248px on a 320px phone, 301px on a 375px one). */
-  .bb-name{
-    margin:0;font-family:var(--f-display);font-weight:800;color:#fff;
-    font-size:clamp(19px,6vw,24px);line-height:1.2;letter-spacing:.03em;
-    text-shadow:0 2px 10px rgba(0,0,0,.25);
-  }
-  .bb-name small{font-size:.5em;letter-spacing:.12em;color:#FFD08A;vertical-align:middle;margin-left:2px}
-  .bb-tag{margin:4px 0 12px;font-size:15px;font-weight:800;line-height:1.5;color:#FFD08A}
   /* Four facility tiles in one row: icon over a short label. */
-  .bb-feats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
-  .bb-feats li{
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-    padding:6px 2px;border-radius:12px;min-width:0;
-    background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);
-    font-size:12px;font-weight:700;line-height:1.35;color:#fff;text-align:center;
-  }
-  .bb-ic{font-size:17px;line-height:1.1}
-  :root[data-theme="dark"] .brand-band{box-shadow:0 10px 26px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.08)}
 }
 
 /* ---------------------------------------------------------------------
@@ -619,18 +567,6 @@ button,.btn,a.btn,.nav-link,.bn-item,.seat,.num-pill,.lang-btn,
 /* e) Three booking doors: blue / orange / green kept, each moved onto
       the logo's own hue; small line at full opacity (4.61 -> 4.94 on
       orange); a tinted glow so each door reads as its own colour. */
-.ec-head{position:relative;color:var(--brand-navy)}
-.ec-head::after{content:"";position:absolute;left:50%;bottom:-5px;width:44px;height:3px;margin-left:-22px;
-  border-radius:2px;background:linear-gradient(90deg,var(--brand-saffron),var(--brand-amber))}
-:root[data-theme="dark"] .ec-head{color:#DCE8FF}
-.ec-normal{background:linear-gradient(135deg,var(--brand-royal) 0%,var(--brand-navy) 100%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 20px rgba(0,84,168,.28)}
-.ec-quick{background:linear-gradient(135deg,var(--brand-saffron-700) 0%,var(--brand-saffron-900) 100%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 20px rgba(191,76,0,.28)}
-.ec-wa{background:linear-gradient(135deg,#15803D 0%,#0B5E2E 100%);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 20px rgba(21,128,61,.26)}
-.ec-card small{opacity:1}
-.ec-card:focus-visible{outline-color:var(--brand-navy)}
 
 /* f) QuickBot: brand navy -> royal card, and the badge becomes a gold
       ribbon with navy text (was white on #F07800, 2.84). */
@@ -671,14 +607,6 @@ footer{background:linear-gradient(180deg,var(--brand-navy) 0%,var(--brand-navy-9
         the name #EAF1FF in dark mode, on this LIGHT ground - 2.5 and
         1.06, the name disappears. Same colours in both themes now:
         #526680 4.90 and #0C306C 10.6 at the #DCECFF edge. */
-#splash .splash-title{color:var(--brand-navy)}
-#splash .splash-ceo b{color:var(--brand-navy)}
-#splash .splash-ceo b + span{color:var(--brand-navy);font-weight:800}
-#splash .splash-ceo .splash-ceo-num{color:var(--brand-saffron-800)}
-.premium-promise{color:var(--brand-navy)}
-.splash-by,:root[data-theme="dark"] .splash-by{color:#526680}
-.splash-by b,:root[data-theme="dark"] .splash-by b{color:var(--brand-navy)}
-.splash-phone{color:var(--brand-saffron-800)}
 
 /* j) Dark mode, booking-flow TEXT only (no seat state): fare, total,
       amount payable and departure time are painted var(--blue-deep),

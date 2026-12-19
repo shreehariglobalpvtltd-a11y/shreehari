@@ -150,10 +150,6 @@
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 /* (1,1,0) beats views.css's #view-nav rules on equal footing */
-#view-nav .sn-back, #view-nav .sn-brand, #view-nav .sn-ss, #view-nav .sn-sbar, #view-nav .sn-cb,
-#view-nav .sn-hud, #view-nav .sn-panel {
-  backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--si);
-}
 
 /* ---------- 6. below the first screen --------------------------------- */
 /* content-visibility: auto lets the browser skip layout and paint of a
@@ -210,10 +206,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* every widt
   .pv-modal { max-height: 90dvh; }
   .wa-sheet-card { max-height: 88dvh; }
   .sp-body { max-height: min(52dvh, 420px); }
-  #view-nav .sn-steps { max-height: 34dvh; }
-  #view-nav .sn-sheet-scroll, #view-nav .sn-dock[data-sheet="full"] .sn-sheet-scroll { max-height: 74dvh; }
-  #view-nav .sn-dock[data-sheet="half"] .sn-sheet-scroll { max-height: 40dvh; }
-  #view-nav .sn-dock[data-sheet="peek"] .sn-sheet-scroll { max-height: 0; }
   @media (min-width: 761px) { .ai-panel:not(.max) { height: min(560px, 72dvh); } }
 }
 
@@ -266,9 +258,6 @@ html[data-tier="low"] *, html[data-tier="low"] *::before, html[data-tier="low"] 
 }
 /* the transient layers that kept their blur get their own solid tone */
 html[data-tier="low"] .shg-modal .m-box { background: var(--surface); }
-html[data-tier="low"] #view-nav .sn-results, html[data-tier="low"] #view-nav .sn-layers,
-html[data-tier="low"] #view-nav .sn-toast, html[data-tier="low"] #view-nav .sn-focuscard,
-html[data-tier="low"] #view-nav .sn-navcard, html[data-tier="low"] #view-nav .sn-revgeo { background: var(--si); }
 /* One soft layer instead of the stacked 3D slabs (4-8 layers each).
    !important: the token sets that are on by default outrank any plain
    selector here - :root[data-ui="pixel"][data-theme=...] and

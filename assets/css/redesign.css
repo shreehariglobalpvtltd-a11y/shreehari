@@ -114,7 +114,6 @@ body { color: var(--ink); font-family: var(--font-sans); }
   background: none !important; -webkit-text-fill-color: currentColor !important; color: inherit !important; filter: none !important;
 }
 .reveal, .stagger-item { opacity: 1 !important; transform: none !important; }
-.glow-orange, .glow-blue { filter: none !important; }
 /* decorative layers: hidden outright */
 .bhagwan-hero-bg, .float-hero-wrap, .intro-scenes, .shg-aura,
 .splash-map, .premium-fleet, .credit-div { display: none !important; }
@@ -277,16 +276,6 @@ body { color: var(--ink); font-family: var(--font-sans); }
 
 /* Other ways to book */
 #view-home > #entryCards { margin-top: var(--space-6) !important; }
-.entry-cards .ec-head { font: 700 16px/22px var(--font-sans) !important; color: var(--ink) !important; margin: 0 0 var(--space-3) !important; text-align: left !important; }
-.entry-cards .ec-head::after { display: none !important; }
-.entry-cards .ec-grid { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: var(--space-3) !important; }
-.entry-cards .ec-grid .ec-card { min-height: 72px !important; display: flex !important; flex-direction: row !important; align-items: center !important; text-align: left !important; gap: 10px !important; padding: 12px !important; border-radius: var(--radius-lg) !important; background: var(--surface) !important; border: 1px solid var(--line) !important; box-shadow: var(--shadow-1) !important; color: var(--ink) !important; }
-.entry-cards .ec-card:hover { border-color: var(--royal) !important; transform: none !important; }
-.entry-cards .ec-ico { width: 40px !important; height: 40px !important; border-radius: var(--radius-sm) !important; background: var(--royal-tint) !important; color: var(--royal) !important; display: grid !important; place-items: center; flex: none; font-size: 0 !important; box-shadow: none !important; }
-.entry-cards .ec-ico .ic { width: 20px; height: 20px; }
-.entry-cards .ec-txt { display: flex; flex-direction: column; min-width: 0; }
-.entry-cards .ec-card b { font: 700 14px/18px var(--font-sans) !important; color: var(--ink) !important; }
-.entry-cards .ec-card small { font: 500 12px/16px var(--font-sans) !important; color: var(--muted) !important; opacity: 1 !important; }
 
 /* QuickBot: a plain card under the booking panel */
 #view-home > #quick-ticket { margin-top: var(--space-6) !important; }
@@ -309,22 +298,9 @@ body { color: var(--ink); font-family: var(--font-sans); }
 
 /* Facilities (the four printed on the company visiting card) */
 #view-home > #brandBand { display: block !important; margin-top: var(--space-6) !important; }
-#brandBand .brand-band { background: var(--surface) !important; border: 1px solid var(--line) !important; border-radius: var(--radius-lg) !important; box-shadow: var(--shadow-1) !important; padding: var(--space-4) !important; color: var(--ink) !important; text-align: left !important; }
-#brandBand .brand-band::before, #brandBand .brand-band::after { display: none !important; }
-#brandBand .bb-route, #brandBand .bb-name { display: none !important; }
-#brandBand .bb-tag { font: 700 16px/22px var(--font-sans) !important; color: var(--ink) !important; margin: 0 0 var(--space-3) !important; }
-#brandBand .bb-feats { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: var(--space-2) !important; margin: 0 !important; padding: 0 !important; list-style: none; }
-#brandBand .bb-feats li { display: flex !important; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px !important; border-radius: var(--radius-sm) !important; background: var(--surface-sunken) !important; border: 1px solid var(--line) !important; color: var(--ink) !important; font: 600 13.5px/18px var(--font-sans) !important; box-shadow: none !important; }
-#brandBand .bb-ic { display: none !important; }
-#brandBand .bb-feats li::before { content: ""; width: 16px; height: 16px; flex: none; background: var(--success); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / contain no-repeat; }
 
 /* Shortcut cards duplicate the bottom bar on a phone */
 
-.hero-actions .ha-card { background: var(--surface) !important; border: 1px solid var(--line) !important; border-radius: var(--radius-lg) !important; box-shadow: var(--shadow-1) !important; color: var(--ink) !important; }
-.hero-actions .ha-card:hover { border-color: var(--royal) !important; transform: none !important; }
-.hero-actions .ha-ico { background: var(--royal-tint) !important; color: var(--royal) !important; box-shadow: none !important; }
-.hero-actions .ha-card b { color: var(--ink) !important; }
-.hero-actions .ha-card small { color: var(--muted) !important; }
 
 /* Bottom navigation (phone): Home, Book, My Tickets, Help */
 .bottom-nav { background: var(--surface) !important; border-top: 1px solid var(--line) !important; box-shadow: var(--shadow-2) !important; backdrop-filter: none !important; }
@@ -586,7 +562,6 @@ html.shg-from-ad #view-home > #search-anchor { order: -1 !important; margin-top:
 .th-offices a { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 9px 6px 30px; position: relative; border-radius: 11px; text-decoration: none;
   background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16); color: #fff; transition: background .2s; }
 .th-offices a:hover { background: rgba(255, 255, 255, .16); }
-.th-ic { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); font-size: 13px; }
 .th-l { font: 600 10.5px/1.2 var(--font-sans, sans-serif); color: #c7d6ee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .th-n { font: 800 12.5px/1.25 var(--font-sans, sans-serif); color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (min-width: 1000px) {
@@ -633,7 +608,6 @@ html.shg-from-ad #view-home > #search-anchor { order: -1 !important; margin-top:
   background: #25a35a; box-shadow: 0 3px 10px rgba(37, 163, 90, .45); }
 .th-np .th-badge { color: #fff; background: linear-gradient(135deg, #dc143c, #8a0c25); }
 #view-home .th-np a { border-color: rgba(220, 20, 60, .55); background: linear-gradient(135deg, rgba(220, 20, 60, .28), rgba(255, 255, 255, .05)); }
-.th-ic { display: none; }
 @media (min-width: 1000px) {
   #view-home .th-offices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow: visible; padding: 0; margin: 0; }
   #view-home .th-offices li, #view-home .th-offices li:nth-child(n+3) { display: block; }

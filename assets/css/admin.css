@@ -25,7 +25,6 @@
 .tb .brand span { color: var(--on-navy-muted) !important; letter-spacing: .06em !important; }
 .tb .who { color: var(--on-navy-muted) !important; }
 .tb .who em { color: var(--on-navy-muted) !important; background: rgba(255, 255, 255, .1); border-radius: 6px; padding: 1px 6px; font-family: var(--font-mono) !important; font-size: 11px !important; }
-.tb .who .tb-name { color: var(--on-navy) !important; }
 .tb .who .tb-av { background: var(--royal) !important; color: var(--on-royal) !important; box-shadow: none !important; }
 .tb .who a, .tb .theme-tog, .tb .menu { color: var(--on-navy) !important; min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
 .tb-search { background: rgba(255, 255, 255, .1) !important; border: 1px solid rgba(255, 255, 255, .18) !important; }
@@ -50,9 +49,7 @@
 .navbadge { background: var(--warning-soft) !important; color: var(--warning) !important; font-weight: 800 !important; }
 .side a.on .navbadge { background: var(--warning-soft) !important; color: var(--warning) !important; }
 /* phone bar: same five slots, the centre ticket button in the action colour */
-.mnav a.fab .mn-fab { background: var(--royal) !important; background-image: none !important; box-shadow: var(--shadow-2) !important; }
 .mnav a.fab .a-ic { color: var(--on-royal) !important; }
-.mnav a.fab .mn-fab-l { color: var(--royal) !important; }
 .mnav a { min-height: 52px !important; }
 
 /* ---------- 2. Shared pieces ---------- */
@@ -66,8 +63,6 @@ body { font-family: var(--font-sans) !important; }
 /* the save guard (admin_footer): a form that is sending */
 form[aria-busy="true"] { opacity: .75; }
 button.is-saving, .btn.is-saving { cursor: progress !important; opacity: .7; }
-.save-note { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--warning-soft); color: var(--ink); font-size: 14px; }
-.save-note button { margin-left: auto; }
 
 /* ---------- 3. Phone first ---------- */
 @media (max-width: 820px) {
@@ -91,12 +86,8 @@ button.is-saving, .btn.is-saving { cursor: progress !important; opacity: .7; }
   .save-sticky, form .form-actions, form .actions-row { position: sticky; bottom: 0; z-index: 6; background: var(--surface); padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0)); border-top: 1px solid var(--line); }
   /* 8 Oct 2026 (D9-09): the save bar rests exactly on top of the bottom bar
      (its real height, home-indicator area included - see --mnav-h below) */
-  body.has-mnav .save-sticky, body.has-mnav form .form-actions, body.has-mnav form .actions-row { bottom: var(--mnav-h, 76px); padding-bottom: 10px; }
   /* while the on-screen keyboard is open the bottom bar steps aside, so the
      field and its Save button are never covered (body.kb-open, admin_footer) */
-  body.kb-open .mnav { display: none !important; }
-  body.kb-open.has-mnav .save-sticky, body.kb-open.has-mnav form .form-actions, body.kb-open.has-mnav form .actions-row { bottom: 0; }
-  body.kb-open .wrap { padding-bottom: 24px !important; }
 }
 @media (pointer: coarse) {
   .side a { min-height: 48px; }
@@ -107,15 +98,7 @@ button.is-saving, .btn.is-saving { cursor: progress !important; opacity: .7; }
 }
 
 /* ---------- 4. Dashboard ---------- */
-.dash-sec { font: 800 16px/22px var(--font-sans); color: var(--ink); margin: 18px 0 10px; }
-.dash-money { margin-bottom: 8px; }
-.dash-money .sg-stat { text-decoration: none; }
 .promo { background: var(--surface) !important; background-image: none !important; border: 1px solid var(--line) !important; box-shadow: var(--shadow-1) !important; color: var(--ink) !important; }
-.promo .promo-txt b, .promo .promo-txt small { color: var(--ink) !important; }
-.promo .promo-txt small { color: var(--muted) !important; }
-.promo .promo-ico { background: var(--royal-tint) !important; color: var(--royal) !important; }
-.promo .promo-cta { background: var(--royal) !important; color: var(--on-royal) !important; box-shadow: none !important; animation: none !important; }
-.promo .promo-txt b em { background: var(--royal-soft) !important; color: var(--royal-strong) !important; }
 .kpi { border-radius: var(--radius-lg) !important; }
 .quick-actions .qa { border-radius: var(--radius-md) !important; min-height: 48px; }
 @media (max-width: 820px) {
@@ -141,7 +124,6 @@ button.is-saving, .btn.is-saving { cursor: progress !important; opacity: .7; }
 .hcard .hicon { background: var(--royal-tint) !important; color: var(--royal) !important; box-shadow: none !important; }
 .hcard.hc-green .hicon, .hcard.hc-teal .hicon { background: var(--success-soft) !important; color: var(--success) !important; }
 .hcard.hc-red .hicon { background: var(--danger-soft) !important; color: var(--danger) !important; }
-.hcard.hc-violet .hicon { background: var(--refund-soft) !important; color: var(--refund) !important; }
 .hcard.hc-orange .hicon { background: var(--warning-soft) !important; color: var(--warning) !important; }
 .hcard .btn, .hcard button { background: var(--royal) !important; color: var(--on-royal) !important; border-color: transparent !important; }
 .avatar { background: var(--royal) !important; color: var(--on-royal) !important; }
@@ -155,12 +137,7 @@ button.is-saving, .btn.is-saving { cursor: progress !important; opacity: .7; }
 }
 
 /* ---------- 5 Oct 2026 · Nepal office strip (dashboard) + channel tiles ---------- */
-.np-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 14px;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);border-left:5px solid #DC143C}
-.np-strip__h{display:inline-flex;align-items:center;gap:7px;font-weight:800;font-size:13.5px;color:var(--ink)}
 .np-strip__p{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 6px 4px 10px;border-radius:12px;background:var(--soft);border:1px solid var(--line)}
-.np-strip__who{display:flex;flex-direction:column;line-height:1.2}
-.np-strip__who small{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
-.np-strip__who b{font-size:13px;color:var(--ink)}
 .np-strip__b{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 11px;border-radius:10px;font-size:13px;font-weight:800;text-decoration:none;color:#fff;background:linear-gradient(180deg,#2F6FD0,#1C4FA3);box-shadow:0 3px 0 #153B7A,0 6px 12px rgba(21,59,122,.25);font-variant-numeric:tabular-nums}
 .np-strip__b.wa{background:linear-gradient(180deg,#2fd573,#128c4a);box-shadow:0 3px 0 #0c6a37,0 6px 12px rgba(18,140,74,.25);padding:0 10px}
 .np-strip__b:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.3)}
@@ -172,29 +149,16 @@ button.is-saving, .btn.is-saving { cursor: progress !important; opacity: .7; }
   .np-strip__who{grid-column:1/-1}
   .np-strip__b{justify-content:center;min-height:44px}
 }
-.kpis-chan{margin-top:-4px}
 
 /* ---------- 5 Oct 2026 · notification bell (top bar) ---------- */
-.tb-bell{position:relative;display:inline-grid;place-items:center;width:38px;height:38px;border-radius:11px;color:inherit;text-decoration:none}
-.tb-bell:hover{background:rgba(255,255,255,.12)}
-.tb-bell .a-ic{width:20px;height:20px}
-.tb-bell.has .a-ic{animation:tbBell 2.4s ease-in-out 2;transform-origin:50% 10%}
-.tb-bell-n{position:absolute;top:1px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#E5484D;color:#fff;
-  font:800 10.5px/18px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--tb-bg,#0C306C)}
 @keyframes tbBell{0%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}30%{transform:rotate(-12deg)}45%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}75%{transform:rotate(0)}}
-@media (prefers-reduced-motion:reduce){.tb-bell.has .a-ic{animation:none}}
 
 /* ---------- 5 Oct 2026 · Poppins + micro-interactions (owner's Point 12) ---------- */
 :root{--font-sans:"Poppins",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans Devanagari",sans-serif}
 .shg-adm .kpi .kv,.shg-adm .sg-stat__value,.shg-adm .cards .card .v{font-variant-numeric:tabular-nums}
-.fx-rip{position:absolute;border-radius:50%;pointer-events:none;background:currentColor;opacity:.22;transform:scale(0);animation:fxRip .5s ease-out forwards}
 @keyframes fxRip{to{transform:scale(1);opacity:0}}
 /* a loading block: add class="fx-skel" while the content is on its way */
-.fx-skel{position:relative;overflow:hidden;background:var(--soft);border-radius:10px;min-height:18px;color:transparent!important}
-.fx-skel::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.38) 50%,transparent 80%);transform:translateX(-100%);animation:fxSkel 1.2s ease-in-out infinite}
-:root[data-theme="dark"] .fx-skel::after{background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.09) 50%,transparent 80%)}
 @keyframes fxSkel{to{transform:translateX(100%)}}
-@media (prefers-reduced-motion:reduce){.fx-rip,.fx-skel::after{animation:none}}
 
 /* =====================================================================
    8 Oct 2026 · panel consistency (premium upgrade, Phase 14 / audit D9)
@@ -245,7 +209,6 @@ body.shg-adm .btn.warn, body.shg-adm .btn-warn {
   body.shg-adm .tb { position: relative; }
   body.shg-adm .side { top: 0; height: 100vh; height: 100dvh; padding-top: 14px; z-index: 41; }
   body.shg-adm.nav-open .scrim { inset: 0; }
-  body.has-mnav .bulk-bar, body.has-mnav .bkp { bottom: calc(var(--mnav-h) + 8px); }
 }
 
 /* D9-10 · KPI tiles two across on a phone on every page (only the seat map
