@@ -30,6 +30,30 @@ cash book, chalani tick default amount, 80mm slip (never PAID for an advance alo
 "अग्रिम INR 100 · फिर्ता हुँदैन", PaymentRisk (a claim equal to the advance is not AMOUNT_MISMATCH).
 For every booking without an advance the numbers are exactly as before (nothing verified on a COD row → same totals).
 
+## Review fixes (independent review, 20 Dec)
+- Reject (or superadmin reset) and approve again: the advance row goes back to verified, only the other rows wait
+  for cash (it used to turn the received advance into "cash to collect").
+- Points / referral / counter commission are not paid on the advance - they wait for the balance (settleCod).
+- One seat of several cancelled: refund only money above the advance; the open balance follows the new fare.
+- Fare corrected before confirm: the advance row keeps the advance (the balance at confirm follows the new fare).
+- Chalani tick on a pending advance booking: confirms it AND collects the balance (nothing left owed twice).
+- Settled advance bookings: the advance counts as online, only the rest as cash (chalani, accounting, money summary).
+- An advance asked where it is not open (Nepal number, Nepal → India, no UPI id) is refused - never quietly turned
+  into pay-at-boarding without the mobile code.
+- The card: "Full" follows the fare when seats change; the next ticket starts at the minimum again.
+
+## hf1 - the ticket card leads the customer home (owner's screenshot, 19 Dec)
+- The one-tap card is the first thing under the header on phone and desktop (onetap.css order -10; the Sajilo card
+  "Next bus / My tickets" follows). Its place and height are set by a tiny inline script BEFORE anything is drawn,
+  so nothing jumps when 43-onetap.js draws it (CLS 0 on phones in the local check).
+- The "1 Name 2 Mobile 3 One tap" steps and the second Book button are gone when the card is above them.
+- The card's HTML now stands right after the top card's mount (before the 3D hero), and a small inline style keeps
+  #view-home in flex order and the top card invisible until the card is parsed: measured locally (fresh browser,
+  3 runs each) CLS 360 px 0.001 / 412 px 0 / 768 px 0.051 / 1024 px 0.001 / 1280 px 0.006-0.011 - the old page was
+  0 / 0.004-0.008 / 0.106-0.228 / 0.035-0.042 / 0.002-0.005.
+- Same gate as before (onetap_cust_on, not staff). If the card's script never loads, after page load + 6 s the
+  regular seat-map form comes back.
+
 ## Not in this release
 - ICICI gateway: the gateway is offered only when due == fare, so an advance uses the UPI QR. When the bank's
   production keys arrive, payment/icici_booking.php needs the advance amount (pinned file - owner OK needed).

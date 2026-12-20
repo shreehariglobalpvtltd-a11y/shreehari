@@ -329,6 +329,15 @@ final class OpsHub
                     return ['ok' => false, 'msg' => (string) $b['pnr'] . ': high-risk payment — first approval saved; a manager / accountant gives the second on Payments.'];
                 }
                 $msg[] = 'payment verified';
+                /* adv1 review: on an advance booking the confirm opened a balance row - the tick says the passenger
+                   paid, so the balance is collected too (else the chalani says paid while Payments still owes it) */
+                if ($owed !== null) {
+                    $bal = Database::fetch("SELECT status FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['b' => $bookingId]);
+                    if ((string) ($bal['status'] ?? '') === 'cod_pending') {
+                        BookingService::settleCod($bookingId, (int) ($admin['id'] ?? 0), 'Chalani tick: paid (' . $mode . ')', self::tickHolder($mode));
+                        $msg[] = 'balance collected';
+                    }
+                }
             }
         }
 

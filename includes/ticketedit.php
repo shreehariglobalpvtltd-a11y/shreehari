@@ -356,6 +356,11 @@ final class TicketEdit
                shows as due, a cheaper one as overpaid for the owner. */
             $pay = Database::fetch('SELECT id, amount, status FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bookingId]);
             $collected = $pay !== null && (string) $pay['status'] === 'verified';
+            /* adv1 review: before the office confirms an advance booking its one row asks for the ADVANCE, not the
+               fare - the new fare moves the balance opened at confirm (total - advance), never the advance */
+            if ($pay !== null && (float) ($b['advance_amount'] ?? 0) > 0 && in_array((string) $pay['status'], ['pending', 'rejected'], true)) {
+                $collected = true;
+            }
             if ($pay !== null && !$collected && abs($delta) >= 0.005) {
                 $pNew = max(0.0, round((float) $pay['amount'] + $delta, 2));
                 Database::update('payments', ['amount' => $pNew], 'id = :i', ['i' => (int) $pay['id']]);

@@ -198,7 +198,7 @@ html.ot-cust-on:not(.sb-on) #otMore{display:none}
 
 /* mg3-p4: the customer card stands right under the Sajilo home (#sjCust order -9), not a screen below;
    "🪑 Choose my own seat" opens SmartBook right under its button */
-html.ot-cust-on #view-home > #quick-ticket,html.ot-cust-on #view-home > #otMore{order:-8 !important}
+html.ot-cust-on #view-home > #quick-ticket,html.ot-cust-on #view-home > #otMore{order:-10 !important}   /* hf1: before the Sajilo card (#sjCust, -9) */
 html.ot-cust-on.ot-full #view-home > #smartBook{order:-8 !important}
 /* a Sajilo bus row landed here: one orange ring; a tap with a box still empty: a shake; what the AI changed: one flash */
 .ot-land{animation:otLand .9s ease-out}
@@ -386,3 +386,15 @@ html.dark .ot .ot-dl.is-fail,html[data-theme="dark"] .ot .ot-dl.is-fail{color:#8
 .ot-adv-note{display:block;margin:4px 0 0;font-size:13px;opacity:.8}
 .ot-adv-x{display:block;margin-top:6px;font-weight:700}
 .ot.is-done .ot-adv{display:none!important}
+/* hf1 (20 Dec 2026): the card leads the customer home. Nothing below it may move when it is drawn or when the AI's
+   plan arrives: the AI box keeps the plan's height from the start, the advance line keeps two lines */
+html.ot-cust-on .ot--cust .ot-ai{min-height:410px}
+@media (max-width:399px){html.ot-cust-on .ot--cust .ot-ai{min-height:426px}}
+html.ot-cust-on .ot--cust .ot-adv-left{min-height:2.6em}
+/* hf1: the room the drawn card takes (measured 20 Dec 2026: 808 px one column, 625 px from 900 px wide; + the advance box) -
+   kept until 43-onetap.js has drawn it (data-ready), so the page below does not jump down when the script runs */
+html.ot-pre #otCard:not([data-ready]){display:block!important;min-height:808px}
+html.ot-pre.ot-adv-on #otCard:not([data-ready]){min-height:990px}
+@media (min-width:900px){html.ot-pre #otCard:not([data-ready]){min-height:625px}html.ot-pre.ot-adv-on #otCard:not([data-ready]){min-height:812px}}
+/* hf1: with the card above, the Sajilo card's "1 Name 2 Mobile 3 One tap" steps and its Book button only pointed at it */
+html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .sj-cta{display:none!important}

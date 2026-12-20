@@ -1139,7 +1139,91 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
 <!-- ================================================================
      [HTML] VIEW: HOME
 ================================================================ -->
-<section class="view active" id="view-home" data-first><!--sajilo--><div id="sjCust" class="sj" hidden></div><!--/sajilo-->
+<script>/* hf1 (owner 19 Dec 2026: "direct ticket katne thau" first): the one-tap card leads the customer home from the first frame - its order (onetap.css html.ot-cust-on, -10) and reserved height (html.ot-pre) are set here, before anything is drawn, so nothing moves later. Same gate as 05-router.js shgOneTapCust(). */(function (d) { try { var B = window.SHG_BOOT || {}, S = B.settings || {}, v = S.onetap_cust_on, hc = d.documentElement.classList; if (v === false || v === 0 || v === '0' || (B.staff && B.staff.canSell)) return; hc.add('ot-cust-on', 'ot-pre'); if (S.advance_pay_on === true || S.advance_pay_on === 1 || S.advance_pay_on === '1') hc.add('ot-adv-on'); } catch (e) {} }(document));</script><style>/* hf1: the card's place from the very first frame, before any stylesheet arrives (the copied first-paint styles are taken with scripts off) */html.ot-pre #view-home.active{display:flex!important;flex-direction:column}html.ot-pre #quick-ticket{display:block!important;margin-top:10px;margin-bottom:6px}html.ot-pre #view-home>#quick-ticket{order:-10!important}html.ot-pre #quickTicket.ot-cust>*:not(#otCard){display:none!important}html.ot-pre #quickTicket.ot-cust{padding:0!important;margin:0!important;background:none!important;border:0!important;box-shadow:none!important;min-height:0!important}html.ot-pre #otCard:not([data-ready]){display:block!important;min-height:808px}html.ot-pre.ot-adv-on #otCard:not([data-ready]){min-height:990px}@media (min-width:900px){html.ot-pre #otCard:not([data-ready]){min-height:625px}html.ot-pre.ot-adv-on #otCard:not([data-ready]){min-height:812px}}html.ot-pre #view-home>.sj .sj-page>.sj-todo,html.ot-pre #view-home>.sj .sj-page>.sj-cta{display:none!important}html.ot-pre:not(.ot-in) #view-home>.sj{visibility:hidden!important}html.ot-pre #view-home:not(:has(>#otMore))>#quick-ticket{margin-bottom:76px}</style><section class="view active" id="view-home" data-first><!--sajilo--><div id="sjCust" class="sj" hidden></div><!--/sajilo-->
+  <!-- hf1 (20 Dec 2026): the ticket card's markup stands right after the top card, so the page parses it before the
+       3D hero - the browser never paints the hero first and then pushes it down for the card. -->
+  <!-- ⚡ QUICK TICKET — "One Click, Ticket Ready in 10 Seconds" (6 Sep 2026).
+       The first card under the hero, visible at first paint (no reveal): the
+       plan (next bus · S Hari Parking pickup · 1 seat · fare) is fetched by
+       initQuickTicket() the moment the card is on screen and rendered into
+       #qtPlanCard with in-place editors (passengers, date, pickup, direction,
+       woman/man). A signed-in passenger sees an identity chip (#qtMe) instead
+       of the inputs and their own usual choices pre-filled (customer_plan
+       personal — session-bound, never a typed number). The ONE button books
+       through customer_sell, pinned to the facts shown (expect{}) so a stale
+       card is re-rendered rather than sold; a mistaken tap can be undone free
+       within quick_ticket_undo_min. A selling staff session opens the desk. -->
+  <div class="container qt-wrap" id="quick-ticket">
+    <section class="qt-banner" id="quickTicket" aria-label="QuickBot Ticket — 10-Second Booking">
+      <!-- 12 Sep 2026: one header row = the badge + the way OUT for anyone who
+           would rather pick a seat (owner: customers and agents who do not
+           want the quick option must still get the regular booking). -->
+      <div class="qt-head">
+        <span class="qt-badge" id="qtBadge" data-i18n="qtBadge">🤖 QuickBot Ticket — १० सेकेन्डमा booking</span>
+        <button type="button" class="bk-switch" data-bkmode="regular" title="Seat-map booking"><span data-i18n="bkRegular">🪑 सिट छान्नुहोस्</span></button>
+      </div>
+      <!-- ot1c (owner 4 Dec 2026): the SAME एक क्लिक टिकट card as the admin / agent / counter desk
+           (43-onetap.js, customer mode): name + mobile, S Hari AI picks the bus, ♂/♀, seat and the
+           pickup (tap 📍 to change), one button, the ticket prints with an animation. While it runs
+           (onetap_cust_on, default on) the QuickBot form below is hidden (onetap.css). -->
+      <section class="ot ot--cust" id="otCard" hidden aria-label="एक क्लिक टिकट · One-tap ticket"></section>
+      <script>/* hf1: the card's own frame is ready (its place was set at the top of the home view) */(function (d, w) { if (!d.documentElement.classList.contains('ot-pre')) return; try { d.getElementById('quickTicket').classList.add('ot-cust'); d.getElementById('otCard').hidden = false; d.documentElement.classList.add('ot-in'); } catch (e) {} /* the card's script never started (download failed): give the old form back, never an empty box */ w.addEventListener('load', function () { setTimeout(function () { var c = d.getElementById('otCard'); if (!c || c.getAttribute('data-ready')) return; d.documentElement.classList.remove('ot-pre', 'ot-cust-on', 'ot-adv-on'); d.getElementById('quickTicket').classList.remove('ot-cust'); c.hidden = true; }, 6000); }); }(document, window));</script>
+      <!-- What the AI does for the passenger, in one scrolling line, plus a
+           real counter (SHG_BOOT.stats.tickets, counted by index.php). -->
+      <div class="qt-ai" id="qtAi" aria-label="AI assistance">
+        <span class="qt-ai-chip"><i>🧠</i><span data-i18n="qtAi1">नेपाली · हिन्दी · गुजराती · English पढ्छ</span></span>
+        <span class="qt-ai-chip"><i>🚌</i><span data-i18n="qtAi2">अर्को बस · सुरक्षित सिट · भाडा आफैँ छान्छ</span></span>
+        <span class="qt-ai-chip qt-ai-count" id="qtAiCountWrap" hidden><i>🎫</i><b id="qtAiCount">0</b><span data-i18n="qtAi3">टिकट जारी</span></span>
+      </div>
+      <h3 data-i18n="qtTitle">नाम + मोबाइल → auto suggest → एक ट्याप → टिकट तयार</h3>
+      <p data-i18n="qtSub">एउटै लाइनमा लेख्नुहोस् — "Ram 9876543210, 2 seats, Vadodara tomorrow" — वा नाम + मोबाइल मात्र। QuickBot ले तपाईंका पुराना यात्राबाट बस, मिति, चढ्ने ठाउँ, यात्री, सिट र भाडा आफैँ भर्छ; एक पटक Confirm थिच्नुहोस् — टिकट PNG + PDF र WhatsApp।</p>
+      <div class="qt-me" id="qtMe" hidden></div>
+      <form class="qt-form qt-onetap" id="qtForm" autocomplete="off" novalidate>
+        <!-- the ONE smart line: name + mobile, or the whole request in words -->
+        <div class="qt-line-wrap" id="qtLineWrap">
+          <label class="qt-lbl" for="qtLine" data-i18n="qtLineLbl">Write it in one line</label>
+          <input id="qtLine" class="qt-line" maxlength="300" placeholder="Ram 9876543210, 2 seats, Vadodara tomorrow" data-i18n-ph="qtLinePh" autocomplete="off" enterkeyhint="go">
+          <!-- shown only when the browser has SpeechRecognition (Chrome Android, iOS 14.5+) -->
+          <button type="button" class="qt-mic" id="qtMic" hidden aria-label="Speak your booking" data-i18n-title="qtMicTip">🎤</button>
+        </div>
+        <!-- 8 Oct 2026: visible labels (D2-07) and the number's country (D4-05):
+             India and Nepal share 10-digit mobiles, so +91 / +977 is chosen,
+             pre-set from the signed-in account, and sent as `country`. -->
+        <div class="qt-pair" id="qtPair">
+          <div class="qt-fld">
+            <label class="qt-lbl" for="qtName" data-i18n="qtNameLbl">Your name</label>
+            <input id="qtName" maxlength="80" placeholder="तपाईंको नाम" data-i18n-ph="qtNamePh" required autocomplete="name">
+          </div>
+          <div class="qt-fld">
+            <label class="qt-lbl" for="qtPhone" data-i18n="qtPhoneLbl">Mobile (WhatsApp)</label>
+            <div class="qt-tel">
+              <select id="qtCC" data-i18n-title="qtCCLbl" aria-label="Number country" autocomplete="tel-country-code"><option value="91">🇮🇳 +91</option><option value="977">🇳🇵 +977</option></select>
+              <input id="qtPhone" type="tel" inputmode="tel" maxlength="16" placeholder="मोबाइल (WhatsApp)" data-i18n-ph="qtPhonePh" required autocomplete="tel-national">
+            </div>
+          </div>
+        </div>
+        <button class="btn btn-orange" type="submit" id="qtSend" data-i18n="qtCta">⚡ Confirm &amp; Issue Ticket</button>
+      </form>
+      <div class="qt-err" id="qtFormErr" hidden role="alert"></div>
+      <!-- the live plan + in-place editors + the ONE button — filled by initQuickTicket() -->
+      <div class="qt-plan" id="qtPlanCard" hidden aria-live="polite"></div>
+      <button type="button" class="qt-alt" data-bkmode="regular"><span data-i18n="qtAlt">आफ्नो सिट आफैँ छान्न चाहनुहुन्छ? सिट-म्याप booking खोल्नुहोस्</span> →</button>
+      <!-- 9 Oct 2026: QuickBot's 1-2-3 is shown again, as an animated strip
+           (showcase.css .sc-qs; each step lights in turn, still for reduced motion). -->
+      <div class="qt-steps sc-qsteps" id="qtSteps">
+        <span class="sc-qs"><i aria-hidden="true">1</i><b data-i18n="qtS1">नाम + मोबाइल</b></span>
+        <span class="sc-qs"><i aria-hidden="true">2</i><b data-i18n="qtS2">Auto: बस · सिट · भाडा</b></span>
+        <span class="sc-qs"><i aria-hidden="true">3</i><b data-i18n="qtS3">टिकट PNG + PDF तुरुन्तै</b></span>
+      </div>
+      <!-- 10 Oct 2026 (HD pack): the phone-and-ticket illustration on the right
+           of the card from 761px; hidden on phones so the form stays first
+           (hd.css .qt-art). Decorative - the card's own words say what it does. -->
+      <img class="qt-art" src="/assets/img/hd/quick-ticket-t.webp?v=20261220b" width="480" height="480" alt="" loading="lazy" decoding="async" aria-hidden="true">
+    </section>
+    <!-- Seat-map mode: the card folds into this one strip (tap = back to QuickBot)
+         and the regular search card right below becomes the first thing on screen. -->
+    <button type="button" class="qt-collapsed" id="qtCollapsed" hidden data-bkmode="quick">⚡ <b data-i18n="bkBackQuick">QuickBot: नाम + मोबाइल → १० सेकेन्डमा टिकट</b><span data-i18n="bkSwitch">बदल्नुहोस् →</span></button>
+  </div>
 
   <!-- ============ SMARTBOOK (15 Oct 2026, owner's Final Prompt v5) ============
        ONE screen, ONE tap: the whole booking on the home page. Left = the
@@ -1830,87 +1914,6 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
     </div>
   </section>
 
-  <!-- ⚡ QUICK TICKET — "One Click, Ticket Ready in 10 Seconds" (6 Sep 2026).
-       The first card under the hero, visible at first paint (no reveal): the
-       plan (next bus · S Hari Parking pickup · 1 seat · fare) is fetched by
-       initQuickTicket() the moment the card is on screen and rendered into
-       #qtPlanCard with in-place editors (passengers, date, pickup, direction,
-       woman/man). A signed-in passenger sees an identity chip (#qtMe) instead
-       of the inputs and their own usual choices pre-filled (customer_plan
-       personal — session-bound, never a typed number). The ONE button books
-       through customer_sell, pinned to the facts shown (expect{}) so a stale
-       card is re-rendered rather than sold; a mistaken tap can be undone free
-       within quick_ticket_undo_min. A selling staff session opens the desk. -->
-  <div class="container qt-wrap" id="quick-ticket">
-    <section class="qt-banner" id="quickTicket" aria-label="QuickBot Ticket — 10-Second Booking">
-      <!-- 12 Sep 2026: one header row = the badge + the way OUT for anyone who
-           would rather pick a seat (owner: customers and agents who do not
-           want the quick option must still get the regular booking). -->
-      <div class="qt-head">
-        <span class="qt-badge" id="qtBadge" data-i18n="qtBadge">🤖 QuickBot Ticket — १० सेकेन्डमा booking</span>
-        <button type="button" class="bk-switch" data-bkmode="regular" title="Seat-map booking"><span data-i18n="bkRegular">🪑 सिट छान्नुहोस्</span></button>
-      </div>
-      <!-- ot1c (owner 4 Dec 2026): the SAME एक क्लिक टिकट card as the admin / agent / counter desk
-           (43-onetap.js, customer mode): name + mobile, S Hari AI picks the bus, ♂/♀, seat and the
-           pickup (tap 📍 to change), one button, the ticket prints with an animation. While it runs
-           (onetap_cust_on, default on) the QuickBot form below is hidden (onetap.css). -->
-      <section class="ot ot--cust" id="otCard" hidden aria-label="एक क्लिक टिकट · One-tap ticket"></section>
-      <!-- What the AI does for the passenger, in one scrolling line, plus a
-           real counter (SHG_BOOT.stats.tickets, counted by index.php). -->
-      <div class="qt-ai" id="qtAi" aria-label="AI assistance">
-        <span class="qt-ai-chip"><i>🧠</i><span data-i18n="qtAi1">नेपाली · हिन्दी · गुजराती · English पढ्छ</span></span>
-        <span class="qt-ai-chip"><i>🚌</i><span data-i18n="qtAi2">अर्को बस · सुरक्षित सिट · भाडा आफैँ छान्छ</span></span>
-        <span class="qt-ai-chip qt-ai-count" id="qtAiCountWrap" hidden><i>🎫</i><b id="qtAiCount">0</b><span data-i18n="qtAi3">टिकट जारी</span></span>
-      </div>
-      <h3 data-i18n="qtTitle">नाम + मोबाइल → auto suggest → एक ट्याप → टिकट तयार</h3>
-      <p data-i18n="qtSub">एउटै लाइनमा लेख्नुहोस् — "Ram 9876543210, 2 seats, Vadodara tomorrow" — वा नाम + मोबाइल मात्र। QuickBot ले तपाईंका पुराना यात्राबाट बस, मिति, चढ्ने ठाउँ, यात्री, सिट र भाडा आफैँ भर्छ; एक पटक Confirm थिच्नुहोस् — टिकट PNG + PDF र WhatsApp।</p>
-      <div class="qt-me" id="qtMe" hidden></div>
-      <form class="qt-form qt-onetap" id="qtForm" autocomplete="off" novalidate>
-        <!-- the ONE smart line: name + mobile, or the whole request in words -->
-        <div class="qt-line-wrap" id="qtLineWrap">
-          <label class="qt-lbl" for="qtLine" data-i18n="qtLineLbl">Write it in one line</label>
-          <input id="qtLine" class="qt-line" maxlength="300" placeholder="Ram 9876543210, 2 seats, Vadodara tomorrow" data-i18n-ph="qtLinePh" autocomplete="off" enterkeyhint="go">
-          <!-- shown only when the browser has SpeechRecognition (Chrome Android, iOS 14.5+) -->
-          <button type="button" class="qt-mic" id="qtMic" hidden aria-label="Speak your booking" data-i18n-title="qtMicTip">🎤</button>
-        </div>
-        <!-- 8 Oct 2026: visible labels (D2-07) and the number's country (D4-05):
-             India and Nepal share 10-digit mobiles, so +91 / +977 is chosen,
-             pre-set from the signed-in account, and sent as `country`. -->
-        <div class="qt-pair" id="qtPair">
-          <div class="qt-fld">
-            <label class="qt-lbl" for="qtName" data-i18n="qtNameLbl">Your name</label>
-            <input id="qtName" maxlength="80" placeholder="तपाईंको नाम" data-i18n-ph="qtNamePh" required autocomplete="name">
-          </div>
-          <div class="qt-fld">
-            <label class="qt-lbl" for="qtPhone" data-i18n="qtPhoneLbl">Mobile (WhatsApp)</label>
-            <div class="qt-tel">
-              <select id="qtCC" data-i18n-title="qtCCLbl" aria-label="Number country" autocomplete="tel-country-code"><option value="91">🇮🇳 +91</option><option value="977">🇳🇵 +977</option></select>
-              <input id="qtPhone" type="tel" inputmode="tel" maxlength="16" placeholder="मोबाइल (WhatsApp)" data-i18n-ph="qtPhonePh" required autocomplete="tel-national">
-            </div>
-          </div>
-        </div>
-        <button class="btn btn-orange" type="submit" id="qtSend" data-i18n="qtCta">⚡ Confirm &amp; Issue Ticket</button>
-      </form>
-      <div class="qt-err" id="qtFormErr" hidden role="alert"></div>
-      <!-- the live plan + in-place editors + the ONE button — filled by initQuickTicket() -->
-      <div class="qt-plan" id="qtPlanCard" hidden aria-live="polite"></div>
-      <button type="button" class="qt-alt" data-bkmode="regular"><span data-i18n="qtAlt">आफ्नो सिट आफैँ छान्न चाहनुहुन्छ? सिट-म्याप booking खोल्नुहोस्</span> →</button>
-      <!-- 9 Oct 2026: QuickBot's 1-2-3 is shown again, as an animated strip
-           (showcase.css .sc-qs; each step lights in turn, still for reduced motion). -->
-      <div class="qt-steps sc-qsteps" id="qtSteps">
-        <span class="sc-qs"><i aria-hidden="true">1</i><b data-i18n="qtS1">नाम + मोबाइल</b></span>
-        <span class="sc-qs"><i aria-hidden="true">2</i><b data-i18n="qtS2">Auto: बस · सिट · भाडा</b></span>
-        <span class="sc-qs"><i aria-hidden="true">3</i><b data-i18n="qtS3">टिकट PNG + PDF तुरुन्तै</b></span>
-      </div>
-      <!-- 10 Oct 2026 (HD pack): the phone-and-ticket illustration on the right
-           of the card from 761px; hidden on phones so the form stays first
-           (hd.css .qt-art). Decorative - the card's own words say what it does. -->
-      <img class="qt-art" src="/assets/img/hd/quick-ticket-t.webp?v=20261220b" width="480" height="480" alt="" loading="lazy" decoding="async" aria-hidden="true">
-    </section>
-    <!-- Seat-map mode: the card folds into this one strip (tap = back to QuickBot)
-         and the regular search card right below becomes the first thing on screen. -->
-    <button type="button" class="qt-collapsed" id="qtCollapsed" hidden data-bkmode="quick">⚡ <b data-i18n="bkBackQuick">QuickBot: नाम + मोबाइल → १० सेकेन्डमा टिकट</b><span data-i18n="bkSwitch">बदल्नुहोस् →</span></button>
-  </div>
 
   <!-- 5 Oct 2026 (owner): the coach on the highway and the offices card.
        8 Oct 2026: moved below the search card and QuickBot (see #homeHero).

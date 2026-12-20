@@ -29,6 +29,7 @@ require_once INCLUDE_PATH . '/quickticket.php';
 require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/payadapter.php';
 require_once INCLUDE_PATH . '/paymentrisk.php';
+foreach (['ticketedit', 'opshub', 'moneysummary'] as $inc) { require_once INCLUDE_PATH . '/' . $inc . '.php'; }
 
 const ADV_PHONE = '9100071';   // + 3 digits
 
@@ -90,7 +91,7 @@ $D     = addDaysISO($today, 24);   // inside the public horizon, away from other
 $cleanup = static function () use ($D): void {
     foreach (Database::fetchAll("SELECT id, pnr FROM bookings WHERE contact_phone LIKE '" . ADV_PHONE . "%'") as $r) {
         $bid = (int) $r['id'];
-        foreach (['agent_ledger', 'tickets', 'payments', 'booking_passengers', 'booking_seats', 'booking_legs', 'notifications'] as $t) {
+        foreach (['agent_ledger', 'tickets', 'payments', 'booking_passengers', 'booking_seats', 'booking_legs', 'notifications', 'booking_collections', 'ticket_edit_requests'] as $t) {
             try { Database::delete($t, 'booking_id = :b', ['b' => $bid]); } catch (Throwable $e) {}
         }
         Database::delete('bookings', 'id = :i', ['i' => $bid]);
@@ -137,9 +138,10 @@ try {
     $bf = $row((string) $rf['pnr']);
     check('an "advance" of the whole fare is an ordinary full online sale (no advance kept)', ($bf['status'] ?? '') === 'pending' && $bf['advance_amount'] === null
         && abs((float) $pays((int) $bf['id'])[0]['amount'] - $fare) < 0.01);
-    $rn = $book('005', ['advance' => '200', 'country' => 'NP']);
-    $bn = $row((string) $rn['pnr']);
-    check('a Nepal number never gets an advance (owner: India only for now)', $bn['advance_amount'] === null && (int) $bn['is_cod'] === 1, (string) $bn['status']);
+    throws('a Nepal number asking for an advance is refused, never turned into pay-at-boarding (owner: India only for now)',
+        fn() => $book('005', ['advance' => '200', 'country' => 'NP']), 'India');
+    throws('  …and so is Nepal → India', fn() => QuickTicket::sellCustomer(['name' => 'Adv Test', 'phone' => ADV_PHONE . '015', 'date' => $D, 'direction' => 'toIndia', 'advance' => '200'], null), 'India');
+    check('  none of the refused asks left a booking', !Database::exists("SELECT 1 FROM bookings WHERE contact_phone IN ('" . ADV_PHONE . "005', '" . ADV_PHONE . "015')"));
 
     echo "\n== PaymentRisk ==\n";
     Database::update('payments', ['utr_number' => '512345678901', 'claimed_amount' => 150], 'booking_id = :b', ['b' => (int) $b['id']]);
@@ -169,6 +171,50 @@ try {
     check('  the ticket note names the advance and that it is not refunded', str_contains(Ticket::ticketNote($b2), 'अग्रिम INR 150') && str_contains(Ticket::ticketNote($b2), 'फिर्ता हुँदैन'), Ticket::ticketNote($b2));
     check('  an audit row records the balance', Database::exists("SELECT 1 FROM audit_logs WHERE action = 'booking.advance_balance' AND entity_id = :p", ['p' => $b2['pnr']]));
 
+    echo "\n== review fixes ==\n";
+    check('points / referral / counter commission wait for the balance (not paid on the advance)', str_contains($src('includes/booking.php'), 'if (!$isCod && !$advRow) {'));
+    $ledN = (int) Database::scalar('SELECT COUNT(*) FROM agent_ledger WHERE booking_id = :b', ['b' => (int) $b['id']], 0);
+    check('  no ledger row was written for the advance booking at confirm', $ledN === 0, (string) $ledN);
+    BookingService::reject((int) $b['id'], $adminId, 'adv1 test reject');
+    BookingService::confirm((int) $b['id'], $adminId, 'adv1 test re-approve');
+    $psR = $pays((int) $b['id']);
+    check('reject + approve again: the advance row is verified again (it came in), the balance waits', count($psR) === 2 && $psR[0]['status'] === 'verified'
+        && $psR[1]['status'] === 'cod_pending' && abs(AdvancePay::verified((int) $b['id']) - 150) < 0.01, implode(',', array_column($psR, 'status')));
+    check('  due is still only the balance', abs(PaymentAdapters::due($row((string) $r['pnr'])) - ($fare - 150)) < 0.01);
+
+    $rp = $book('008', ['advance' => '120']);
+    $bp = $row((string) $rp['pnr']);
+    TicketEdit::correctFare((int) $bp['id'], $fare + 300, null, $adminId, 'adv1 test fare');
+    $pp = $pays((int) $bp['id']);
+    check('a fare correction before confirm leaves the advance row at the advance', count($pp) === 1 && abs((float) $pp[0]['amount'] - 120) < 0.01, (string) ($pp[0]['amount'] ?? ''));
+    BookingService::confirm((int) $bp['id'], $adminId, 'adv1 test');
+    check('  …and the balance opened at confirm follows the new fare', abs((float) $pays((int) $bp['id'])[1]['amount'] - ($fare + 300 - 120)) < 0.01);
+
+    $rt = $book('009', ['advance' => '110']);
+    $bt = $row((string) $rt['pnr']);
+    $adminRow = Database::fetch('SELECT * FROM admins WHERE id = :i', ['i' => $adminId]) ?? ['id' => $adminId];
+    Database::update('payments', ['utr_number' => '5' . substr((string) (time() * 7), -11), 'payer_name' => 'Adv Test', 'claimed_amount' => 110], 'booking_id = :b', ['b' => (int) $bt['id']]);
+    $rk = PaymentRisk::score((int) $bt['id']) ?? [];
+    check('  (the tick test payment is low risk, like a clean UTR proof)', in_array((string) ($rk['level'] ?? ''), ['low', 'skip'], true), (string) ($rk['level'] ?? '') . ' ' . implode(',', array_column((array) ($rk['reasons'] ?? []), 'code')));
+    OpsHub::markPaid((int) $bt['id'], 'Cash', null, 'adv1 test', $adminRow);
+    $bt2 = $row((string) $rt['pnr']);
+    check('a chalani tick on a pending advance booking confirms it AND collects the balance (nothing left owed)',
+        $bt2['status'] === 'confirmed' && PaymentAdapters::due($bt2) < 0.01 && abs(AdvancePay::verified((int) $bt['id']) - $fare) < 0.01, (string) PaymentAdapters::due($bt2));
+    $ms = MoneySummary::window($D, $D);
+    check('cash and online split: the settled ticket counts the advance online, only the rest as cash', str_contains($src('includes/moneysummary.php'), "\$out['collectedCash'] += \$amt - \$onIn;")
+        && str_contains($src('admin/accounting.php'), '$collectByMethod[$key][\'amount\'] += $amt - $onIn;') && str_contains($src('includes/chalanipng.php'), "av.method <> 'cod'"));
+
+    $r2 = $book('010', ['advance' => '100', 'seats' => 2]);
+    $b2s = $row((string) $r2['pnr']);
+    BookingService::confirm((int) $b2s['id'], $adminId, 'adv1 test 2 seats');
+    $seat = (string) Database::scalar('SELECT seat_no FROM booking_seats WHERE booking_id = :b AND released_at IS NULL ORDER BY seat_no LIMIT 1', ['b' => (int) $b2s['id']], '');
+    $tot2 = (float) $b2s['total_amount'];
+    BookingService::cancelSeat((int) $b2s['id'], $seat, $adminId, 'adv1 test');
+    $b2c = $row((string) $r2['pnr']); $p2c = $pays((int) $b2s['id']);
+    check('one seat of two cancelled: no refund on the advance', (float) ($b2c['refund_amount'] ?? 0) < 0.01, (string) ($b2c['refund_amount'] ?? ''));
+    check('  the open balance = the new fare - the advance', abs((float) end($p2c)['amount'] - ((float) $b2c['total_amount'] - 100)) < 0.01 && (float) $b2c['total_amount'] < $tot2,
+        (string) end($p2c)['amount'] . ' / ' . (string) $b2c['total_amount']);
+
     echo "\n== cancel with only the advance in ==\n";
     $rc = $book('006', ['advance' => '100']);
     $bc = $row((string) $rc['pnr']);
@@ -196,6 +242,21 @@ try {
     check('the pay page names the advance, the balance and the no-refund rule', str_contains($src('includes/paypage-view.php'), 'AdvancePay::NO_REFUND') && str_contains($src('smartpay.php'), 'AdvancePay::NO_REFUND'));
     check('the card hides the amount box once the ticket is out, and its lines are divs (views.css hides p in .qt-banner)',
         str_contains($src('assets/css/onetap.css'), '.ot.is-done .ot-adv{display:none!important}') && str_contains($src('assets/js/43-onetap.js'), "el.advLeft = h('div', { 'class': 'ot-adv-left' });"));
+    echo "\n== hf1: the ticket card leads the customer home ==\n";
+    $tpl = $src('app.template.html');
+    $iCard = strpos($tpl, "hc.add('ot-cust-on', 'ot-pre')"); $iSj = strpos($tpl, '<!--sajilo--><div id="sjCust"');
+    check('the card\'s place is set before the Sajilo card is drawn (same gate as shgOneTapCust: switch + not staff)', $iCard !== false && $iSj !== false && $iCard < $iSj
+        && str_contains($tpl, "(B.staff && B.staff.canSell)) return; hc.add('ot-cust-on', 'ot-pre');"));
+    check('  the card comes first (order -10, the Sajilo card is -9)', str_contains($src('assets/css/onetap.css'), '#otMore{order:-10 !important}'));
+    check('  its room is kept until the script draws it (no jump), and a failed script gives the old form back',
+        str_contains($src('assets/css/onetap.css'), 'html.ot-pre #otCard:not([data-ready]){display:block!important;min-height:808px}') && str_contains($tpl, 'give the old form back'));
+    check('  the "1 Name 2 Mobile 3 One tap" steps and the extra Book button go when the card is above', str_contains($src('assets/css/onetap.css'), 'html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .sj-cta{display:none!important}'));
+    $iQt = strpos($tpl, 'id="quick-ticket"'); $iHero = strpos($tpl, 'id="hero3d"');
+    check('  the card\'s markup is parsed before the 3D hero (no frame with the hero first, then pushed down)', $iQt !== false && $iHero !== false && $iSj < $iQt && $iQt < $iHero);
+    check('  first-frame rules ride in the page (the copied first-paint styles are taken with scripts off): flex order, top card hidden (visibility - 41-sajilo sets display inline) until the card is parsed',
+        str_contains($tpl, 'html.ot-pre #view-home.active{display:flex!important;flex-direction:column}') && str_contains($tpl, 'html.ot-pre:not(.ot-in) #view-home>.sj{visibility:hidden!important}')
+        && str_contains($tpl, "d.documentElement.classList.add('ot-in');"));
+    check('  the page knows the advance switch from the first frame (public setting)', str_contains($src('includes/settings.php'), "\$out['advance_pay_on']  = self::getBool('advance_pay_on', false);"));
     check('the switch ships OFF in the migration and on the easy settings page', str_contains($src('database/upgrade-2026-12-20-adv1.sql'), "('advance_pay_on', '0')")
         && str_contains($src('admin/easy-settings.php'), "'advance_pay_on'          => ["));
 } catch (Throwable $e) {

@@ -56,7 +56,7 @@ check('E motion asked at each use (RMf, html[data-motion])', str_contains($js, '
 check('E the sale only vibrates with motion on', str_contains($js, 'if (!RMf() && w.navigator.vibrate)'));
 
 section('static: onetap.css');
-check('C card + its button order -8 on the customer home', str_contains($css, 'html.ot-cust-on #view-home > #quick-ticket,html.ot-cust-on #view-home > #otMore{order:-8 !important}'));
+check('C card + its button order -10 on the customer home (hf1: before the Sajilo card)', str_contains($css, 'html.ot-cust-on #view-home > #quick-ticket,html.ot-cust-on #view-home > #otMore{order:-10 !important}'));
 check('D greyed while waiting (:disabled or .is-wait)', str_contains($css, '.ot-go:disabled,.ot-go.is-wait{'));
 check('ring / shake / pop / flash keyframes', str_contains($css, '.ot-land{animation:otLand') && str_contains($css, '.ot-shake{animation:otShake') && str_contains($css, '.ot-chg{animation:otChg') && str_contains($css, '@keyframes otLand') && str_contains($css, '@keyframes otShake') && str_contains($css, '@keyframes otChg') && str_contains($css, '@keyframes otStubIn'));
 check('E prefers-reduced-motion covers the card itself (.ot-land) too', str_contains($css, '.ot,.ot *,.ot *::before,.ot *::after{animation:none!important;transition:none!important}'));

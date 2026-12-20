@@ -361,6 +361,9 @@ final class Settings
         foreach (['group_discount_on', 'loyalty_tier_discount_on', 'sharing_short_run_on'] as $k) {
             $out[$k] = self::getBool($k, false);
         }
+        /* adv1 / hf1 (20 Dec 2026): the one-tap card keeps room for the advance box from its first frame */
+        $out['advance_pay_on']  = self::getBool('advance_pay_on', false);
+        $out['advance_pay_min'] = max(1, self::getInt('advance_pay_min', 100));
 
         /* 25 Nov 2026 (cp1, customer portal): the customer-only 4-part home, the 3-second boot scene + its
            sound, the booking GPS (BookGeo) and PayWatch - all default ON, each one switch to roll back. */

@@ -123,11 +123,13 @@ $confirmedCount  = 0;   // all confirmed/completed in window (incl. COD pending)
 $collectedCount  = 0;   // only those whose money is actually in (pairs with $grossCollected)
 $incomeByDay     = [];  // Y-m-d => money in that day
 try {
+    require_once INCLUDE_PATH . '/advancepay.php';
     $rows = Database::fetchAll(
         "SELECT b.total_amount, b.currency, b.is_cod, DATE(b.confirmed_at) AS d,
                 (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS method,
                 (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status,
-                (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in
+                (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in,
+                " . (AdvancePay::ready() ? "IF(b.advance_amount > 0, (SELECT COALESCE(SUM(po.amount), 0) FROM payments po WHERE po.booking_id = b.id AND po.status = 'verified' AND po.method <> 'cod'), 0)" : '0') . " AS online_in
            FROM bookings b
           WHERE b.status IN ($paidStatuses)
             AND b.confirmed_at >= :f AND b.confirmed_at < :t1",
@@ -157,7 +159,13 @@ try {
         $key = $method === 'cod' ? 'cash' : $method;   // a settled COD is cash in the drawer
         if (!isset($collectByMethod[$key])) { $collectByMethod[$key] = ['count' => 0, 'amount' => 0.0]; }
         $collectByMethod[$key]['count']++;
-        $collectByMethod[$key]['amount'] += $amt;
+        /* adv1 review: a settled advance booking's advance came in online - only the rest is cash in the drawer */
+        $onIn = $key === 'cash' ? min($amt, $inrOf((float) ($r['online_in'] ?? 0), $r['currency'])) : 0.0;
+        $collectByMethod[$key]['amount'] += $amt - $onIn;
+        if ($onIn > 0) {
+            if (!isset($collectByMethod['upi'])) { $collectByMethod['upi'] = ['count' => 0, 'amount' => 0.0]; }
+            $collectByMethod['upi']['amount'] += $onIn;
+        }
         $grossCollected += $amt;
         $collectedCount++;
     }

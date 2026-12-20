@@ -2676,9 +2676,16 @@ final class BookingService
             $isCod = (int) ($booking['is_cod'] ?? 0) === 1;
             /* adv1: an advance booking verifies its open advance row only - never a row already settled */
             $advRow = false;
-            if (!$isCod && (float) ($booking['advance_amount'] ?? 0) > 0) {
+            $advAgain = 0;   // adv1 review: the advance row of a RE-approval (balance already open, is_cod = 1)
+            if ((float) ($booking['advance_amount'] ?? 0) > 0) {
                 require_once __DIR__ . '/advancepay.php';
-                $advRow = true;
+                if (!$isCod) {
+                    $advRow = true;
+                } else {
+                    /* reject / superadmin reset and approve again: the advance came in before - its row (the
+                       sale's first row) goes back to verified, only the other rows wait for cash */
+                    $advAgain = (int) (Database::fetch("SELECT MIN(id) AS id FROM payments WHERE booking_id = :b AND method <> 'cod'", ['b' => $bookingId])['id'] ?? 0);
+                }
             }
             Database::update('payments', $isCod
                 ? [
@@ -2692,7 +2699,11 @@ final class BookingService
                     'verified_by' => $adminId,
                     'verified_at' => date('Y-m-d H:i:s'),
                     'admin_note'  => $note !== '' ? Security::clean($note, 255) : null,
-                  ], 'booking_id = :b' . ($advRow ? " AND status IN ('pending','rejected')" : ''), ['b' => $bookingId]);
+                  ], 'booking_id = :b' . ($advRow ? " AND status IN ('pending','rejected')" : '') . ($advAgain > 0 ? ' AND id <> ' . $advAgain : ''), ['b' => $bookingId]);
+            if ($advAgain > 0) {
+                Database::query("UPDATE payments SET status = 'verified', verified_by = COALESCE(verified_by, :a), verified_at = COALESCE(verified_at, NOW()) WHERE id = :id",
+                    ['a' => $adminId, 'id' => $advAgain]);
+            }
 
             Database::update('bookings', [
                 'status'        => 'confirmed',
@@ -2703,7 +2714,7 @@ final class BookingService
 
             /* adv1: the advance is in - the rest of the fare becomes pay-at-boarding (one new cod_pending row,
                is_cod = 1), payable in cash at boarding or online before departure. includes/advancepay.php */
-            if ($advRow) {
+            if ($advRow || $advAgain > 0) {
                 AdvancePay::openBalance($booking, $adminId);
             }
 
@@ -2745,7 +2756,9 @@ final class BookingService
             // create() already defers them to). Accruing them here for a COD
             // booking would pay loyalty + referral + counter-agent commission
             // against cash that has not been collected.
-            if (!$isCod) {
+            /* adv1 review: an advance is not the fare - points, referral and counter commission wait for the
+               balance like any pay-at-boarding ticket (settleCod runs them) */
+            if (!$isCod && !$advRow) {
                 self::awardLoyalty($booking);      // idempotent — one award per booking
                 self::recordCommission($booking);  // idempotent — one referral commission per booking
 
@@ -2892,7 +2905,7 @@ final class BookingService
             $holderWords = ['office' => 'office / bus crew holds the cash', 'agent' => 'agent holds the cash', 'online' => 'paid online to the company'][$holder];
             Logger::audit('booking.cod.settle', 'booking', (string) $booking['pnr'],
                 ['payment' => $payment['status']], ['payment' => 'verified', 'holder' => $holder],
-                'Cash collected ' . inr((float) ($payment['amount'] ?? $booking['total_amount'])) . ' · ' . $holderWords . ($note !== '' ? ' · ' . $note : ''));
+                'Cash collected ' . inr((float) ((float) ($booking['advance_amount'] ?? 0) > 0 ? ($payment['amount'] ?? $booking['total_amount']) : $booking['total_amount'])) . ' · ' . $holderWords . ($note !== '' ? ' · ' . $note : ''));
 
             return [
                 'booking' => Database::fetch('SELECT * FROM bookings WHERE id = :id', ['id' => $bookingId]) ?? [],
@@ -3601,11 +3614,18 @@ final class BookingService
                   WHERE l.booking_id = :b AND l.leg_type = 'outbound' LIMIT 1",
                 ['b' => $bookingId]
             );
-            $fullRefund = Fare::refundFor(
-                $perSeatFare,
+            /* adv1 review: on an advance booking only money above the advance can come back (owner: the
+               advance is never refunded), shared over the seats; 0 = nothing to refund */
+            $seatBase = $perSeatFare;
+            if ((float) ($booking['advance_amount'] ?? 0) > 0) {
+                require_once __DIR__ . '/advancepay.php';
+                $seatBase = min($perSeatFare, round(AdvancePay::refundBase($booking, AdvancePay::verified($bookingId)) / max(1, $seatCount), 2));
+            }
+            $fullRefund = $seatBase > 0 ? Fare::refundFor(
+                $seatBase,
                 (string) ($leg['travel_date'] ?? $booking['created_at']),
                 (string) ($leg['dep_time'] ?? '00:00:00')
-            );
+            ) : ['amount' => 0.0, 'percent' => 0.0, 'reason' => 'Advance is non-refundable. / अग्रिम रकम फिर्ता हुँदैन।'];
             $refund = $fullRefund;
         }
 
@@ -3647,6 +3667,17 @@ final class BookingService
                 // column (strict mode refused the whole cancel once it filled).
                 'admin_note'    => self::appendNote((string) ($locked['admin_note'] ?? ''), 'Seat ' . $seatNo . ' cancelled' . ($reason !== '' ? ': ' . $reason : '') . ' [' . date('j M H:i') . ']'),
             ], 'id = :id', ['id' => $bookingId]);
+
+            /* adv1 review: the open balance of an advance booking follows the new fare (total - money in) */
+            if ((float) ($locked['advance_amount'] ?? 0) > 0) {
+                require_once __DIR__ . '/advancepay.php';
+                $balRow = Database::fetch("SELECT id, amount FROM payments WHERE booking_id = :b AND status = 'cod_pending' ORDER BY id DESC LIMIT 1", ['b' => $bookingId]);
+                if ($balRow !== null) {
+                    $newBal = max(0.0, round((float) $newTotal - AdvancePay::verified($bookingId), 2));
+                    Database::update('payments', ['amount' => $newBal], 'id = :id', ['id' => (int) $balRow['id']]);
+                    Logger::audit('booking.advance_balance', 'booking', (string) $locked['pnr'], ['balance' => (float) $balRow['amount']], ['balance' => $newBal], 'Seat ' . $seatNo . ' cancelled');
+                }
+            }
 
             // 4) Update the outbound leg's seat_count.
             Database::query(

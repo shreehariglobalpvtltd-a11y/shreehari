@@ -66,11 +66,13 @@ final class MoneySummary
         } catch (Throwable $e) { /* payments absent */ }
 
         try {
+            require_once __DIR__ . '/advancepay.php';
             $rows = Database::fetchAll(
                 "SELECT b.total_amount, b.currency,
                         (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status,
                         (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_method,
-                        (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in
+                        (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in,
+                        " . (AdvancePay::ready() ? "IF(b.advance_amount > 0, (SELECT COALESCE(SUM(po.amount), 0) FROM payments po WHERE po.booking_id = b.id AND po.status = 'verified' AND po.method <> 'cod'), 0)" : '0') . " AS online_in
                    FROM bookings b
                   WHERE b.status IN ('confirmed','completed')
                     AND b.confirmed_at >= :f AND b.confirmed_at < :t1",
@@ -95,8 +97,11 @@ final class MoneySummary
                 $out['collected'] += $amt;
                 // a settled COD is cash in the drawer (accounting.php's rule)
                 if (in_array(strtolower((string) ($r['pay_method'] ?? '')), ['cash', 'cod'], true)) {
+                    /* adv1 review: a settled advance booking's advance came in online, only the rest in cash */
+                    $onIn = min($amt, strtoupper((string) $r['currency']) === 'NPR' ? (float) ($r['online_in'] ?? 0) / $peg : (float) ($r['online_in'] ?? 0));
                     $out['collectedCashCount']++;
-                    $out['collectedCash'] += $amt;
+                    $out['collectedCash'] += $amt - $onIn;
+                    $out['collectedOnline'] += $onIn;
                 } else {
                     $out['collectedOnlineCount']++;
                     $out['collectedOnline'] += $amt;

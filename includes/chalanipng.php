@@ -572,7 +572,7 @@ final class ChalaniPng
             }
             /* adv1 (20 Dec 2026): money an advance booking already paid online (its verified advance) */
             $xCols .= CounterDesk::hasColumn('bookings', 'advance_amount')
-                ? ", IF(b.advance_amount > 0, (SELECT COALESCE(SUM(av.amount), 0) FROM payments av WHERE av.booking_id = b.id AND av.status = 'verified'), 0) AS adv_paid"
+                ? ", IF(b.advance_amount > 0, (SELECT COALESCE(SUM(av.amount), 0) FROM payments av WHERE av.booking_id = b.id AND av.status = 'verified' AND av.method <> 'cod'), 0) AS adv_paid"
                 : ', 0 AS adv_paid';
             $rows = Database::fetchAll(
                 "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.age, bp.gender, bp.boarded_at,
@@ -677,6 +677,10 @@ final class ChalaniPng
             $online = $way === 'online' ? $fare + $xIn : 0.0;
             if ($way === '' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1: the advance came in online, the rest is still due
                 $online = $advPart($r);
+            } elseif ($way === 'cash' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1 review: settled in cash - the advance part was online
+                $adv    = min($fare, $advPart($r));
+                $cash   = $fare - $adv + $xIn;
+                $online = $adv;
             }
             return ['ticket' => $fare, 'extra' => $extra, 'cash' => $cash, 'online' => $online];
         };

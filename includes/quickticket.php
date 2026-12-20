@@ -73,6 +73,8 @@ final class QuickTicket
 {
     /** Stamped into the payment note so the register can tell these sales apart. */
     public const NOTE = 'Quick Ticket';
+    /** adv1: the refusal when a part payment is asked where it is not open (Nepal number / Nepal -> India). */
+    public const ADV_ONLY = 'अग्रिम भुक्तानी भारतको नम्बरबाट, गुजरात → नेपाल यात्रामा मात्र · Part payment is only for India numbers, Gujarat → Nepal.';
 
     /** Stamped into the cancel reason by customerUndo(). */
     public const UNDO_NOTE = 'Undo (Quick Ticket)';
@@ -1264,10 +1266,13 @@ final class QuickTicket
         /* adv1 (owner 19-20 Dec 2026): "pay only ₹100+ now, the seat is held" - a pending UPI booking whose
            one money row asks for the advance (BookingService::create, includes/advancepay.php). India only. */
         $advance = trim((string) ($input['advance'] ?? ''));
-        if ($advance !== '' && $country !== 'NP' && (string) ($input['direction'] ?? '') !== 'toIndia' && trim(Settings::getString('upi_id', '')) !== '') {
+        if ($advance !== '') {
+            /* adv1 review: asked for and not possible = refused, never quietly turned into pay-at-boarding (the API
+               skips the pay-at-boarding mobile code for an advance sale) */
+            if ($country === 'NP' || (string) ($input['direction'] ?? '') === 'toIndia' || trim(Settings::getString('upi_id', '')) === '') {
+                throw new RuntimeException(self::ADV_ONLY);
+            }
             $cod = false;
-        } else {
-            $advance = '';
         }
 
         $opts = [
@@ -1318,6 +1323,9 @@ final class QuickTicket
                    (same day / pickup / price, another berth). */
                 if ($expect !== null) {
                     self::assertPlanAsShown($plan, $expect);
+                }
+                if ($advance !== '' && (string) ($plan['direction'] ?? '') === 'toIndia') {
+                    throw new RuntimeException(self::ADV_ONLY);   // adv1 review: the plan's way, not only the asked one
                 }
             }
             $request = self::requestFor($plan, $name, $phone, $gender, $idType, $given, $agentCode, $country);

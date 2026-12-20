@@ -484,31 +484,38 @@
     return !!(C.cust && a && +a.min > 0 && s.cc !== 'NP' && C.cur !== 'NPR' && p.direction !== 'toIndia'
       && p.fare && (+p.fare.total || 0) > +a.min);
   }
+  /* hf1: before the first plan the box already stands (switch from the page, html.ot-adv-on) - no jump when the plan comes */
+  function advPre() {
+    return !!(C.cust && !s.plan && d.documentElement.classList.contains('ot-adv-on') && s.cc !== 'NP' && C.cur !== 'NPR' && s.dir !== 'toIndia');
+  }
   function advNow() {
     var tot = s.plan && s.plan.fare ? (+s.plan.fare.total || 0) : 0, v = Math.floor(+s.adv || 0);
+    if (s.advFull) return tot;   /* adv1 review: "Full" follows the fare when the seats or the day change */
     return Math.min(tot, v);
   }
   function paintAdv() {
     if (!el.adv) return;
-    var on = advOk();
-    el.adv.hidden = !on;
-    if (!on) return;
-    var a = s.plan.advance, tot = +s.plan.fare.total || 0;
+    var on = advOk(), pre = !on && advPre();
+    el.adv.hidden = !on && !pre;
+    if (!on && !pre) return;
+    var bs = ((w.SHG_BOOT || {}).settings) || {};
+    var a = on ? s.plan.advance : { min: +bs.advance_pay_min || 100, note: '' }, tot = on ? (+s.plan.fare.total || 0) : 0;
     if (!el.advIn) {
       if (!(+s.adv > 0)) s.adv = +a.min;
       el.advIn = h('input', { id: 'otAdv', 'class': 'ot-in ot-adv-in', type: 'tel', inputmode: 'numeric', maxlength: '6', autocomplete: 'off',
-        on: { input: function () { el.advIn.value = digits(el.advIn.value).slice(0, 6); s.adv = +el.advIn.value || 0; paintAdv(); paintGo(); },
+        on: { input: function () { el.advIn.value = digits(el.advIn.value).slice(0, 6); s.adv = +el.advIn.value || 0; s.advFull = false; paintAdv(); paintGo(); },
               keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } } } });
       el.advIn.value = String(s.adv);
       el.advLeft = h('div', { 'class': 'ot-adv-left' });   /* a div: views.css hides every p inside .qt-banner */
       add(el.adv, [
         h('label', { 'class': 'ot-l', 'for': 'otAdv' }, ['💵 अहिले कति तिर्ने? ', h('small', { text: '· Pay now (min ' + money(a.min) + ')' })]),
         h('div', { 'class': 'ot-adv-row' }, [h('span', { 'class': 'ot-adv-cur', 'aria-hidden': 'true', text: '₹' }), el.advIn,
-          h('button', { type: 'button', 'class': 'ot-adv-full', on: { click: function () { s.adv = +s.plan.fare.total || 0; el.advIn.value = String(s.adv); paintAdv(); paintGo(); } } }, 'पूरा · Full')]),
+          h('button', { type: 'button', 'class': 'ot-adv-full', on: { click: function () { if (!s.plan || !s.plan.fare) return; s.adv = +s.plan.fare.total || 0; s.advFull = true; el.advIn.value = String(s.adv); paintAdv(); paintGo(); } } }, 'पूरा · Full')]),
         el.advLeft,
         h('div', { 'class': 'ot-adv-note', text: a.note || 'अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable' })
       ]);
     }
+    if (pre) { el.advLeft.textContent = '⏳ …'; return; }
     var now = advNow(), left = Math.max(0, tot - now);
     el.advIn.setAttribute('aria-invalid', now < +a.min ? 'true' : 'false');
     el.advLeft.textContent = now < +a.min ? '⚠️ कम्तीमा ' + money(a.min) + ' · At least ' + money(a.min)
@@ -1011,6 +1018,7 @@
     clearTimeout(dlTmr);
     mantraStop();
     s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
+    s.adv = 0; s.advFull = false; if (el.adv) { el.adv.textContent = ''; el.advIn = null; el.advLeft = null; }   /* adv1 review: the next ticket starts at the minimum */
     root.classList.remove('is-done');
     el.done.hidden = true; el.done.textContent = '';
     el.name.value = ''; el.phone.value = '';
