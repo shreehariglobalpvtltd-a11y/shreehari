@@ -172,7 +172,7 @@ try {
     check('  an audit row records the balance', Database::exists("SELECT 1 FROM audit_logs WHERE action = 'booking.advance_balance' AND entity_id = :p", ['p' => $b2['pnr']]));
 
     echo "\n== review fixes ==\n";
-    check('points / referral / counter commission wait for the balance (not paid on the advance)', str_contains($src('includes/booking.php'), 'if (!$isCod && !$advRow) {'));
+    check('points / referral / counter commission wait for the balance (not paid on the advance)', str_contains($src('includes/booking.php'), 'if (!$isCod && (!$advRow || $advFull)) {'));
     $ledN = (int) Database::scalar('SELECT COUNT(*) FROM agent_ledger WHERE booking_id = :b', ['b' => (int) $b['id']], 0);
     check('  no ledger row was written for the advance booking at confirm', $ledN === 0, (string) $ledN);
     BookingService::reject((int) $b['id'], $adminId, 'adv1 test reject');
@@ -181,6 +181,30 @@ try {
     check('reject + approve again: the advance row is verified again (it came in), the balance waits', count($psR) === 2 && $psR[0]['status'] === 'verified'
         && $psR[1]['status'] === 'cod_pending' && abs(AdvancePay::verified((int) $b['id']) - 150) < 0.01, implode(',', array_column($psR, 'status')));
     check('  due is still only the balance', abs(PaymentAdapters::due($row((string) $r['pnr'])) - ($fare - 150)) < 0.01);
+    $advRowNow = Database::fetch("SELECT * FROM payments WHERE booking_id = :b ORDER BY id ASC LIMIT 1", ['b' => (int) $b['id']]) ?? [];
+    check('  the re-approved advance row names the approver and carries no reject reason', (int) $advRowNow['verified_by'] === $adminId && trim((string) ($advRowNow['reject_reason'] ?? '')) === '');
+
+    BookingService::reject((int) $b['id'], $adminId, 'adv1 test reject 2');
+    $newUtr = '6' . substr((string) (time() * 13), -11);
+    BookingService::submitPaymentProof((string) $r['pnr'], ['utr' => $newUtr, 'payerName' => 'Adv Test', 'method' => 'upi']);
+    $psP = $pays((int) $b['id']);
+    check('rejected after confirm + new proof: the proof lands on the ADVANCE row, not the balance row',
+        ($psP[0]['utr_number'] ?? '') === $newUtr && $psP[0]['status'] === 'pending' && ($psP[1]['utr_number'] ?? '') !== $newUtr, implode(',', array_column($psP, 'status')));
+    BookingService::confirm((int) $b['id'], $adminId, 'adv1 test approve after new proof');
+    $psQ = $pays((int) $b['id']);
+    check('  approve: the advance row with the new proof is verified, the balance waits for cash', $psQ[0]['status'] === 'verified' && $psQ[0]['utr_number'] === $newUtr
+        && $psQ[1]['status'] === 'cod_pending' && count($psQ) === 2, implode(',', array_column($psQ, 'status')));
+
+    check('refund base never exceeds what the ticket is still worth (seats cancelled before)', abs(AdvancePay::refundBase(['advance_amount' => 100, 'total_amount' => 1000], 3000) - 900) < 0.01
+        && abs(AdvancePay::refundBase(['advance_amount' => 100, 'total_amount' => 3000], 3000) - 2900) < 0.01);
+    $rq = $book('011', ['advance' => '150']);
+    $bq = $row((string) $rq['pnr']);
+    TicketEdit::correctFare((int) $bq['id'], 150, null, $adminId, 'adv1 test fare = advance');
+    BookingService::confirm((int) $bq['id'], $adminId, 'adv1 test');
+    $bq2 = $row((string) $rq['pnr']);
+    check('an advance that covers the corrected fare opens no balance: confirmed, paid, not pay-at-boarding', $bq2['status'] === 'confirmed' && (int) $bq2['is_cod'] === 0
+        && count($pays((int) $bq['id'])) === 1 && PaymentAdapters::due($bq2) < 0.01);
+    check('  …and then the rewards run at confirm (no settle will come)', str_contains($src('includes/booking.php'), 'if (!$isCod && (!$advRow || $advFull)) {'));
 
     $rp = $book('008', ['advance' => '120']);
     $bp = $row((string) $rp['pnr']);
@@ -200,6 +224,8 @@ try {
     $bt2 = $row((string) $rt['pnr']);
     check('a chalani tick on a pending advance booking confirms it AND collects the balance (nothing left owed)',
         $bt2['status'] === 'confirmed' && PaymentAdapters::due($bt2) < 0.01 && abs(AdvancePay::verified((int) $bt['id']) - $fare) < 0.01, (string) PaymentAdapters::due($bt2));
+    $colAmt = (float) Database::scalar('SELECT amount FROM booking_collections WHERE booking_id = :b', ['b' => (int) $bt['id']], 0);
+    check('  the tick records the cash it took = fare - the advance (not the whole fare)', abs($colAmt - ($fare - 110)) < 0.01, (string) $colAmt);
     $ms = MoneySummary::window($D, $D);
     check('cash and online split: the settled ticket counts the advance online, only the rest as cash', str_contains($src('includes/moneysummary.php'), "\$out['collectedCash'] += \$amt - \$onIn;")
         && str_contains($src('admin/accounting.php'), '$collectByMethod[$key][\'amount\'] += $amt - $onIn;') && str_contains($src('includes/chalanipng.php'), "av.method <> 'cod'"));

@@ -182,6 +182,7 @@ final class AdvancePay
     public static function refundBase(array $booking, float $verified): float
     {
         $adv = self::of($booking);
-        return $adv > 0 ? max(0.0, round($verified - $adv, 2)) : $verified;
+        /* review 2: never more than the ticket is still worth (seats already cancelled took their share) */
+        return $adv > 0 ? max(0.0, round(min((float) ($booking['total_amount'] ?? $verified), $verified) - $adv, 2)) : $verified;
     }
 }

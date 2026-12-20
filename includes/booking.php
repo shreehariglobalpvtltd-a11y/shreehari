@@ -2113,6 +2113,15 @@ final class BookingService
             if ($payment === null) {
                 throw new RuntimeException('No payment record for this booking.');
             }
+            /* adv1 review 2: a confirmed advance booking that was rejected has TWO rows (advance, balance). The new
+               proof is for the advance the pay page asks again, so it goes on the advance row - never on the
+               balance row, where approve would leave it as cash to collect. */
+            if ((float) ($booking['advance_amount'] ?? 0) > 0 && (int) ($booking['is_cod'] ?? 0) === 1 && (string) $payment['status'] === 'rejected') {
+                $advP = Database::fetch("SELECT * FROM payments WHERE booking_id = :b AND method <> 'cod' ORDER BY id ASC LIMIT 1", ['b' => $booking['id']]);
+                if ($advP !== null && in_array((string) $advP['status'], ['rejected', 'pending'], true)) {
+                    $payment = $advP;
+                }
+            }
 
             /* Already paid: a second proof (a re-tap on the pay page, a screenshot
                sent twice, or a stranger who knows the PNR) used to write
@@ -2701,7 +2710,7 @@ final class BookingService
                     'admin_note'  => $note !== '' ? Security::clean($note, 255) : null,
                   ], 'booking_id = :b' . ($advRow ? " AND status IN ('pending','rejected')" : '') . ($advAgain > 0 ? ' AND id <> ' . $advAgain : ''), ['b' => $bookingId]);
             if ($advAgain > 0) {
-                Database::query("UPDATE payments SET status = 'verified', verified_by = COALESCE(verified_by, :a), verified_at = COALESCE(verified_at, NOW()) WHERE id = :id",
+                Database::query("UPDATE payments SET verified_by = IF(status = 'verified', verified_by, :a), verified_at = IF(status = 'verified', verified_at, NOW()), reject_reason = IF(status = 'verified', reject_reason, NULL), status = 'verified' WHERE id = :id",
                     ['a' => $adminId, 'id' => $advAgain]);
             }
 
@@ -2758,7 +2767,10 @@ final class BookingService
             // against cash that has not been collected.
             /* adv1 review: an advance is not the fare - points, referral and counter commission wait for the
                balance like any pay-at-boarding ticket (settleCod runs them) */
-            if (!$isCod && !$advRow) {
+            /* adv1 review 2: an "advance" that already covers the (corrected / smaller) fare opens no balance - the
+               money is all in now, so the rewards are due now (settleCod will never run for it) */
+            $advFull = $advRow && AdvancePay::verified($bookingId) + 0.009 >= (float) (Database::scalar('SELECT total_amount FROM bookings WHERE id = :id', ['id' => $bookingId], 0));
+            if (!$isCod && (!$advRow || $advFull)) {
                 self::awardLoyalty($booking);      // idempotent — one award per booking
                 self::recordCommission($booking);  // idempotent — one referral commission per booking
 
@@ -3621,7 +3633,7 @@ final class BookingService
                 require_once __DIR__ . '/advancepay.php';
                 $seatBase = min($perSeatFare, round(AdvancePay::refundBase($booking, AdvancePay::verified($bookingId)) / max(1, $seatCount), 2));
             }
-            $fullRefund = $seatBase > 0 ? Fare::refundFor(
+            $fullRefund = ($seatBase > 0 || (float) ($booking['advance_amount'] ?? 0) <= 0) ? Fare::refundFor(
                 $seatBase,
                 (string) ($leg['travel_date'] ?? $booking['created_at']),
                 (string) ($leg['dep_time'] ?? '00:00:00')

@@ -42,6 +42,11 @@ For every booking without an advance the numbers are exactly as before (nothing 
   into pay-at-boarding without the mobile code.
 - The card: "Full" follows the fare when seats change; the next ticket starts at the minimum again.
 
+Second review (20 Dec): a re-sent proof after a reject lands on the advance row (not the balance row); a
+re-approved advance row names the approver; an advance that covers a corrected/smaller fare opens no balance and
+pays the rewards at confirm; refunds are never based on more than the ticket is still worth after seat cancels;
+the chalani tick records only the cash it took (fare - advance).
+
 ## hf1 - the ticket card leads the customer home (owner's screenshot, 19 Dec)
 - The one-tap card is the first thing under the header on phone and desktop (onetap.css order -10; the Sajilo card
   "Next bus / My tickets" follows). Its place and height are set by a tiny inline script BEFORE anything is drawn,

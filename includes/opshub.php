@@ -332,6 +332,8 @@ final class OpsHub
                 /* adv1 review: on an advance booking the confirm opened a balance row - the tick says the passenger
                    paid, so the balance is collected too (else the chalani says paid while Payments still owes it) */
                 if ($owed !== null) {
+                    /* review 2: the cash this tick takes = the fare less the advance just verified */
+                    $owed = max(0.0, round((float) $b['total_amount'] - AdvancePay::verified($bookingId), 2));
                     $bal = Database::fetch("SELECT status FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['b' => $bookingId]);
                     if ((string) ($bal['status'] ?? '') === 'cod_pending') {
                         BookingService::settleCod($bookingId, (int) ($admin['id'] ?? 0), 'Chalani tick: paid (' . $mode . ')', self::tickHolder($mode));
