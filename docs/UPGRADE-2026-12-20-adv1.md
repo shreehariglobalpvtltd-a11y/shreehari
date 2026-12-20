@@ -56,6 +56,11 @@ the chalani tick records only the cash it took (fare - advance).
   #view-home in flex order and the top card invisible until the card is parsed: measured locally (fresh browser,
   3 runs each) CLS 360 px 0.001 / 412 px 0 / 768 px 0.051 / 1024 px 0.001 / 1280 px 0.006-0.011 - the old page was
   0 / 0.004-0.008 / 0.106-0.228 / 0.035-0.042 / 0.002-0.005.
+- Largest paint (LCP): the card's head (logo + title) is in the page HTML, first inside #view-home, styled inline so
+  it paints in the first frame. 43-onetap.js keeps that head element (it used to rebuild it), and the early sizes
+  equal the final ones (Nepali/Hindi heading line height 1.45 from premium.css, .qt-banner p from views.css) - a
+  title that grew when the full styles arrived was counted as a new, later largest paint (Lighthouse home 75 -> see
+  the Speed run). Local check with a 4x slower CPU: LCP = first paint at 360 / 412 / 1280 px.
 - Same gate as before (onetap_cust_on, not staff). If the card's script never loads, after page load + 6 s the
   regular seat-map form comes back.
 
