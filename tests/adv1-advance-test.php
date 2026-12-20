@@ -273,7 +273,7 @@ try {
     $iCard = strpos($tpl, "hc.add('ot-cust-on', 'ot-pre')"); $iSj = strpos($tpl, '<!--sajilo--><div id="sjCust"');
     check('the card\'s place is set before the Sajilo card is drawn (same gate as shgOneTapCust: switch + not staff)', $iCard !== false && $iSj !== false && $iCard < $iSj
         && str_contains($tpl, "(B.staff && B.staff.canSell)) return; hc.add('ot-cust-on', 'ot-pre');"));
-    check('  the card comes first (order -10, the Sajilo card is -9)', str_contains($src('assets/css/onetap.css'), '#otMore{order:-10 !important}'));
+    check('  the card comes first (order -10, the Sajilo card is -9) - and so does the own-seat form when chosen', str_contains($src('assets/css/onetap.css'), '#otMore{order:-10 !important}') && str_contains($src('assets/css/onetap.css'), '#smartBook{order:-10 !important}'));
     check('  its room is kept until the script draws it (no jump), and a failed script gives the old form back',
         str_contains($src('assets/css/onetap.css'), 'html.ot-pre #otCard:not([data-ready]){display:block!important;min-height:808px}') && str_contains($tpl, 'give the old form back'));
     check('  the "1 Name 2 Mobile 3 One tap" steps and the extra Book button go when the card is above', str_contains($src('assets/css/onetap.css'), 'html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .sj-cta{display:none!important}'));

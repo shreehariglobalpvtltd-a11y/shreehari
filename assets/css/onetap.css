@@ -199,7 +199,7 @@ html.ot-cust-on:not(.sb-on) #otMore{display:none}
 /* mg3-p4: the customer card stands right under the Sajilo home (#sjCust order -9), not a screen below;
    "🪑 Choose my own seat" opens SmartBook right under its button */
 html.ot-cust-on #view-home > #quick-ticket,html.ot-cust-on #view-home > #otMore{order:-10 !important}   /* hf1: before the Sajilo card (#sjCust, -9) */
-html.ot-cust-on.ot-full #view-home > #smartBook{order:-8 !important}
+html.ot-cust-on.ot-full #view-home > #smartBook{order:-10 !important}   /* hf1: the own-seat form takes the card's top slot (above the Sajilo card, -9) */
 /* a Sajilo bus row landed here: one orange ring; a tap with a box still empty: a shake; what the AI changed: one flash */
 .ot-land{animation:otLand .9s ease-out}
 .ot-shake{animation:otShake .35s}
