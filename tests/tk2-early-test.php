@@ -140,7 +140,9 @@ $wf7 = $cut6('  function warmForm()', '  if (C.cust && more) {');
 check('ot7: the form words are warmed in idle moments, never inside a tap, and the box goes away', $wf7 !== ''
     && str_contains($wf7, "idle(step, { timeout: 6000 });") && str_contains($wf7, "box.parentNode.removeChild(box)")
     && str_contains($wf7, "visibility:hidden;pointer-events:none") && str_contains($wf7, "hc.contains('ot-full')")
-    && !str_contains($wf7, 'innerHTML') && str_contains($one6, "if (d.readyState === 'complete') warmSoon(); else w.addEventListener('load', warmSoon);"));
+    && !str_contains($wf7, 'innerHTML') && str_contains($one6, "if (d.readyState === 'complete') warmSoon(); else w.addEventListener('load', warmSoon);")
+    && str_contains($wf7, 'void p.offsetHeight;') && str_contains($wf7, 'cs = w.getComputedStyle(todo[i][0]);') && str_contains($wf7, "';font-family:' + cs.fontFamily")
+    && str_contains($one6, "  if (C.cust && more) {\n    var warmSoon"));
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);
