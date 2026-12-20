@@ -278,7 +278,7 @@ try {
         str_contains($src('assets/css/onetap.css'), 'html.ot-pre #otCard:not([data-ready]){display:block!important;min-height:808px}') && str_contains($tpl, 'give the old form back'));
     check('  the "1 Name 2 Mobile 3 One tap" steps and the extra Book button go when the card is above', str_contains($src('assets/css/onetap.css'), 'html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .sj-cta{display:none!important}'));
     $iQt = strpos($tpl, 'id="quick-ticket"'); $iHero = strpos($tpl, 'id="hero3d"');
-    check('  the card\'s markup is parsed before the 3D hero (no frame with the hero first, then pushed down)', $iQt !== false && $iHero !== false && $iSj < $iQt && $iQt < $iHero);
+    check('  the card\'s markup comes first in #view-home, before the top card\'s drawing script and the 3D hero (it paints in the first frame - LCP)', $iQt !== false && $iHero !== false && $iQt < $iSj && $iSj < $iHero);
     check('  first-frame rules ride in the page (the copied first-paint styles are taken with scripts off): flex order, top card hidden (visibility - 41-sajilo sets display inline) until the card is parsed',
         str_contains($tpl, 'html.ot-pre #view-home.active{display:flex!important;flex-direction:column}') && str_contains($tpl, 'html.ot-pre:not(.ot-in) #view-home>.sj{visibility:hidden!important}')
         && str_contains($tpl, "d.documentElement.classList.add('ot-in');"));

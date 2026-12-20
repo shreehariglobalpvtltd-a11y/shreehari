@@ -59,8 +59,12 @@ check('block 2 = the deferred script', ($blocks[1] ?? '') === '<script src="/ass
 check('block 3 = the mount <div id="sjCust" class="sj" hidden>', ($blocks[2] ?? '') === '<div id="sjCust" class="sj" hidden></div>', $blocks[2] ?? '');
 $headEnd = stripos($tpl, '</head>');
 check('stylesheet + script blocks sit in <head>, the mount after it', isset($bm[0][0], $bm[0][1], $bm[0][2]) && $bm[0][0][1] < $headEnd && $bm[0][1][1] < $headEnd && $bm[0][2][1] > $headEnd);
-check('the mount is the first thing inside #view-home',
-    str_contains($tpl, '<section class="view active" id="view-home" data-first><!--sajilo--><div id="sjCust"'));
+/* hf1 (owner, 20 Dec 2026): the one-tap ticket card leads the customer home, so its markup comes first in #view-home;
+   the Sajilo mount follows it, still ahead of everything else (the 3D hero, the forms) */
+$vhAt = strpos($tpl, '<section class="view active" id="view-home" data-first>'); $qtAt1 = strpos($tpl, 'id="quick-ticket"');
+$mAt = strpos($tpl, '<!--sajilo--><div id="sjCust"'); $heroAt = strpos($tpl, 'id="hero3d"');
+check('the mount is the first thing inside #view-home after the one-tap card', $vhAt !== false && $qtAt1 > $vhAt && $mAt > $qtAt1 && $heroAt > $mAt
+);
 check('stamps equal sw.js ASSET_VER (' . $ver . ')', $ver !== '' && substr_count(implode('', $blocks), '?v=' . $ver) === 2);
 $off = (string) preg_replace('~<!--sajilo-->.*?<!--/sajilo-->~s', '', $tpl);
 check('OFF strip removes every sajilo tag', !str_contains($off, 'sajilo.css') && !str_contains($off, '41-sajilo') && !str_contains($off, 'sjCust') && !str_contains($off, '<!--sajilo'));
