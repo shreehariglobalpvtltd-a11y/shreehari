@@ -135,6 +135,12 @@ if ($node !== '') {
     check('the first touch or focus on the card starts it, and nothing is drawn inside the touch itself', ($o6['listens'] ?? '') === 'focusin,pointerdown' && ($o6['inTouch'] ?? -1) <= 1 && ($o6['queued'] ?? 0) === 1, json_encode($o6));
     check('... then one piece per idle moment, the box taken away at the end, and only once per page', ($o6['steps'] ?? 0) >= 10 && ($o6['removed'] ?? 0) === 1 && ($o6['again'] ?? -1) === 0, json_encode($o6));
 }
+/* ot7 (19 Dec 2026): the own-seat form's words are shaped off screen while the page is quiet */
+$wf7 = $cut6('  function warmForm()', '  if (C.cust && more) {');
+check('ot7: the form words are warmed in idle moments, never inside a tap, and the box goes away', $wf7 !== ''
+    && str_contains($wf7, "idle(step, { timeout: 6000 });") && str_contains($wf7, "box.parentNode.removeChild(box)")
+    && str_contains($wf7, "visibility:hidden;pointer-events:none") && str_contains($wf7, "hc.contains('ot-full')")
+    && !str_contains($wf7, 'innerHTML') && str_contains($one6, "if (d.readyState === 'complete') warmSoon(); else w.addEventListener('load', warmSoon);"));
 check('the own-seat form comes to its place at once', str_contains((string) file_get_contents($root . '/assets/js/43-onetap.js'), "more.scrollIntoView({ behavior: 'instant', block: 'start' })"));
 echo "\n  tk2-early: $ok passed, $bad failed\n";
 exit($bad ? 1 : 0);

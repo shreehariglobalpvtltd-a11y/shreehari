@@ -150,7 +150,8 @@ check('F4 ES5: no arrow functions / let / const', !preg_match('~=>|\blet\s|\bcon
 check('F5 plan_changed re-shows the new plan', str_contains($js, "plan_changed"));
 $css = (string) file_get_contents($root . '/assets/css/onetap.css');
 check('F6 reduced motion turns the animation off', str_contains($css, 'prefers-reduced-motion:reduce'));
-check('F7 the rest of the page folds while the card is on', str_contains($css, 'html.ot-on:not(.ot-full) main.wrap'));
+check('F7 the rest of the page folds while the card is on (ot7: on the staff-only ot-sfull, toggled with ot-full on the desk)', str_contains($css, 'html.ot-on:not(.ot-sfull) main.wrap') && str_contains($js, "if (d.documentElement.classList.contains('ot-on')) d.documentElement.classList.toggle('ot-sfull', on);"));
+check('F7b ot7: no rule ending in "> *" hangs on html.ot-full (a customer tap would restyle the whole page)', !preg_match('~html[^{,]*\\.ot-full\\)?[^{,]*>\\s*\\*~', $css));
 check('F8 Nepal window: NPR first, the desk direction, ?sbdate= from "book this bus"', str_contains($js, "C.cur !== 'NPR'") && str_contains($js, "dir: C.dir || ''") && str_contains($js, "q.get('sbdate')"));
 
 /* ---------------- G customer app ---------------- */

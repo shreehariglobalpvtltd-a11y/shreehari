@@ -969,6 +969,7 @@
     more.addEventListener('click', function () {
       var on = !d.documentElement.classList.contains('ot-full');
       d.documentElement.classList.toggle('ot-full', on);
+      if (d.documentElement.classList.contains('ot-on')) d.documentElement.classList.toggle('ot-sfull', on);   /* ot7: the staff desk's page fold (onetap.css) - kept off ot-full so a customer's tap restyles only the card and the form */
       more.setAttribute('aria-expanded', on ? 'true' : 'false');
       more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : (C.cust ? '🪑 सिट आफैँ छान्नुहोस् · Choose my own seat ' : '⚙️ पूरा फारम · Full form ');
       if (on && more.nextElementSibling) {
@@ -976,6 +977,43 @@
         try { more.scrollIntoView({ behavior: 'instant', block: 'start' }); } catch (e) { /* old browser */ }
       }
     });
+  }
+
+  /* ot7 (19 Dec 2026): "Choose my own seat" held a slow phone for a moment because the form's words were being shaped
+     for the first time (a Chrome trace: 165 ms of its 200 ms in text shaping, 4x slowed CPU). Once the page is quiet, the
+     same words are laid out off screen in the same fonts, twelve per idle moment, and taken away again. Nothing is shown,
+     sent or fetched; the form itself is untouched. */
+  function warmForm() {
+    var sb = d.getElementById('smartBook'), hc = d.documentElement.classList;
+    if (!sb || !w.getComputedStyle || hc.contains('ot-full')) return;
+    var todo = [], all = sb.getElementsByTagName('*'), k, el, t, n;
+    for (k = 0; k < all.length; k++) {
+      el = all[k]; t = '';
+      for (n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) t += n.nodeValue;
+      if (el.placeholder) t += ' ' + el.placeholder;
+      t = t.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+      if (t) todo.push([el, t.slice(0, 160)]);
+    }
+    if (!todo.length) return;
+    var box = h('div', { 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;top:0;width:360px;visibility:hidden;pointer-events:none' });
+    d.body.appendChild(box);
+    var i = 0, idle = w.requestIdleCallback || function (f) { return setTimeout(f, 80); };
+    function step() {
+      if (i >= todo.length || hc.contains('ot-full')) { if (box.parentNode) box.parentNode.removeChild(box); return; }
+      var p = h('div', {}), stop = i + 12, cs;
+      for (; i < todo.length && i < stop; i++) {
+        cs = w.getComputedStyle(todo[i][0]);
+        p.appendChild(h('span', { style: 'display:block;font-style:' + cs.fontStyle + ';font-weight:' + cs.fontWeight + ';font-size:' + cs.fontSize + ';font-family:' + cs.fontFamily + ';text-transform:' + cs.textTransform }, [d.createTextNode(todo[i][1])]));
+      }
+      box.appendChild(p);
+      void p.offsetHeight;                              /* laid out now, inside this idle moment */
+      idle(step, { timeout: 6000 });
+    }
+    idle(step, { timeout: 6000 });
+  }
+  if (C.cust && more) {
+    var warmSoon = function () { setTimeout(function () { (w.requestIdleCallback || setTimeout)(warmForm, { timeout: 8000 }); }, 2500); };
+    if (d.readyState === 'complete') warmSoon(); else w.addEventListener('load', warmSoon);
   }
 
   /* ---------------- mg3-p4: the customer home's Sajilo rows land on this card ---------------- */

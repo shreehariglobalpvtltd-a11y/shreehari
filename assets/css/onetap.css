@@ -4,8 +4,11 @@
  * html.ot-on hides the rest of the SmartBook page until "⚙️ पूरा फारम".
  * ===================================================================== */
 
-/* only the card + the "full form" button while the one-tap card is on */
-html.ot-on:not(.ot-full) main.wrap > *:not(#otCard):not(#otMore):not(script):not(style):not(link){display:none!important}
+/* only the card + the "full form" button while the one-tap card is on.
+   ot7 (19 Dec 2026): keyed on ot-sfull, which only the staff desk (html.ot-on) toggles. A rule ending in "> *" under a
+   class of <html> makes the browser restyle the WHOLE page whenever that class changes; keyed on ot-full it did so on
+   every customer's "Choose my own seat" tap too (743 elements instead of ~205). */
+html.ot-on:not(.ot-sfull) main.wrap > *:not(#otCard):not(#otMore):not(script):not(style):not(link){display:none!important}
 html.ot-on:not(.ot-full) #sbBar,
 html.ot-on:not(.ot-full) .sj-fab{display:none!important}
 html.ot-on.ot-full #otCard{display:none}
