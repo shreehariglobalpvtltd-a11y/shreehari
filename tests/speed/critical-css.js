@@ -47,7 +47,13 @@ const dump = () => { const R = window.__fp, a = [...R.rules.entries()].sort((x, 
   const E = async x => { const r = await S('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 400)); return r.result.value; };
   await S('Page.enable'); await S('Network.enable'); await S('Network.setBlockedURLs', { urls: ['*.js*'] });
   const size = (W, H) => S('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 700 });
-  await size(412, 915); await S('Page.navigate', { url: U }); await sl(6000);
+  await size(412, 915); await S('Page.navigate', { url: U }); await sl(1500);
+  /* hf1: the ticket card's frame is set while the page is parsed (inline script). With scripts blocked its 6 s safety
+     fallback (load + 6 s, no card script) hides it again - put the parse-time state back after that, so the copy is of
+     the first screen people really get (the card on top), not of the no-script fallback */
+  const pre = await E("JSON.stringify({ c: document.documentElement.className, q: (document.getElementById('quickTicket') || {}).className || '', h: !!(document.getElementById('otCard') || {}).hidden })");
+  await sl(8000);
+  await E(`(function (p) { var d = document, q = d.getElementById('quickTicket'), c = d.getElementById('otCard'); d.documentElement.className = p.c; if (q) q.className = p.q; if (c) c.hidden = p.h; })(${pre});0`);
   await E("document.getElementById('appSplash')&&document.getElementById('appSplash').remove()");
   /* the top card is in the first frame (firstpaint.php runs this one script early) */
   await E("document.documentElement.classList.add('ot-cust-on');0"); await E(fs.readFileSync(path.join(__dirname, '../../assets/js/41-sajilo.js'), 'utf8') + ';0'); await sl(400);
