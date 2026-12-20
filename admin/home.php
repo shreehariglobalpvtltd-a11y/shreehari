@@ -1064,6 +1064,31 @@ main.wrap .hb-ask input{flex:1;min-width:0;height:52px;margin:0;padding:0 12px;b
 :root[data-theme="dark"] .h2-hb{background:transparent;color:#fff;border-color:#93c5fd}
 #hisab{scroll-margin-top:72px}
 </style>
+<?php /* nf1 (owner 20 Dec 2026: ".network ma pani suruma fast mode ma ticket katne thau"): the same one-tap card
+         on top of Home for every desk that sells on the ticket page (a Nepal desk keeps its own counter page).
+         The big Book button below steps aside once the card is drawn. onetap_on 0 = Home exactly as before. */
+if ($h2Book && !$npDesk && $bookHref === '/admin/smartbook.php' && Auth::can('bookings.view')) {
+    (static function (array $admin): void {
+        require_once INCLUDE_PATH . '/smartbook.php';
+        require_once INCLUDE_PATH . '/agentwallet.php';
+        $mode = SmartBook::sessionMode('');
+        if ($mode === 'customer') {
+            return;
+        }
+        /* the same values as admin/smartbook.php gives the card */
+        $ownAgent  = AgentWallet::isAgentRow((int) $admin['id']) ? AgentWallet::agentCodeLabel((int) $admin['id']) : '';
+        $agents    = $ownAgent !== '' ? [] : AgentWallet::sellableAgents();
+        $coCode    = Settings::getString('company_agent_code', 'SHG-0001');
+        $sbDesk    = (string) (CounterDesk::forAdmin((int) $admin['id'])['code'] ?? '');
+        $discAgent = $mode === 'agent' && $ownAgent !== '';
+        $discOffice = $mode === 'agent' && $ownAgent === '' && (string) ($admin['role'] ?? '') !== 'agent';
+        $discOn    = in_array($mode, ['admin', 'counter'], true) || $discAgent || $discOffice;
+        $otHome    = true;
+        require __DIR__ . '/_onetap.php';
+    })($admin);
+    ?><style>html.ot-home #otCard,html.ot-home #otMore{margin-left:auto;margin-right:auto}html.ot-home:has(#otCard[data-ready]) #h2Book{display:none!important}</style><?php
+}
+?>
 <?php $sjRole = (string) ($admin['role'] ?? '') === 'agent' ? 'agent' : 'admin'; require __DIR__ . '/_sajilo-host.php'; /* av1 k: Sajilo home, prints nothing while sajilo_ui_on is off */ ?>
 <div class="mg">
   <?php if ($flash !== null): ?><div class="mg-flash <?= $e($flash[0]) ?>" role="status"><?= $e($flash[1]) ?></div><?php endif; ?>

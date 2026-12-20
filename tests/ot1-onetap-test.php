@@ -192,6 +192,15 @@ if ($alt === null) {
     check('H12 a tapped pickup comes back as the plan\'s pickup (' . $alt . ')', ($pick['plan']['boardingName'] ?? '') === $alt, (string) ($pick['plan']['boardingName'] ?? ($pick['planError'] ?? '')));
 }
 
+/* nf1 (owner 20 Dec 2026): the same card on top of the staff Home (.network); Full form = the ticket page, opened */
+$home = (string) file_get_contents($root . '/admin/home.php');
+$hAt = strpos($home, "require __DIR__ . '/_onetap.php';"); $sjAt = strpos($home, "require __DIR__ . '/_sajilo-host.php';");
+check('N1 Home includes the one-tap card, above the Sajilo home', $hAt !== false && $sjAt !== false && $hAt < $sjAt);
+check('N2 Home asks for the home mode and keeps a Nepal desk on its own page', str_contains($home, '$otHome    = true;') && str_contains($home, '!$npDesk && $bookHref === \'/admin/smartbook.php\''));
+check('N3 the Book button steps aside only once the card is drawn', str_contains($home, 'html.ot-home:has(#otCard[data-ready]) #h2Book{display:none!important}'));
+check('N4 home mode never folds the page (ot-home, not ot-on) and its Full form is the ticket page', str_contains($src, '!empty($otHome) ? "\'ot-home\'" : "\'ot-on\'"') && str_contains($src, "'/admin/smartbook.php#otfull'"));
+check('N5 the script follows C.full, and #otfull opens the full form on the ticket page', str_contains($js, 'if (C.full) { w.location.href = C.full; return; }') && str_contains($js, "w.location.hash === '#otfull'"));
+
 /* restore */
 if ($was === null) { $setSwitch(null); } else { $setSwitch((string) $was); }
 

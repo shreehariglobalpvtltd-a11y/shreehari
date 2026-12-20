@@ -1033,6 +1033,7 @@
   var more = d.getElementById('otMore');
   if (more) {
     more.addEventListener('click', function () {
+      if (C.full) { w.location.href = C.full; return; }   /* nf1: on the staff Home the full form is the ticket page */
       var on = !d.documentElement.classList.contains('ot-full');
       d.documentElement.classList.toggle('ot-full', on);
       if (d.documentElement.classList.contains('ot-on')) d.documentElement.classList.toggle('ot-sfull', on);   /* ot7: the staff desk's page fold (onetap.css) - kept off ot-full so a customer's tap restyles only the card and the form */
@@ -1044,6 +1045,9 @@
       }
     });
   }
+
+  /* nf1: Home's "⚙️ पूरा फारम" lands here as smartbook.php#otfull - open the full form at once, as a tap would */
+  if (more && !C.full && !C.cust && w.location.hash === '#otfull') { more.click(); }
 
   /* ot7 (19 Dec 2026): "Choose my own seat" held a slow phone for a moment because the form's words were being shaped
      for the first time (a Chrome trace: 165 ms of its 200 ms in text shaping, 4x slowed CPU). Once the page is quiet, the

@@ -17,6 +17,8 @@
  *
  *  Switch: onetap_on (default ON). 0 = the page exactly as before.
  *  tk1 (5 Dec 2026): onetap_autodl_on (default ON) - the ticket PNG downloads by itself.
+ *  nf1 (20 Dec 2026): $otHome = true (admin/home.php) - the same card on top of the staff Home: the
+ *  rest of the page stays, and "⚙️ पूरा फारम" opens the ticket page with its full form open (#otfull).
  *  Expects from the including page (all optional): $ownAgent, $agents,
  *  $coCode, $discOn, $discAgent, $sbDesk, $admin.
  * =====================================================================
@@ -81,6 +83,7 @@ if (OneTapCard::on()):
         'cur'      => $otCur,
         'rate'     => $otRate,
         'autodl'   => Settings::getBool('onetap_autodl_on', true),   // tk1: the ticket picture saves itself after the sale
+        'full'     => !empty($otHome) ? '/admin/smartbook.php#otfull' : '',   // nf1: on Home the full form is the ticket page, opened on it
     ];
     $otV = static function (string $rel): string {
         $f = dirname(__DIR__) . '/' . $rel;
@@ -88,7 +91,7 @@ if (OneTapCard::on()):
     };
 ?>
 <link rel="stylesheet" href="<?= Security::e($otV('assets/css/onetap.css')) ?>">
-<script>document.documentElement.classList.add('ot-on');</script>
+<script>document.documentElement.classList.add(<?= !empty($otHome) ? "'ot-home'" : "'ot-on'" ?>);</script>
 <section class="ot" id="otCard" aria-label="एक क्लिक टिकट · One-tap ticket"></section>
 <button type="button" class="ot-more" id="otMore" aria-expanded="false">⚙️ पूरा फारम · Full form <small>(सिट आफैँ छान्ने · ID · धेरै यात्री)</small></button>
 <script>window.OT_CFG = <?= json_encode($otCfg, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
