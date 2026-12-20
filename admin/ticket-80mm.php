@@ -40,6 +40,14 @@ $seats = array_values(array_filter(array_map(static fn(array $p): string => (str
 $coach = $leg !== null ? Seats::coachForSchedule((int) $leg['sid']) : 'sleeper';
 $mode  = (string) ($b['booking_mode'] ?? 'sharing') === 'private' ? 'private' : 'sharing';
 $paid  = (bool) Database::exists("SELECT 1 FROM payments WHERE booking_id = :b AND status = 'verified'", ['b' => (int) $b['id']]);
+/* adv1 (20 Dec 2026): an advance alone is not PAID - the rest is still due at boarding */
+$adv80 = null;
+if ((float) ($b['advance_amount'] ?? 0) > 0) {
+    require_once INCLUDE_PATH . '/advancepay.php';
+    $in80  = AdvancePay::verified((int) $b['id']);
+    $adv80 = ['in' => $in80, 'due' => max(0.0, round((float) $b['total_amount'] - $in80, 2))];
+    $paid  = $adv80['due'] <= 0.009;
+}
 $disp  = $leg !== null ? Boarding::stopDisplay((string) $leg['boarding_stop']) : ['name' => '', 'time' => null];
 $time  = $leg !== null && $leg['boarding_time'] ? substr((string) $leg['boarding_time'], 0, 5) : (string) ($disp['time'] ?? '');
 $report = '';
@@ -136,6 +144,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 <div class="box"><?= $e($st80['stamp']['text']) ?></div>
 <?php else: ?>
 <div class="box"><?= $paid ? 'PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
+<?php if ($adv80 !== null && !$paid): ?><div class="sm">अग्रिम · Advance paid: <b><?= $e(inr($adv80['in'])) ?></b> · बाँकी · Balance: <b><?= $e(inr($adv80['due'])) ?></b><br><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
 <?php endif; ?>
 <?php if ($st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== ''): ?><div class="sm">टिकट काट्ने · Booked by: <b><?= $e($st80['bookedBy']) ?></b></div><?php endif; ?>
 <?php if ($st80 !== null && is_array($st80['payTo'] ?? null)): /* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay */ ?><div class="sm"><?= $e($st80['payTo']['label']) ?> <b><?= $e($st80['payTo']['value']) ?></b></div><?php endif; ?>

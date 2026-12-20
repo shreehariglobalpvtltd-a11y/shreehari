@@ -62,7 +62,7 @@ const PAY1_FROZEN = [
     'includes/bankmailaccounts.php'     => '8214f7aa73d780b69c8518b350f2bf44763a9a8f',
     'includes/agentdeposits.php'        => '099cb029d60ed5549ecf784c0a4adba92bac1a2b',
     'includes/payqr.php'                => '62bc872d6ac22fb9d5180c9272cb6350cd9fb8ce',
-    'includes/payadapter.php'           => 'e84bb4f8ca7a8c406aa0f23881f854514965ecfd',
+    'includes/payadapter.php'           => 'bcd3bc6f84bfced48e3a73d145d1a39a5ac6fe3e',   // adv1 (20 Dec 2026) - see PAY1_REPINNED
     'api/payment.php'                   => '388d1f515dab8cd873a0199b921b854e2105912d',
     'api/paylive.php'                   => '1ff1826ad16b6dab72b41a912eb302f3ce55ebcd',
     'admin/agent-deposits.php'          => 'f01883bfec13354578a7681cea8fe802f6ca4f9f',
@@ -80,7 +80,12 @@ const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
  * on another booking before anything is stored - the same WaPayProof::utrUsedElsewhere check pay.php runs. Only the
  * customer's typed-proof path changes; no bank / ICICI / credit file is touched.
  */
-const PAY1_REPINNED = ['includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php'];
+/**
+ * adv1 (20 Dec 2026, owner: "100 + advance payment bala seat reserved hune system", then on the plan that named the
+ * three pay files "हो, दुवै गर"): PaymentAdapters::due() asks a PENDING booking that chose an advance for the advance
+ * only (AdvancePay::dueNow). Every other booking: total − verified, as before. Base blob e84bb4f8ca7a8c406aa0f23881f854514965ecfd.
+ */
+const PAY1_REPINNED = ['includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php', 'includes/payadapter.php'];
 
 echo "\n-- A. the bank files are the base's, byte for byte --\n";
 $bad = [];

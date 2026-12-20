@@ -175,6 +175,9 @@ try {
             $plan['missing']    = $s['missing'];
             $plan['ask']        = $s['ask'];
             $plan['sameAsLast'] = $s['sameAsLast'];
+            /* adv1 (20 Dec 2026): the card may offer "pay only an advance now" - India (₹) only, switch advance_pay_on */
+            require_once INCLUDE_PATH . '/advancepay.php';
+            $plan['advance'] = AdvancePay::on() ? ['min' => AdvancePay::min(), 'note' => AdvancePay::NO_REFUND] : null;
             Response::success($plan);
         }
         // 'IN' / 'NP' from the card's picker ('91' / '977' accepted too);
@@ -190,12 +193,14 @@ try {
             'expect'     => is_array($in['expect'] ?? null) ? $in['expect'] : null,
             // Optional agent code (SHG-NNN); an unknown code is a direct sale, never a refusal.
             'agentCode'  => Security::clean($in['agentCode'] ?? '', 20),
+            // adv1: the part the passenger chose to pay now (₹, >= advance_pay_min) - QuickTicket::sellCustomer
+            'advance'    => is_scalar($in['advance'] ?? null) ? Security::clean((string) $in['advance'], 10) : '',
         ];
         /* app1 A3 (1 Dec 2026, cod_otp_on - default off): this one-tap sale is pay at boarding while
            allow_cod is on - the mobile is proven first (includes/codotp.php); never blocks when no
            code can be sent. A signed-in passenger books on their own number (sellCustomer's rule). */
         $codGate = null;
-        if ($staff === null && Settings::getBool('allow_cod', true)) {
+        if ($staff === null && Settings::getBool('allow_cod', true) && $input['advance'] === '') {   // adv1: an advance sale is not pay-at-boarding
             require_once INCLUDE_PATH . '/codotp.php';
             $qtMe    = Auth::user();
             $qtPhone = $qtMe !== null && normalisePhone((string) ($qtMe['phone'] ?? '')) !== '' ? (string) $qtMe['phone'] : (string) $input['phone'];

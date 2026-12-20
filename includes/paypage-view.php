@@ -209,6 +209,11 @@ $waBtn = static function (string $text, string $label, string $en = 'WhatsApp th
     <?php if ($state === 'board' || $state === 'board_sent'): ?><div class="pp1-chip" data-t="board">🚌 Pay on boarding</div><?php endif; ?>
     <div class="amt"><div><small data-t="<?= $state === 'due_after' ? 'stillDue' : 'pay' ?>"><?= $state === 'due_after' ? 'Still due' : 'Amount to pay' ?></small><b><?= $e($dueBig) ?></b><small><?= $e($dueSmall) ?></small></div>
       <div style="text-align:right"><small>PNR</small><div class="pnr"><?= $e($pnr) ?></div></div></div>
+    <?php if ((float) ($booking['advance_amount'] ?? 0) > 0 && in_array($state, ['pay', 'rejected', 'verifying'], true)):
+        /* adv1 (20 Dec 2026): the advance holds the berth; the rest at boarding or online; it is not refunded */
+        require_once INCLUDE_PATH . '/advancepay.php'; ?>
+      <div class="note" style="margin-top:6px;font-weight:700">💵 अग्रिम · Advance ₹<?= $e(number_format((float) $booking['advance_amount'])) ?> — बाँकी · Balance ₹<?= $e(number_format(max(0, (float) $booking['total_amount'] - (float) $booking['advance_amount']))) ?> बस चढ्दा वा online · at boarding or online<br><?= $e(AdvancePay::NO_REFUND) ?></div>
+    <?php endif; ?>
     <?php if ($owns && $leg !== null): ?>
       <div class="note" style="margin-top:6px"><?= $e($leg['from_city'] . ' → ' . $leg['to_city']) ?> · <?= $e(formatDate((string) $leg['travel_date'])) ?> · <?= $e((string) Boarding::stopDisplay((string) $leg['boarding_stop'])['name']) ?><?= $leg['boarding_time'] ? ' ' . $e(substr((string) $leg['boarding_time'], 0, 5)) : '' ?></div>
     <?php endif; ?>

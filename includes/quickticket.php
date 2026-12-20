@@ -1261,6 +1261,14 @@ final class QuickTicket
         if ((string) ($input['pay'] ?? '') === 'upi' && trim(Settings::getString('upi_id', '')) !== '') {
             $cod = false;
         }
+        /* adv1 (owner 19-20 Dec 2026): "pay only ₹100+ now, the seat is held" - a pending UPI booking whose
+           one money row asks for the advance (BookingService::create, includes/advancepay.php). India only. */
+        $advance = trim((string) ($input['advance'] ?? ''));
+        if ($advance !== '' && $country !== 'NP' && (string) ($input['direction'] ?? '') !== 'toIndia' && trim(Settings::getString('upi_id', '')) !== '') {
+            $cod = false;
+        } else {
+            $advance = '';
+        }
 
         $opts = [
             'direction' => (string) ($input['direction'] ?? ''),
@@ -1316,6 +1324,9 @@ final class QuickTicket
             // Pay-at-counter when the office allows it (confirmed now); else the normal UPI-pending path.
             $request['isCod']         = $cod;
             $request['paymentMethod'] = $cod ? 'cod' : 'upi';
+            if ($advance !== '') {
+                $request['advance'] = $advance;
+            }
             try {
                 $booking = BookingService::create($request, null);
                 break;
@@ -1666,6 +1677,11 @@ final class QuickTicket
             'elapsedMs'    => (int) round((microtime(true) - $t0) * 1000),
         ];
 
+        $advNow = null;
+        if ((float) ($booking['advance_amount'] ?? 0) > 0 && !$confirmed) {
+            require_once __DIR__ . '/advancepay.php';
+            $advNow = (float) $booking['advance_amount'];
+        }
         if ($customer) {
             /* The app adopts the booking straight into its local store
                (bookingFromServer) and opens its normal ticket screen — the
@@ -1683,8 +1699,11 @@ final class QuickTicket
                 'upiName'   => Settings::getString('upi_name', ''),
                 'esewaId'   => Settings::getString('esewa_id', ''),
                 'esewaName' => Settings::getString('esewa_name', ''),
-                'upiLink'   => upiLink(Settings::getString('upi_id', ''), Settings::getString('upi_name', ''), $total, $pnr),
+                'upiLink'   => upiLink(Settings::getString('upi_id', ''), Settings::getString('upi_name', ''), $advNow ?? $total, $pnr),
             ];
+            /* adv1: what the passenger pays now (the advance), what stays for boarding, and the owner's rule */
+            $out['advance'] = $advNow !== null
+                ? ['now' => $advNow, 'balance' => max(0.0, round($total - $advNow, 2)), 'note' => AdvancePay::NO_REFUND] : null;
             $out['verifyTime'] = Settings::getString('verify_time_text', '1–3 minutes');
             $out['adminUrl']   = null;
             /* The passenger is told only whether their ticket went and to

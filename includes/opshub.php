@@ -309,6 +309,12 @@ final class OpsHub
             throw new RuntimeException((string) $b['pnr'] . ' is ' . $b['status'] . ' — nothing to collect.');
         }
         $msg = [];
+        /* adv1 (20 Dec 2026): what this tick collects on an advance booking = the fare less the advance already in */
+        $owed = null;
+        if ((float) ($b['advance_amount'] ?? 0) > 0) {
+            require_once __DIR__ . '/advancepay.php';
+            $owed = max(0.0, round((float) $b['total_amount'] - AdvancePay::verified($bookingId), 2));
+        }
         $pay = Database::fetch('SELECT * FROM payments WHERE booking_id = :b ORDER BY id DESC LIMIT 1', ['b' => $bookingId]);
         if ($pay !== null && (string) $pay['status'] !== 'verified') {
             if ((int) $b['is_cod'] === 1 && in_array((string) $pay['status'], ['cod_pending', 'pending'], true)) {
@@ -326,7 +332,7 @@ final class OpsHub
             }
         }
 
-        $amt = $amount !== null && $amount > 0 ? round($amount, 2) : round((float) $b['total_amount'], 2);
+        $amt = $amount !== null && $amount > 0 ? round($amount, 2) : round($owed ?? (float) $b['total_amount'], 2);
 
         /* An agent's cash sale: the tick means the agent handed the cash in. */
         $agentId  = null;

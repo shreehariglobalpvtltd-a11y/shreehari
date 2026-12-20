@@ -265,6 +265,8 @@
     el.ai = h('div', { 'class': 'ot-ai', 'aria-live': 'polite' });
     el.disc = h('div', { 'class': 'ot-disc' });
     el.err = h('p', { 'class': 'ot-err', role: 'alert', hidden: true });
+    /* adv1 (owner 19-20 Dec 2026): "pay only 100+ now, the seat is held" - the amount box (customer, India only) */
+    el.adv = h('div', { 'class': 'ot-adv', hidden: true });
     el.go = h('button', { type: 'button', 'class': 'ot-go', id: 'otGo', on: { click: sell } });
     el.done = h('div', { 'class': 'ot-done', hidden: true, 'aria-live': 'polite' });
 
@@ -288,6 +290,7 @@
         ]),
         el.ai
       ]),
+      el.adv,
       el.err,
       el.go,
       el.done
@@ -475,8 +478,46 @@
     var nm = s.name.trim().length >= 2, ph = digits(s.phone);
     return { ok: nm && (ph.length === 10 || (ph.length === 0 && !C.cust)) && !!s.plan && !s.busy, nm: nm, ph: ph };
   }
+  /* ---------------- adv1: pay an advance now (₹min .. the fare), the rest at boarding or online ---------------- */
+  function advOk() {
+    var p = s.plan, a = p && p.advance;
+    return !!(C.cust && a && +a.min > 0 && s.cc !== 'NP' && C.cur !== 'NPR' && p.direction !== 'toIndia'
+      && p.fare && (+p.fare.total || 0) > +a.min);
+  }
+  function advNow() {
+    var tot = s.plan && s.plan.fare ? (+s.plan.fare.total || 0) : 0, v = Math.floor(+s.adv || 0);
+    return Math.min(tot, v);
+  }
+  function paintAdv() {
+    if (!el.adv) return;
+    var on = advOk();
+    el.adv.hidden = !on;
+    if (!on) return;
+    var a = s.plan.advance, tot = +s.plan.fare.total || 0;
+    if (!el.advIn) {
+      if (!(+s.adv > 0)) s.adv = +a.min;
+      el.advIn = h('input', { id: 'otAdv', 'class': 'ot-in ot-adv-in', type: 'tel', inputmode: 'numeric', maxlength: '6', autocomplete: 'off',
+        on: { input: function () { el.advIn.value = digits(el.advIn.value).slice(0, 6); s.adv = +el.advIn.value || 0; paintAdv(); paintGo(); },
+              keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } } } });
+      el.advIn.value = String(s.adv);
+      el.advLeft = h('div', { 'class': 'ot-adv-left' });   /* a div: views.css hides every p inside .qt-banner */
+      add(el.adv, [
+        h('label', { 'class': 'ot-l', 'for': 'otAdv' }, ['💵 अहिले कति तिर्ने? ', h('small', { text: '· Pay now (min ' + money(a.min) + ')' })]),
+        h('div', { 'class': 'ot-adv-row' }, [h('span', { 'class': 'ot-adv-cur', 'aria-hidden': 'true', text: '₹' }), el.advIn,
+          h('button', { type: 'button', 'class': 'ot-adv-full', on: { click: function () { s.adv = +s.plan.fare.total || 0; el.advIn.value = String(s.adv); paintAdv(); paintGo(); } } }, 'पूरा · Full')]),
+        el.advLeft,
+        h('div', { 'class': 'ot-adv-note', text: a.note || 'अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable' })
+      ]);
+    }
+    var now = advNow(), left = Math.max(0, tot - now);
+    el.advIn.setAttribute('aria-invalid', now < +a.min ? 'true' : 'false');
+    el.advLeft.textContent = now < +a.min ? '⚠️ कम्तीमा ' + money(a.min) + ' · At least ' + money(a.min)
+      : (left > 0 ? '✅ सिट राखिन्छ · बाँकी ' + money(left) + ' बस चढ्दा वा online · Balance at boarding or online' : '✅ पूरा भाडा · Full fare');
+  }
+
   function paintGo() {
     if (!el.go) return;
+    paintAdv();
     var r = ready(), tot = s.plan && s.plan.fare ? (+s.plan.fare.total || 0) - discNow() : 0;
     /* mg3-p4: no dead ⚡ - the button only locks while a sale is running; not ready = greyed but tappable,
        and the tap shows what is missing (sell() returns before any request) */
@@ -490,6 +531,10 @@
     if (s.busy) { add(el.go, ['🖨️ टिकट छापिँदै…', h('small', { text: 'Issuing ticket' })]); return; }
     if (!r.nm) { add(el.go, ['✍️ नाम लेख्नुहोस्', h('small', { text: 'Type the passenger name' })]); return; }
     if ((r.ph.length || C.cust) && r.ph.length !== 10) { add(el.go, ['📱 १० अंकको मोबाइल', h('small', { text: '10-digit mobile' })]); return; }
+    if (advOk()) {
+      add(el.go, ['⚡ ' + money(advNow()) + ' तिरेर सिट राख्नुहोस्', h('small', { text: 'Pay ' + money(advNow()) + ' by UPI — the seat is held' })]);
+      return;
+    }
     add(el.go, ['⚡ टिकट काट्नुहोस्' + (tot ? ' · ' + cash(tot) : ''), h('small', { text: r.ph.length ? 'One tap — ticket + WhatsApp' : 'नम्बर बिना — टिकट छापेर दिनुहोस् · no mobile, print it' })]);
   }
 
@@ -522,6 +567,12 @@
       return;
     }
     el.name.removeAttribute('aria-invalid'); el.phone.removeAttribute('aria-invalid');
+    if (advOk() && advNow() < +s.plan.advance.min) {   /* adv1: below the smallest advance - say so, no request */
+      if (el.advIn) { el.advIn.setAttribute('aria-invalid', 'true'); try { el.advIn.focus(); } catch (e) { /* hidden */ } }
+      shake(el.advIn || el.go);
+      showErr('कम्तीमा ' + money(s.plan.advance.min) + ' तिर्नुहोस् · Pay at least ' + money(s.plan.advance.min));
+      return;
+    }
     if (!C.cust && !s.agent && !C.own && !C.counter) { showErr('एजेन्ट छान्नुहोस् · Select the agent'); if (el.agSel) el.agSel.focus(); return; }
     var p = s.plan, dc = discNow(), data = s.data || {};
     mantraUnlock();   // ob1: iPhone/Safari only lets sound start from inside a tap
@@ -534,6 +585,7 @@
       prefer: p.seats || [],
       expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 }
     };
+    if (advOk()) body.advance = String(advNow());   /* adv1: the server keeps it only inside the owner's rules */
     if (!C.cust) {
       body.agentCode = C.own || s.agent; body.pay = C.pay || 'cash';
       body.discountType = dc > 0 ? 'flat' : ''; body.discountValue = dc > 0 ? dc : 0;
@@ -613,7 +665,7 @@
         ])
       ]),
       h('div', { 'class': 'ot-tk-cut', 'aria-hidden': 'true' }),
-      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp' + (x.status && x.status !== 'confirmed' ? ' is-wait' : ''), text: x.status && x.status !== 'confirmed' ? '⏳ पैसा बाँकी' : '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
+      h('div', { 'class': 'ot-tk-foot' }, [h('span', { 'class': 'ot-tk-bars', 'aria-hidden': 'true' }), h('span', { 'class': 'ot-stamp' + (x.status && x.status !== 'confirmed' ? ' is-wait' : ''), text: x.status && x.status !== 'confirmed' ? (x.advance && +x.advance.now > 0 ? '⏳ अग्रिम ' + money(x.advance.now) + ' बाँकी' : '⏳ पैसा बाँकी') : '✓ CONFIRMED' }), h('b', { text: C.cur === 'NPR' ? cash(x.total) : (x.totalLabel || money(x.total)) })])
     ]);
     var canDl = !!x.imageUrl;
     el.steps = h('div', { 'class': 'ot-steps', 'aria-hidden': 'true' }, [
@@ -809,6 +861,8 @@
       qrInto(q1, mapU, 200);
     }
     var pay = x.payment || {}, unpaid = !!(x.isCod || (x.status && x.status !== 'confirmed')), tot = +x.total || 0;
+    var adv = x.advance && +x.advance.now > 0 ? x.advance : null;   /* adv1: the QR asks for the advance only */
+    if (adv) tot = +adv.now;
     var np = s.cc === 'NP' || x.direction === 'toIndia';
     if (C.cust && unpaid && tot > 0) {
       if (!np && pay.upiLink && /^upi:\/\/pay\?/i.test(pay.upiLink)) {
@@ -825,6 +879,7 @@
         cells.push(h('div', { 'class': 'ot-xc ot-xc--pay' }, [
           h('div', { 'class': 'ot-xh', text: '💳 ' + money(tot) + ' · बैंक UPI QR' }), q2,
           h('small', { 'class': 'ot-xn', text: (pay.upiName || 'S Hari Global') + (pay.upiId ? ' · ' + pay.upiId : '') }),
+          adv ? h('small', { 'class': 'ot-xs ot-adv-x', text: 'अग्रिम ' + money(adv.now) + ' · बाँकी ' + money(adv.balance) + ' बस चढ्दा वा online · ' + (adv.note || '') }) : null,
           btns.length ? h('div', { 'class': 'ot-xbtns' }, btns) : h('small', { 'class': 'ot-xs', text: '📱 फोनको कुनै पनि UPI app ले स्क्यान गर्नुहोस्' }),
           h('small', { 'class': 'ot-xs', text: x.isCod ? 'अहिले तिर्नु वैकल्पिक — बसमा पनि तिर्न सकिन्छ · Optional now, or pay at boarding' : 'तिरेपछि टिकट आफैँ पक्का हुन्छ · Ticket confirms after payment' })
         ]));

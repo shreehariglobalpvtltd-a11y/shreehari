@@ -53,7 +53,7 @@ final class MoneySummary
         ];
         try {
             foreach (Database::fetchAll(
-                "SELECT b.total_amount, b.currency
+                "SELECT (b.total_amount - COALESCE((SELECT SUM(pv.amount) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified'), 0)) AS total_amount, b.currency   /* adv1: less an advance already in */
                    FROM bookings b
                    JOIN payments p ON p.booking_id = b.id
                         AND p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id)
@@ -69,7 +69,8 @@ final class MoneySummary
             $rows = Database::fetchAll(
                 "SELECT b.total_amount, b.currency,
                         (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status,
-                        (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_method
+                        (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_method,
+                        (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in
                    FROM bookings b
                   WHERE b.status IN ('confirmed','completed')
                     AND b.confirmed_at >= :f AND b.confirmed_at < :t1",
@@ -80,8 +81,14 @@ final class MoneySummary
                 $out['confirmedCount']++;
                 $out['confirmedFare'] += $amt;
                 if ((string) ($r['pay_status'] ?? '') === 'cod_pending') {
+                    /* adv1 (20 Dec 2026): an advance already paid online is money in; only the rest is to collect */
+                    $paidIn = min($amt, strtoupper((string) $r['currency']) === 'NPR' ? (float) $r['paid_in'] / $peg : (float) $r['paid_in']);
                     $out['codCount']++;
-                    $out['codPending'] += $amt;
+                    $out['codPending'] += $amt - $paidIn;
+                    if ($paidIn > 0) {
+                        $out['collected'] += $paidIn;
+                        $out['collectedOnline'] += $paidIn;
+                    }
                     continue;
                 }
                 $out['collectedCount']++;

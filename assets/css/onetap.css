@@ -376,3 +376,13 @@ html.dark .ot .ot-dl.is-fail,html[data-theme="dark"] .ot .ot-dl.is-fail{color:#8
 .ot-logo{flex:0 0 auto;display:grid;place-items:center;width:74px;height:48px;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .ot-logo img{display:block;width:62px;height:auto}
 @media (max-width:380px){.ot-logo{width:60px;height:40px}.ot-logo img{width:50px}.ot-title{font-size:19px}}
+/* adv1 (20 Dec 2026): pay only an advance now - the amount box above the one button (customer, India) */
+.ot-adv{margin:10px 0 2px;padding:12px;border-radius:16px;border:2px dashed var(--ot-o);background:rgba(240,124,31,.06)}
+.ot-adv-row{display:flex;align-items:center;gap:8px}
+.ot-adv-cur{font-size:24px;font-weight:800}
+.ot-adv-in{flex:1;min-width:0}
+.ot-adv-full{min-height:54px;padding:0 14px;border-radius:14px;border:2px solid var(--ot-line);background:var(--ot-card);color:var(--ot-ink);font:inherit;font-weight:800;cursor:pointer}
+.ot-adv-left{display:block;margin:8px 0 0;font-size:15px;font-weight:700}
+.ot-adv-note{display:block;margin:4px 0 0;font-size:13px;opacity:.8}
+.ot-adv-x{display:block;margin-top:6px;font-weight:700}
+.ot.is-done .ot-adv{display:none!important}

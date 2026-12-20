@@ -67,10 +67,13 @@ try {
         foreach (['IN', 'NP'] as $k) {
             $byCo[$k] = ['tickets' => 0, 'collected' => 0.0, 'cod' => 0.0, 'refunds' => 0.0, 'commission' => 0.0, 'npr' => 0.0];
         }
+        /* adv1 (20 Dec 2026): a COD booking that paid an advance owes only the rest; the advance is money in */
+        require_once INCLUDE_PATH . '/advancepay.php';
+        $advDue = AdvancePay::dueSql('b');
         foreach (Database::fetchAll(
             "SELECT $ek AS e, COUNT(*) AS n,
-                    COALESCE(SUM(CASE WHEN (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending' THEN 0 ELSE b.total_amount END), 0) AS got,
-                    COALESCE(SUM(CASE WHEN (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending' THEN b.total_amount ELSE 0 END), 0) AS cod
+                    COALESCE(SUM(CASE WHEN (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending' THEN b.total_amount - " . $advDue . " ELSE b.total_amount END), 0) AS got,
+                    COALESCE(SUM(CASE WHEN (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending' THEN " . $advDue . " ELSE 0 END), 0) AS cod
                FROM bookings b
               WHERE b.status IN ($paidStatuses) AND b.confirmed_at >= :f AND b.confirmed_at < :t1
               GROUP BY e", ['f' => $from, 't1' => addDaysISO($to, 1)]) as $r) {
@@ -123,7 +126,8 @@ try {
     $rows = Database::fetchAll(
         "SELECT b.total_amount, b.currency, b.is_cod, DATE(b.confirmed_at) AS d,
                 (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS method,
-                (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status
+                (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status,
+                (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in
            FROM bookings b
           WHERE b.status IN ($paidStatuses)
             AND b.confirmed_at >= :f AND b.confirmed_at < :t1",
@@ -138,7 +142,14 @@ try {
         if ($status === 'cod_pending') {
             // Money is NOT in yet — it is still to be collected at the counter.
             $codPending['count']++;
-            $codPending['amount'] += $amt;
+            $paidIn = min($amt, $inrOf((float) ($r['paid_in'] ?? 0), $r['currency']));   // adv1: an advance already in
+            $codPending['amount'] += $amt - $paidIn;
+            if ($paidIn > 0) {
+                $incomeByDay[(string) $r['d']] = ($incomeByDay[(string) $r['d']] ?? 0.0) + $paidIn;
+                if (!isset($collectByMethod['upi'])) { $collectByMethod['upi'] = ['count' => 0, 'amount' => 0.0]; }
+                $collectByMethod['upi']['amount'] += $paidIn;
+                $grossCollected += $paidIn;
+            }
             continue;
         }
 

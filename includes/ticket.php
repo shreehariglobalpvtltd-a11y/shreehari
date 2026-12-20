@@ -3933,6 +3933,11 @@ final class Ticket
     public static function ticketNote(array $booking): string
     {
         $n = trim(preg_replace('/\s+/u', ' ', (string) ($booking['ticket_note'] ?? '')) ?? '');
+        /* adv1 (owner 19 Dec 2026): an advance booking says what was paid ahead, and that it is not refunded */
+        $adv = (float) ($booking['advance_amount'] ?? 0);
+        if ($adv > 0) {
+            $n = 'अग्रिम INR ' . indianNumber($adv) . ' · फिर्ता हुँदैन · Non-refundable' . ($n !== '' ? ' · ' . $n : '');
+        }
         return mb_substr($n, 0, 80);
     }
 

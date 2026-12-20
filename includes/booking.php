@@ -935,8 +935,17 @@ final class BookingService
                 $pricing['total'] = round((float) $pricing['total'] + $extraAmt, 2);
             }
 
+            /* adv1 (20 Dec 2026): an online passenger may pay only an advance (>= advance_pay_min) now to hold
+               the seat; the booking is pending like any UPI sale and its one money row asks for the advance.
+               includes/advancepay.php. Never for pay-at-boarding or a desk sale. */
+            $advance = null;
+            if (!$isCod && $seller === null && isset($request['advance']) && strtoupper((string) ($request['payCurrency'] ?? '')) !== 'NPR') {   // India (₹) only - owner 19 Dec
+                require_once __DIR__ . '/advancepay.php';
+                $advance = AdvancePay::accept($request['advance'], (float) $pricing['total']);
+            }
+
             $bookingId = Database::insert('bookings', BookGeo::stamp() + $altStamp + self::deskStamp($seller !== null ? $sellerId : null, (float) $pricing['total'])
-                + self::customerFxStamp($request, $seller, (float) $pricing['total']) + [
+                + self::customerFxStamp($request, $seller, (float) $pricing['total']) + ($advance !== null ? ['advance_amount' => $advance] : []) + [
                 'pnr'             => $pnr,
                 'user_id'         => $userId,
                 'trip_type'       => !empty($request['returnLeg']) ? 'round' : 'oneway',
@@ -1079,7 +1088,7 @@ final class BookingService
                     'payment_ref' => generatePaymentRef(),
                     'method'      => $isCod ? 'cod' : $paymentMethod,
                     'mode'        => $isCod ? 'offline' : 'utr',
-                    'amount'      => $pricing['total'],
+                    'amount'      => $advance ?? $pricing['total'],   // adv1: the advance, when one was chosen
                     'currency'    => 'INR',
                     'payer_phone' => $phone,
                     'status'      => $isCod ? 'cod_pending' : 'pending',
@@ -2665,6 +2674,12 @@ final class BookingService
                has. settleCod() stays the single "cash in hand" verify step.
                Online payments are genuinely verified at this point. */
             $isCod = (int) ($booking['is_cod'] ?? 0) === 1;
+            /* adv1: an advance booking verifies its open advance row only - never a row already settled */
+            $advRow = false;
+            if (!$isCod && (float) ($booking['advance_amount'] ?? 0) > 0) {
+                require_once __DIR__ . '/advancepay.php';
+                $advRow = true;
+            }
             Database::update('payments', $isCod
                 ? [
                     'status'      => 'cod_pending',
@@ -2677,7 +2692,7 @@ final class BookingService
                     'verified_by' => $adminId,
                     'verified_at' => date('Y-m-d H:i:s'),
                     'admin_note'  => $note !== '' ? Security::clean($note, 255) : null,
-                  ], 'booking_id = :b', ['b' => $bookingId]);
+                  ], 'booking_id = :b' . ($advRow ? " AND status IN ('pending','rejected')" : ''), ['b' => $bookingId]);
 
             Database::update('bookings', [
                 'status'        => 'confirmed',
@@ -2685,6 +2700,12 @@ final class BookingService
                 'expires_at'    => null,
                 'cancel_reason' => null,   // clear any prior rejection reason
             ], 'id = :id', ['id' => $bookingId]);
+
+            /* adv1: the advance is in - the rest of the fare becomes pay-at-boarding (one new cod_pending row,
+               is_cod = 1), payable in cash at boarding or online before departure. includes/advancepay.php */
+            if ($advRow) {
+                AdvancePay::openBalance($booking, $adminId);
+            }
 
             // Issue the ticket now that payment is confirmed (idempotent — reuses
             // the existing ticket when re-approving a reversed booking).
@@ -2871,7 +2892,7 @@ final class BookingService
             $holderWords = ['office' => 'office / bus crew holds the cash', 'agent' => 'agent holds the cash', 'online' => 'paid online to the company'][$holder];
             Logger::audit('booking.cod.settle', 'booking', (string) $booking['pnr'],
                 ['payment' => $payment['status']], ['payment' => 'verified', 'holder' => $holder],
-                'Cash collected ' . inr((float) $booking['total_amount']) . ' · ' . $holderWords . ($note !== '' ? ' · ' . $note : ''));
+                'Cash collected ' . inr((float) ($payment['amount'] ?? $booking['total_amount'])) . ' · ' . $holderWords . ($note !== '' ? ' · ' . $note : ''));
 
             return [
                 'booking' => Database::fetch('SELECT * FROM bookings WHERE id = :id', ['id' => $bookingId]) ?? [],
@@ -3246,6 +3267,15 @@ final class BookingService
                     (string) ($leg['travel_date'] ?? $booking['created_at']),
                     (string) ($leg['dep_time'] ?? '00:00:00')
                 );
+            }
+            /* adv1 (owner 19 Dec): the advance is never refunded; only money paid above it follows the slab,
+               and only up to what was really received. A suggestion for the refund desk, as always. */
+            if ($booking['status'] === 'confirmed' && $paymentCollected && (float) ($booking['advance_amount'] ?? 0) > 0) {
+                require_once __DIR__ . '/advancepay.php';
+                $advBase = AdvancePay::refundBase($booking, AdvancePay::verified((int) $booking['id']));
+                $refund  = $advBase > 0
+                    ? Fare::refundFor($advBase, (string) ($leg['travel_date'] ?? $booking['created_at']), (string) ($leg['dep_time'] ?? '00:00:00'))
+                    : ['amount' => 0.0, 'percent' => 0.0, 'reason' => 'Advance is non-refundable. / अग्रिम रकम फिर्ता हुँदैन।'];
             }
 
             /* 15 Oct 2026 (owner: refunds are settled by hand - a figure the

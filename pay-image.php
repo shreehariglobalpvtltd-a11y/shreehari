@@ -61,6 +61,10 @@ $paid    = (float) Database::scalar(
     0
 );
 $due     = round(max(0, $total - $paid), 2);
+if ((float) ($booking['advance_amount'] ?? 0) > 0) {   // adv1: a pending advance booking asks only for its advance now
+    require_once INCLUDE_PATH . '/advancepay.php';
+    $due = AdvancePay::dueNow($booking, $paid);
+}
 $bStatus = (string) ($booking['status'] ?? '');
 $payable = $due > 0 && (in_array($bStatus, ['pending', 'rejected'], true)
     || ($bStatus === 'confirmed' && (int) ($booking['is_cod'] ?? 0) === 1));

@@ -570,6 +570,10 @@ final class ChalaniPng
             foreach (['booked_lat', 'booked_lng', 'booked_place'] as $gc) {
                 $xCols .= CounterDesk::hasColumn('bookings', $gc) ? ', b.' . $gc : ', NULL AS ' . $gc;
             }
+            /* adv1 (20 Dec 2026): money an advance booking already paid online (its verified advance) */
+            $xCols .= CounterDesk::hasColumn('bookings', 'advance_amount')
+                ? ", IF(b.advance_amount > 0, (SELECT COALESCE(SUM(av.amount), 0) FROM payments av WHERE av.booking_id = b.id AND av.status = 'verified'), 0) AS adv_paid"
+                : ', 0 AS adv_paid';
             $rows = Database::fetchAll(
                 "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.age, bp.gender, bp.boarded_at,
                         bp.id_type, bp.id_number, bp.special_need,
@@ -658,7 +662,12 @@ final class ChalaniPng
         };
         /* money per ROW: ticket = the seat's share; नगद / अनलाइन by paidWay(); the
            extras ride with the fare on the booking's first row, only where they came in */
-        $money = static function (array $r) use ($farePer, $extraOnRow, $mfState, $mfTicks): array {
+        /* adv1: an advance booking's verified advance, shared over its passengers like the fare */
+        $advPart = static function (array $r) use ($paxTotalPerBooking): float {
+            $n = max(1, (int) ($paxTotalPerBooking[(int) ($r['booking_id'] ?? 0)] ?? 1));
+            return round((float) ($r['adv_paid'] ?? 0) / $n);
+        };
+        $money = static function (array $r) use ($farePer, $extraOnRow, $mfState, $mfTicks, $advPart): array {
             $fare   = (float) $farePer($r);
             $extra  = (float) $extraOnRow($r);
             $bid    = (int) ($r['booking_id'] ?? 0);
@@ -666,6 +675,9 @@ final class ChalaniPng
             $xIn    = (($mfState[$bid] ?? 'due') !== 'due') ? $extra : 0.0;
             $cash   = $way === 'cash' ? $fare + $xIn : 0.0;
             $online = $way === 'online' ? $fare + $xIn : 0.0;
+            if ($way === '' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1: the advance came in online, the rest is still due
+                $online = $advPart($r);
+            }
             return ['ticket' => $fare, 'extra' => $extra, 'cash' => $cash, 'online' => $online];
         };
 
@@ -682,7 +694,7 @@ final class ChalaniPng
             }
             $pmPax[$bid]++;
             if ($pmBook[$bid] === 'boarding') {
-                $pmDue[$bid] += $farePer($r) + $extraOnRow($r);
+                $pmDue[$bid] += max(0.0, $farePer($r) - $advPart($r)) + $extraOnRow($r);   // adv1: less the advance paid
             }
         }
         $boardDue = 0.0; $boardDueN = 0;

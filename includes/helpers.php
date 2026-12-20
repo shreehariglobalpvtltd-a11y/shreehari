@@ -1052,6 +1052,10 @@ function shg_customer_pay_state(array $detail): ?array
         $total = (float) ($detail['total_amount'] ?? 0);
         $paid  = (float) Database::scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified'", ['b' => $id], 0);
         $due   = round(max(0.0, $total - $paid), 2);
+        if ((float) ($detail['advance_amount'] ?? 0) > 0) {   // adv1: a pending advance booking asks only for its advance
+            require_once INCLUDE_PATH . '/advancepay.php';
+            $due = AdvancePay::dueNow($detail, $paid);
+        }
         if ($status === 'confirmed' && $due <= 0.009) {
             return ['state' => 'paid', 'label' => 'भुक्तानी भयो · Paid', 'due' => 0.0, 'dueLabel' => '', 'url' => '', 'btn' => '', 'bankSeen' => false, 'bank' => [], 'nepal' => false, 'remarks' => ''];
         }

@@ -287,13 +287,21 @@ final class PaymentAdapters
         return '';
     }
 
-    /** What is still owed on a booking (INR): total minus verified payments. */
+    /**
+     * What is still owed on a booking (INR): total minus verified payments.
+     * adv1 (20 Dec 2026): a pending booking that chose an advance owes only
+     * the advance now (includes/advancepay.php); every other booking as before.
+     */
     public static function due(array $booking): float
     {
         $paid = (float) Database::scalar(
             "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified'",
             ['b' => (int) $booking['id']]
         );
+        if ((float) ($booking['advance_amount'] ?? 0) > 0) {
+            require_once __DIR__ . '/advancepay.php';
+            return AdvancePay::dueNow($booking, $paid);
+        }
         return max(0.0, round((float) $booking['total_amount'] - $paid, 2));
     }
 }

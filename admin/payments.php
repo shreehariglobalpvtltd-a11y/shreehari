@@ -274,8 +274,9 @@ $rejectedCount = (int) Database::fetch(
     "SELECT COUNT(*) AS c FROM bookings b WHERE b.status='rejected' AND b.updated_at >= CURDATE() AND b.updated_at < CURDATE() + INTERVAL 1 DAY" . $deskAnd, $deskP
 )['c'];
 
-$codRow = Database::fetch(
-    "SELECT COUNT(*) AS c, COALESCE(SUM(b.total_amount),0) AS t
+require_once INCLUDE_PATH . '/advancepay.php';
+$codRow = Database::fetch(   /* adv1: cash still owed = total - money already verified (an advance); the old total for every other COD */
+    "SELECT COUNT(*) AS c, COALESCE(SUM(" . AdvancePay::dueSql('b') . "),0) AS t
        FROM bookings b
        JOIN payments p ON p.booking_id=b.id
             AND p.id=(SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id=b.id)
@@ -398,7 +399,8 @@ $claimCol = PaymentRisk::hasCol('payments', 'claimed_amount') ? 'p.claimed_amoun
 $sql = "SELECT b.id, b.pnr, b.status, b.total_amount, b.contact_phone, b.source,
                b.sold_by_admin_id, b.is_cod, b.created_at, b.booking_mode, b.refund_status,
                p.method, p.utr_number, p.payer_name, p.status AS pay_status,
-               p.reject_reason, p.verified_at, {$claimCol} AS claimed_amount,
+               p.reject_reason, p.verified_at, {$claimCol} AS claimed_amount, p.amount AS pay_amount,
+               " . (AdvancePay::ready() ? 'b.advance_amount' : 'NULL') . " AS advance_amount,
                r.from_city, r.to_city, r.route_code,
                bl.travel_date,
                bu.bus_name,
@@ -1130,7 +1132,10 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
         </td>
         <!-- Amount -->
         <td>
-          <strong><?= Security::e(inr((float) $q['total_amount'])) ?></strong>
+          <?php /* adv1: an advance booking shows the row it is about - the advance while pending, then the balance */
+                $advQ = (float) ($q['advance_amount'] ?? 0); $rowAmt = (float) ($q['pay_amount'] ?? $q['total_amount']); ?>
+          <strong><?= Security::e(inr($advQ > 0 ? $rowAmt : (float) $q['total_amount'])) ?></strong>
+          <?php if ($advQ > 0): ?><div class="muted" style="font-size:11px"><?= $isCod ? 'बाँकी · Balance' : 'अग्रिम · Advance' ?> / <?= Security::e(inr((float) $q['total_amount'])) ?></div><?php endif; ?>
           <?php if ($isCod): ?><div><span class="pill" style="color:#7a4a00;background:#ffe6c7;font-size:10px">COD</span></div><?php endif; ?>
         </td>
         <!-- Payment: method + UTR/payer -->
@@ -1226,7 +1231,7 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
               </label>
               <?php endif; ?>
               <button class="btn ok btn-pay-action" type="submit" name="action" value="cod_settle"
-                      data-confirm="Record <?= Security::e(inr((float) $q['total_amount'])) ?> cash as collected for <?= Security::e($bPnr) ?>?">Cash Collected</button>
+                      data-confirm="Record <?= Security::e(inr((float) ($advQ > 0 ? $rowAmt : $q['total_amount']))) ?> cash as collected for <?= Security::e($bPnr) ?>?">Cash Collected</button>
               <?php endif; ?>
             </form>
           <?php elseif ($isPendingRow && Auth::can('payments.verify')): ?>

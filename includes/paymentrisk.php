@@ -247,12 +247,13 @@ final class PaymentRisk
         $claimCol   = self::hasCol('payments', 'claimed_amount') ? 'p.claimed_amount' : 'NULL';
         $channelCol = self::hasCol('bookings', 'channel_tag') ? 'b.channel_tag' : 'NULL';
         $hintCol    = self::hasCol('payments', 'match_hint') ? 'p.match_hint' : 'NULL';
+        $advCol     = self::hasCol('bookings', 'advance_amount') ? 'b.advance_amount' : 'NULL';   // adv1
 
         $rows = Database::fetchAll(
             "SELECT b.id, b.pnr, b.status, b.is_cod, b.total_amount, b.contact_phone, b.ip_address,
                     b.created_at, b.sold_by_admin_id, b.source, {$channelCol} AS channel_tag,
                     p.id AS pay_id, p.method, p.mode, p.utr_number, p.status AS pay_status,
-                    p.verified_by, p.gateway_payload, {$claimCol} AS claimed_amount, {$hintCol} AS match_hint,
+                    p.verified_by, p.gateway_payload, {$claimCol} AS claimed_amount, {$hintCol} AS match_hint, p.amount AS pay_amount, {$advCol} AS advance_amount,
                     (SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.id) AS seat_count
                FROM bookings b
                LEFT JOIN payments p ON p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id)
@@ -579,8 +580,11 @@ final class PaymentRisk
 
                 // amount the customer / the bank says was paid
                 $claimed = self::claimedAmount($r);
-                if ($claimed !== null && abs($claimed - $total) > 1.0) {
-                    $add('AMOUNT_MISMATCH', 'Paid ' . inr($claimed) . ', fare ' . inr($total));
+                /* adv1: a pending advance booking was asked for its advance (its one row's amount), not the fare */
+                $expect  = (float) ($r['advance_amount'] ?? 0) > 0 && in_array((string) $r['status'], ['pending', 'rejected'], true)
+                    ? (float) $r['pay_amount'] : $total;
+                if ($claimed !== null && abs($claimed - $expect) > 1.0) {
+                    $add('AMOUNT_MISMATCH', 'Paid ' . inr($claimed) . ', ' . ($expect !== $total ? 'advance asked ' . inr($expect) . ' (fare ' . inr($total) . ')' : 'fare ' . inr($total)));
                 }
 
                 // WhatsApp-only timing / QR signals (the in-app checkout pays before booking)
@@ -1055,6 +1059,12 @@ final class PaymentRisk
             return $risk;
         }
         $total = (float) Database::scalar('SELECT total_amount FROM bookings WHERE id = :b', ['b' => $bookingId], 0);
+        if (self::hasCol('bookings', 'advance_amount')) {   // adv1: a pending advance booking only owed its advance
+            $adv = Database::fetch("SELECT advance_amount, status FROM bookings WHERE id = :b", ['b' => $bookingId]);
+            if ($adv !== null && (float) $adv['advance_amount'] > 0 && in_array((string) $adv['status'], ['pending', 'rejected'], true)) {
+                $total = (float) $adv['advance_amount'];
+            }
+        }
         if ($total - (float) $amountSeen <= 1.0) {
             return $risk;
         }
