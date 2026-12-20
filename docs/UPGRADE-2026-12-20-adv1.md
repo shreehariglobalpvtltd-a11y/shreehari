@@ -1,0 +1,45 @@
+# adv1 - 20 Dec 2026 - pay an advance (₹100+) to hold the seat
+
+Owner (19 Dec): "100 + advance payment bala seat reserved hune system ... 2200 ko ticket kate tara maile 100 matra ...
+yeti 100 lekhera tetti pay garna milne". Answers: the balance is paid at boarding OR online before departure; the
+advance is not refundable; India (₹) only for now. Go-ahead incl. the pinned pay files: "हो, दुवै गर" (20 Dec).
+
+On top of release-20261220-ot7. **Switch `advance_pay_on` ships OFF** - nothing changes for anyone until the owner
+turns it on (Admin → Easy settings → Payments). `advance_pay_min` = 100.
+
+## Database (run by hand before or right after the deploy)
+`database/upgrade-2026-12-20-adv1.sql` - adds `bookings.advance_amount` (NULL for every booking) and the two settings
+rows. Additive, idempotent. The code works without it (AdvancePay::ready() = false -> the switch reads off).
+
+## How a sale goes
+1. One-tap card (customer, India number, Gujarat → Nepal): an amount box "अहिले कति तिर्ने?" (min ₹100, "पूरा · Full").
+   Button: "⚡ ₹100 तिरेर सिट राख्नुहोस्".
+2. The booking is PENDING like any UPI sale; its ONE money row asks for the advance. The QR, pay page, UPI link and the
+   app pay box all ask for the advance (PaymentAdapters::due, pay.php, pay-image.php, shg_customer_pay_state).
+   The pay page says: advance, balance "बस चढ्दा वा online", "अग्रिम रकम फिर्ता हुँदैन".
+3. The passenger sends the UTR as always; the berth waits for the office.
+4. The office verifies (Payments → Approve, unchanged). In the same transaction the advance row becomes verified and a
+   NEW `cod_pending` row for the rest is added, `is_cod = 1` (AdvancePay::openBalance, audit `booking.advance_balance`).
+   From here it is an ordinary pay-on-boarding ticket: cash at boarding (chalani tick / Cash Collected) or online
+   before boarding (the existing pay-on-boarding online claim).
+5. Cancel: the advance is never refunded (refund suggestion 0; money above the advance follows the slab).
+
+## Where the advance is counted (so totals stay right)
+chalani (advance shows as online, boarding due = fare − advance), Payments COD card + list, accounting, money summary,
+cash book, chalani tick default amount, 80mm slip (never PAID for an advance alone), ticket note
+"अग्रिम INR 100 · फिर्ता हुँदैन", PaymentRisk (a claim equal to the advance is not AMOUNT_MISMATCH).
+For every booking without an advance the numbers are exactly as before (nothing verified on a COD row → same totals).
+
+## Not in this release
+- ICICI gateway: the gateway is offered only when due == fare, so an advance uses the UPI QR. When the bank's
+  production keys arrive, payment/icici_booking.php needs the advance amount (pinned file - owner OK needed).
+- WhatsApp bot / seat-map checkout: the advance is offered on the one-tap card only.
+- Nepal (Fonepay) - full payment as today.
+
+## Tests
+`tests/adv1-advance-test.php` (36): switch off, sale, minimum, full = normal, Nepal never, risk, confirm → balance row,
+twice = nothing, ticket words, cancel refund 0, cash at boarding → PAID, static mirrors.
+`tests/pay1-bank-freeze-test.php`: includes/payadapter.php re-pinned at its adv1 bytes.
+
+## Back
+Deploy release-20261220-ot7 again (the column and settings can stay; nothing reads them then).
