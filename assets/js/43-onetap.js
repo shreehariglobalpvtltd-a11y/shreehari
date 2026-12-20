@@ -231,7 +231,10 @@
   /* ---------------- the card ---------------- */
   var el = {};
   function build() {
-    root.textContent = '';
+    /* hf1 (20 Dec 2026): the customer home already has the card's head (logo + title) in the page, painted in the first frame.
+       Keep that same element in its place (not even moved): a rebuilt title would count as a new, later largest paint (LCP). */
+    var head0 = root.firstElementChild && root.firstElementChild.className === 'ot-head' ? root.firstElementChild : null;
+    while (root.lastChild && root.lastChild !== head0) root.removeChild(root.lastChild);
     var agentRow = null;
     if (C.cust) {
       agentRow = null;
@@ -271,7 +274,7 @@
     el.done = h('div', { 'class': 'ot-done', hidden: true, 'aria-live': 'polite' });
 
     add(root, [
-      h('div', { 'class': 'ot-head' }, [
+      head0 ? null : h('div', { 'class': 'ot-head' }, [
         /* tc1: the company logo leads the card, in its own colours */
         h('span', { 'class': 'ot-logo', 'aria-hidden': 'true' }, [h('img', { src: '/assets/img/logo-mark-96h.webp', alt: '', width: '62', height: '32', decoding: 'async' })]),
         h('div', { 'class': 'ot-head-t' }, [
