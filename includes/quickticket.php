@@ -48,6 +48,7 @@ require_once __DIR__ . '/boarding.php';
 require_once __DIR__ . '/qr.php';
 require_once __DIR__ . '/pdf.php';
 require_once __DIR__ . '/ticket.php';
+require_once __DIR__ . '/ticketactions.php';
 require_once __DIR__ . '/agentwallet.php';
 require_once __DIR__ . '/booking.php';
 require_once __DIR__ . '/notify.php';
@@ -1681,6 +1682,8 @@ final class QuickTicket
             'printUrl'     => $confirmed ? Ticket::downloadUrl($pnr) . '&print=1' : null,
             'adminUrl'     => '/admin/booking-view.php?pnr=' . rawurlencode($pnr),
             'pngReady'     => $png !== '' && is_file($png),
+            // tkt (22 Dec 2026): print A4 / 80 mm / PDF / PNG / share / copy, no WhatsApp API needed
+            'acts'         => $confirmed && !$customer ? TicketActions::links($booking) : null,
             'whatsapp'     => self::whatsappStatus($booking, $phone),
             'elapsedMs'    => (int) round((microtime(true) - $t0) * 1000),
         ];
@@ -1714,6 +1717,7 @@ final class QuickTicket
                 ? ['now' => $advNow, 'balance' => max(0.0, round($total - $advNow, 2)), 'note' => AdvancePay::NO_REFUND] : null;
             $out['verifyTime'] = Settings::getString('verify_time_text', '1–3 minutes');
             $out['adminUrl']   = null;
+            $out['acts']       = null;   // tkt: the desk's print / share links are staff only
             /* The passenger is told only whether their ticket went and to
                which number. Which provider the office uses, whether it is
                configured, the click-to-chat link the DESK sends by hand and —

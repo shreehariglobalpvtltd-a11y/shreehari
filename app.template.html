@@ -901,7 +901,7 @@ html,body{margin:0;background:#F4F6FB}
 
 <!-- ============ [A11Y] Skip-to-content + global keyboard focus ring (Part 7) ============ -->
 
-<a class="skip-link" href="#" id="skipToContent">Skip to content · मुख्य सामग्रीमा जानुहोस्</a>
+<a class="skip-link" href="#/" id="skipToContent">Skip to content · मुख्य सामग्रीमा जानुहोस्</a>
 <script>
 (function(){var s=document.getElementById('skipToContent');if(!s)return;
 s.addEventListener('click',function(e){e.preventDefault();
@@ -1042,7 +1042,7 @@ s.addEventListener('click',function(e){e.preventDefault();
   <a href="#/my" id="mmUserBtn"><svg class="ic"><use href="#i-users"/></svg> Sign in</a>
   <a href="#/" id="mmNotifBtn"><svg class="ic"><use href="#i-bell"/></svg> Notifications<span class="mm-notif-badge hide" id="mmNotifBadge">0</span></a>
   <!-- 16 Nov 2026 (C7): hidden until 17-pwa.js knows this phone can install the app; its icon is drawn in redesign.css (i18n rewrites the text). -->
-  <a href="#" id="pwaInstallMenu" hidden data-i18n="pwaInstallBtn">Install app</a>
+  <a href="#/" id="pwaInstallMenu" hidden data-i18n="pwaInstallBtn">Install app</a>
   <!-- 4 Oct 2026: the display choice on phones (the topbar button is hidden under 761px).
        8 Oct 2026 (Phase 12): "Auto" follows the phone's own light / dark, live;
        it is the lit choice while nothing is saved (03-accounts.js). -->
@@ -1858,8 +1858,8 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
           <li><svg class="ic" aria-hidden="true"><use href="#s-shield"/></svg><span data-i18n="heroFeat4">Safe &amp; Comfortable Journey</span></li>
         </ul>
         <p class="hero-quote" id="heroQuote"></p>
-        <div id="nextDepBox" class="hero-next">
-          <svg class="ic" aria-hidden="true"><use href="#s-clock"/></svg> <span data-i18n="hdNextDep">Next departure in</span> <span id="nextDepTimer">--:--:--</span>
+        <div id="nextDepBox" class="hero-next" hidden>
+          <svg class="ic" aria-hidden="true"><use href="#s-clock"/></svg> <span data-i18n="hdNextDep">Next departure in</span> <span id="nextDepTimer"></span>
         </div>
         <a class="btn btn-orange hero-qt-cta" href="#/" data-scroll="quick-ticket" id="heroQtCta" data-i18n="qtBadge">⚡ एक क्लिक, १० सेकेन्डमा टिकट तयार</a>
       </div>
@@ -1978,10 +1978,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
         <h2 class="hx-title" id="hxFaresTitle" data-i18n="hxFaresTitle">आजको भाडा · Today’s fares</h2>
         <p class="hx-sub" data-i18n="hxFaresSub">Per person · sharing sleeper berth · tap a town to book it</p>
       </div>
-      <div class="hx-fares-body" id="hxFaresBody">
-        <div class="hx-skel hx-skel-dir" aria-hidden="true"></div>
-        <div class="hx-skel hx-skel-dir" aria-hidden="true"></div>
-      </div>
+      <div class="hx-fares-body" id="hxFaresBody">{{f:html:fares}}</div>
       <p class="hx-note"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span data-i18n="hxFaresNote">The amount on the booking screen is final. Prices here update by themselves when the office changes them.</span></p>
     </div>
   </section>
@@ -2714,8 +2711,8 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
       <a class="qa-card stagger-item" href="#/" data-scroll="company"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-building"/></svg></span><b>Company Info · कम्पनी विवरण</b><span>S Hari Global — India &amp; Nepal operations</span></a>
       <a class="qa-card stagger-item" href="#/" data-scroll="search-anchor"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-bus"/></svg></span><b>Today's Trips · आज की बसें</b><span>आजको departure र समय हेर्नुहोस्</span></a>
       <a class="qa-card stagger-item" href="/help.php"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-phone"/></svg></span><b>Help Desk · सहायता केन्द्र</b><span>समस्या लेख्नुहोस् — तुरुन्त नम्बर, स्थिति जहिले पनि हेर्नुहोस्</span></a>
-      <a class="qa-card stagger-item" href="#" onclick="downloadTimetablePDF();return false"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-calendar"/></svg></span><b>Timetable PDF · समय तालिका</b><span>Bus schedule download गर्नुहोस्</span></a>
-      <a class="qa-card stagger-item" href="#" onclick="downloadRouteMapPDF();return false"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-map"/></svg></span><b>Route Map PDF · मार्ग नक्शा</b><span>Full route map download</span></a>
+      <a class="qa-card stagger-item" href="/routine.php" onclick="downloadTimetablePDF();return false"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-calendar"/></svg></span><b>Timetable PDF · समय तालिका</b><span>Bus schedule download गर्नुहोस्</span></a>
+      <a class="qa-card stagger-item" href="/navigate.html" onclick="downloadRouteMapPDF();return false"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-map"/></svg></span><b>Route Map PDF · मार्ग नक्शा</b><span>Full route map download</span></a>
       <a class="qa-card stagger-item" href="#/terms"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-scroll"/></svg></span><b>Terms · नियम व शर्तें</b><span>यात्रा नियम र refund policy</span></a>
       <a class="qa-card stagger-item" href="#/my" id="qaNotifCard"><span class="qa-ico"><svg class="ic ic-xl"><use href="#i-bell"/></svg></span><b>Notifications · सूचनाएँ</b><span>नयाँ updates र सन्देशहरू</span></a>
     </div>
@@ -3564,7 +3561,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
         <input type="text" id="dropOther" class="bp-other hide" maxlength="120" autocomplete="off" autocapitalize="words" data-i18n-ph="dropOtherPh" placeholder="Type your drop point">
         <div class="err" data-i18n="dropOtherErr">Please type your drop point (at least 3 letters)</div></div>
       <div id="fareRows"></div>
-      <div class="sum-row total"><span data-i18n="rowTotal">Total fare</span><b id="sumFare">₹0</b></div>
+      <div class="sum-row total"><span data-i18n="rowTotal">Total fare</span><b id="sumFare">—</b></div>
       <div class="vip-priority-chip" id="vipPrioritySeats">🧑‍✈️<span>Priority Boarding · VIP Support<small>पहिलो बोर्डिङ प्राथमिकता · सबसे पहले बोर्डिंग · You board first, with dedicated VIP care.</small></span></div>
       <div class="flow-actions" style="display:flex;gap:10px;margin-top:14px">
         <!-- Sticky recap (17 Sep 2026): on a phone this bar is fixed while the
@@ -3729,14 +3726,14 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
           <span class="bp-route" id="bpRoute">Gujarat → Rupaidiha</span>
         </div>
         <div class="bp-r">
-          <span class="bp-amt" id="bpAmt">₹0</span>
+          <span class="bp-amt" id="bpAmt">—</span>
           <span class="bp-meta" id="bpMeta">—</span>
         </div>
       </div>
       <h3 style="font-family:var(--f-display);font-size:18px;margin-bottom:14px">3 · <span data-i18n="payTitle">Payment</span></h3>
       <div id="coFareRows" style="margin-bottom:14px"></div>
       <div class="vip-priority-chip" id="vipPriorityCheckout" style="margin:0 0 14px">🧑‍✈️<span>Priority Boarding · VIP Support<small>पहिलो बोर्डिङ प्राथमिकता · सबसे पहले बोर्डिंग · You board first, with dedicated VIP care.</small></span></div>
-      <div class="pay-amt"><small data-i18n="payAmt">Amount payable</small><span class="big" id="payAmount">₹0</span><span style="font-size:12px;color:var(--muted)" id="payAmountNpr"></span></div>
+      <div class="pay-amt"><small data-i18n="payAmt">Amount payable</small><span class="big" id="payAmount">—</span><span style="font-size:12px;color:var(--muted)" id="payAmountNpr"></span></div>
       <p style="font-size:12.5px;color:var(--muted);text-align:center;margin:-8px 0 14px" data-i18n="fareLocked">🔒 Your fare is fixed once booked — it will not change later.</p>
       <div class="pm-tabs" role="group" aria-label="Payment method">
         <button type="button" class="pm-tab on" id="payMethodUpi"><span class="pm-flag">🇮🇳</span><b>UPI</b><small class="pm-sub">GPay · PhonePe · Paytm</small></button>
@@ -3749,7 +3746,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
           <img id="qrImg" alt="UPI payment QR code" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="190" height="190" loading="lazy" decoding="async">
           <div style="font-size:12.5px;color:var(--muted);margin-bottom:8px" data-i18n="payScanUpi">Scan with any UPI app (GPay / PhonePe / Paytm / BHIM)</div>
           <div class="upi-id"><span id="upiIdText">—</span><button type="button" id="copyUpiBtn" data-i18n="payCopy">COPY</button></div>
-          <a class="upi-deeplink" id="upiDeepLink" href="#">📲 Tap to pay in UPI app →</a>
+          <a class="upi-deeplink" id="upiDeepLink">📲 Tap to pay in UPI app →</a>
           <div class="upi-apps" id="upiApps"></div>
           <button type="button" class="upi-linkpay-hint" onclick="setPayMethod('link')">🔗 सिधै UPI छैन? Link पठाएर तिराउनुहोस् · Pay via a shared link</button>
         </div>
@@ -3757,7 +3754,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
       <div id="esewaPanel" class="hide">
         <div class="qr-box">
           <img id="esewaQrImg" alt="eSewa payment QR code" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="190" height="190" loading="lazy" decoding="async">
-          <span class="esewa-amt" id="esewaAmt">NPR 0</span>
+          <span class="esewa-amt" id="esewaAmt">—</span>
           <div style="font-size:12.5px;color:var(--muted);margin-bottom:8px" data-i18n="payScanEsewa">Scan with the eSewa app (Nepal)</div>
           <div class="upi-id"><span id="esewaIdText">—</span><button type="button" id="copyEsewaBtn" data-i18n="payCopy">COPY</button></div>
         </div>
@@ -3772,7 +3769,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
           <p style="font-size:13px;color:var(--muted);margin-bottom:14px">UPI सिधै प्रयोग गर्न नसक्ने यात्रुहरूले यो Link अरूलाई पठाएर तिर्न सक्नुहुन्छ।<br>Send this UPI payment link to a friend or family member to pay on your behalf.</p>
           <div class="upi-id" style="margin-bottom:10px"><span id="linkPayUrl" style="font-size:12px">—</span><button type="button" id="copyLinkPayBtn">COPY</button></div>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-            <a class="btn btn-ghost btn-sm" id="linkPayWa" href="#" target="_blank" rel="noopener">📱 Share via WhatsApp</a>
+            <a class="btn btn-ghost btn-sm" id="linkPayWa" target="_blank" rel="noopener">📱 Share via WhatsApp</a>
           </div>
           <p style="font-size:12px;color:var(--muted);margin-top:10px">Link बाट भुक्तानी भएपछि तल Screenshot वा Transaction Ref पेश गर्नुहोस्।</p>
         </div>
@@ -3783,7 +3780,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
           <div style="font-size:32px;margin-bottom:8px">💵</div>
           <h4 style="font-family:var(--f-display);font-size:16px;margin-bottom:6px">Cash on Delivery (COD)</h4>
           <p style="font-size:13px;color:var(--muted);margin-bottom:10px">Boarding Point मा नगद भुक्तानी गर्नुहोस्।<br>Pay cash directly at the boarding counter before departure.</p>
-          <div class="verify-note" style="background:#FFF8E1;border-color:#FFE082">💰 <span><b id="codAmount">₹0</b> — बोर्डिङ पोइन्टमा तिर्नुहोस् / Pay at boarding point<br><small style="color:var(--muted)">एकै भाडा — नगद वा online, उही मूल्य। / One fixed fare — cash or online.</small></span></div>
+          <div class="verify-note" style="background:#FFF8E1;border-color:#FFE082">💰 <span><b id="codAmount">—</b> — बोर्डिङ पोइन्टमा तिर्नुहोस् / Pay at boarding point<br><small style="color:var(--muted)">एकै भाडा — नगद वा online, उही मूल्य। / One fixed fare — cash or online.</small></span></div>
           <ul style="text-align:left;font-size:13px;color:var(--ink);margin-top:12px;line-height:1.8;list-style:none;padding-left:0">
             <li>✅ Booking confirm हुनेछ तर "COD — Payment at Counter" स्थितिमा</li>
             <li>✅ बोर्डिङ समयमा exact amount तिर्नुहोस्</li>
@@ -3821,11 +3818,11 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
             <span class="pp-ico">📸</span>
             <span class="pp-lbl"><span data-i18n="ppUpload">Upload Screenshot</span><small data-i18n="ppUploadS">JPG, PNG, WebP · Max 10 MB</small></span>
           </button>
-          <a class="pp-btn wa" id="ppWhatsApp" href="#" target="_blank" rel="noopener">
+          <a class="pp-btn wa" id="ppWhatsApp" target="_blank" rel="noopener">
             <span class="pp-ico">🟢</span>
             <span class="pp-lbl"><span data-i18n="ppWa">Send via WhatsApp</span><small data-i18n="ppWaS">Pre-filled message · just attach & send</small></span>
           </a>
-          <a class="pp-btn email" id="ppEmail" href="#" target="_blank" rel="noopener">
+          <a class="pp-btn email" id="ppEmail" target="_blank" rel="noopener">
             <span class="pp-ico">📧</span>
             <span class="pp-lbl"><span data-i18n="ppEmail">Send via Email</span><small data-i18n="ppEmailS">Opens your email app with details filled</small></span>
           </a>
@@ -3911,35 +3908,6 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
       <h4 data-i18n="pvSuccess">Payment Proof Submitted!</h4>
       <p><span data-i18n="pvVerIdLbl">Verification ID:</span> <b id="pvVerId"></b></p>
       <p style="margin-top:8px" data-i18n="pvSuccessSub">Our team will verify your payment and confirm your booking within 30 minutes. You'll receive an email once verified.</p>
-    </div>
-  </div>
-</div>
-
-<!-- Reject Reason Modal -->
-<div class="pvr-overlay" id="pvrOverlay">
-  <div class="pvr-modal">
-    <h3 style="font-family:var(--f-display);font-size:18px;margin-bottom:12px">Reject Payment</h3>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:14px">This reason will be emailed to the customer.</p>
-    <input type="hidden" id="pvrSubId">
-    <div class="pv-field">
-      <label>Rejection Reason</label>
-      <select id="pvrReason" style="width:100%;padding:12px;border:1.5px solid var(--line);border-radius:12px;font-size:14px;background:var(--bg)">
-        <option value="">Select reason…</option>
-        <option value="Screenshot unclear or unreadable">Screenshot unclear or unreadable</option>
-        <option value="UTR/reference number does not match">UTR/reference number does not match</option>
-        <option value="Payment not received in our account">Payment not received in our account</option>
-        <option value="Amount does not match booking total">Amount does not match booking total</option>
-        <option value="Duplicate submission">Duplicate submission</option>
-        <option value="other">Other (type below)</option>
-      </select>
-    </div>
-    <div class="pv-field hide" id="pvrCustomWrap">
-      <label>Custom Reason</label>
-      <input id="pvrCustom" placeholder="Type rejection reason…" maxlength="200">
-    </div>
-    <div style="display:flex;gap:8px;margin-top:14px">
-      <button class="btn btn-ghost" id="pvrCancel" type="button" style="flex:1">Cancel</button>
-      <button class="pvq-reject" id="pvrConfirm" type="button" style="flex:1;padding:12px;border-radius:12px;font-size:14px">Reject & Notify Customer</button>
     </div>
   </div>
 </div>
@@ -4042,8 +4010,8 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
       <div class="tc-card dark" id="tcWeatherCard">
         <div class="card-head"><span class="ico">🌤️</span> Weather at destination</div>
         <div class="tc-weather" id="tcWeather">
-          <div class="tc-wx"><div class="city-name" id="tcWxOriginName">Surat</div><div class="temp" id="tcWxOriginTemp">—</div><div class="cond" id="tcWxOriginCond">Loading…</div></div>
-          <div class="tc-wx"><div class="city-name" id="tcWxDestName">Rupaidiha</div><div class="temp" id="tcWxDestTemp">—</div><div class="cond" id="tcWxDestCond">Loading…</div></div>
+          <div class="tc-wx"><div class="city-name" id="tcWxOriginName">Surat</div><div class="temp" id="tcWxOriginTemp">—</div><div class="cond" id="tcWxOriginCond"></div></div>
+          <div class="tc-wx"><div class="city-name" id="tcWxDestName">Rupaidiha</div><div class="temp" id="tcWxDestTemp">—</div><div class="cond" id="tcWxDestCond"></div></div>
         </div>
       </div>
 

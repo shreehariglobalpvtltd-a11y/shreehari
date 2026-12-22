@@ -265,6 +265,13 @@ trait TicketClean
      *  Clean PNG
      * -------------------------------------------------------------- */
 
+    /** tkt (22 Dec 2026): "Male" / "Female" / "Other" as recorded; '' when it was not (never a guess). */
+    public static function genderWord(string $gender): string
+    {
+        $g = ucfirst(strtolower(trim($gender)));
+        return in_array($g, ['Male', 'Female', 'Other'], true) ? $g : '';
+    }
+
     /**
      * Which card the clean PNG draws right of the pickup card (the renderer's own pick):
      *   'qr'    a pay QR while money is due (UPI with the exact due, the live pay.php link, WhatsApp)
@@ -607,7 +614,7 @@ trait TicketClean
         $dt   = formatDate((string) ($booking['travel_date'] ?? ''), 'D, j M Y');
         $bs   = self::bsDate((string) ($booking['travel_date'] ?? ''));
         $y = $yTiles;
-        self::v2Tile($im, $cxL, $y, $cxL + $cw, $y + 112, 'यात्रु · Passenger', $lead, $paxN > 1 ? '+' . ($paxN - 1) . ' more · जम्मा ' . self::nepaliDigits((string) $paxN) . ' जना' : '');
+        self::v2Tile($im, $cxL, $y, $cxL + $cw, $y + 112, 'यात्रु · Passenger', $lead, implode(' · ', array_filter([self::genderWord((string) ($paxes[0]['gender'] ?? '')), $paxN > 1 ? '+' . ($paxN - 1) . ' more · जम्मा ' . self::nepaliDigits((string) $paxN) . ' जना' : ''], 'strlen')));
         self::v2Tile($im, $cxR, $y, $X2, $y + 112, 'मोबाइल · Mobile', $phone !== '' ? $phone : '-');
         $y += 128;
         self::v2Tile($im, $cxL, $y, $cxL + $cw, $y + 112, $sh['count'] > 1 ? 'सिट नं. · Seats' : 'सिट नं. · Seat', $seatTxt, $sh['floor'], self::P_ORG);
@@ -682,6 +689,8 @@ trait TicketClean
             $ly = $py + 58;
             for ($i = 0; $i < $listN; $i++) {
                 $nm    = self::displayOr((string) ($paxes[$i]['full_name'] ?? ''));
+                $gw    = self::genderWord((string) ($paxes[$i]['gender'] ?? ''));
+                if ($gw !== '') { $nm .= ' (' . strtoupper(substr($gw, 0, 1)) . ')'; }
                 $canon = (string) ($paxes[$i]['seat_no'] ?? ($seats[$i] ?? ''));
                 $sn    = self::display(self::seatLabel($canon, $booking));
                 $fl    = self::floorCode($canon);

@@ -125,7 +125,12 @@ try {
     /* ?dup=1 (19 Sep 2026): office reprint stamped DUPLICATE COPY, staff only;
        a one-off temp render, deleted once sent. */
     $dup = !empty($_GET['dup']) && Auth::staffActive() !== null && Auth::can('bookings.view');
+    /* tkt (22 Dec 2026): a desk's print / PDF / duplicate leaves an audit row (who, which copy, IP, device);
+       the customer's own download and an on-screen picture do not. */
+    require_once INCLUDE_PATH . '/ticketactions.php';
+    $staffCopy = TicketActions::mayHandle($booking);
     if (!empty($_GET['img'])) {
+        if ($dup && $staffCopy) { TicketActions::auditPrint($pnr, 'png-duplicate'); }
         $path = $dup ? Ticket::pngDuplicatePath((int) $booking['id']) : Ticket::pngPath((int) $booking['id']);
         if ($dup) { register_shutdown_function(static function () use ($path) { @unlink($path); }); }
         if (!empty($_GET['view'])) {
@@ -134,6 +139,7 @@ try {
         Response::download($path, 'SHG-Ticket-' . $pnr . '.png', 'image/png');
     }
 
+    if ($staffCopy) { TicketActions::auditPrint($pnr, $dup ? 'duplicate' : (!empty($_GET['print']) ? 'a4' : 'pdf')); }
     $path = $dup ? Ticket::pdfDuplicatePath((int) $booking['id']) : Ticket::pdfPath((int) $booking['id']);
     if ($dup) { register_shutdown_function(static function () use ($path) { @unlink($path); }); }
     // ?print=1 (5 Sep 2026): open the PDF in the browser tab instead of

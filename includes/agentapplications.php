@@ -1336,7 +1336,10 @@ final class AgentApplications
         if ($set === []) {
             return [];
         }
-        if (($set['status']??'')==='approved' && $app['status']!=='approved') { require_once __DIR__.'/teamregistry.php'; if(TeamRegistry::ready()){TeamRegistry::validateApproval('agent:'.$id);} }
+        if (($set['status']??'')==='approved' && $app['status']!=='approved') { require_once __DIR__.'/teamregistry.php'; if(TeamRegistry::ready()){
+            // tkt (22 Dec 2026): the list of what is missing must reach the office, not "could not be saved" (a database error still stays hidden)
+            try { TeamRegistry::validateApproval('agent:'.$id); } catch (PDOException $e) { throw $e; } catch (RuntimeException $e) { throw new AgreementError($e->getMessage()); }
+        } }
         $before = array_intersect_key($app, $set);
         $set['reviewed_by'] = $by > 0 ? $by : null;
         $set['reviewed_at'] = date('Y-m-d H:i:s');

@@ -1384,7 +1384,7 @@ function renderOffices() {
   const rows = F.offices.map(o => {
     if (!o) return '';
     const np = o.country === 'NP', head = o.kind === 'head', soon = o.status !== 'open';
-    const badge = np ? (officeFlag('NP') || 'N') : esc(String(o.name || o.city || '?').charAt(0).toUpperCase());
+    const badge = np ? (officeFlag('NP') || '📍') : '<span aria-hidden="true">📍</span>';
     const inner = '<span class="th-badge">' + badge + '</span>'
       + '<span class="th-l">' + esc(nameOf(o)) + '</span>'
       + '<span class="th-sub">' + (head ? '<b class="th-tagk">' + esc(W.tag) + '</b>' : '') + esc(subOf(o)) + '</span>'

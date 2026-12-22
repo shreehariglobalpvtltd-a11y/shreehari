@@ -305,7 +305,14 @@ try {
        so A carries it too and both have the same number of footer QRs. */
     /* 25 Nov 2026 (wx1): C (Rupaidiha pickup, Nepal -> India) prints only its chosen pickup map,
        so it has one footer QR fewer than A; with ticket_np_pickup_only off it keeps the second map. */
-    check('C PDF: verify + pickup + pay, no Nepal office row (wx1)', $iC > 0 && $iC === $iA - 1, "A=$iA C=$iC");
+    /* tkt (22 Dec 2026): since hi2b (12 Dec) the WhatsApp "hi" QR takes a free 4th slot, so C's freed slot is
+       filled again. The office row is counted with that QR off; with it on, C's slot carries the hi QR. */
+    check('C PDF: the freed slot carries the WhatsApp "hi" QR (hi2b)', $iC === $iA, "A=$iA C=$iC");
+    $setMem(['ticket_wa_hi_qr_on' => ['0', 'bool']]);
+    $iAn = substr_count((string) file_get_contents(Ticket::pdfPath($A, true)), '/Subtype /Image');
+    $iCn = substr_count((string) file_get_contents(Ticket::pdfPath($C, true)), '/Subtype /Image');
+    check('C PDF: verify + pickup + pay, no Nepal office row (wx1)', $iCn > 0 && $iCn === $iAn - 1, "A=$iAn C=$iCn");
+    $setMem(['ticket_wa_hi_qr_on' => ['1', 'bool']]);
     $setMem(['ticket_np_pickup_only' => ['0', 'bool']]);
     $iC0 = substr_count((string) file_get_contents(Ticket::pdfPath($C, true)), '/Subtype /Image');
     check('ticket_np_pickup_only off -> C PDF keeps the second map QR beside the pay QR', $iC0 >= $iA, "A=$iA C=$iC0");

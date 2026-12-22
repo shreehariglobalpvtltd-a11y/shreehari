@@ -45,18 +45,6 @@ function goRealAdmin() {
     if(ct>=5){ct=0;location.hash='#/shg-ctrl';}
   });
 })();
-/* §2 purge: .atab and #pvBell were inside the removed #view-admin section.
-   The selectors now return empty / null, so these are guarded. */
-$$('.atab[data-tab]').forEach(tb => tb.addEventListener('click', () => {
-  $$('.atab[data-tab]').forEach(x => x.classList.toggle('on', x === tb));
-  $$('.admin-tabpane').forEach(p => p.classList.toggle('hide', p.id !== 'tab-' + tb.getAttribute('data-tab')));
-}));
-{ const _pv = $('#pvBell'); if (_pv) _pv.addEventListener('click', function() {
-  $$('.atab[data-tab]').forEach(x => x.classList.toggle('on', x.getAttribute('data-tab') === 'payments'));
-  $$('.admin-tabpane').forEach(p => p.classList.toggle('hide', p.id !== 'tab-payments'));
-  if (typeof renderAdminPayments === 'function') renderAdminPayments();
-}); }
-
 /* ================================================================
    [JS] 14A. SPLASH SCREEN — letter-by-letter cinematic cold launch
 ================================================================ */
@@ -965,15 +953,6 @@ function pvCloseForm() { $('#pvOverlay').classList.remove('show'); }
 
     $('#pvSubmitBtn').addEventListener('click', pvSubmit);
 
-    var rsel = $('#pvrReason');
-    if (rsel) rsel.addEventListener('change', function() {
-      var cw = $('#pvrCustomWrap');
-      if (this.value === 'other') cw.classList.remove('hide'); else cw.classList.add('hide');
-    });
-    var pvrCancel = $('#pvrCancel');
-    if (pvrCancel) pvrCancel.addEventListener('click', function() { $('#pvrOverlay').classList.remove('show'); });
-    var pvrConfirm = $('#pvrConfirm');
-    if (pvrConfirm) pvrConfirm.addEventListener('click', pvDoReject);
   });
 })();
 
@@ -1099,18 +1078,9 @@ async function pvSubmit() {
 function pvNotifyAdmin(sub) {
   try {
     if (typeof pushNotif === 'function')
-      pushNotif('💳', 'New payment proof', sub.bookingId + ' — UTR: ' + sub.utr + ' — verify in Admin → Payments');
+      pushNotif('💳', 'भुक्तानी प्रमाण पठाइयो · Payment proof sent', sub.bookingId + ' — UTR: ' + sub.utr + ' — जाँच हुँदैछ · under verification');
   } catch (e) {}
-  pvUpdateBell();
   pvPlayBell();
-}
-
-function pvUpdateBell() {
-  var cnt = PV.submissions.filter(function(s) { return s.status === 'pending'; }).length;
-  var el = $('#pvBellCount');
-  if (!el) return;
-  el.textContent = cnt;
-  el.classList.toggle('show', cnt > 0);
 }
 
 function pvPlayBell() {
@@ -1132,117 +1102,6 @@ function pvPlayBell() {
       osc.stop(actx.currentTime + 0.5);
     }
   } catch (e) {}
-}
-
-function renderAdminPayments() {
-  var list = $('#pvQueueList');
-  if (!list) return;
-  pvUpdateBell();
-
-  var searchVal = ($('#pvSearch') ? $('#pvSearch').value.toLowerCase() : '');
-  var filterVal = ($('#pvFilter') ? $('#pvFilter').value : 'all');
-
-  var items = PV.submissions.slice().sort(function(a, b) { return b.ts - a.ts; });
-  if (filterVal !== 'all') items = items.filter(function(s) { return s.status === filterVal; });
-  if (searchVal) items = items.filter(function(s) {
-    return (s.bookingId + ' ' + s.sender + ' ' + s.utr + ' ' + s.id).toLowerCase().includes(searchVal);
-  });
-
-  if (!items.length) { list.innerHTML = '<p style="text-align:center;color:var(--muted);padding:40px 0">No payment submissions ' + (filterVal !== 'all' ? 'with status "' + filterVal + '"' : 'yet') + '.</p>'; return; }
-
-  list.innerHTML = items.map(function(s) {
-    var booking = DB.bookings.find(function(b) { return b.id === s.bookingId; });
-    var statusClass = s.status;
-    var badgeClass = s.status;
-    var badgeText = s.status === 'pending' ? '⏳ Pending' : s.status === 'approved' ? '✅ Approved' : '❌ Rejected';
-
-    var html = '<div class="pvq-card ' + statusClass + '" data-pvid="' + s.id + '">';
-    html += '<div class="pvq-head"><span class="badge ' + badgeClass + '">' + badgeText + '</span>';
-    html += '<span style="font-family:var(--f-code);font-size:12px;color:var(--muted)">' + s.id + '</span>';
-    html += '<span style="margin-left:auto;font-size:12px;color:var(--muted)">' + new Date(s.ts).toLocaleString() + '</span></div>';
-
-    html += '<div class="pvq-grid">';
-    html += '<div><span class="lbl">Booking ID</span><div class="val">' + s.bookingId + '</div></div>';
-    html += '<div><span class="lbl">UTR / Ref</span><div class="val">' + (s.utr || '—') + '</div></div>';
-    html += '<div><span class="lbl">Sender</span><div class="val">' + (s.sender || '—') + '</div></div>';
-    html += '<div><span class="lbl">Mobile</span><div class="val">' + (s.mobile || '—') + '</div></div>';
-    if (booking) {
-      html += '<div><span class="lbl">Route</span><div class="val">' + booking.from + ' → ' + booking.to + '</div></div>';
-      html += '<div><span class="lbl">Amount</span><div class="val">₹' + booking.total + '</div></div>';
-      html += '<div><span class="lbl">Passengers</span><div class="val">' + booking.passengers.map(function(p) { return p.name; }).join(', ') + '</div></div>';
-      html += '<div><span class="lbl">Date</span><div class="val">' + booking.date + '</div></div>';
-    }
-    html += '</div>';
-
-    if (s.screenshot) html += '<img class="pvq-shot" src="' + s.screenshot + '" alt="Payment screenshot" onclick="pvViewShot(this.src)">';
-
-    html += '<div class="pvq-actions">';
-    if (s.status === 'pending') {
-      html += '<button class="pvq-approve" onclick="pvApprove(\'' + s.id + '\')">✅ Verify in Admin Panel</button>';
-    }
-    if (s.status === 'rejected' && s.rejectReason) {
-      html += '<span style="font-size:12px;color:var(--bad)">Reason: ' + s.rejectReason + '</span>';
-    }
-    var waMsg = 'Hello, I submitted payment for booking ' + s.bookingId + ' (UTR: ' + s.utr + '). Verification ID: ' + s.id + '. Please verify.';
-    var waNum = PV_WHATSAPP_NUM || (booking && booking.contact ? booking.contact.phone.replace(/\D/g, '') : '');
-    html += '<a class="pvq-wa" href="https://wa.me/' + waNum + '?text=' + encodeURIComponent(waMsg) + '" target="_blank" rel="noopener">💬 WhatsApp</a>';
-    html += '<button class="pvq-view" onclick="pvViewShot(\'' + (s.screenshot || '') + '\')">🔍 View</button>';
-    html += '</div></div>';
-    return html;
-  }).join('');
-}
-
-function pvViewShot(src) {
-  if (!src) return;
-  var w = window.open('', '_blank', 'width=600,height=800');
-  w.document.write('<html><head><title>Payment Screenshot</title><style>body{margin:0;background:#111;display:flex;align-items:center;justify-content:center;min-height:100vh}img{max-width:100%;max-height:100vh;object-fit:contain}</style></head><body><img src="' + src + '"></body></html>');
-}
-
-/* Approving/rejecting a real payment must go through the real backend —
-   BookingService::confirm()/reject() is what actually issues the signed
-   ticket, claims the seats and sends the customer their PDF. Flipping a
-   status flag here only would "confirm" a booking with no ticket behind
-   it. So this queue is informational; the decision itself happens in the
-   real, RBAC-protected Admin Panel. */
-function pvGotoRealAdmin(bookingId) {
-  /* §7: the single hand-off into the real RBAC-gated staff admin. Per-booking
-     view carries the reversible Payment-review panel (§4); the pending-only
-     queue is reachable from the admin nav for the daily verification pass. */
-  var base = (window.SHG_BOOT && window.SHG_BOOT.appUrl) || (location.origin);
-  var path = bookingId
-    ? '/admin/booking-view.php?pnr=' + encodeURIComponent(bookingId)
-    : '/admin/payments.php';
-  window.open(base.replace(/\/$/, '') + path, '_blank', 'noopener');
-  toast('Opening the secure staff Admin Panel — sign in there to approve, reject or reverse this payment.');
-}
-
-function pvApprove(subId) {
-  var sub = PV.submissions.find(function(s) { return s.id === subId; });
-  pvGotoRealAdmin(sub ? sub.bookingId : '');
-}
-
-function pvShowReject(subId) {
-  var sub = PV.submissions.find(function(s) { return s.id === subId; });
-  pvGotoRealAdmin(sub ? sub.bookingId : '');
-}
-
-function pvDoReject() {
-  var subId = $('#pvrSubId') ? $('#pvrSubId').value : '';
-  var sub = PV.submissions.find(function(s) { return s.id === subId; });
-  var el = $('#pvrOverlay'); if (el) el.classList.remove('show');
-  pvGotoRealAdmin(sub ? sub.bookingId : '');
-}
-
-function pvAuditLog(msg) {
-  try {
-    if (typeof auditLog === 'function') auditLog(msg);
-  } catch (e) {}
-}
-
-function pvSetupSearch() {
-  var si = $('#pvSearch'), fi = $('#pvFilter');
-  if (si) si.addEventListener('input', renderAdminPayments);
-  if (fi) fi.addEventListener('change', renderAdminPayments);
 }
 
 /* ================================================================
@@ -1531,10 +1390,12 @@ function playOmTone() {
 function startNextDeparture() {
   const el = $('#nextDepTimer');
   if (!el) return;
+  const box = $('#nextDepBox');
   const tick = () => {
     const now = new Date();
     const routes = DB.routes.filter(r => r.active);
-    if (!routes.length) { el.textContent = '--:--:--'; return; }
+    if (box) box.hidden = !routes.length;       // tkt: no empty clock
+    if (!routes.length) return;
     const depTimes = routes.map(r => {
       const parts = (r.depTime || '00:00').match(/(\d+):(\d+)/);
       if (!parts) return null;
@@ -1543,7 +1404,7 @@ function startNextDeparture() {
       if (d <= now) d.setDate(d.getDate() + 1);
       return d;
     }).filter(Boolean);
-    if (!depTimes.length) { el.textContent = '--:--:--'; return; }
+    if (!depTimes.length) { if (box) box.hidden = true; return; }
     const next = depTimes.reduce((a, b) => a < b ? a : b);
     const diff = next - now;
     const hh = String(Math.floor(diff / 3600000)).padStart(2, '0');

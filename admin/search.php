@@ -157,6 +157,7 @@ $qE    = Security::e($q);
 
 <div class="gsr-hdr">
   <h2>Results for "<?= $qE ?>"</h2>
+  <a class="btn" style="float:right" href="<?= $base ?>/admin/ticket-find.php?q=<?= urlencode($q) ?>">🖨️ टिकट प्रिन्ट / सेयर · Print or share</a>
   <small><?= $total ?> match<?= $total === 1 ? '' : 'es' ?> across customers, tickets, passengers, agents, transactions, buses, and routes.</small>
 </div>
 

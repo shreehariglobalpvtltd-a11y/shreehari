@@ -869,6 +869,7 @@ $canEdit   = Auth::can('bookings.edit');
           <?php if ($canEdit && $open): ?><a class="btn ghost" href="<?= $viewUrl ?>#edit" title="Change Passenger, Seats, Dates, Stops">✏️ Change Seat/Date</a><?php endif; ?>
           <button type="button" class="btn ghost" onclick="openTransitModal('<?= Security::e((string)$b['pnr']) ?>', '<?= Security::e((string)($b['parcel_tag'] ?? '')) ?>', <?= !empty($b['border_id_verified']) ? 'true' : 'false' ?>)" title="Luggage / Parcel tag &amp; Border ID Check">📦 Transit/ID</button>
           <?php if ((string) $b['status'] === 'confirmed'): ?>
+            <a class="btn ghost" href="<?= $base ?>/admin/ticket-find.php?pnr=<?= urlencode((string) $b['pnr']) ?>" title="Print A4 / 80 mm, PDF, PNG, share, copy link">🖨️ प्रिन्ट · Print / share</a>
             <a class="btn ghost" href="<?= Security::e(Ticket::imageUrl((string) $b['pnr'])) ?>" target="_blank" rel="noopener" title="Regenerate/Download HD Image Ticket">🎟️ PNG</a>
             <a class="btn ghost" href="<?= Security::e(Ticket::downloadUrl((string) $b['pnr'])) ?>" target="_blank" rel="noopener" title="Regenerate/Download Ticket PDF">📄 PDF</a>
             <a class="btn ghost" href="<?= $base ?>/admin/manifest.php?sid=<?= (int)$b['schedule_id'] ?>&amp;date=<?= Security::e((string)$b['travel_date']) ?>" target="_blank" title="Print Boarding Chart / Trip Manifest">📋 Manifest</a>

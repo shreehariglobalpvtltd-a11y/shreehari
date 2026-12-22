@@ -183,13 +183,13 @@ check('H11 sw cache bumped for the new home', preg_match("~^var VERSION = 'shg-v
 $base = TicketBot::suggest(['name' => 'Ram Bahadur', 'phone' => '', 'seats' => 1], $staff);
 $alt = null;
 foreach ((array) ($base['plan']['stops'] ?? []) as $st) {
-    if (($st['ahead'] ?? true) !== false && ($st['name'] ?? '') !== '' && $st['name'] !== ($base['plan']['boardingName'] ?? '')) { $alt = (string) $st['name']; break; }
+    if (($st['ahead'] ?? true) !== false && ($st['name'] ?? '') !== '' && Boarding::stopDisplay((string) $st['name'])['name'] !== ($base['plan']['boardingName'] ?? '')) { $alt = (string) $st['name']; break; }
 }
 if ($alt === null) {
     check('H12 (skipped: the plan has one stop ahead)', true);
 } else {
     $pick = TicketBot::suggest(['name' => 'Ram Bahadur', 'phone' => '', 'seats' => 1, 'boarding' => $alt], $staff);
-    check('H12 a tapped pickup comes back as the plan\'s pickup (' . $alt . ')', ($pick['plan']['boardingName'] ?? '') === $alt, (string) ($pick['plan']['boardingName'] ?? ($pick['planError'] ?? '')));
+    check('H12 a tapped pickup comes back as the plan\'s pickup (' . $alt . ')', /* tkt: the plan answers with the stop's short passenger name ("Nana Chiloda"), the list has the full one */ ($pick['plan']['boardingName'] ?? '') === Boarding::stopDisplay($alt)['name'], (string) ($pick['plan']['boardingName'] ?? ($pick['planError'] ?? '')));
 }
 
 /* nf1 (owner 20 Dec 2026): the same card on top of the staff Home (.network); Full form = the ticket page, opened */

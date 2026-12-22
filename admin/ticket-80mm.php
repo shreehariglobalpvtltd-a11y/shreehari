@@ -29,9 +29,11 @@ if ($b === null || ($scope !== null && (int) $b['sold_by_admin_id'] !== $scope)
 if ((string) $b['status'] !== 'confirmed') {
     exit('This booking is not confirmed yet — no ticket to print.');
 }
+require_once INCLUDE_PATH . '/ticketactions.php';
+TicketActions::auditPrint($pnr, '80mm');
 $leg = Database::fetch(
-    "SELECT l.*, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep, s.id AS sid, s.route_id AS rid
-       FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id
+    "SELECT l.*, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep, s.id AS sid, s.route_id AS rid, bus.bus_number
+       FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id LEFT JOIN buses bus ON bus.id = s.bus_id
       WHERE l.booking_id = :b ORDER BY l.id LIMIT 1",
     ['b' => (int) $b['id']]
 );
@@ -56,6 +58,11 @@ if (preg_match('/^(\d{2}):(\d{2})$/', $time, $m) === 1) {
     $report = sprintf('%02d:%02d', intdiv($mins, 60), $mins % 60);
 }
 $F  = SiteFacts::all();
+/* tkt (22 Dec 2026): the slip carries what the A4 ticket does - bus, floor, issue time */
+$bus80   = $leg !== null ? trim(Fleet::publicNumber((string) ($leg['bus_number'] ?? ''))) : '';
+$floor80 = (string) Ticket::seatHero($b, $seats)['floor'];
+$iss80   = (string) Database::scalar('SELECT issued_at FROM tickets WHERE booking_id = :b', ['b' => (int) $b['id']], '');
+$iss80   = $iss80 !== '' ? date('j M Y H:i', (int) strtotime($iss80)) : '';
 $qr = QrCode::dataUri(Ticket::qrPayload($b, $seats), 4, 2);
 /* 19 Nov 2026 (TK-3 / TK-5): the issuing company (Nepal letterhead on a Nepal sale),
    the berths big, and an NPR sale's amounts in NPR (Ticket::money, the frozen rate). */
@@ -117,19 +124,23 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 <div class="pnr"><?= $e($pnr) ?></div>
 <img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">
 <?php if ($map80 !== ''): ?><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR"><div class="c sm b">चढ्ने ठाउँ · PICKUP MAP</div><?php endif; ?>
-<?php if ($seat80 !== ''): ?><div class="seat"><small>सिट · SEAT<?= count($seats) > 1 ? 'S' : '' ?></small><b><?= $e($seat80) ?></b></div><?php endif; ?>
+<?php if ($seat80 !== ''): ?><div class="seat"><small>सिट · SEAT<?= count($seats) > 1 ? 'S' : '' ?></small><b><?= $e($seat80) ?></b><?php if ($floor80 !== ''): ?><small><?= $e($floor80) ?></small><?php endif; ?></div><?php endif; ?>
 <?php if ($leg !== null): ?>
 <table>
   <tr><td>Route</td><td class="b"><?= $e($leg['from_city'] . ' → ' . $leg['to_city']) ?></td></tr>
   <tr><td>Date</td><td class="b"><?= $e(formatDate((string) $leg['travel_date'], 'D j M Y')) ?></td></tr>
   <tr><td>Boarding</td><td class="b"><?= $e((string) $disp['name']) ?> <?= $e($time) ?></td></tr>
   <?php if ($report !== ''): ?><tr><td>Report by</td><td class="b"><?= $e($report) ?></td></tr><?php endif; ?>
+  <?php /* tkt (22 Dec 2026): drop, bus and mobile, as on the A4 ticket */ ?>
+  <?php if (trim((string) ($leg['drop_stop'] ?? '')) !== ''): ?><tr><td>Drop</td><td class="b"><?= $e(explode(' @ ', (string) $leg['drop_stop'])[0]) ?></td></tr><?php endif; ?>
+  <?php if ($bus80 !== ''): ?><tr><td>Bus</td><td class="b"><?= $e($bus80) ?></td></tr><?php endif; ?>
+  <?php if (!isPlaceholderPhone((string) $b['contact_phone'])): ?><tr><td>Mobile</td><td class="b"><?= $e((string) $b['contact_phone']) ?></td></tr><?php endif; ?>
 </table>
 <?php endif; ?>
 <hr>
 <table>
 <?php foreach ($pax as $p): ?>
-  <tr><td><?= $e($p['full_name']) ?></td><td class="b"><?= $e(Seats::displayLabel((string) $p['seat_no'], $coach, $mode)) ?></td></tr>
+  <tr><td><?= $e($p['full_name']) ?><?= !empty($p['gender']) ? ' (' . $e(substr((string) $p['gender'], 0, 1)) . ')' : '' ?></td><td class="b"><?= $e(Seats::displayLabel((string) $p['seat_no'], $coach, $mode)) ?></td></tr>
 <?php endforeach; ?>
 </table>
 <hr>
@@ -162,5 +173,5 @@ try {
 if ($rules80 !== []): ?><div class="sm"><b>नियम · Rules</b><?php foreach ($rules80 as $ri => $r80): ?><br><?= $e(CompanyRules::digits((string) ($ri + 1)) . '. ' . $r80) ?><?php endforeach; ?></div><?php endif; ?>
 <div class="sm"><?= $e(Fare::refundPolicyLine('en')) ?></div>
 <hr>
-<div class="c sm">Carry a photo ID · Rupaidiha ⇄ Jamunaha border<br>Printed <?= $e(date('j M Y H:i')) ?> · <?= $e((string) ($admin['username'] ?? '')) ?></div>
+<div class="c sm">Carry a photo ID · Rupaidiha ⇄ Jamunaha border<br><?php if ($iss80 !== ''): ?>Issued <?= $e($iss80) ?> · <?php endif; ?>Printed <?= $e(date('j M Y H:i')) ?> · <?= $e((string) ($admin['username'] ?? '')) ?></div>
 </body></html>

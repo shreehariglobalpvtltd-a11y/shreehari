@@ -346,6 +346,9 @@ try {
             );
             $soldBy = (int) Database::scalar('SELECT sold_by_admin_id FROM bookings WHERE id = :b', ['b' => (int) $out['bookingId']], 0);
             $out['agent'] = null;
+            /* tkt (22 Dec 2026): the desk's print / 80 mm / PDF / PNG / share / copy links */
+            $tkRow = Database::fetch('SELECT * FROM bookings WHERE id = :b', ['b' => (int) $out['bookingId']]);
+            $out['acts'] = $tkRow !== null ? TicketActions::links($tkRow) : null;
             if ($soldBy > 0 && AgentWallet::isAgentRow($soldBy)) {
                 $out['agent'] = [
                     'code' => AgentWallet::agentCodeLabel($soldBy),

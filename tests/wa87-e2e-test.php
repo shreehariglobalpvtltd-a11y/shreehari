@@ -64,6 +64,7 @@ echo "\n=== 87 WhatsApp sender: name / mobile / date → booking → pay → one
 foreach (['gemini_api_key', 'anthropic_api_key'] as $k) { setKeep($k, '', 'string', 'ai'); }
 setKeep('wa_local_first', '1', 'bool');
 setKeep('wa_booking_on', '1', 'bool');
+setKeep('wa_cod_pay_link_on', '1', 'bool');   // tkt: this chat is the one WITH the pay link; the owner's default is 0 (no link on pay-at-boarding)
 setKeep('ai_local_backup_on', '0', 'bool', 'ai');
 foreach (['whatsapp_notify_customer' => '0', 'whatsapp_notify_admin' => '0', 'email_enabled' => '0'] as $k => $v) { setKeep($k, $v, 'bool', 'notify'); }
 

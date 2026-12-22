@@ -212,7 +212,7 @@ body { color: var(--ink); font-family: var(--font-sans); }
 /* unverifiable claims and hard-coded prices stay out until the office confirms them */
 #styleHighlight, #whyUs, #facilities, #testimonials { display: none !important; }
 /* the customer page never shows staff-only controls */
-#pvrOverlay, #ceoPhotoBtn { display: none !important; }
+#ceoPhotoBtn { display: none !important; }
 
 /* Booking panel */
 #view-home > .search-wrap { margin-top: var(--space-4) !important; padding-top: 0 !important; }

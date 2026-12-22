@@ -1030,7 +1030,7 @@ async function downloadTimetablePDF() {
   doc.setTextColor(255); doc.setFontSize(18); doc.setFont('helvetica', 'bold');
   doc.text('S Hari Global Pvt Ltd — Bus Timetable', mx, 38);
   doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-  doc.text('Surat / Gujarat ⇄ Rupaidiha · India–Nepal Border', mx, 54);
+  doc.text(pdfSafe('Surat / Gujarat ⇄ Rupaidiha · India–Nepal Border'), mx, 54);
   doc.text('Generated: ' + new Date().toLocaleDateString('en-IN'), W - mx, 38, { align: 'right' });
   y = 80;
   var routes = DB.routes.filter(function (r) { return r.active; });
@@ -1038,7 +1038,7 @@ async function downloadTimetablePDF() {
     if (y > H - 120) { doc.addPage(); y = 40; }
     doc.setFillColor(46, 95, 168); doc.rect(mx, y, W - mx * 2, 22, 'F');
     doc.setTextColor(255); doc.setFontSize(11); doc.setFont('helvetica', 'bold');
-    doc.text(r.busName + ' (' + r.busNo + ') — ' + r.from + ' → ' + r.to + ' · ' + r.type.toUpperCase(), mx + 8, y + 15);
+    doc.text(pdfSafe(r.busName + ' (' + r.busNo + ') — ' + r.from + ' → ' + r.to + ' · ' + r.type.toUpperCase()), mx + 8, y + 15);
     doc.text('Dep: ' + r.depTime + '  Arr: ' + r.arrTime + ' (+' + (r.dayOffset || 0) + 'd)  Duration: ' + r.duration, W - mx - 8, y + 15, { align: 'right' });
     y += 30;
     doc.setTextColor(60); doc.setFontSize(9); doc.setFont('helvetica', 'bold');
@@ -1048,7 +1048,7 @@ async function downloadTimetablePDF() {
     (r.boarding || []).forEach(function (bp) {
       var p = parseBP(bp);
       doc.setFillColor(ri % 2 === 0 ? 245 : 250, 248, 255); doc.rect(mx + 4, y - 2, (W - mx * 2) / 2 - 16, 14, 'F');
-      doc.text((p.time || '--:--') + '  ' + p.name + (p.landmark ? ' · ' + p.landmark : ''), mx + 8, y + 8);
+      doc.text(pdfSafe((p.time ? p.time + '  ' : '') + p.name + (p.landmark ? ' · ' + p.landmark : '')), mx + 8, y + 8);
       y += 16;
     });
     y -= (r.boarding || []).length * 16;
@@ -1060,7 +1060,7 @@ async function downloadTimetablePDF() {
     (r.drop || []).forEach(function (bp) {
       var p = parseBP(bp);
       doc.setFillColor(255, ri % 2 === 0 ? 248 : 252, 240); doc.rect(dx, y - 2, (W - mx * 2) / 2 - 16, 14, 'F');
-      doc.text((p.time || '--:--') + '  ' + p.name + (p.landmark ? ' · ' + p.landmark : ''), dx + 4, y + 8);
+      doc.text(pdfSafe((p.time ? p.time + '  ' : '') + p.name + (p.landmark ? ' · ' + p.landmark : '')), dx + 4, y + 8);
       y += 16;
     });
     var maxRows = Math.max((r.boarding || []).length, (r.drop || []).length);
@@ -1083,7 +1083,7 @@ async function downloadRouteMapPDF() {
   doc.text('S Hari Global — Route Map', mx, 35);
   doc.setFontSize(9); doc.setFont('helvetica', 'normal');
   /* Display-only corridor summary (short names — canonical stop names would overflow the line) */
-  doc.text('Surat → Bharuch → Vadodara → Nadiad → Ahmedabad (Nana Chiloda) → Rupaidiha', mx, 48);
+  doc.text(pdfSafe('Surat → Bharuch → Vadodara → Nadiad → Ahmedabad (Nana Chiloda) → Rupaidiha'), mx, 48);
   doc.text(new Date().toLocaleDateString('en-IN'), W - mx, 35, { align: 'right' });
   y = 70;
   var paths = [
@@ -1108,7 +1108,7 @@ async function downloadRouteMapPDF() {
       doc.circle(lineX, y + 6, isFirst || isLast || isBorder ? 5 : 3.5, 'F');
       doc.setTextColor(30); doc.setFontSize(s.landmark || isFirst || isLast || isBorder ? 10 : 8.5);
       doc.setFont('helvetica', s.landmark || isFirst || isLast || isBorder ? 'bold' : 'normal');
-      var label = (s.flag ? s.flag + ' ' : '') + s.name + '  —  ' + s.km + ' km';
+      var label = pdfSafe(s.name) + '  —  ' + s.km + ' km';   // tkt: Helvetica has no emoji flags, they printed as stray letters
       if (isBorder) label += '  [BORDER CHECKPOINT]';
       doc.text(label, dataX, y + 9);
       y += (s.landmark || isFirst || isLast || isBorder) ? 22 : 17;

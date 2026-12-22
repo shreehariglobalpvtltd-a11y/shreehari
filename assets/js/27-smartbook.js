@@ -2661,9 +2661,12 @@
   }
   /* Share the ticket: the PNG itself where the phone can share files, else the link
      (system share sheet, else WhatsApp). Used by the ticket card and the magic overlay. */
+  /* tkt (22 Dec 2026): the server's ticket links are already absolute; origin + link made a dead
+     "https://…inhttps://…" address in every shared / WhatsApp text. */
+  function absUrl(u) { return /^https?:\/\//i.test(u) ? u : location.origin + u; }
   function shareTicket(r) {
     if (!r) return;
-    var url = location.origin + (r.ticket && r.ticket.view ? r.ticket.view : '/#/ticket/' + r.pnr);
+    var url = (r.acts && r.acts.share) || absUrl(r.ticket && r.ticket.view ? r.ticket.view : '/#/ticket/' + r.pnr);
     var text = 'S Hari Global ticket ' + r.pnr + ' · ' + (r.route || '') + ' · ' + tkDate(r) + ' · ' + (r.seatLabels || []).join(', ');
     var shareFile = function () {
       if (!(r.ticket && r.ticket.png && navigator.canShare)) return Promise.reject();
@@ -2695,7 +2698,7 @@
     }
     var ph = digits(r.phone || ''); if (ph.length < 10) return '';
     var cc = ph.length > 10 ? '' : (S.cc === 'NP' ? '977' : '91');
-    var link = location.origin + ((r.ticket && r.ticket.view) || '');
+    var link = (r.acts && r.acts.share) || absUrl((r.ticket && r.ticket.view) || '');
     var text = 'S Hari Global 🎫 ' + r.pnr + ' · ' + (r.route || '') + ' · ' + tkDate(r) + ' · ' + (r.seatLabels || []).join(', ') + '\n' + link;
     return '<a class="sb-tk-wa" target="_blank" rel="noopener" href="https://wa.me/' + cc + ph + '?text=' + encodeURIComponent(text) + '"><span>' + esc(tr('waSend')) + '</span><small>+' + esc(cc + ph) + '</small></a>';
   }
@@ -2732,6 +2735,7 @@
       + (STAFF && r.agent ? '<div class="sb-tk-agent">🤝 ' + esc(tr('credited')) + ' ' + esc(r.agent.code + ' · ' + r.agent.name)
           + (r.commission ? ' · ' + esc(money(r.commission)) + ' ' + esc(tr('commission')) : '') + '</div>' : '')
       + waTicketBtn(r)
+      + (STAFF && r.acts && window.SHGTicketActs ? '<div data-tkacts></div>' : '')   // tkt: print A4 / 80 mm / PDF / PNG / share / copy link
       + '<div class="sb-tk-acts">'
       /* 15 Oct 2026 (owner: "same page mai delivery, share ya download button"):
          the picture above IS the ticket; Share leads (WhatsApp on a phone),
@@ -2764,6 +2768,8 @@
       dlgFocus(host.querySelector('.sb-tk') || host);
     }
     wireTicketImg(host);
+    var actsAt = host.querySelector('[data-tkacts]');
+    if (actsAt) actsAt.appendChild(window.SHGTicketActs.row(r.acts));
     if (!STAFF) pushCard(host, r);
     try { if (!STAFF && location.hash.indexOf('#/?ticket=') !== 0) history.replaceState(null, '', '#/?ticket=' + encodeURIComponent(r.pnr)); } catch (e) {}
     /* 31 Oct 2026 (review): SmartBook is the home page's booking path and replaceState fires no

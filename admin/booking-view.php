@@ -2117,6 +2117,15 @@ foreach (($b['passengers'] ?? []) as $qeP) {
 }
 $qePhone = Notify::usablePhone($b['contact_phone'] ?? '') !== '' ? (string) $b['contact_phone'] : '';
 ?>
+<?php /* tkt (22 Dec 2026): the finished ticket first - print A4 / 80 mm / PDF / PNG / share / copy.
+         New sales land here (new-booking.php), and none of it waits for WhatsApp. */
+require_once INCLUDE_PATH . '/ticketactions.php';
+if (($tkaBar = TicketActions::bar($b, true)) !== ''): ?>
+<section class="panel" id="ticket-ready" style="padding:12px 16px">
+  <h2 style="margin:0;text-align:center">✅ टिकट तयार छ · Ticket ready · <span class="mono"><?= Security::e($pnr) ?></span></h2>
+  <?= $tkaBar ?>
+</section>
+<?php endif; ?>
 <nav class="qe-bar" aria-label="Ticket actions">
   <a href="#quick">✏️ Quick Edit</a>
   <?php if ($qeCanResched): ?><a href="<?= $base ?>/admin/reschedule.php?pnr=<?= urlencode($pnr) ?>">📅 Change Date</a><?php endif; ?>

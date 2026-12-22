@@ -1014,7 +1014,10 @@ final class StaffApps
 
         switch ($action) {
             case 'approve':
-                require_once __DIR__.'/teamregistry.php'; if(TeamRegistry::ready()){TeamRegistry::validateApproval('staff:'.$id);}
+                require_once __DIR__.'/teamregistry.php'; if(TeamRegistry::ready()){
+                    // tkt (22 Dec 2026): say what is missing (a database error still stays hidden)
+                    try { TeamRegistry::validateApproval('staff:'.$id); } catch (PDOException $e) { throw $e; } catch (RuntimeException $e) { throw new StaffAppError($e->getMessage()); }
+                }
                 if (!in_array($old, ['pending', 'under_review', 'suspended', 'rejected'], true)) {
                     throw new StaffAppError('Only a pending, under-review, suspended or rejected application can be approved.');
                 }

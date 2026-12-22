@@ -902,6 +902,8 @@ $tdBp  = $tdBn > 0 ? (int) round($tdBb * 100 / $tdBn) : 0;
   <a href="<?= $base ?>/admin/manifest.php?route=<?= $routeId ?>&date=<?= urlencode($date) ?>">
     <svg class="a-ic"><use href="#a-clipboard"/></svg> View Passenger Manifest →
   </a>
+  <a href="<?= $base ?>/admin/trip-tickets.php?sid=<?= (int) $scheduleId ?>&amp;date=<?= urlencode($date) ?>">🖨️ बसका सबै टिकट प्रिन्ट · Print all tickets →</a>
+  <a href="<?= $base ?>/admin/manifest.php?sid=<?= (int) $scheduleId ?>&amp;date=<?= urlencode($date) ?>&amp;format=chalani" target="_blank" rel="noopener">🖨️ चलानी प्रिन्ट · Print chalani →</a>
   <?php if (Auth::bookingScopeAdminId() === null): ?>
   <a href="<?= $base ?>/admin/chalan.php?<?= $sidReq > 0 ? 'sid=' . $sidReq : 'date=' . urlencode($date) ?>">
     <svg class="a-ic"><use href="#a-doc"/></svg> Bus Chalan (PDF / PNG / WhatsApp) →

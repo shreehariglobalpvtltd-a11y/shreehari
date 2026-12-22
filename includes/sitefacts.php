@@ -831,6 +831,7 @@ final class SiteFacts
         $out['{{f:npr}}']              = $esc(number_format((float) $f['npr'], 2, '.', ''));
         $out['{{f:offices.count}}']    = (string) count($f['offices']);
         $out['{{f:html:offices}}']     = self::officeListHtml();
+        $out['{{f:html:fares}}']       = self::faresHtml();
         /* 10 Oct 2026 (trust): the channel row, its sprite symbols, the CEO's
            profile link and the mailto list - each '' when nothing is set. */
         $out['{{f:html:social}}']        = self::socialHtml();
@@ -984,6 +985,38 @@ final class SiteFacts
     }
 
     /**
+     * tkt (22 Dec 2026): today's fares at first paint, so the price and the pickup times are on the page
+     * before any script (or without one). Same classes and Nepali words as 24-homeinfo.js renderFares(),
+     * which redraws the card with its buttons after boot. '' = no fare known; the page keeps its skeleton.
+     */
+    public static function faresHtml(): string
+    {
+        $esc = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $f   = (array) (self::all()['fares'] ?? []);
+        $out = '';
+        foreach (['go' => ['नेपाल जाने', 'Gujarat → Rupaidiha'], 'back' => ['गुजरात फर्कने', 'Rupaidiha → Gujarat']] as $side => [$label, $route]) {
+            $min = (float) ($f['range'][$side]['min'] ?? 0);
+            $max = (float) ($f['range'][$side]['max'] ?? 0);
+            if ($min <= 0) {
+                continue;
+            }
+            $rows = array_values((array) ($f[$side] ?? []));
+            usort($rows, static fn(array $a, array $b): int => strcmp((string) ($a['time'] ?? ''), (string) ($b['time'] ?? '')));
+            $list = '';
+            foreach ($rows as $r) {
+                $t = strtotime((string) ($r['time'] ?? ''));
+                $list .= '<li>' . $esc($r['name']) . (!empty($r['time']) && $t !== false ? ' · ' . date('g:i A', $t) : '')
+                    . ((float) $r['fare'] > 0 ? ' · ' . self::money((float) $r['fare']) : '') . '</li>';
+            }
+            $out .= '<div class="hx-dir hx-dir-' . $side . '"><div class="hx-dir-top"><span class="hx-dir-lbl">' . $label . '</span></div>'
+                . '<p class="hx-dir-route">' . $route . '</p><p class="hx-price"><span class="hx-price-v">' . self::money($min)
+                . ($max > $min ? '<span class="hx-dash">–</span>' . self::money($max) : '') . '</span><span class="hx-price-u">प्रति व्यक्ति</span></p>'
+                . ($list !== '' ? '<noscript><ul>' . $list . '</ul></noscript>' : '') . '</div>';
+        }
+        return $out !== '' ? $out : '<div class="hx-skel hx-skel-dir" aria-hidden="true"></div><div class="hx-skel hx-skel-dir" aria-hidden="true"></div>';
+    }
+
+    /**
      * The home office list as <li> rows — the same markup 05-router.js
      * renderOffices() draws, so the first paint and the live render agree
      * (#saOffices). Nepali labels at first paint (the site's default
@@ -1006,7 +1039,7 @@ final class SiteFacts
                   : ($o['kind'] === 'partner' || $np ? 'नेपाल कार्यालय' . ($place !== '' ? ' · ' . $place : '')
                   : ($o['kind'] === 'border' ? 'सीमा कार्यालय' : 'शाखा कार्यालय')));
             $cls  = 'th-o ' . ($np ? 'th-np' : 'th-in') . ($head ? ' th-head' : '') . ($soon ? ' th-soon' : '');
-            $badge = $np ? '<span class="flg" data-flag="NP"></span>' : $esc(mb_strtoupper(mb_substr($o['name'], 0, 1)));
+            $badge = $np ? '<span class="flg" data-flag="NP"></span>' : '<span aria-hidden="true">📍</span>';   // tkt: the town's first letter read as a stray "M मेहसाणा"
             $inner = '<span class="th-badge">' . $badge . '</span>'
                    . '<span class="th-l">' . $esc($name) . '</span>'
                    . '<span class="th-sub">' . ($head ? '<b class="th-tagk">HEAD</b>' : '') . $esc($sub) . '</span>'

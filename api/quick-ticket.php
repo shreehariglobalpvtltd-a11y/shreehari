@@ -385,7 +385,17 @@ try {
         if (trim((string) $input['agentCode']) === '' && !Auth::isCounterAgent()) {
             Response::invalid(['agentCode' => 'एजेन्ट छान्नुहोस् · Select the agent — required for every desk sale.']);
         }
-        $result = QuickTicket::sell($input, $staff);
+        /* tkt (22 Dec 2026): a double tap / a retry after a lost answer gets the first ticket back */
+        require_once INCLUDE_PATH . '/saleonce.php';
+        $result = SaleOnce::run(
+            (string) (is_string($in['idem'] ?? null) ? $in['idem'] : ''),
+            (int) ($staff['id'] ?? 0),
+            [mb_strtolower(trim((string) $input['name'])), normalisePhone((string) $input['phone']), (string) ($in['date'] ?? ''), (string) ($in['direction'] ?? '')],
+            static fn(): array => QuickTicket::sell($input, $staff)
+        );
+        if (!empty($result['replayed'])) {
+            Response::success($result, 'Ticket already issued. / टिकट पहिल्यै जारी भइसक्यो।');
+        }
         if (!empty($in['viaWhatsapp'])) {
             BookingChannel::markWhatsappPnr((string) ($result['pnr'] ?? ''), 'ticked on Quick Ticket');
         }
