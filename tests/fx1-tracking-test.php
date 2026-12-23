@@ -93,7 +93,7 @@ foreach (['en', 'hi', 'ne'] as $l) {
 check('track.php: the language follows the ticket only after the key is checked', str_contains($track, '$lang = $authed && $nepal ? \'ne\' : \'hi\';'));
 check('track.php: Nepal time note on the page, not copied into the script', str_contains($track, "\$e(\$T['istNote'])") && str_contains($track, "'mapSub', 'istNote'])"));
 check('track.php: the saved "reduced motion" stills the pulses', str_contains($track, "'shg:motion'") && str_contains($track, ':root[data-motion="reduced"] .pulse'));
-check('driver app: a stuck request is given up (not sign-in / office link / start)', str_contains($drv, 'var TIMED = { me: 1, trip: 1, ping: 1, event: 1, end: 1 };') && str_contains($drv, 'ctl.abort()'));
+check('driver app: a stuck request is given up (not sign-in / office link / start)', str_contains($drv, 'var TIMED = { me: 1, trip: 1, ping: 1, event: 1, end: 1, board: 1 };') && str_contains($drv, 'ctl.abort()'));
 check('driver app: the batch shrinks and grows', str_contains($drv, 'S.batch = Math.max(10, Math.floor(S.batch / 2))') && str_contains($drv, 'S.batch = Math.min(200, lim * 2)'));
 check('driver app: the clock is measured from the answers; a fix is never re-stamped with its arrival moment just for being old',
     str_contains($drv, 'function clockSeen(serverMs, t0, t1)') && str_contains($drv, 'function fixTime(p, off)') && str_contains($drv, 'if (!off || p.r == null) return p.t;')

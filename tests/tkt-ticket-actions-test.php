@@ -33,7 +33,7 @@ $startAudit = (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM audit_log
 $cleanup = static function () use ($runKey): void {
     foreach (Database::fetchAll('SELECT id, pnr FROM bookings WHERE contact_phone LIKE :p', ['p' => TKT_PHONE . '%']) as $b) {
         foreach (glob(TICKET_PATH . '/ticket_' . $b['pnr'] . '*') ?: [] as $f) { @unlink($f); }
-        foreach (['agent_ledger', 'payments', 'tickets', 'message_logs', 'notifications', 'booking_seats', 'booking_passengers', 'booking_legs'] as $t) {
+        foreach (['payment_reviews', 'agent_ledger', 'payments', 'tickets', 'message_logs', 'notifications', 'booking_seats', 'booking_passengers', 'booking_legs'] as $t) {
             try { Database::run("DELETE FROM $t WHERE booking_id = :b", ['b' => (int) $b['id']]); } catch (Throwable $e) {}
         }
         Database::delete('bookings', 'id = :i', ['i' => (int) $b['id']]);
@@ -147,6 +147,45 @@ check('...another phone, or another tap, is still ALREADY BOARDED', refused(stat
     && refused(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'board', 't' => $tapT + 9000, 'qr' => $scan($r['pnr'])])) !== null);
 check('the list tap sent twice (no signal) is not an error', CrewBoard::mark($drv, $trip, ['kind' => 'board', 'bid' => $bid])['repeat'] === true);
 check('a boarded passenger cannot become a no-show', refused(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'noshow', 'bid' => $bid])) !== null);
+
+echo "\nF  online payment, cancel, chalani\n";
+$rt = (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :s', ['s' => $sid], 0);
+$D3 = date('Y-m-d', strtotime('+48 days'));
+$free = ['L20', 'L21', 'L22'];
+$online = static function (string $n) use ($rt, $D3, &$free): array {
+    $res = BookingService::create(['routeId' => $rt, 'travelDate' => $D3, 'seats' => [(string) array_shift($free)],
+        'passengers' => [['name' => 'Tkt Online', 'age' => 30, 'gender' => 'Male']], 'contact' => ['phone' => TKT_PHONE . $n],
+        'bookingMode' => 'sharing', 'paymentMethod' => 'upi', 'isCod' => false, 'boarding' => '']);
+    $b = BookingService::findByPnr((string) $res['pnr']);
+    Database::run("UPDATE payments SET utr_number = :u, status = 'pending' WHERE booking_id = :b", ['u' => '4' . random_int(10000000000, 99999999999), 'b' => (int) $b['id']]);
+    return $b;
+};
+$sup = ['id' => (int) $staff['id'], 'role' => 'superadmin'];
+$rev = ['via' => 'queue', 'bankChecked' => true, 'note' => 'Seen in the bank statement'];
+$o1 = $online('05');
+check('a customer UPI payment waits for the office: no ticket yet', $o1['status'] === 'pending' && !Database::exists('SELECT 1 FROM tickets WHERE booking_id = :b AND is_void = 0', ['b' => (int) $o1['id']]) && TicketActions::links($o1) === null);
+BookingService::approveReviewed((int) $o1['id'], $sup, $rev + ['amountSeen' => (float) $o1['total_amount']]);
+$o1b = BookingService::findByPnr($o1['pnr']);
+check('approved: confirmed, ticket made by itself, every button works', $o1b['status'] === 'confirmed' && Database::exists('SELECT 1 FROM tickets WHERE booking_id = :b AND is_void = 0', ['b' => (int) $o1['id']]) && TicketActions::links($o1b) !== null);
+$tk = (int) Database::scalar('SELECT COUNT(*) FROM tickets WHERE booking_id = :b', ['b' => (int) $o1['id']], 0);
+try { BookingService::approveReviewed((int) $o1['id'], $sup, $rev + ['amountSeen' => (float) $o1['total_amount']]); } catch (RuntimeException $e) {}
+check('approve pressed twice: still one ticket', (int) Database::scalar('SELECT COUNT(*) FROM tickets WHERE booking_id = :b', ['b' => (int) $o1['id']], 0) === $tk);
+$o2 = $online('06');
+BookingService::rejectReviewed((int) $o2['id'], (int) $staff['id'], 'UTR not in the bank statement', ['via' => 'queue']);
+$o2d = BookingService::detail($o2['pnr']);
+check('rejected: no ticket, and the reason is in the answer the customer page reads', (string) $o2d['status'] === 'rejected' && !Database::exists('SELECT 1 FROM tickets WHERE booking_id = :b AND is_void = 0', ['b' => (int) $o2['id']])
+    && str_contains((string) json_encode($o2d), 'UTR not in the bank statement'));
+require_once INCLUDE_PATH . '/chalanipng.php';
+$sid3 = (int) Database::scalar('SELECT schedule_id FROM booking_legs WHERE booking_id = :b LIMIT 1', ['b' => (int) $o1['id']], 0);
+$onChalani = static function () use ($sid3, $o1): bool {
+    foreach (ChalaniPng::departureMoney($sid3, null, 'group', '')['rows'] as $row) { if ((string) $row['pnr'] === $o1['pnr'] && (string) $row['booking_status'] === 'confirmed') { return true; } }
+    return false;
+};
+$was = $onChalani();
+BookingService::cancel($o1['pnr'], 'TEST', false, 'test');
+check('the ticket is on the chalani; cancelled: off the chalani, seat free, no buttons, audited', $was && !$onChalani() && TicketActions::links(BookingService::findByPnr($o1['pnr'])) === null
+    && !Database::exists('SELECT 1 FROM booking_seats WHERE booking_id = :b AND released_at IS NULL', ['b' => (int) $o1['id']])
+    && Database::exists("SELECT 1 FROM audit_logs WHERE id > :s AND action LIKE '%cancel%' AND entity_id = :p", ['s' => $startAudit, 'p' => $o1['pnr']]));
 
 echo "\nE  public page\n";
 $tpl = (string) file_get_contents($root . '/app.template.html');
