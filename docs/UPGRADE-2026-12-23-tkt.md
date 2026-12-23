@@ -7,10 +7,10 @@ Branch `release-20261222-tkt`, base `release-20261220-nf1` (ab066d23). Assets `2
 | Area | Change |
 |---|---|
 | Ticket ready | One row of buttons after every sale and on the booking page: Print A4, 80 mm, PDF, PNG, Share, WhatsApp (wa.me), Copy link, View. None needs the WhatsApp API. `includes/ticketactions.php`, `assets/js/45-ticket-acts.js` |
-| Find & print | `admin/ticket-find.php`: PNR, phone or name; reprint, download, share, resend. An agent sees only their own tickets. Every print is audited (`ticket.print`) |
+| Find & print | `admin/ticket-find.php`: PNR, phone or name; reprint, download, share, resend. An agent sees only their own tickets, an isolated counter only its own desk. Every print is audited (`ticket.print`) |
 | Whole bus | `admin/trip-tickets.php`: all tickets of a trip (A4 one or three per page, or 80 mm) and the chalani print/PDF |
-| One tap = one ticket | `includes/saleonce.php`: a double tap or a retry returns the first ticket; no second booking, commission or cash row |
-| Driver app | Board from the list or by scanning; no-show and take-back; saved offline and sent later. `includes/crewboard.php` |
+| One tap = one ticket | `includes/saleonce.php`: a double tap or a retry returns the first ticket; no second booking, commission or cash row. If the seats, pickup or price changed, the desk is told which ticket exists and chooses. A cancelled ticket is never returned as a new sale |
+| Driver app | Board from the list or by scanning; no-show and take-back; saved offline and sent later. A "collect cash" question stays on the phone until it is answered, and an SOS never waits behind a boarding tap. `includes/crewboard.php` |
 | Public page | Staff payment-verification code removed; dead links fixed; today's fares are in the page before any script; no empty "0" or "--:--" values |
 | Tickets | Gender on the PNG; bus, mobile, drop, floor and issue time on the 80 mm slip |
 | Approvals | A refused agent/staff approval now lists what is missing (it said only "could not be saved") |
