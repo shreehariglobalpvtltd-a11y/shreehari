@@ -161,7 +161,7 @@ function admin_nav(): array
         })()),
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'ticket-find.php',  'icon' => 'search',    'label' => '🖨️ टिकट खोज्ने र प्रिन्ट · Find & print ticket', 'perm' => 'bookings.view', 'section' => $S3],   // tkt (22 Dec 2026)
-        ['href' => 'trip-tickets.php', 'icon' => 'printer',   'label' => 'बसका सबै टिकट प्रिन्ट · Print trip tickets', 'perm' => 'bookings.view', 'section' => $S3],
+        ['href' => 'trip-tickets.php', 'icon' => 'ticket',    'label' => 'बसका सबै टिकट प्रिन्ट · Print trip tickets', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => '/index.php?counter=1#/', 'icon' => 'plus', 'label' => '+ Counter Booking', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'reschedule.php',   'icon' => 'calendar-plus',  'label' => 'Change Date / Reschedule', 'perm' => 'bookings.view',  'section' => $S3],
         ['href' => 'missed-bus.php',   'icon' => 'clock',     'label' => 'Missed-bus Rebooking',   'perm' => 'bookings.view',    'section' => $S3],
