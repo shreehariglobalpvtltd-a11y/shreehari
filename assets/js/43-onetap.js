@@ -337,7 +337,7 @@
     }
     var today = ist(0), tom = ist(1), fare = p.fare || {}, f = (s.data && s.data.fields) || {};
     var g = s.gender, gAuto = !s.gTouched && f.gender && f.gender.source && f.gender.source !== 'input' && g;
-    var seatsTxt = (p.seats || []).join(', ') || '—';
+    var seatsTxt = (p.seatLabels || p.seats || []).join(', ') || '—';
 
     var gChip = chip(g === 'Female' ? '♀ महिला' : g === 'Male' ? '♂ पुरुष' : '⚧ ♂/♀ ?', function () {
       s.gTouched = true; s.gender = s.gender === 'Male' ? 'Female' : 'Male'; ask(0);
@@ -377,7 +377,7 @@
       !g && s.seats === 1 && s.name.trim().length > 1 ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट थाहा भएन — सुरक्षित (एक्लो) सिट दियो; ♂/♀ ट्याप गर्न सक्नुहुन्छ' }) : null,
       h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
       knownLine(p),
-      dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + dup.seats.join(', ') + ')' : '') }) : null
+      dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + (dup.seatLabels || dup.seats).join(', ') + ')' : '') }) : null
     ]));
     flashChanges(box, p, seatsTxt);
     paintDisc();
@@ -600,9 +600,11 @@
       body.agentCode = C.own || s.agent; body.pay = C.pay || 'cash';
       body.discountType = dc > 0 ? 'flat' : ''; body.discountValue = dc > 0 ? dc : 0;
       body.bot = data.prefill || null;
+      if (w.SHGTicketActs) body.idem = w.SHGTicketActs.saleKey(body);   /* tkt: same sale tapped again = the same ticket */
     }
     post(body).then(function (x) {
       s.busy = false;
+      if (!C.cust && w.SHGTicketActs && w.SHGTicketActs.saleDone(x.j)) { sell(); return; }
       var j = x.j;
       if (j.ok && j.data) {
         s.res = j.data;
@@ -660,7 +662,7 @@
         add(burst, h('i', { style: '--x:' + Math.round(Math.cos(a) * r) + 'px;--y:' + Math.round(Math.sin(a) * r - 40) + 'px;--c:' + cols[i % cols.length] + ';--d:' + (i % 4) * 40 + 'ms' }));
       }
     }
-    var seats = (x.seats || []).join(', ');
+    var seats = (x.seatLabels || x.seats || []).join(', ');
     var tk = h('div', { 'class': 'ot-tk' }, [
       h('div', { 'class': 'ot-tk-band' }, [h('b', { text: 'S HARI GLOBAL' }), h('span', { text: '🎫 TICKET' })]),
       h('div', { 'class': 'ot-tk-main' }, [
@@ -689,6 +691,7 @@
     var dlAuto = canDl && C.autodl !== false ? (el.dlAuto = h('button', { type: 'button', 'class': 'ot-dl-auto', on: { click: function () {
       store('autodl', autoDl() ? '0' : '1'); paintDlAuto();
     } } })) : null;
+    var shared = !!(w.SHGTicketActs && x.acts);
     var tkHash = '#/ticket/' + encodeURIComponent(x.pnr || '');
     var acts = C.cust ? h('div', { 'class': 'ot-acts' }, [
       h('a', { 'class': 'ot-act ot-act--main', href: tkHash }, x.status && x.status !== 'confirmed' ? '💳 पैसा तिर्नुहोस् · Pay now' : '🎫 मेरो टिकट खोल्नुहोस् · Open my ticket'),
@@ -696,9 +699,10 @@
       x.pdfUrl ? h('a', { 'class': 'ot-act', href: x.pdfUrl, target: '_blank', rel: 'noopener' }, '📄 PDF') : null
     ]) : h('div', { 'class': 'ot-acts' }, [
       dlBtn,
-      x.viewUrl ? h('a', { 'class': 'ot-act', href: x.viewUrl, target: '_blank', rel: 'noopener' }, '🎫 टिकट हेर्नुहोस्') : null,
-      x.printUrl ? h('a', { 'class': 'ot-act', href: x.printUrl, target: '_blank', rel: 'noopener' }, '🖨️ Print') : null,
-      !wa.sent && wa.link ? h('a', { 'class': 'ot-act ot-act--wa', href: wa.link, target: '_blank', rel: 'noopener' }, '📲 WhatsApp पठाउनुहोस्') : null,
+      /* tkt: with the shared row above (45-ticket-acts.js: print A4 / 80 mm / PDF / PNG / share / copy) these three would repeat it */
+      !shared && x.viewUrl ? h('a', { 'class': 'ot-act', href: x.viewUrl, target: '_blank', rel: 'noopener' }, '🎫 टिकट हेर्नुहोस्') : null,
+      !shared && x.printUrl ? h('a', { 'class': 'ot-act', href: x.printUrl, target: '_blank', rel: 'noopener' }, '🖨️ Print') : null,
+      !shared && !wa.sent && wa.link ? h('a', { 'class': 'ot-act ot-act--wa', href: wa.link, target: '_blank', rel: 'noopener' }, '📲 WhatsApp पठाउनुहोस्') : null,
       x.adminUrl ? h('a', { 'class': 'ot-act', href: x.adminUrl }, '✏️ हेर्ने / बदल्ने') : null
     ]);
     add(el.done, [
@@ -712,6 +716,7 @@
         : x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — यात्रुलाई QR स्क्यान गराउनुहोस् वा तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
       hiBox(x, wa),
       C.cust && x.undoMin > 0 ? h('p', { 'class': 'ot-why', style: 'text-align:center', text: '↩️ गल्ती भयो? ' + x.undoMin + ' मिनेटभित्र टिकट खोलेर निःशुल्क रद्द गर्न सकिन्छ' }) : null,
+      !C.cust && w.SHGTicketActs ? w.SHGTicketActs.row(x.acts) : null,
       acts,
       dlAuto,
       mantraToggle(),

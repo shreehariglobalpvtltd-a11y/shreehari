@@ -161,7 +161,7 @@ final class TicketBot
         }
 
         $row = Database::fetch(
-            "SELECT b.pnr, b.status, l.travel_date, l.seat_count,
+            "SELECT b.pnr, b.status, b.booking_mode, l.travel_date, l.seat_count,
                     GROUP_CONCAT(bs.seat_no ORDER BY bs.seat_no) AS seats
                FROM bookings b
                JOIN booking_legs l ON l.booking_id = b.id
@@ -184,6 +184,7 @@ final class TicketBot
             'status' => (string) $row['status'],
             'date'   => (string) $row['travel_date'],
             'seats'  => array_values(array_filter(explode(',', (string) ($row['seats'] ?? '')))),
+            'seatLabels' => QuickTicket::seatLabels(array_filter(explode(',', (string) ($row['seats'] ?? ''))), '', (string) ($row['booking_mode'] ?? '')),
             'note'   => 'This number already has a ' . (string) $row['status']
                         . ' ticket on this route for ' . formatDate((string) $row['travel_date'])
                         . ' (' . (string) $row['pnr'] . ').',

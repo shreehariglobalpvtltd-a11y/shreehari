@@ -57,6 +57,21 @@ if ($super === null) {
 
 if ($ownerOnly) { echo "owner ready\n"; exit(0); }
 
+/* 1b. The Nepal office's number. Every live server has one (admin/settings.php); the seed ships it
+       empty, so the Nepal office was an office nobody could call: no WhatsApp button, no office row on
+       the ticket PDF, a head-office button in its place. Filled only when empty; a made-up number. */
+foreach (['nepal_phone' => '+977 9800000001', 'nepal_whatsapp' => '9779800000001'] as $k => $v) {
+    if (trim(Settings::getString($k, '')) === '') {
+        if (Database::fetch('SELECT skey FROM settings WHERE skey = :k', ['k' => $k]) === null) {
+            Database::insert('settings', ['skey' => $k, 'svalue' => $v, 'stype' => 'string', 'sgroup' => 'company', 'label' => $k, 'is_public' => 1]);
+        } else {
+            Database::update('settings', ['svalue' => $v], 'skey = :k', ['k' => $k]);
+        }
+        $log("setting $k filled with a test number");
+    }
+}
+Settings::flush();
+
 /* 2. Settings the suites lean on. Settings::setMany() only touches rows
       that exist, so missing rows are inserted the plain way. */
 $want = [

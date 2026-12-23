@@ -41,7 +41,7 @@ $mm = '';
 if (preg_match('~<div class="mobile-menu" id="mobileMenu">(.*?)\n</div>~s', $tpl, $m)) { $mm = $m[1]; }
 $ok($mm !== '', 'the phone menu block is found');
 $ok(substr_count($tpl, 'id="pwaInstallMenu"') === 1, 'exactly one #pwaInstallMenu on the page');
-$ok(str_contains($mm, '<a href="#" id="pwaInstallMenu" hidden data-i18n="pwaInstallBtn">Install app</a>'), 'it sits in the phone menu, hidden, with the contract markup (C7)');
+$ok(str_contains($mm, '<a href="#/" id="pwaInstallMenu" hidden data-i18n="pwaInstallBtn">Install app</a>'), 'it sits in the phone menu, hidden, with the contract markup (C7)');
 $ok((bool) preg_match('~\.mobile-menu a\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}~', $rd), 'redesign.css: [hidden] beats the menu links\' display:flex !important');
 $ok(str_contains($rd, '#pwaInstallMenu::before') && str_contains($rd, 'mask: url("data:image/svg+xml'), 'the row gets a download icon from CSS (i18n rewrites its text)');
 $i18n = $read('assets/js/04-i18n.js');

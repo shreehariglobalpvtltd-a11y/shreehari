@@ -230,7 +230,10 @@ try {
         check('review: "Diwali offer Surat ko bhada ₹2345" previews Surat\'s fare, not a new offer', str_contains($h, 'Change this?') && str_contains($h, '2,345')
             && !str_contains($h, 'New offer') && !Database::exists("SELECT 1 FROM coupons WHERE code = 'SURAT'") && $noErr($h));
         $h  = page(['admin' => $super, 'post' => ['act' => 'cmd', 'cmd' => 'offer Rajkot route ₹100 off']]);
-        check('review: "offer Rajkot route ₹100 off" on the page asks which route, no proposal', str_contains($h, 'Which route') && !str_contains($h, 'Change this?'));
+        /* tkt (22 Dec 2026): Rajkot is a pickup on some route lists; the page then asks for the route in the
+           other words ("An offer is per route, not per pickup ... Say the route code"). Both ask, neither proposes. */
+        check('review: "offer Rajkot route ₹100 off" on the page asks which route, no proposal',
+            (str_contains($h, 'Which route') || str_contains($h, 'Say the route code')) && !str_contains($h, 'Change this?'));
         if (AiOps::settingRow('btn_offer_ribbon_on') !== null) {
             $rib = Settings::getBool('btn_offer_ribbon_on', true);   // flip it, so the preview has a change to show (nothing is saved: no "Yes")
             $h   = page(['admin' => $super, 'post' => ['act' => 'cmd', 'cmd' => 'btn_offer_ribbon_on ' . ($rib ? 'band' : 'on')]]);

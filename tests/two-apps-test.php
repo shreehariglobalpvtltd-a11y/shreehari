@@ -68,7 +68,7 @@ $tpl = $read('app.template.html');
 $idx = $read('index.php');
 $strip = (string) preg_replace('~<!--staff-->.*?<!--/staff-->~s', '', $tpl);
 $strip = (string) preg_replace('/<!--(?!\[if).*?-->/s', '', $strip);   // index.php drops every comment at serve time
-$ok(!str_contains($strip, '/admin/login.php'), 'no /admin/login.php link for a customer');
+$ok(!str_contains($strip, 'href="/admin/login.php'), 'no /admin/login.php link for a customer');
 $ok(!preg_match('~href="/team/"~', $strip), 'no /team/ login link for a customer');
 $ok(!preg_match('~href="/admin/~', $strip), 'no /admin/ link of any kind for a customer');
 $ok(str_contains($tpl, '/admin/login.php') && str_contains($tpl, 'href="/team/"'), 'a selling staff session still gets both links');

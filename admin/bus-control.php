@@ -613,6 +613,7 @@ admin_header('Bus Control', 'bus-control');
         <?php /* 4 Dec 2026 (chal2): the chalani screen is live + editable now (big Edit per passenger) */ ?>
         <a class="pc-btn pri sm" href="/admin/manifest.php?<?= $e($q) ?>" title="नयाँ टिकट आफैं देखिन्छ, नाम / फोन / ठाउँ सच्याउन मिल्छ · New tickets appear by themselves; fix name / phone / place"><?= pc_icon('list') ?>📝 चलानी · Chalani (live · edit)</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalani') ?>" target="_blank"><?= pc_icon('printer') ?>Print</a>
+        <a class="pc-btn sm" href="/admin/trip-tickets.php?<?= $e($q) ?>"><?= pc_icon('printer') ?>सबै टिकट · All tickets</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalanipdf') ?>" target="_blank"><?= pc_icon('download') ?>PDF</a>
         <a class="pc-btn sm" href="/admin/manifest.php?<?= $e($q . '&format=chalanipng') ?>" target="_blank"><?= pc_icon('image') ?>Image</a>
         <a class="pc-btn sm" href="/admin/seatmap.php?<?= $e($q) ?>"><?= pc_icon('seat') ?>Seat map</a><?php /* mg3-p3 (5 Dec 2026): sid in the link, so an extra bus (slot 2) opens its own seat map, not the daily bus */ ?>

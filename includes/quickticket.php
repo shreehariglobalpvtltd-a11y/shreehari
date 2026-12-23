@@ -48,6 +48,7 @@ require_once __DIR__ . '/boarding.php';
 require_once __DIR__ . '/qr.php';
 require_once __DIR__ . '/pdf.php';
 require_once __DIR__ . '/ticket.php';
+require_once __DIR__ . '/ticketactions.php';
 require_once __DIR__ . '/agentwallet.php';
 require_once __DIR__ . '/booking.php';
 require_once __DIR__ . '/notify.php';
@@ -620,6 +621,7 @@ final class QuickTicket
                 'clockNote'      => $clockNote,   // set when today's bus was closed by the clock and this is a later day
                 'clockSoon'      => $clockSoon,   // wx6: set while today's bus is still on sale and has a closing clock
                 'seats'          => $seatPick['seats'],
+                'seatLabels'     => self::seatLabels($seatPick['seats'], (string) $seatPick['coach'], (string) $seatPick['bookingMode']),
                 'seatCount'      => count($seatPick['seats']),
                 'seatsLeft'      => $seatPick['seatsLeft'],
                 'fare'           => $fare,
@@ -970,6 +972,12 @@ final class QuickTicket
         }
 
         return 9000;
+    }
+
+    /** The names printed on the ticket ("E1"), in the order of the stored ids ("L29"). @return list<string> */
+    public static function seatLabels(array $seats, string $coach = '', string $mode = ''): array
+    {
+        return array_values(array_map(static fn($s): string => Seats::displayLabel((string) $s, $coach ?: 'sleeper', $mode ?: 'sharing'), $seats));
     }
 
     /**
@@ -1659,6 +1667,7 @@ final class QuickTicket
             'name'         => $name,
             'phone'        => $phone,
             'seats'        => $seats !== [] ? $seats : $plan['seats'],
+            'seatLabels'   => self::seatLabels($seats !== [] ? $seats : $plan['seats'], (string) ($plan['coach'] ?? ''), (string) (($booking['booking_mode'] ?? '') ?: ($plan['bookingMode'] ?? ''))),
             'total'        => $total,
             'totalLabel'   => inr($total),
             'date'         => (string) $plan['date'],
@@ -1681,6 +1690,8 @@ final class QuickTicket
             'printUrl'     => $confirmed ? Ticket::downloadUrl($pnr) . '&print=1' : null,
             'adminUrl'     => '/admin/booking-view.php?pnr=' . rawurlencode($pnr),
             'pngReady'     => $png !== '' && is_file($png),
+            // tkt (22 Dec 2026): print A4 / 80 mm / PDF / PNG / share / copy, no WhatsApp API needed
+            'acts'         => $confirmed && !$customer ? TicketActions::links($booking) : null,
             'whatsapp'     => self::whatsappStatus($booking, $phone),
             'elapsedMs'    => (int) round((microtime(true) - $t0) * 1000),
         ];
@@ -1714,6 +1725,7 @@ final class QuickTicket
                 ? ['now' => $advNow, 'balance' => max(0.0, round($total - $advNow, 2)), 'note' => AdvancePay::NO_REFUND] : null;
             $out['verifyTime'] = Settings::getString('verify_time_text', '1–3 minutes');
             $out['adminUrl']   = null;
+            $out['acts']       = null;   // tkt: the desk's print / share links are staff only
             /* The passenger is told only whether their ticket went and to
                which number. Which provider the office uses, whether it is
                configured, the click-to-chat link the DESK sends by hand and —

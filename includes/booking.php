@@ -3790,13 +3790,15 @@ final class BookingService
      * same PNR at once serialise, records every scan attempt in scan_count, and
      * stamps boarded_at on the passengers only on the FIRST successful board.
      *
+     * tkt (22 Dec 2026): the driver app has no admin id ($adminId null); $by then names the crew in the audit.
+     *
      * @return array{state:string, scannedAt:?string, scannedBy:?int, scanCount:int, pnr:string}
      *         state is 'boarded' (first time) | 'already' (re-scan)
      * @throws RuntimeException (user-safe) when the booking cannot board at all
      */
-    public static function markBoarded(string $pnr, int $adminId): array
+    public static function markBoarded(string $pnr, ?int $adminId, string $by = ''): array
     {
-        $result = Database::transaction(function () use ($pnr, $adminId): array {
+        $result = Database::transaction(function () use ($pnr, $adminId, $by): array {
             $booking = self::findByPnr($pnr);
             if ($booking === null) {
                 throw new RuntimeException('Booking not found.');
@@ -3848,7 +3850,7 @@ final class BookingService
                 'booking_id = :b', ['b' => (int) $booking['id']]);
 
             Logger::audit('ticket.board', 'booking', $pnr, null, ['boarded' => 1],
-                'Boarded at the gate by admin #' . $adminId);
+                $by !== '' ? 'Boarded by ' . $by : 'Boarded at the gate by admin #' . $adminId);
 
             return [
                 'state'     => 'boarded',

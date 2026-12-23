@@ -1070,9 +1070,12 @@ final class TripEvents
     {
         $emCols = EmergencyContact::available() ? ', b.emergency_name, b.emergency_phone, b.emergency_relation' : '';
         $payCols = $withPay ? self::payCols() : '';
+        require_once INCLUDE_PATH . '/crewboard.php';
+        require_once INCLUDE_PATH . '/seats.php';
+        $nsCol = CrewBoard::noShowReady() ? ', bp.no_show_at' : '';   // tkt: before the migration = nobody marked
         $rows = Database::fetchAll(
-            "SELECT bp.seat_no, bp.full_name, bp.boarded_at, b.contact_phone, b.contact_country_code,
-                    b.status AS booking_status, bl.boarding_stop, b.id AS booking_id{$emCols}{$payCols}
+            "SELECT bp.seat_no, bp.full_name, bp.boarded_at{$nsCol}, b.contact_phone, b.contact_country_code,
+                    b.status AS booking_status, b.booking_mode, bl.boarding_stop, b.id AS booking_id{$emCols}{$payCols}
                FROM booking_passengers bp
                JOIN bookings b      ON b.id = bp.booking_id
                JOIN booking_legs bl ON bl.id = bp.leg_id
@@ -1095,9 +1098,12 @@ final class TripEvents
             $emTel = $em !== null ? self::callable($em['tel']) : '';
             $groups[$key]['pax'][] = [
                 'seat'    => (string) $r['seat_no'],
+                'seatLabel' => Seats::displayLabel((string) $r['seat_no'], 'sleeper', (string) ($r['booking_mode'] ?: 'sharing')),   // as printed on the ticket
                 'name'    => self::firstName((string) $r['full_name']),
                 'phone'   => self::callable((string) ($r['contact_phone'] ?? ''), (string) ($r['contact_country_code'] ?? '')),
                 'boarded' => $on,
+                'bid'     => (int) $r['booking_id'],                    // tkt: the crew's boarded / no-show tap
+                'noShow'  => !$on && ($r['no_show_at'] ?? null) !== null,
                 'pending' => (string) $r['booking_status'] === 'pending',
                 'emergency' => $emTel !== '' ? [
                     'name'     => self::firstName((string) $em['name']),

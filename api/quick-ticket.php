@@ -385,7 +385,24 @@ try {
         if (trim((string) $input['agentCode']) === '' && !Auth::isCounterAgent()) {
             Response::invalid(['agentCode' => 'एजेन्ट छान्नुहोस् · Select the agent — required for every desk sale.']);
         }
-        $result = QuickTicket::sell($input, $staff);
+        /* tkt (22 Dec 2026): a double tap / a retry after a lost answer gets the first ticket back */
+        require_once INCLUDE_PATH . '/saleonce.php';
+        $result = SaleOnce::run(
+            (string) (is_string($in['idem'] ?? null) ? $in['idem'] : ''),
+            (int) ($staff['id'] ?? 0),
+            [mb_strtolower(trim((string) $input['name'])), normalisePhone((string) $input['phone']), (string) ($in['date'] ?? ''), (string) ($in['direction'] ?? '')],
+            static fn(): array => QuickTicket::sell($input, $staff),
+            /* chosen by the desk; never the berth numbers (a real retry is offered other berths) */
+            [
+                'seats' => (int) ($in['seats'] ?? 0), 'boarding' => mb_strtoupper(trim((string) $opts['boarding'])), 'pay' => $input['pay'],
+                'disc' => $input['discountValue'] > 0 ? $input['discountType'] . ':' . $input['discountValue'] : '',
+                'agent' => mb_strtoupper(trim((string) $input['agentCode'])), 'country' => strtoupper((string) $input['country']),
+                'lug' => $input['luggagePieces'], 'inf' => $input['infantCount'],
+            ]
+        );
+        if (!empty($result['replayed'])) {
+            Response::success($result, 'Ticket already issued. / टिकट पहिल्यै जारी भइसक्यो।');
+        }
         if (!empty($in['viaWhatsapp'])) {
             BookingChannel::markWhatsappPnr((string) ($result['pnr'] ?? ''), 'ticked on Quick Ticket');
         }
@@ -436,6 +453,10 @@ try {
     // The card is stale: hand the fresh plan back so the app re-renders it
     // and asks for one more tap instead of selling a bus never shown.
     Response::error($e->getMessage(), 409, ['code' => 'plan_changed', 'plan' => $e->plan]);
+} catch (SaleAlreadyDone $e) {
+    Response::error($e->getMessage(), 409, ['code' => 'already_sold', 'first' => $e->first]);
+} catch (SaleKeyUsed $e) {
+    Response::error($e->getMessage(), 409, ['code' => 'key_used']);
 } catch (PDOException $e) {
     // A database failure is a RuntimeException too — it must be logged and
     // answered generically, never shown to a passenger as raw SQL.

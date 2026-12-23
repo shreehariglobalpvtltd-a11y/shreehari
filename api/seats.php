@@ -92,7 +92,10 @@ try {
         // Extra seats EX1..EXn (8 Oct 2026): null unless a selling staff
         // member is signed in (counter / agent / admin), sharing or seater.
         'extra'          => $availability['extra'] ?? null,
-    ]);
+    ] + (($_GET['labels'] ?? '') === '1' ? [
+        // tkt: stored id -> the name printed on the ticket (L29 -> E1), for a page without the label code
+        'labels' => array_combine($availability['all'], array_map(static fn($s): string => Seats::displayLabel((string) $s, 'sleeper', $bookingMode !== '' ? $bookingMode : 'sharing'), $availability['all'])),
+    ] : []));
 } catch (Throwable $e) {
     Response::serverError($e);
 }

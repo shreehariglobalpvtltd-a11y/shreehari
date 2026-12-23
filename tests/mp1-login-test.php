@@ -510,8 +510,21 @@ if (!AgentApplications::available()) {
     $o = child(['what' => 'page', 'admin' => $aMgr, 'script' => 'agreements.php', 'get' => ['tab' => 'apps', 'id' => (string) $app2]]);
     check('manager: a new application shows the password-on-approve box + the go-live "create the login" tick, no super-admin note',
         str_contains($o, 'id="agrPw"') && str_contains($o, 'name="mklogin" value="1"') && !str_contains($o, 'Login is created by a super-admin'));
-    $o = child(['what' => 'page', 'admin' => $aMgr, 'script' => 'agreements.php', 'get' => ['tab' => 'apps', 'id' => (string) $app2],
-        'post' => ['action' => 'golive', 'id' => $app2, 'mklogin' => '1', 'new_password' => 'MgrSet#Pass2026']]);
+    /* tkt (22 Dec 2026): TeamRegistry::validateApproval() (Oct 2026) approves only a COMPLETE application.
+       The bare row must be refused with the list of what is missing; then it is completed and goes live. */
+    $goLive = ['what' => 'page', 'admin' => $aMgr, 'script' => 'agreements.php', 'get' => ['tab' => 'apps', 'id' => (string) $app2],
+        'post' => ['action' => 'golive', 'id' => $app2, 'mklogin' => '1', 'new_password' => 'MgrSet#Pass2026']];
+    require_once INCLUDE_PATH . '/teamregistry.php';
+    if (TeamRegistry::ready()) {
+        $o = child($goLive);
+        check('manager: an incomplete application is not approved and gets no login', ($appOf($app2)['status'] ?? '') === 'reviewing'
+            && $loginOf('9000000202') === null && str_contains($o, 'Complete before approval'), json_encode($appOf($app2)));
+        $dot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+        Database::update('agent_applications', ['phone_verified' => 1, 'photo' => $dot, 'doc_photo' => $dot, 'signature' => $dot, 'ip' => '127.0.0.1',
+            'fields_json' => json_encode(['p_addr' => 'Test address', 'p_route' => 'Surat - Rupaidiha'])], 'id = :i', ['i' => $app2]);
+        TeamRegistry::save('agent:' . $app2, ['consent_note' => 'Test consent on file', 'route' => 'Surat - Rupaidiha'], $aMgr);
+    }
+    $o = child($goLive);
     $row2 = $appOf($app2);
     $lg2  = $loginOf('9000000202');
     check('manager: go-live with mklogin -> approved AND the login made with the typed first password (onboarding)', ($row2['status'] ?? '') === 'approved'

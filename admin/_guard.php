@@ -127,7 +127,7 @@ function admin_nav(): array
         ['href' => 'agreements.php',   'icon' => 'user-cog',  'label' => 'Agents by Location (web cards)', 'perm' => 'customers.view', 'section' => $S2],
         ['href' => 'counters.php',     'icon' => 'building',  'label' => 'Counters & Collection',  'perm' => 'reports.view',     'section' => $S2],
         ['href' => 'owner-setup.php',  'icon' => 'shield',    'label' => '🧩 बाँकी भर्ने ठाउँ · Owner setup', 'perm' => 'dashboard.view', 'section' => $S2],   // 19 Nov 2026: driver per bus, map links, ICICI live, Nepal reg / eSewa, Play SHA-256
-        ['href' => 'desk-day.php',     'icon' => 'building',  'label' => '🇳🇵 Counter day list (NPJ) · कसले कति काट्यो', 'perm' => 'reports.view', 'section' => $S2],   // 21 Nov 2026
+        ['href' => 'desk-day.php',     'icon' => 'building',  'label' => 'Counter day list (NPJ) · कसले कति काट्यो', 'perm' => 'reports.view', 'section' => $S2],   // 21 Nov 2026
         ['href' => 'day-memo.php',     'icon' => 'building',  'label' => '🧾 दैनिक हिसाब मेमो · Day memo', 'perm' => 'reports.view', 'section' => $S2],   // 19 Nov 2026: the office's paper pad, printable
         ['href' => 'map.php',          'icon' => 'road',      'label' => 'SHARI NAV Live Bus Radar', 'perm' => 'schedules.view', 'section' => $S2],
         ['href' => 'gps-trackers.php', 'icon' => 'road',      'label' => '🛰️ Bus GPS Trackers',     'perm' => 'schedules.manage','section' => $S2],
@@ -139,7 +139,7 @@ function admin_nav(): array
         ['href' => 'nav-reports.php',  'icon' => 'shield',    'label' => 'Road Reports',           'perm' => 'dashboard.view',   'section' => $S2],
 
         // 3. Ticketing & Bus Management — sell, change date / name, cancel, the alternate-day routine
-        ['href' => 'nepal-counter.php', 'icon' => 'building', 'label' => '🇳🇵 नेपाल काउन्टर · Nepal counter', 'perm' => 'bookings.view', 'section' => $S3, 'hot' => true],   // 22 Nov 2026
+        ['href' => 'nepal-counter.php', 'icon' => 'building', 'label' => 'नेपाल काउन्टर · Nepal counter', 'perm' => 'bookings.view', 'section' => $S3, 'hot' => true],   // 22 Nov 2026
         ['href' => 'quick-ticket.php', 'icon' => 'ticket-alt', 'label' => '🤖 QuickBot Ticket (10s)', 'perm' => 'bookings.view', 'section' => $S3, 'hot' => true],
         // 16 Nov 2026 (v2.0): many tickets from one CSV - the same gate as the SmartBook desk sale
         ...(is_file(__DIR__ . '/bulk-tickets.php') ? [['href' => 'bulk-tickets.php', 'icon' => 'ticket-alt', 'label' => 'धेरै टिकट एकैचोटि · Bulk Tickets (CSV)', 'perm' => 'bookings.view', 'section' => $S3]] : []),
@@ -160,6 +160,8 @@ function admin_nav(): array
                 'perm' => 'pickups.call', 'section' => $S3, 'hot' => $n > 0, 'badge' => $n]];
         })()),
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],
+        ['href' => 'ticket-find.php',  'icon' => 'search',    'label' => '🖨️ टिकट खोज्ने र प्रिन्ट · Find & print ticket', 'perm' => 'bookings.view', 'section' => $S3],   // tkt (22 Dec 2026)
+        ['href' => 'trip-tickets.php', 'icon' => 'ticket',    'label' => 'बसका सबै टिकट प्रिन्ट · Print trip tickets', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => '/index.php?counter=1#/', 'icon' => 'plus', 'label' => '+ Counter Booking', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'reschedule.php',   'icon' => 'calendar-plus',  'label' => 'Change Date / Reschedule', 'perm' => 'bookings.view',  'section' => $S3],
         ['href' => 'missed-bus.php',   'icon' => 'clock',     'label' => 'Missed-bus Rebooking',   'perm' => 'bookings.view',    'section' => $S3],
@@ -786,7 +788,7 @@ function admin_nav_main(): array
        agent_simple_menu = 0 gives the office's everyday list back. */
     $me = Auth::admin();
     if (Settings::getBool('agent_simple_menu', true) && (string) ($me['role'] ?? '') === 'agent') {
-        return array_fill_keys(['quick-ticket.php', 'bookings.php', 'manifest.php', '/me/', 'ticket-statement.php', 'shift.php', 'map.php'], true);
+        return array_fill_keys(['quick-ticket.php', 'ticket-find.php', 'bookings.php', 'manifest.php', '/me/', 'ticket-statement.php', 'shift.php', 'map.php'], true);
     }
     /* 22 Nov 2026 (owner, Nepalgunj): a login on a Nepal (NPR) desk gets its counter home first. */
     $npDesk = false;
@@ -798,7 +800,7 @@ function admin_nav_main(): array
     }
     return array_fill_keys(array_merge($npDesk || Auth::isSuperadmin() ? ['nepal-counter.php'] : [], [
         // 1 Tickets & Bus
-        'quick-ticket.php', 'bookings.php', 'bus-control.php', 'manifest.php', 'reschedule.php',
+        'quick-ticket.php', 'ticket-find.php', 'bookings.php', 'bus-control.php', 'manifest.php', 'reschedule.php',
         // 2 Agents & Staff
         'ticket-statement.php', 'agent-quick.php', 'agent-cards.php', 'people.php', 'team.php', 'staff.php', '/me/',
         // 3 Money
@@ -958,6 +960,9 @@ function admin_header(string $title, string $active = ''): void
     } catch (Throwable $e) {
         // fonts are decoration: never let them break a page
     }
+    /* tkt (22 Dec 2026): the ticket buttons (print / 80 mm / PDF / PNG / share / copy) of every staff page */
+    echo '<link rel="stylesheet" href="' . Security::e(admin_asset_url('assets/css/ticket-acts.css')) . '">'
+       . '<script defer src="' . Security::e(admin_asset_url('assets/js/45-ticket-acts.js')) . '"></script>';
     // Apply saved/system theme before <body> paints (no flash), + the toggle.
     echo '<script>(function(){try{var t=localStorage.getItem("shg_admin_theme");'
        . 'if(t!=="dark"&&t!=="light")t=(window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").matches)?"dark":"light";'

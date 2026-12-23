@@ -1102,6 +1102,7 @@
       + (L ? '<a class="btn btn-orange" href="#/results" id="ctrSameBus">🚌 Same bus · next ticket</a>'
                       + '<a class="btn btn-blue" href="#/results" id="ctrSameDate">📅 Same date · choose another bus</a>' : '')
       + '<a class="btn ' + (L ? 'btn-blue' : 'btn-orange') + '" href="#/" id="ctrSellAnother">🧾 Sell another · अर्को टिकट</a>'
+      + '<a class="btn btn-blue" href="/admin/ticket-find.php?pnr=' + encodeURIComponent(id) + '" id="ctrPrint">🖨️ प्रिन्ट / सेयर · Print, 80 mm, share</a>'
       + '<a class="btn btn-blue" href="' + esc(adminUrl) + '">📋 Open in panel</a>'
       + '<a class="btn" href="' + esc(PANEL) + '">← Back to panel</a>'
       + waHiBox(id);

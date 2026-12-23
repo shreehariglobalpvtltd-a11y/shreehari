@@ -1182,7 +1182,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
     if (!confirmSale(name)) return;
     if (!t0) startClock();
     step(2); setBusy(true);
-    api({
+    var sale = {
       action: 'sell', name: name, phone: fullPhone(phone), country: st.cc, gender: st.gender, seats: st.seats, prefer: st.prefer,
       direction: st.direction, date: dateValue(), boarding: st.boarding, pay: st.pay,
       agentCode: ($('#qtAgent') ? $('#qtAgent').value : ''),
@@ -1196,8 +1196,12 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
       // its own overnight guess against a real ticket (0 = typed by hand).
       brainCard: brain.card || undefined,
       brainDraft: brain.draft || undefined
-    }).then(function (j) {
+    };
+    if (window.SHGTicketActs) sale.idem = SHGTicketActs.saleKey(sale);   // tkt: same sale tapped again = the same ticket
+    api(sale).then(function (j) {
+      var again = window.SHGTicketActs && SHGTicketActs.saleDone(j);
       setBusy(false);
+      if (again) { $('#qtGo').click(); return; }
       if (!j.ok) { showErr(j.error || 'The ticket could not be issued.'); say('टिकट बनेन। स्क्रिनमा कारण हेर्नुहोस्।'); step(1); return; }
       var secs = stopClock();
       step(3);

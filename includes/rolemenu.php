@@ -66,6 +66,7 @@ final class RoleMenu
             ]],
             'tickets' => ['icon' => 'ticket', 'ne' => 'टिकटहरू', 'en' => 'Tickets', 'tabs' => [
                 'register' => ['रजिस्टर', 'Register', ['bookings.php', 'agent-passengers.php']],
+                'print'    => ['खोज्ने र प्रिन्ट', 'Find & print', ['ticket-find.php', 'trip-tickets.php']],   // tkt (22 Dec 2026)
                 'requests' => ['अनुरोध', 'Requests', ['ticket-requests.php', 'reschedule.php', 'missed-bus.php', 'refunds.php']],
                 'wa'       => ['WhatsApp टिकट', 'WhatsApp tickets', ['wa-queue.php']],
                 'scan'     => ['स्क्यान', 'Scan', ['scan.php']],
@@ -127,6 +128,7 @@ final class RoleMenu
             'index.php' => ['ड्यासबोर्ड', 'Dashboard'], 'hub.php' => ['कन्ट्रोल सेन्टर', 'Control Center'],
             'quick-ticket.php' => ['टिकट काट्ने', 'SmartBook'], 'nepal-counter.php' => ['नेपाल काउन्टर', 'Nepal counter'],
             '/index.php?counter=1#/' => ['काउन्टर बुकिङ', 'Counter booking'], 'bulk-tickets.php' => ['धेरै टिकट एकैचोटि', 'Bulk tickets (CSV)'],
+            'ticket-find.php' => ['टिकट खोज्ने र प्रिन्ट', 'Find & print ticket'], 'trip-tickets.php' => ['बसका सबै टिकट प्रिन्ट', 'Print trip tickets'],
             'bookings.php' => ['टिकट रजिस्टर', 'Tickets register'], 'agent-passengers.php' => ['एजेन्टका यात्रु', 'Agent passengers'],
             'ticket-requests.php' => ['यात्रु अनुरोध', 'Date / seat requests'], 'reschedule.php' => ['मिति सार्ने', 'Change date'],
             'missed-bus.php' => ['बस छुटेको', 'Missed bus'], 'refunds.php' => ['रिफन्ड र रद्द', 'Refunds & cancellations'],

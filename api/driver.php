@@ -374,6 +374,18 @@ try {
     $trip   = $ownTrip();
     $tripId = (int) $trip['id'];
 
+    /* tkt (22 Dec 2026): boarded / did not come, from a scan or the list; queued on the phone when offline */
+    if ($action === 'board') {
+        Security::requireRateLimit('driver_board', 'dev' . $driver['deviceId'], 120, 600);
+        require_once INCLUDE_PATH . '/crewboard.php';
+        try {
+            $res = CrewBoard::mark($driver, $trip, Response::input());
+        } catch (CrewBoardRefused $e) {
+            Response::error($e->getMessage(), (int) $e->getCode() ?: 422, $e->need);
+        }
+        Response::success($res);
+    }
+
     /* "Stop pugyo", "Dhilo", "Bus bigriyo", SOS, rest (rate-limited per driver inside) */
     if ($action === 'event') {
         try {
