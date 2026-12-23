@@ -272,7 +272,7 @@ admin_header('Nepal counter', 'nepal-counter');
 <?php else: ?>
   <div class="nc-top">
     <div>
-      <h2>🇳🇵 <?= $e(CounterDesk::label($desk, (string) ($deskRow['name'] ?? ''))) ?></h2>
+      <h2>📍 <?= $e(CounterDesk::label($desk, (string) ($deskRow['name'] ?? ''))) ?></h2>
       <small><?= $e($dayNe[(int) date('w')]) ?> · <?= $e($bs($today)) ?> · <?= $e(formatDate($today, 'D, j M Y')) ?> · रुपैडिहा → गुजरात मात्र</small>
     </div>
     <div class="nc-rate">१ ₹ = <b><?= $e(LocationMaps::nd(number_format($rate, 2))) ?></b> रू <small>(<?= $e(number_format($rate, 2)) ?>)</small></div>

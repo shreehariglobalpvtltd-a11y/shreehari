@@ -6,8 +6,9 @@
 --
 --  Why: admin/bookings.php, admin/agents.php and admin/agent.php read these
 --  columns. PRODUCTION already has all of them (checked 22 Dec 2026), so there the
---  first two statements do nothing; the last one adds one empty column. A fresh install / staging / CI database built from the
---  .sql files did not, and the Tickets register answered 500.
+--  first two statements do nothing and only the last one adds one empty column.
+--  A database built from the .sql files (fresh install, staging, CI) did not
+--  have them, and the Tickets register answered 500.
 --
 --  ROLLBACK: none needed - an unused column is harmless and the previous
 --  release reads the same columns. Do NOT drop them on production:
@@ -26,7 +27,7 @@ ALTER TABLE admin_profiles
   ADD COLUMN IF NOT EXISTS duty_status ENUM('on_duty','off_duty','on_leave') NOT NULL DEFAULT 'on_duty';
 
 -- The crew's "did not come" mark from the driver app (includes/crewboard.php).
--- NEW on production too. Until this line has run the app simply hides nothing
--- and answers "not ready yet" to a no-show tap; boarding works without it.
+-- NEW on production too. Until this line has run, a no-show tap is
+-- answered "not ready yet"; boarding works without it.
 ALTER TABLE booking_passengers
   ADD COLUMN IF NOT EXISTS no_show_at DATETIME NULL DEFAULT NULL;

@@ -428,6 +428,7 @@ const HTTP_SUITES = [
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
     'vc1-visiting-cards-test.php' => 'visiting cards: 10 templates, front person + WhatsApp QR, back office + 4 buses, PNG, save gate (vc1)',
+    'tkt-ticket-actions-test.php' => 'tkt: ticket buttons after every sale, one tap = one ticket, unguessable link, crew boarding / no-show, no staff code or dead links on the public page',
     'ot1-onetap-test.php'         => 'one-tap ticket: onetap_on default ON, SmartBook card on top (Sajilo quick off), AI name -> gender (party never guessed), one sale with the AI gender + seat, customer card adopts the guess (ot1)',
     'agd1-agent-discount-test.php' => 'agent discount on api/book.php + seat map comes off their commission, Cash only (agd1)',
     'home2-book-hero-test.php'    => 'Home: one-click animated Book ticket (the n tile door + permission) + today\'s tickets table scoped like bookings.php - agent own only, viewer none (home2)',
@@ -665,6 +666,20 @@ $listOnly = in_array('--list', $args, true);
 $suites = CORE_SUITES;
 if ($withHttp) {
     $suites = CORE_SUITES + HTTP_SUITES; // '+' keeps the first occurrence, so no duplicate e2e
+}
+
+/* tkt (22 Dec 2026): --part=2/4 runs one of n shares. Each share needs its OWN checkout, database server
+   and dev server (suites change settings and files). Suites naming a fixed local port all stay in part 1. */
+$part = [1, 1];
+foreach ($args as $a) {
+    if (preg_match('~^--part=(\d+)/(\d+)$~', $a, $m) === 1 && (int) $m[1] >= 1 && (int) $m[1] <= (int) $m[2]) { $part = [(int) $m[1], (int) $m[2]]; }
+}
+if ($part[1] > 1) {
+    $i = 0;
+    $suites = array_filter($suites, static function (string $file) use (&$i, $part): bool {
+        $fixed = preg_match('~(?:localhost|127\.0\.0\.1):(?!3307|1155)\d{4}~', (string) @file_get_contents(__DIR__ . '/' . $file)) === 1;
+        return $fixed ? $part[0] === 1 : ($i++ % ($part[1] - 1)) + 2 === $part[0];
+    }, ARRAY_FILTER_USE_KEY);
 }
 
 if ($listOnly) {

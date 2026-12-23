@@ -127,7 +127,7 @@ function admin_nav(): array
         ['href' => 'agreements.php',   'icon' => 'user-cog',  'label' => 'Agents by Location (web cards)', 'perm' => 'customers.view', 'section' => $S2],
         ['href' => 'counters.php',     'icon' => 'building',  'label' => 'Counters & Collection',  'perm' => 'reports.view',     'section' => $S2],
         ['href' => 'owner-setup.php',  'icon' => 'shield',    'label' => '🧩 बाँकी भर्ने ठाउँ · Owner setup', 'perm' => 'dashboard.view', 'section' => $S2],   // 19 Nov 2026: driver per bus, map links, ICICI live, Nepal reg / eSewa, Play SHA-256
-        ['href' => 'desk-day.php',     'icon' => 'building',  'label' => '🇳🇵 Counter day list (NPJ) · कसले कति काट्यो', 'perm' => 'reports.view', 'section' => $S2],   // 21 Nov 2026
+        ['href' => 'desk-day.php',     'icon' => 'building',  'label' => 'Counter day list (NPJ) · कसले कति काट्यो', 'perm' => 'reports.view', 'section' => $S2],   // 21 Nov 2026
         ['href' => 'day-memo.php',     'icon' => 'building',  'label' => '🧾 दैनिक हिसाब मेमो · Day memo', 'perm' => 'reports.view', 'section' => $S2],   // 19 Nov 2026: the office's paper pad, printable
         ['href' => 'map.php',          'icon' => 'road',      'label' => 'SHARI NAV Live Bus Radar', 'perm' => 'schedules.view', 'section' => $S2],
         ['href' => 'gps-trackers.php', 'icon' => 'road',      'label' => '🛰️ Bus GPS Trackers',     'perm' => 'schedules.manage','section' => $S2],
@@ -139,7 +139,7 @@ function admin_nav(): array
         ['href' => 'nav-reports.php',  'icon' => 'shield',    'label' => 'Road Reports',           'perm' => 'dashboard.view',   'section' => $S2],
 
         // 3. Ticketing & Bus Management — sell, change date / name, cancel, the alternate-day routine
-        ['href' => 'nepal-counter.php', 'icon' => 'building', 'label' => '🇳🇵 नेपाल काउन्टर · Nepal counter', 'perm' => 'bookings.view', 'section' => $S3, 'hot' => true],   // 22 Nov 2026
+        ['href' => 'nepal-counter.php', 'icon' => 'building', 'label' => 'नेपाल काउन्टर · Nepal counter', 'perm' => 'bookings.view', 'section' => $S3, 'hot' => true],   // 22 Nov 2026
         ['href' => 'quick-ticket.php', 'icon' => 'ticket-alt', 'label' => '🤖 QuickBot Ticket (10s)', 'perm' => 'bookings.view', 'section' => $S3, 'hot' => true],
         // 16 Nov 2026 (v2.0): many tickets from one CSV - the same gate as the SmartBook desk sale
         ...(is_file(__DIR__ . '/bulk-tickets.php') ? [['href' => 'bulk-tickets.php', 'icon' => 'ticket-alt', 'label' => 'धेरै टिकट एकैचोटि · Bulk Tickets (CSV)', 'perm' => 'bookings.view', 'section' => $S3]] : []),
