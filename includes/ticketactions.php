@@ -27,8 +27,8 @@ final class TicketActions
 
     /**
      * May this signed-in staff member handle this booking's ticket? The same
-     * two rules as admin/ticket-80mm.php: an agent only their own sales, an
-     * isolated counter only its own desk.
+     * two rules as the ticket register: an agent only their own sales, an
+     * isolated counter only its own desk (CounterDesk::bookingVisible).
      */
     public static function mayHandle(array $booking): bool
     {
@@ -39,8 +39,7 @@ final class TicketActions
         if ($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) {
             return false;
         }
-        $desk = Auth::deskScopeCode();
-        return $desk === null || ($booking['counter_code'] ?? null) === null || (string) $booking['counter_code'] === $desk;
+        return CounterDesk::bookingVisible((int) ($booking['id'] ?? 0));
     }
 
     /**

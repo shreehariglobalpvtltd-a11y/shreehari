@@ -24,7 +24,7 @@ $desk   = Auth::deskScopeCode();
 $where  = '';
 $params = [];
 if ($scope !== null) { $where .= ' AND b.sold_by_admin_id = :agentId'; $params['agentId'] = $scope; }
-if ($desk !== null)  { $where .= ' AND (b.counter_code IS NULL OR b.counter_code = :desk)'; $params['desk'] = $desk; }
+if ($desk !== null && CounterDesk::stampColumn()) { $where .= ' AND ' . CounterDesk::scopeClause('b', 'desk'); $params['desk'] = $desk; }   // the register's own rule
 
 $cols = "SELECT b.*, bl.travel_date, bl.boarding_stop, r.from_city, r.to_city, t.ticket_number,
                 (SELECT bp.full_name FROM booking_passengers bp WHERE bp.booking_id = b.id ORDER BY bp.is_primary DESC, bp.id LIMIT 1) AS pax_name,

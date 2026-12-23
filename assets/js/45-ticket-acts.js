@@ -65,5 +65,18 @@
     }
     return sale.key;
   }
-  w.SHGTicketActs = { row: row, saleKey: saleKey, saleDone: function (j) { if (j && j.ok) sale = null; } };
+  /* true = the desk wants one more ticket for the same passenger: tap / send again with a new key */
+  function saleDone(j) {
+    var c = (j && j.fields) || {}, x = c.first || {};
+    if (j && j.ok) {
+      sale = null;
+      if (j.data && j.data.replayed) w.alert('यो टिकट पहिल्यै बनेको हो, फेरि काटिएको छैन।\nAlready issued — no second ticket was made.\nPNR ' + (j.data.pnr || ''));
+    } else if (c.code === 'key_used') sale = null;
+    else if (c.code === 'already_sold') {
+      if (w.confirm((j.error || '') + '\n' + [(x.seats || []).join(', '), x.boardingName, x.totalLabel].filter(Boolean).join(' · ') +
+        '\n\nअर्को नयाँ टिकट पनि काट्ने? · Issue ANOTHER ticket as well?')) { sale = null; return true; }
+    }
+    return false;
+  }
+  w.SHGTicketActs = { row: row, saleKey: saleKey, saleDone: saleDone };
 })(window, document);

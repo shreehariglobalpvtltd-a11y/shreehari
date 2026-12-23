@@ -603,8 +603,8 @@
       if (w.SHGTicketActs) body.idem = w.SHGTicketActs.saleKey(body);   /* tkt: same sale tapped again = the same ticket */
     }
     post(body).then(function (x) {
-      if (!C.cust && w.SHGTicketActs) w.SHGTicketActs.saleDone(x.j);
       s.busy = false;
+      if (!C.cust && w.SHGTicketActs && w.SHGTicketActs.saleDone(x.j)) { sell(); return; }
       var j = x.j;
       if (j.ok && j.data) {
         s.res = j.data;

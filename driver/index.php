@@ -310,7 +310,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
      S.netTimeout seconds and tried again on the next tick; each is safe to repeat (a point is stored once
      per seq, the server knows a repeated tap, a trip ends once). Sign-in, the office link and Start Trip
      are left to finish on their own. */
-  var TIMED = { me: 1, trip: 1, ping: 1, event: 1, end: 1 };
+  var TIMED = { me: 1, trip: 1, ping: 1, event: 1, end: 1, board: 1 };
   function api(method, body) {
     var opt = { method: method, headers: { 'X-Driver-Token': S.token || '' }, cache: 'no-store' };
     var url = API, ctl = null, tm = 0, t0 = Date.now();
@@ -318,6 +318,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     else { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     if (S.netTimeout > 0 && TIMED[body.action] && window.AbortController) {
       ctl = new AbortController(); opt.signal = ctl.signal;
+      if (body.action === 'board') S.brdCtl = ctl;   // an SOS gives this one up (report)
       /* an SOS / breakdown gets twice the time: on a weak link it may be slow, and giving it up early only
          shows "no signal" for a tap that is often already with the office */
       var mul = body.action === 'event' && (body.kind === 'sos' || body.kind === 'breakdown') ? 2 : 1;
@@ -610,6 +611,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     var now = Date.now();
     if (now - lastFlush >= S.pingSec * 1000) { lastFlush = now; flush(); }
     if (now - lastEvFlush >= S.pingSec * 1000) { lastEvFlush = now; flushEvents(false); }
+    showAsk();
     /* 26 Nov 2026 (fx1): Android drops the screen lock on battery saver / low battery without the page being
        hidden; ask again (keepAwake does nothing while it is held or the page is hidden) */
     if (!S.wake && now - lastWakeTry >= 10000) { lastWakeTry = now; keepAwake(); }
@@ -690,6 +692,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     var box = $('mfList');
     if (!m || !m.groups) { $('rMf').hidden = true; return; }
     $('rMf').hidden = false;
+    var askBid = {}; asks().forEach(function (e) { askBid[e.ask.bid] = 1; });
     var t = m.totals || { booked: 0, boarded: 0, left: 0 };
     $('mfTot').textContent = 'बुक ' + t.booked + ' · चढे ' + t.boarded + ' · बाँकी ' + t.left;
     box.textContent = '';
@@ -703,7 +706,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         var n = el('span', p.name || '—'); n.className = 'nm';
         if (p.pending) { var tg = el('span', 'pending'); tg.className = 'tag'; n.appendChild(tg); }
         var qd = p.bid && !p.boarded ? brdPending(p.bid) : '';   // tapped here, not sent yet
-        var tk = el('span', p.boarded ? '✓ चढे' : qd === 'board' ? '✓ ⏳' : (qd ? qd === 'noshow' : p.noShow) ? '✗ आएनन्' : 'बाँकी');
+        var tk = el('span', p.boarded ? '✓ चढे' : qd === 'board' ? '✓ ⏳' : (qd ? qd === 'noshow' : p.noShow) ? '✗ आएनन्' : askBid[p.bid] ? '✋ बाँकी' : 'बाँकी');
         tk.className = p.boarded || qd === 'board' ? 'tick' : 'left';
         row.appendChild(s); row.appendChild(n); row.appendChild(tk);
         if (p.phone) {
@@ -804,6 +807,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     if (S.fix && Date.now() - S.fix.t < 300000) { ev.lat = +S.fix.lat.toFixed(7); ev.lng = +S.fix.lng.toFixed(7); }
     Object.keys(extra || {}).forEach(function (k) { ev[k] = extra[k]; });
     var q = evQ(); q.push(ev); evSave(q);
+    if (isAlert(ev) && S.evSending && S.brdCtl) S.brdCtl.abort();   // an SOS never waits behind a boarding tap (that one is sent again)
     flushEvents(true);
   }
   function isAlert(e) { return e.kind === 'sos' || e.kind === 'breakdown'; }
@@ -811,6 +815,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     if (S.evSending || !S.token) return;
     var all = evQ(), q = all.filter(function (e) { return S.trip && e.tripId === S.trip.tripId; });
     if (q.length !== all.length) evSave(q);   // a finished trip's leftovers
+    q = q.filter(function (e) { return !e.ask; });   // waiting for the crew's answer, not for the network
     if (!q.length) return;
     /* SOS / breakdown first: a tap the server holds back (429) stays at the head of the
        queue, and an emergency must never wait behind it (the server gives alerts their own budget) */
@@ -819,17 +824,19 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     var body = { action: isBoard(ev) ? 'board' : 'event' };
     Object.keys(ev).forEach(function (k) { body[k] = ev[k]; });
     api('POST', body).then(function (j) {
-      S.evSending = false;
+      S.evSending = false; S.brdCtl = null;
       if (j.status === 401) { signedOut(); return; }
+      if (isBoard(ev) && j.status === 422 && j.fields && j.fields.need) { askKeep(ev, j.fields); renderInfo(); showAsk(); flushEvents(false); return; }
       /* kept for a retry: too many taps (429) or a server hiccup; anything else is final */
       var keep = j.status === 429 || (j.status >= 500 && j.status !== 503);
       if (!keep) evSave(evQ().filter(function (x) { return !(x.t === ev.t && x.kind === ev.kind); }));
       if (j.ok) { onEventDone(ev, j.data || {}); flushEvents(false); return; }
-      if (isBoard(ev) && !keep) { renderInfo(); if (j.fields && j.fields.need) { boardAsk(j.fields); return; } }
+      if (isBoard(ev) && !keep) renderInfo();
       if (j.status === 409) { tripGone('This trip has ended or moved to another phone. · यात्रा अर्को फोनमा छ।'); return; }
       if (fromTap || !keep) toast(j.error || 'Not sent. · पठाउन सकिएन।', true);
     }).catch(function (e) {
-      S.evSending = false;
+      S.evSending = false; S.brdCtl = null;
+      if (!isAlert(ev) && evQ().some(isAlert)) { flushEvents(true); return; }
       if (!fromTap) return;
       if (isAlert(ev)) sosOffline(!!(e && e.gaveUp));
       else toast('📶 नेट आएपछि पठाइन्छ · Saved: it goes when the phone has signal.');
@@ -839,10 +846,16 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   function isBoard(e) { return e.kind === 'board' || e.kind === 'noshow' || e.kind === 'noshow_undo'; }
   function brdPending(bid) {
     var k = '';
-    evQ().forEach(function (e) { if (isBoard(e) && e.bid === bid && S.trip && e.tripId === S.trip.tripId) k = e.kind; });
+    evQ().forEach(function (e) { if (isBoard(e) && !e.ask && e.bid === bid && S.trip && e.tripId === S.trip.tripId) k = e.kind; });
     return k;
   }
-  function mark(kind, extra) { report(kind, extra); renderInfo(); }
+  function mark(kind, extra) { if (extra.bid) askDrop(function (e) { return e.ask.bid === extra.bid; }); report(kind, extra); renderInfo(); }
+  /* "collect the cash / check the ID first": the tap stays on the phone, marked, until the crew answers.
+     One question at a time, and never over another open sheet (an SOS above all). */
+  function asks() { return evQ().filter(function (e) { return e.ask && S.trip && e.tripId === S.trip.tripId; }); }
+  function askKeep(ev, need) { evSave(evQ().map(function (x) { if (x.t === ev.t && x.kind === ev.kind) x.ask = need; return x; })); }
+  function askDrop(hit) { evSave(evQ().filter(function (x) { return !(x.ask && hit(x)); })); }
+  function showAsk() { var a = asks()[0]; if (a && $('sheet').hidden) { boardAsk(a.ask); S.askT = a.t; } }
   function boardBtns(p, gone, m) {
     var d = el('div'), n = 0, seats = [];
     d.className = 'pax-do';
@@ -956,7 +969,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
 
   /* one bottom sheet: title + body built by the caller */
   function sheet(title, build, closeText) {
-    clearTimeout(S.sosT);
+    clearTimeout(S.sosT); S.askT = 0;
     S.sheetAt = Date.now();
     $('shT').textContent = title; $('shErr').textContent = '';
     $('shClose').textContent = closeText || 'रद्द · Cancel';
@@ -971,9 +984,14 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   /* the confirm buttons wake up 0.7 s after their sheet opens: the second tap of a double tap
      (or a pocket press) on SOS / Bus bigriyo lands on the new sheet and must not confirm it */
   function armed() { return Date.now() - (S.sheetAt || 0) >= 700; }
-  $('shClose').addEventListener('click', hideSheet);
-  $('sheet').addEventListener('click', function (e) { if (e.target === this) hideSheet(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('sheet').hidden) hideSheet(); });
+  /* closed by the crew: a boarding question closed this way means "not boarded" */
+  function closeSheet() {
+    var t = S.askT; S.askT = 0; hideSheet();
+    if (t) { askDrop(function (e) { return e.t === t; }); renderInfo(); toast('चढाइएन · Not boarded', true); }
+  }
+  $('shClose').addEventListener('click', closeSheet);
+  $('sheet').addEventListener('click', function (e) { if (e.target === this) closeSheet(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); });
   function chip(text, onPick) {
     var c = el('button', text); c.type = 'button'; c.className = 'chip';
     c.addEventListener('click', function () { onPick(c); });
@@ -1109,6 +1127,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       /* the fixes AND the button taps still on the phone go first (10 s at most): after END TRIP
          the taps are wiped, so an SOS saved in a dead zone must not be lost behind it */
       flush(); flushEvents(false);
+      if (asks().length) { S.ending = false; $('eRun').textContent = '✋ पहिला यात्रुको जवाफ दिनुहोस् · Answer the boarding question first'; showAsk(); return; }
       if ((S.sending || S.evSending || evPending('')) && tries++ < 20) { setTimeout(sendRest, 500); return; }
       api('POST', { action: 'end', tripId: trip.tripId }).then(function (j) {
         S.ending = false;

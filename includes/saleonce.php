@@ -7,36 +7,70 @@
  * the second tap sold (and charged the agent for) a second ticket. The browser now
  * sends one key per sale; the same key gets the FIRST answer back.
  *
+ * The same key with other details (seats, pickup, pay ...) is NOT answered with the first
+ * ticket: the desk is told which ticket exists and decides. A cancelled first ticket never
+ * comes back as a new sale.
+ *
  * Same table as SmartBook, mode 'quick'. No key (an old open page) = exactly as before.
  */
 declare(strict_types=1);
 if (!defined('SHG_APP')) { http_response_code(403); exit('Direct access forbidden.'); }
+
+/** The first tap already made a ticket, but this tap asks for something else. */
+final class SaleAlreadyDone extends RuntimeException
+{
+    /** @var array<string, mixed> pnr, seats, pickup, total of the first ticket */
+    public array $first = [];
+}
+
+/** The key belongs to another request: the page must make a new one. */
+final class SaleKeyUsed extends RuntimeException
+{
+}
 
 final class SaleOnce
 {
     /**
      * @param array<string, mixed>             $what  what identifies the sale (name, phone, date ...)
      * @param callable(): array<string, mixed> $sell  the real sale; must return pnr + bookingId
+     * @param array<string, mixed>             $details what the desk chose (seat count, pickup, pay ...)
      * @return array<string, mixed>
      */
-    public static function run(string $key, int $sellerId, array $what, callable $sell): array
+    public static function run(string $key, int $sellerId, array $what, callable $sell, array $details = []): array
     {
         if (preg_match('/^[A-Za-z0-9_-]{16,64}$/', $key) !== 1) {
             return $sell();
         }
         $fp = hash('sha256', $sellerId . '|' . json_encode($what, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+        $det = hash('sha256', (string) json_encode($details, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
         $claimed = Database::insertIgnore('smartbook_requests', [
             'idem_key' => $key, 'mode' => 'quick', 'fingerprint' => $fp, 'ip_address' => Security::clientIp(),
         ]);
         if (!$claimed) {
-            $row = Database::fetch('SELECT state, response, fingerprint FROM smartbook_requests WHERE idem_key = :k', ['k' => $key]);
+            $row = Database::fetch('SELECT state, response, fingerprint, booking_id FROM smartbook_requests WHERE idem_key = :k', ['k' => $key]);
             if ($row === null || !hash_equals((string) $row['fingerprint'], $fp)) {
-                throw new RuntimeException('Please tap again. / फेरि ट्याप गर्नुहोस्।');
+                throw new SaleKeyUsed('Please tap again. / फेरि ट्याप गर्नुहोस्।');
             }
             $prev = $row['state'] === 'done' ? json_decode((string) $row['response'], true) : null;
             if (is_array($prev)) {
-                $prev['replayed'] = true;
-                return $prev;
+                $was = (string) ($prev['_details'] ?? $det);
+                unset($prev['_details']);
+                $bid = (int) $row['booking_id'];
+                if (!self::dead($bid)) {
+                    if (!hash_equals($was, $det)) {
+                        $e = new SaleAlreadyDone('यो यात्रुको टिकट ' . (string) ($prev['pnr'] ?? '') . ' पहिल्यै बनिसक्यो। / This passenger already has ticket ' . (string) ($prev['pnr'] ?? '') . '.');
+                        $e->first = array_intersect_key($prev, array_flip(['pnr', 'seats', 'boardingName', 'totalLabel']));
+                        throw $e;
+                    }
+                    $prev['replayed'] = true;
+                    return $prev;
+                }
+                /* the first ticket was cancelled since: this is a new sale (one tap only may take the key) */
+                Database::run(
+                    "UPDATE smartbook_requests SET state = 'failed', booking_id = NULL, pnr = NULL, response = NULL
+                      WHERE idem_key = :k AND state = 'done' AND booking_id = :b",
+                    ['k' => $key, 'b' => $bid]
+                );
             }
             // A refused sale made nothing: exactly one retry may take the key over.
             $took = Database::run(
@@ -59,7 +93,7 @@ final class SaleOnce
             throw $e;
         }
         try {
-            $json = json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+            $json = json_encode(['_details' => $det] + $out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
             Database::run(
                 "UPDATE smartbook_requests SET state = 'done', booking_id = :b, pnr = :p, response = :r WHERE idem_key = :k",
                 ['b' => ((int) ($out['bookingId'] ?? 0)) ?: null, 'p' => (string) ($out['pnr'] ?? ''), 'r' => $json === false ? null : $json, 'k' => $key]
@@ -68,5 +102,14 @@ final class SaleOnce
             Logger::warning('SaleOnce: the answer was not stored', ['pnr' => (string) ($out['pnr'] ?? ''), 'e' => $e->getMessage()]);
         }
         return $out;
+    }
+
+    /** Is the first ticket gone? Only a booking we can read as cancelled / rejected / expired counts. */
+    private static function dead(int $bookingId): bool
+    {
+        return $bookingId > 0 && in_array(
+            (string) Database::scalar('SELECT status FROM bookings WHERE id = :b', ['b' => $bookingId], ''),
+            ['cancelled', 'rejected', 'expired'], true
+        );
     }
 }

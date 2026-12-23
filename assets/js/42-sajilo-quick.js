@@ -85,7 +85,7 @@ bt=K.cta(t('sell')+(v?' · '+M(v):''),function(){if(dt.mock)return TO(t('demo'))
 function un(){bt.disabled=false;bt.classList.remove('is-busy');}
 var sb={action:'sell',name:s.nm.trim(),phone:s.ph,country:s.cc,seats:n,prefer:s.pk,seatNos:s.pk,direction:r.direction,date:s.date,boarding:s.bd,agentCode:own||s.ag,pay:q.pay,discountType:s.dv>0?s.dt:'',discountValue:s.dv>0?s.dv:0,
 expect:{date:f.date,direction:f.direction,boardingCode:f.boardingCode,seats:f.seatCount||n,total:v}},TA=w.SHGTicketActs;if(TA)sb.idem=TA.saleKey(sb);
-post(QA,sb,CS).then(function(x){if(TA)TA.saleDone(x.j);
+post(QA,sb,CS).then(function(x){if(TA&&TA.saleDone(x.j)){un();return bt.click();}
 var j=x.j,c=j.fields&&j.fields.code==='plan_changed';if(j.ok){s.res=j.data||{};return draw();}un();
 if(c){s.cf=j.fields.plan;if(!s.cf)s.ck=0;draw();}TO(c?t('chg'):msg(j));},function(){un();TO(t('net'));});});P(p,bt);if(dl)dup();}
 /* hi2 (12 Dec 2026): ticket did not go on WhatsApp (Meta billing) -> the customer scans, sends "hi", the ticket comes free (includes/waqueue.php) */

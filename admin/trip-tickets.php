@@ -18,6 +18,7 @@ require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/pdf.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/chalanipng.php';
+require_once INCLUDE_PATH . '/ticketactions.php';
 
 $date = Security::clean($_GET['date'] ?? '', 10);
 if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
@@ -82,6 +83,7 @@ if (!empty($_GET['print'])) {
     }
     Logger::audit('ticket.print_bulk', 'schedule', (string) $sid, null,
         ['layout' => $layout, 'count' => count($pick), 'pnrs' => array_values(array_column($pick, 'pnr'))], 'Bulk ticket print ' . $title);
+    foreach ($pick as $t) { TicketActions::auditPrint((string) $t['pnr'], 'bulk-' . $layout); }   // so each ticket's copy count stays right
     $per   = ['a4-1' => 1, 'a4-3' => 3, '80mm' => 1][$layout];
     $sheet = ['a4-1' => ['A4 portrait', '1fr', '281mm'], 'a4-3' => ['A4 landscape', '1fr 1fr 1fr', '192mm'], '80mm' => ['80mm auto', '1fr', '']][$layout];
     ?><!doctype html>

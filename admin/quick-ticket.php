@@ -1199,8 +1199,9 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
     };
     if (window.SHGTicketActs) sale.idem = SHGTicketActs.saleKey(sale);   // tkt: same sale tapped again = the same ticket
     api(sale).then(function (j) {
-      if (window.SHGTicketActs) SHGTicketActs.saleDone(j);
+      var again = window.SHGTicketActs && SHGTicketActs.saleDone(j);
       setBusy(false);
+      if (again) { $('#qtGo').click(); return; }
       if (!j.ok) { showErr(j.error || 'The ticket could not be issued.'); say('टिकट बनेन। स्क्रिनमा कारण हेर्नुहोस्।'); step(1); return; }
       var secs = stopClock();
       step(3);

@@ -81,6 +81,13 @@ check('the second tap gets the first ticket back', $x1['pnr'] === $x2['pnr'] && 
 check('one booking, one cash row', (int) Database::scalar('SELECT COUNT(*) FROM bookings WHERE contact_phone = :p', ['p' => TKT_PHONE . '02'], 0) === 1
     && (int) Database::scalar("SELECT COUNT(*) FROM agent_ledger WHERE booking_id = :b AND entry_type = 'cash_due'", ['b' => (int) $x1['bookingId']], 0) <= 1);
 check('the same key for another passenger is refused', refused(static fn() => $once($runKey . 'aaaa', ['Someone else', $D2])) !== null && $n === 1);
+$again = static fn(array $det): array => SaleOnce::run($runKey . 'aaaa', 1, ['Tkt Two', $D2], static function () use (&$n): array { $n++; return ['pnr' => 'NEW', 'bookingId' => 0]; }, $det);
+$e0 = refused(static fn() => $again(['seats' => 2]));
+check('the same sale tapped again with 2 seats: told about the first ticket, nothing sold or hidden', $e0 instanceof SaleAlreadyDone && ($e0->first['pnr'] ?? '') === $x1['pnr'] && $n === 1, (string) $e0?->getMessage());
+Database::update('bookings', ['status' => 'cancelled'], 'id = :i', ['i' => (int) $x1['bookingId']]);
+$ca = $again([]);
+check('a cancelled first ticket never comes back as a new sale', $ca['pnr'] === 'NEW' && empty($ca['replayed']));
+Database::update('bookings', ['status' => 'confirmed'], 'id = :i', ['i' => (int) $x1['bookingId']]);
 $tries = 0;
 $low = static function () use (&$tries): array { $tries++; if ($tries === 1) { throw new RuntimeException('low balance'); } return ['pnr' => 'X', 'bookingId' => 0]; };
 $e1 = refused(static fn() => SaleOnce::run($runKey . 'bbbb', 1, ['b'], $low));
@@ -103,7 +110,7 @@ echo "\nD  crew boarding\n";
 $sid = (int) Database::scalar('SELECT schedule_id FROM booking_legs WHERE booking_id = :b LIMIT 1', ['b' => (int) $r['bookingId']], 0);
 $sid2 = (int) Database::scalar('SELECT schedule_id FROM booking_legs WHERE booking_id = :b LIMIT 1', ['b' => (int) $x1['bookingId']], 0);
 $rid = (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :s', ['s' => $sid], 0);
-$drv = ['driverId' => 990462, 'name' => 'Tkt Crew']; $trip = ['schedule_id' => $sid];
+$drv = ['driverId' => 990462, 'name' => 'Tkt Crew', 'deviceId' => 990462]; $tapT = 1766400000123; $trip = ['schedule_id' => $sid];
 $bid = (int) $r['bookingId'];
 $paxOf = static function () use ($sid, $rid, $bid): array {
     foreach (TripEvents::manifest($sid, $rid)['groups'] as $g) { foreach ($g['pax'] as $p) { if ($p['bid'] === $bid) { return $p; } } }
@@ -129,12 +136,15 @@ Database::update('payments', ['status' => 'cod_pending'], 'id = :i', ['i' => (in
 $e6 = refused(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'board', 'qr' => $scan($r['pnr'])]));
 check('cash still due: the crew is asked to collect it first', $e6 instanceof CrewBoardRefused && ($e6->need['need'] ?? '') === 'cash' && $paxOf()['boarded'] === false, (string) $e6?->getMessage());
 Database::update('payments', ['status' => $payRow['status']], 'id = :i', ['i' => (int) $payRow['id']]);
-$m = CrewBoard::mark($drv, $trip, ['kind' => 'board', 'qr' => $scan($r['pnr'])]);
+$m = CrewBoard::mark($drv, $trip, ['kind' => 'board', 't' => $tapT, 'qr' => $scan($r['pnr'])]);
 check('the printed barcode boards the passenger, once', $m['state'] === 'boarded' && $paxOf()['boarded'] === true);
 check('...audited with the crew\'s name, no invented admin', Database::exists("SELECT 1 FROM audit_logs WHERE id > :s AND action = 'ticket.board' AND entity_id = :p", ['s' => $startAudit, 'p' => $r['pnr']])
     && Database::scalar('SELECT scanned_by FROM tickets WHERE booking_id = :b', ['b' => $bid], null) === null);
 $e7 = refused(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'board', 'qr' => $scan($r['pnr'])]));
 check('a second scan says ALREADY BOARDED', $e7 !== null && str_contains($e7->getMessage(), 'ALREADY BOARDED'));
+check('the same scan sent again after a lost answer is a repeat, not a used ticket', CrewBoard::mark($drv, $trip, ['kind' => 'board', 't' => $tapT, 'qr' => $scan($r['pnr'])])['repeat'] === true);
+check('...another phone, or another tap, is still ALREADY BOARDED', refused(static fn() => CrewBoard::mark(['deviceId' => 5] + $drv, $trip, ['kind' => 'board', 't' => $tapT, 'qr' => $scan($r['pnr'])])) !== null
+    && refused(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'board', 't' => $tapT + 9000, 'qr' => $scan($r['pnr'])])) !== null);
 check('the list tap sent twice (no signal) is not an error', CrewBoard::mark($drv, $trip, ['kind' => 'board', 'bid' => $bid])['repeat'] === true);
 check('a boarded passenger cannot become a no-show', refused(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'noshow', 'bid' => $bid])) !== null);
 

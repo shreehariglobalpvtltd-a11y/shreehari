@@ -107,6 +107,14 @@ final class CrewBoard
         if ($isOn && $raw === '') {
             return ['repeat' => true] + $out;   // the list tap sent again after a lost answer
         }
+        /* the same tap again (its answer was lost): this phone's own tap time is kept with the boarding */
+        $tap = self::tap($driver, $in);
+        if ($isOn && $tap !== '' && Database::exists(
+            "SELECT 1 FROM audit_logs WHERE entity_type = 'booking' AND entity_id = :p AND action = 'ticket.board' AND detail LIKE :t",
+            ['p' => $pnr, 't' => '%' . $tap . ')%']
+        )) {
+            return ['repeat' => true] + $out;
+        }
         $chk = ScanGate::check($b, $sid, $qrState === 'unsigned' ? 'unsigned' : null);
         if (!$chk['canBoard']) {
             if ($chk['outcome'] === 'already') {
@@ -125,7 +133,7 @@ final class CrewBoard
             throw CrewBoardRefused::ask('पहिला ' . inr($chk['cash']) . ' नगद लिनुहोस् · Collect the cash first.',
                 ['need' => 'cash', 'bid' => $bid, 'name' => $out['name'], 'seats' => $out['seats'], 'cash' => inr($chk['cash'])]);
         }
-        $r = BookingService::markBoarded($pnr, null, $who . ' (crew #' . (int) $driver['driverId'] . ', driver app)');
+        $r = BookingService::markBoarded($pnr, null, $who . ' (crew #' . (int) $driver['driverId'] . ', driver app' . $tap . ')');
         if ($r['state'] !== 'boarded') {
             throw self::refuse('already');
         }
@@ -137,6 +145,14 @@ final class CrewBoard
                 'Crew ticked cash collected (' . $who . ') — settle it in Payments → Cash Due');
         }
         return $out;
+    }
+
+    /** @param array<string, mixed> $driver @param array<string, mixed> $in */
+    private static function tap(array $driver, array $in): string
+    {
+        $dev = (int) ($driver['deviceId'] ?? 0);
+        $t   = is_int($in['t'] ?? null) ? $in['t'] : 0;
+        return $dev > 0 && $t > 1500000000000 ? ', tap ' . $dev . '-' . $t : '';
     }
 
     /**
