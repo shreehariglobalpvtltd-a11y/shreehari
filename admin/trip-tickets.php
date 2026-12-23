@@ -51,7 +51,7 @@ if ($sid > 0) {
         $id = (int) $r['booking_id'];
         $list[$id] ??= ['pnr' => (string) $r['pnr'], 'name' => (string) $r['full_name'], 'phone' => (string) $r['contact_phone'],
             'stop' => Boarding::stopDisplay((string) $r['boarding_stop'])['name'], 'seats' => []];
-        $list[$id]['seats'][] = Seats::displayLabel((string) $r['seat_no']);
+        $list[$id]['seats'][] = Seats::displayLabel((string) $r['seat_no'], 'sleeper', (string) (($r['booking_mode'] ?? '') ?: 'sharing'));
     }
 }
 

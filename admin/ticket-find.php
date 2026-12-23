@@ -69,7 +69,7 @@ $resend = static function (array $b): string {
     return admin_wa_button('booking_ticket', ['pnr' => $p], '📲 फेरि पठाउनुहोस् · Resend', ['class' => 'tka']);
 };
 $seats = static fn(array $b): string => implode(', ', array_map(
-    static fn(string $x): string => Seats::displayLabel(trim($x)), array_filter(explode(',', (string) $b['seat_list']), 'strlen')
+    static fn(string $x): string => Seats::displayLabel(trim($x), 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), array_filter(explode(',', (string) $b['seat_list']), 'strlen')
 ));
 $facts = static function (array $b) use ($seats): string {
     $e = [Security::class, 'e'];

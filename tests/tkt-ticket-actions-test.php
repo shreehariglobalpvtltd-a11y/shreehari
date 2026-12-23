@@ -190,6 +190,11 @@ check('the ticket is on the chalani; cancelled: off the chalani, seat free, no b
     && !Database::exists('SELECT 1 FROM booking_seats WHERE booking_id = :b AND released_at IS NULL', ['b' => (int) $o1['id']])
     && Database::exists("SELECT 1 FROM audit_logs WHERE id > :s AND action LIKE '%cancel%' AND entity_id = :p", ['s' => $startAudit, 'p' => $o1['pnr']]));
 
+foreach (['ticket-find', 'trip-tickets', 'search'] as $f) {
+    check("$f.php names a private cabin's seat as its ticket does (booking_mode passed on)", preg_match_all('/Seats::displayLabel\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/', (string) file_get_contents("$root/admin/$f.php"), $m) > 0
+        && array_filter($m[0], static fn(string $c): bool => !str_contains($c, 'booking_mode')) === [], implode(' | ', $m[0]));
+}
+
 echo "\nE  public page\n";
 $tpl = (string) file_get_contents($root . '/app.template.html');
 $pub = $tpl;

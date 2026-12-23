@@ -73,7 +73,7 @@ $paxParams = ['qA' => $like, 'seatExact' => strtoupper($q)] + $scopeParam;
 $seatLbl   = preg_match('/^[A-Za-z]{1,2}\d{1,2}$/', $q) === 1
     ? shg_seat_label_match(strtoupper($q), 'bp.seat_no', $paxParams, 'gsl') : null;
 $passengers = Database::fetchAll(
-    "SELECT bp.full_name, bp.seat_no, bp.gender, b.pnr, b.contact_phone, r.from_city, r.to_city
+    "SELECT bp.full_name, bp.seat_no, bp.gender, b.pnr, b.booking_mode, b.contact_phone, r.from_city, r.to_city
        FROM booking_passengers bp
        JOIN bookings b ON b.id = bp.booking_id
        LEFT JOIN booking_legs bl ON bl.booking_id=b.id AND bl.leg_type='outbound'
@@ -218,7 +218,7 @@ $qE    = Security::e($q);
 <?php foreach ($passengers as $p): ?>
 <a href="<?= $base ?>/admin/booking-view.php?pnr=<?= urlencode((string) $p['pnr']) ?>">
   <span class="gsr-icon">👤</span>
-  <div class="gsr-title"><?= Security::e((string) $p['full_name']) ?> — Seat <?= Security::e(Seats::displayLabel((string) $p['seat_no'])) ?>
+  <div class="gsr-title"><?= Security::e((string) $p['full_name']) ?> — Seat <?= Security::e(Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($p['booking_mode'] ?? '') ?: 'sharing'))) ?>
     <small><?= Security::e((string) $p['pnr']) ?> · <?= Security::e((string) $p['contact_phone']) ?></small>
   </div>
   <div class="gsr-sub"><?= Security::e(trim(($p['from_city'] ?? '') . ' → ' . ($p['to_city'] ?? ''), ' →')) ?></div>
