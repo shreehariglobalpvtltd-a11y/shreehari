@@ -73,7 +73,7 @@
       if (j.data && j.data.replayed) w.alert('यो टिकट पहिल्यै बनेको हो, फेरि काटिएको छैन।\nAlready issued — no second ticket was made.\nPNR ' + (j.data.pnr || ''));
     } else if (c.code === 'key_used') sale = null;
     else if (c.code === 'already_sold') {
-      if (w.confirm((j.error || '') + '\n' + [(x.seats || []).join(', '), x.boardingName, x.totalLabel].filter(Boolean).join(' · ') +
+      if (w.confirm((j.error || '') + '\n' + [(x.seatLabels || x.seats || []).join(', '), x.boardingName, x.totalLabel].filter(Boolean).join(' · ') +
         '\n\nअर्को नयाँ टिकट पनि काट्ने? · Issue ANOTHER ticket as well?')) { sale = null; return true; }
     }
     return false;

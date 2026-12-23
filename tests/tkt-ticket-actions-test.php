@@ -55,6 +55,8 @@ $r = $sell('Tkt One', '01', $D);
 $a = (array) ($r['acts'] ?? []);
 check('the sale is confirmed at once and answers with every button link',
     $r['pnr'] !== '' && array_diff(['view', 'print', 'p80', 'pdf', 'png', 'share', 'text', 'wa', 'find'], array_keys(array_filter($a))) === [], json_encode($a));
+check('the sale screen and the driver see the seat name printed on the ticket, not the stored id',
+    ($r['seatLabels'] ?? []) === array_map(static fn($s): string => Seats::displayLabel((string) $s), $r['seats']) && preg_match('/^[A-F]\d+$/', (string) ($r['seatLabels'][0] ?? '')) === 1, json_encode([$r['seats'], $r['seatLabels'] ?? null]));
 check('ticket row exists', Database::exists('SELECT 1 FROM tickets WHERE booking_id = :b', ['b' => (int) $r['bookingId']]));
 check('staff links stay on the staff host (root-relative)', !array_filter(['view', 'print', 'p80', 'pdf', 'png', 'find'], static fn(string $k): bool => !str_starts_with((string) $a[$k], '/')));
 check('WhatsApp link is wa.me with one link in the text', str_starts_with($a['wa'], 'https://wa.me/') && substr_count(rawurldecode($a['wa']), 'http') === 2, rawurldecode($a['wa']));
@@ -116,6 +118,7 @@ $paxOf = static function () use ($sid, $rid, $bid): array {
     foreach (TripEvents::manifest($sid, $rid)['groups'] as $g) { foreach ($g['pax'] as $p) { if ($p['bid'] === $bid) { return $p; } } }
     return [];
 };
+check('...and in the driver\'s list', ($paxOf()['seatLabel'] ?? '') === ($r['seatLabels'][0] ?? '-'), json_encode($paxOf()));
 check('the driver\'s list shows the ticket just sold', ($paxOf()['name'] ?? '') === 'Tkt' && $paxOf()['boarded'] === false && $paxOf()['noShow'] === false);
 $m = CrewBoard::mark($drv, $trip, ['kind' => 'noshow', 'bid' => $bid]);
 check('no-show: marked, listed, booking and money untouched', $m['state'] === 'noshow' && $paxOf()['noShow'] === true

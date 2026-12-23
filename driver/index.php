@@ -702,7 +702,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       box.appendChild(el('h3', g.stop + ' · ' + g.boarded + '/' + g.booked));
       g.pax.forEach(function (p) {
         var row = el('div'); row.className = 'pax';
-        var s = el('b', p.seat); s.className = 'seat';
+        var s = el('b', p.seatLabel || p.seat); s.className = 'seat';
         var n = el('span', p.name || '—'); n.className = 'nm';
         if (p.pending) { var tg = el('span', 'pending'); tg.className = 'tag'; n.appendChild(tg); }
         var qd = p.bid && !p.boarded ? brdPending(p.bid) : '';   // tapped here, not sent yet
@@ -711,7 +711,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         row.appendChild(s); row.appendChild(n); row.appendChild(tk);
         if (p.phone) {
           var a = el('a', '📞'); a.className = 'call'; a.href = 'tel:' + p.phone;
-          a.setAttribute('aria-label', 'Call ' + (p.name || '') + ', seat ' + p.seat);
+          a.setAttribute('aria-label', 'Call ' + (p.name || '') + ', seat ' + (p.seatLabel || p.seat));
           row.appendChild(a);
         } else row.appendChild(el('span', ''));
         box.appendChild(row);
@@ -721,7 +721,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
           var em = el('div'); em.className = 'pax-em';
           em.appendChild(el('span', '🆘 ' + (p.emergency.name || '') + (p.emergency.relation ? ' (' + p.emergency.relation + ')' : '')));
           var ea = el('a', '📞'); ea.className = 'call'; ea.href = 'tel:' + p.emergency.phone;
-          ea.setAttribute('aria-label', 'Call emergency contact of seat ' + p.seat);
+          ea.setAttribute('aria-label', 'Call emergency contact of seat ' + (p.seatLabel || p.seat));
           em.appendChild(ea);
           box.appendChild(em);
         }
@@ -859,7 +859,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   function boardBtns(p, gone, m) {
     var d = el('div'), n = 0, seats = [];
     d.className = 'pax-do';
-    m.groups.forEach(function (g) { g.pax.forEach(function (x) { if (x.bid === p.bid) { n++; seats.push(x.seat); } }); });
+    m.groups.forEach(function (g) { g.pax.forEach(function (x) { if (x.bid === p.bid) { n++; seats.push(x.seatLabel || x.seat); } }); });
     function add(txt, cls, fn) { var b = el('button', txt); b.type = 'button'; b.className = cls; b.addEventListener('click', fn); d.appendChild(b); }
     if (gone) { add('↩ आउनुभयो · Take back', 'undo', function () { mark('noshow_undo', { bid: p.bid }); }); return d; }
     add('✓ चढ्नुभयो' + (n > 1 ? ' (' + seats.join(', ') + ')' : ''), 'yes', function () {

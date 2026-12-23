@@ -337,7 +337,7 @@
     }
     var today = ist(0), tom = ist(1), fare = p.fare || {}, f = (s.data && s.data.fields) || {};
     var g = s.gender, gAuto = !s.gTouched && f.gender && f.gender.source && f.gender.source !== 'input' && g;
-    var seatsTxt = (p.seats || []).join(', ') || '—';
+    var seatsTxt = (p.seatLabels || p.seats || []).join(', ') || '—';
 
     var gChip = chip(g === 'Female' ? '♀ महिला' : g === 'Male' ? '♂ पुरुष' : '⚧ ♂/♀ ?', function () {
       s.gTouched = true; s.gender = s.gender === 'Male' ? 'Female' : 'Male'; ask(0);
@@ -377,7 +377,7 @@
       !g && s.seats === 1 && s.name.trim().length > 1 ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट थाहा भएन — सुरक्षित (एक्लो) सिट दियो; ♂/♀ ट्याप गर्न सक्नुहुन्छ' }) : null,
       h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
       knownLine(p),
-      dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + dup.seats.join(', ') + ')' : '') }) : null
+      dup && dup.pnr ? h('p', { 'class': 'ot-dup', text: '⚠️ यो नम्बरमा त्यो दिन पहिले नै टिकट छ: ' + dup.pnr + (dup.seats && dup.seats.length ? ' (' + (dup.seatLabels || dup.seats).join(', ') + ')' : '') }) : null
     ]));
     flashChanges(box, p, seatsTxt);
     paintDisc();
@@ -662,7 +662,7 @@
         add(burst, h('i', { style: '--x:' + Math.round(Math.cos(a) * r) + 'px;--y:' + Math.round(Math.sin(a) * r - 40) + 'px;--c:' + cols[i % cols.length] + ';--d:' + (i % 4) * 40 + 'ms' }));
       }
     }
-    var seats = (x.seats || []).join(', ');
+    var seats = (x.seatLabels || x.seats || []).join(', ');
     var tk = h('div', { 'class': 'ot-tk' }, [
       h('div', { 'class': 'ot-tk-band' }, [h('b', { text: 'S HARI GLOBAL' }), h('span', { text: '🎫 TICKET' })]),
       h('div', { 'class': 'ot-tk-main' }, [

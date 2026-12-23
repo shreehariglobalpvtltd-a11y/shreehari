@@ -29,9 +29,9 @@ P(p,D('route',[D('route__from',[h('small',Z,t('from')),h('b',Z,r.from)]),R.lengt
 P(dc,dd('today',td),dd('tomorrow',tm),chip('📅 '+t('date'),s.dm==='pick',function(){s.dm='pick';draw();d.getElementById('sjD').focus();}));
 if(s.dm==='pick'){e=h('input',{type:'date',id:'sjD',min:td,max:q.max_date,value:s.date});e.onchange=function(){if(e.value)s.date=e.value;};P(p,fld(t('date'),e,'sjD'));}
 P(p,K.cta(t('next')+' ›',function(){if(!s.date||s.date<td||q.max_date&&s.date>q.max_date)TO(t('date'));else go(2);}));}
-function grid(v){var L=v.layout,o=[],c=0,av=A(v.available),fe=A(v.female);
+function grid(v){var L=v.layout,W=v.labels||{},o=[],c=0,av=A(v.available),fe=A(v.female);
 F(L&&L.decks,function(dk){F(dk.rows,function(y){var a=L.singleSide==='left'?A(y.right).concat([Z],A(y.left)):A(y.left).concat([Z],A(y.right));c=Math.max(c,a.length);
-F(a,function(n){o.push(n==Z?Z:{no:n,state:av.indexOf(n)<0?'booked':'free',ladies:fe.indexOf(n)>=0});});});});
+F(a,function(n){o.push(n==Z?Z:{no:n,lb:W[n],state:av.indexOf(n)<0?'booked':'free',ladies:fe.indexOf(n)>=0});});});});
 s.cols=c;return o.length?o:0;}
 function load(k,keep){var r=rt();s.st=1;
 function ok(){if(s.key===k){s.st=2;dr(2);}}
@@ -39,7 +39,7 @@ post(QA,{action:'plan',direction:r.direction,date:s.date,boarding:s.bd},CS).then
 if(!x.j.ok||!v){s.st=3;s.er=msg(x.j);return dr(2);}
 s.pl=v;s.bl=A(v.stops);s.bd=String(v.boarding||'').split(' @ ')[0]||s.bd;s.bus={name:v.busName||v.busNumber,dep:v.depTime};r.from=v.from||r.from;r.to=v.to||r.to;
 if(keep)return ok();
-return fetch('/api/seats.php?routeId='+v.routeId+'&date='+v.date+'&scheduleId='+(v.scheduleId||0),{credentials:'same-origin'}).then(function(y){return y.json();})
+return fetch('/api/seats.php?routeId='+v.routeId+'&date='+v.date+'&labels=1&scheduleId='+(v.scheduleId||0),{credentials:'same-origin'}).then(function(y){return y.json();})
 .then(function(j){s.se=grid(j.data||{});},function(){s.se=0;}).then(ok);},function(){if(s.key===k){s.st=3;s.er=t('net');dr(2);}});}
 function st2(){var k=kk(),c=D('card'),b,g,x,nm,ph,cc,ct,e,bl;
 if(s.key!==k){s.key=k;s.pk=[];s.pl=Z;s.se=js();s.cols=q.cols;s.st=2;
@@ -69,7 +69,7 @@ if(!dt.mock){if(s.ck!==k){s.ck=k;s.cf=Z;
 post(QA,{action:'plan',direction:r.direction,date:s.date,boarding:s.bd,seats:n,prefer:s.pk},CS).then(function(x){s.cf=x.j.ok&&x.j.data||{er:msg(x.j)};if(s.ck===k)dr(3);},function(){s.cf={er:t('net')};if(s.ck===k)dr(3);});}
 if(!s.cf)return P(c,K.skel(3));
 if(s.cf.er)return P(c,K.empty('⚠️',s.cf.er),K.btn(t('retry'),function(){s.ck=0;draw();}));}
-f=s.cf&&!dt.mock?s.cf:{};v=dt.mock?sum():+(f.fare||{}).total||0;sn=A(f.seats).length?f.seats:s.pk;
+f=s.cf&&!dt.mock?s.cf:{};v=dt.mock?sum():+(f.fare||{}).total||0;sn=A(f.seatLabels||f.seats).length?f.seatLabels||f.seats:s.pk;
 P(c,rw('🚌',r.from+' → '+r.to),rw('📅',f.dateLabel||s.date),rw('📍',J([f.boardingName||s.bd,T12(f.boardingTime)])),rw('💺',sn.join(', ')||N(n)),rw('👤',s.nm.trim()),rw('📱',(s.cc==='NP'?'+977 ':'+91 ')+s.ph),v&&rw(t('total'),M(v)),v&&D('muted',K.npr(v)));
 var dl,dvI;function dsum(){var raw=s.dt==='percent'?v*s.dv/100:s.dv,cd=Math.round(Math.max(0,Math.min(raw,v*DCAP/100,v)));return [cd,raw];}
 function dup(){var r2=dsum(),cd=r2[0];dl.textContent=cd?'🏷️ छुट · Discount '+M(cd)+'  →  तिर्ने · Pay '+M(v-cd)+(r2[1]>cd+0.5?'  (max '+DCAP+'%)':''):'छुट छैन · No discount';if(bt)bt.textContent=t('sell')+' · '+M(v-cd);}
@@ -92,8 +92,8 @@ if(c){s.cf=j.fields.plan;if(!s.cf)s.ck=0;draw();}TO(c?t('chg'):msg(j));},functio
 function hiQr(x,wa){var q=String((w.SHG_BOOT||{}).waHi||'').replace(/\D/g,'');if(wa.sent||q.length<10||!x.pnr)return Z;var l='https://wa.me/'+q+'?text='+encodeURIComponent('Hi '+x.pnr);
 return h('div',{'class':'card',style:'display:flex;gap:12px;align-items:center'},[h('img',{src:'/qr/?scale=5&data='+encodeURIComponent(l),width:'132',height:'132',alt:'WhatsApp QR',style:'flex:none;background:#fff;border-radius:8px'}),
 h('div',{style:'font-size:13px;line-height:1.45'},[h('b',Z,'📲 यात्रुको फोनले स्क्यान → "hi" → टिकट'),h('div',Z,'यात्रुले QR स्क्यान गरेर "hi" पठाए टिकट WhatsApp मा आफैं आउँछ (निःशुल्क)।'),h('a',{href:l,target:'_blank',rel:'noopener',style:'font-weight:700'},'wa.me/'+q)])]);}
-function done(){var x=s.res,wa=x.whatsapp||{},n=[];F(A(x.seats).length?x.seats:s.pk,function(z){n.push(z.no||z);});
-P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pnr),S('bus__s',J([x.route,x.dateLabel,n.join(', '),x.totalLabel])),h('p',Z,(wa.sent?'✅ ':'⚠️ ')+t(wa.sent?'sent':'nos'))]),hiQr(x,wa),
+function done(){var x=s.res,wa=x.whatsapp||{},n=[];F(A(x.seats).length?x.seats:s.pk,function(z){n.push(z.no||z);});var nl=x.seatLabels||n;
+P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pnr),S('bus__s',J([x.route,x.dateLabel,nl.join(', '),x.totalLabel])),h('p',Z,(wa.sent?'✅ ':'⚠️ ')+t(wa.sent?'sent':'nos'))]),hiQr(x,wa),
 w.SHGTicketActs&&w.SHGTicketActs.row(x.acts)||(x.viewUrl||x.adminUrl)&&E('a','btn','🎫 '+t('view'),{href:x.viewUrl||x.adminUrl}),K.cta(t('again'),function(){
 F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';s.dv=0;if(!own)s.ag='';go(1);}));}
 P(root,p);draw();

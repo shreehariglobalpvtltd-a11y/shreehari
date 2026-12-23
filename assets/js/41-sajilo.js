@@ -55,7 +55,7 @@ function todoRow(o,i){var s=pick(o,'sub');return h(o.href?'a':'div',{'class':'sj
 function seatGrid(seats,cols,cb){var g=h('div',{'class':'sj-seats',role:'group','aria-label':t('seats_free'),style:'--sj-cols:'+(+cols||4)}),i;
 function picked(){var o=[],q=g.querySelectorAll('[aria-pressed="true"]'),j;for(j=0;j<q.length;j++)o.push(q[j].sjSeat);return o;}
 function mk(s){var bk=s.state!=='free',b=h('button',{type:'button','class':'sj-seat '+(bk?'is-booked':'is-free')+(s.ladies?' is-ladies':''),disabled:bk,'aria-pressed':bk?null:'false','data-no':s.no,
-'aria-label':s.no+(s.ladies?' · '+t('ladies'):'')+' · '+t(bk?'booked':'free')},s.no);
+'aria-label':(s.lb||s.no)+(s.ladies?' · '+t('ladies'):'')+' · '+t(bk?'booked':'free')},s.lb||s.no);
 if(!bk)b.addEventListener('click',function(){var on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));b.classList.toggle('is-picked',on);b.classList.toggle('is-free',!on);cb&&cb(picked());});
 b.sjSeat=s;return b;}
 for(i=0;i<(seats||[]).length;i++)g.appendChild(seats[i]?mk(seats[i]):S('sj-seat is-gap','',1));

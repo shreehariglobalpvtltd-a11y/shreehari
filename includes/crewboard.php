@@ -14,6 +14,7 @@ if (!defined('SHG_APP')) { http_response_code(403); exit('Direct access forbidde
 
 require_once INCLUDE_PATH . '/scangate.php';
 require_once INCLUDE_PATH . '/booking.php';
+require_once INCLUDE_PATH . '/seats.php';
 
 final class CrewBoardRefused extends RuntimeException
 {
@@ -98,7 +99,7 @@ final class CrewBoard
             throw self::refuse('wrong_bus');
         }
         $out = ['state' => 'boarded', 'bid' => $bid, 'pnr' => $pnr, 'name' => explode(' ', trim((string) $pax[0]['full_name']))[0],
-                'seats' => array_map(static fn(array $p): string => (string) $p['seat_no'], $pax), 'repeat' => false];
+                'seats' => array_map(static fn(array $p): string => Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), $pax), 'repeat' => false];
         $isOn = $pax[0]['boarded_at'] !== null;
 
         if ($kind !== 'board') {

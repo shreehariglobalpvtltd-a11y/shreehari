@@ -621,6 +621,7 @@ final class QuickTicket
                 'clockNote'      => $clockNote,   // set when today's bus was closed by the clock and this is a later day
                 'clockSoon'      => $clockSoon,   // wx6: set while today's bus is still on sale and has a closing clock
                 'seats'          => $seatPick['seats'],
+                'seatLabels'     => self::seatLabels($seatPick['seats'], (string) $seatPick['coach'], (string) $seatPick['bookingMode']),
                 'seatCount'      => count($seatPick['seats']),
                 'seatsLeft'      => $seatPick['seatsLeft'],
                 'fare'           => $fare,
@@ -971,6 +972,12 @@ final class QuickTicket
         }
 
         return 9000;
+    }
+
+    /** The names printed on the ticket ("E1"), in the order of the stored ids ("L29"). @return list<string> */
+    public static function seatLabels(array $seats, string $coach = '', string $mode = ''): array
+    {
+        return array_values(array_map(static fn($s): string => Seats::displayLabel((string) $s, $coach ?: 'sleeper', $mode ?: 'sharing'), $seats));
     }
 
     /**
@@ -1660,6 +1667,7 @@ final class QuickTicket
             'name'         => $name,
             'phone'        => $phone,
             'seats'        => $seats !== [] ? $seats : $plan['seats'],
+            'seatLabels'   => self::seatLabels($seats !== [] ? $seats : $plan['seats'], (string) ($plan['coach'] ?? ''), (string) (($booking['booking_mode'] ?? '') ?: ($plan['bookingMode'] ?? ''))),
             'total'        => $total,
             'totalLabel'   => inr($total),
             'date'         => (string) $plan['date'],

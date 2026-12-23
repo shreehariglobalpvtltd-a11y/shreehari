@@ -59,7 +59,7 @@ final class SaleOnce
                 if (!self::dead($bid)) {
                     if (!hash_equals($was, $det)) {
                         $e = new SaleAlreadyDone('यो यात्रुको टिकट ' . (string) ($prev['pnr'] ?? '') . ' पहिल्यै बनिसक्यो। / This passenger already has ticket ' . (string) ($prev['pnr'] ?? '') . '.');
-                        $e->first = array_intersect_key($prev, array_flip(['pnr', 'seats', 'boardingName', 'totalLabel']));
+                        $e->first = array_intersect_key($prev, array_flip(['pnr', 'seats', 'seatLabels', 'boardingName', 'totalLabel']));
                         throw $e;
                     }
                     $prev['replayed'] = true;
