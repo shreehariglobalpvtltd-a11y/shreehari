@@ -6,7 +6,7 @@
 .tka:focus-visible{outline:3px solid #f07c1f;outline-offset:2px}
 .tka--main{background:#0f2a5c;border-color:#0f2a5c;color:#fff}
 .tka--wa{background:#0b7a3b;border-color:#0b7a3b;color:#fff}
-.tka-row--big{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));max-width:760px;margin:12px auto}
+.tka-row--big{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));box-sizing:border-box;width:100%;min-width:0;max-width:760px;margin:12px auto}
 .tka-row--big .tka{min-height:50px}
 .tka-row--big .tka--main{grid-column:1/-1;min-height:56px;font-size:17px}
 @media print{.tka-row{display:none}}
