@@ -1,18 +1,10 @@
-/* SHGSajilo kit (ES5) - docs/ui/DESIGN-SYSTEM.md */
+/* SHGSajilo kit (ES5) */
 (function(w,d){'use strict';if(w.SHGSajilo)return;
-var T={},KS='retry demo close more empty error seats_free today tomorrow date vs_yday view step free picked booked ladies sos sos_again call loading'.split(' ');
-function tb(l,v){var a=v.split('|'),i;T[l]={};for(i=0;i<KS.length;i++)if(a[i])T[l][KS[i]]=a[i];}
+var T={},KS='retry demo close more empty error seats_free today tomorrow date vs_yday view step free picked booked ladies sos sos_again call loading'.split(' ');function tb(l,v){var a=v.split('|'),i;T[l]={};for(i=0;i<KS.length;i++)if(a[i])T[l][KS[i]]=a[i];}
 tb('ne','फेरि प्रयास|Demo — केही पठाइएन|बन्द|थप|केही छैन|केही गडबड भयो|सिट खाली|आज|भोलि|मिति|हिजोभन्दा|हेर्ने||खाली|छानिएको|बुक भइसक्यो|महिला|SOS — तुरुन्त मद्दत|पक्का? फेरि थिच्नुहोस्|कल|लोड हुँदैछ');
 tb('hi','फिर कोशिश करें||बंद|और|कुछ नहीं|कुछ गड़बड़ हुई|सीट खाली||कल|तारीख|कल से|देखें||||बुक|||पक्का? फिर दबाएँ|कॉल|');
 tb('en','Try again|Demo — nothing sent|Close|More|Nothing yet|Something went wrong|seats free|Today|Tomorrow|Date|vs yesterday|View|Step|Free|Picked|Booked|Ladies|SOS — help now|Sure? Press again|Call|Loading');
-var R={},K={data:null},tE=null,tT=0,seq=0,HID='aria-hidden';
-function norm(l){l=String(l||'').toLowerCase().slice(0,2);return l==='gu'?'en':/^(ne|hi|en)$/.test(l)?l:'';}
-function lang(){var m=/(?:^|;\s*)shg_lang=([^;]+)/.exec(d.cookie||'');return norm((K.data||w.SJ_HOME||{}).lang)||norm(m&&m[1])||norm(d.documentElement.lang)||'ne';}
-function t(k){var l=lang();return(T[l]&&T[l][k])||T.ne[k]||T.en[k]||k;}
-function add(x){var l,k;for(l in x){T[l]=T[l]||{};for(k in x[l])T[l][k]=x[l][k];}}
-function pick(o,k){return o?(o[k+'_'+lang()]||o[k+'_ne']||o[k+'_en']||o[k]||''):'';}
-function kids(e,c){var i;if(c==null||c===false)return;if(c instanceof Array){for(i=0;i<c.length;i++)kids(e,c[i]);return;}e.appendChild(c.nodeType?c:d.createTextNode(String(c)));}
-function h(tag,a,c){var e=d.createElement(tag),k,v,x;for(k in a||{}){v=a[k];if(v==null||v===false||k==='html')continue;
+var R={},K={data:null},tE=null,tT=0,seq=0,HID='aria-hidden';function norm(l){l=String(l||'').toLowerCase().slice(0,2);return l==='gu'?'en':/^(ne|hi|en)$/.test(l)?l:'';}function lang(){var m=/(?:^|;\s*)shg_lang=([^;]+)/.exec(d.cookie||'');return norm((K.data||w.SJ_HOME||{}).lang)||norm(m&&m[1])||norm(d.documentElement.lang)||'ne';}function t(k){var l=lang();return(T[l]&&T[l][k])||T.ne[k]||T.en[k]||k;}function add(x){var l,k;for(l in x){T[l]=T[l]||{};for(k in x[l])T[l][k]=x[l][k];}}function pick(o,k){return o?(o[k+'_'+lang()]||o[k+'_ne']||o[k+'_en']||o[k]||''):'';}function kids(e,c){var i;if(c==null||c===false)return;if(c instanceof Array){for(i=0;i<c.length;i++)kids(e,c[i]);return;}e.appendChild(c.nodeType?c:d.createTextNode(String(c)));}function h(tag,a,c){var e=d.createElement(tag),k,v,x;for(k in a||{}){v=a[k];if(v==null||v===false||k==='html')continue;
 if(k==='class')e.className=v;else if(k==='text')e.textContent=String(v);else if(k==='on'){for(x in v)e.addEventListener(x,v[x]);}
 else e.setAttribute(k,k==='href'&&/^\s*(javascript|data|vbscript):/i.test(v)?'#':v===true?'':String(v));}
 kids(e,c);return e;}
@@ -33,8 +25,7 @@ function nav(it,act,onMore){var n=h('nav',{'class':'sj-nav','aria-label':'Menu'}
 for(i=0;i<(it||[]).length&&i<4;i++){o=it[i];on=o.key===act;m=o.key==='more'||o.href==='#more';
 n.appendChild(h(m?'button':'a',{'class':'sj-nav__item'+(on?' is-on':''),href:m?null:o.href||'#',type:m?'button':null,'aria-current':on?'page':null,on:m&&onMore?{click:onMore}:null},[S('sj-nav__ic',o.icon,1),S('sj-nav__l',pick(o,'label'))]));}
 return n;}
-function sheet(ti,co){var id='sjSh'+(++seq),back,card,root,x=B('sj-btn','✕',close);
-function fs(){return card.querySelectorAll('a[href],button:not([disabled]),input,select,textarea');}
+function sheet(ti,co){var id='sjSh'+(++seq),back,card,root,x=B('sj-btn','✕',close);function fs(){return card.querySelectorAll('a[href],button:not([disabled]),input,select,textarea');}
 function key(e){var f=fs(),a=f[0],z=f[f.length-1];if(e.key==='Escape'||e.key==='Esc'){e.preventDefault();close();}
 else if(e.key==='Tab'&&a&&(e.shiftKey?d.activeElement===a:d.activeElement===z)){e.preventDefault();(e.shiftKey?z:a).focus();}}
 function close(){root.className='sj-sheet';root.setAttribute(HID,'true');d.removeEventListener('keydown',key,true);if(back&&back.focus)back.focus();}
@@ -52,19 +43,16 @@ if(o.prev!=null&&p>0){q=Math.round((v-p)/p*100);c=q>0?'is-up':q<0?'is-down':c;dd
 return D('sj-kpi',[S('sj-kpi__l',pick(o,'label')),S('sj-kpi__v',f==='money'?money(v):f==='ratio'?num(v)+' / '+num(o.of):num(v)),dd?S('sj-kpi__d '+c,dd):null]);}
 function todoRow(o,i){var s=pick(o,'sub');return h(o.href?'a':'div',{'class':'sj-todo__row is-'+(o.tone==='warn'?'warn':'info'),href:o.href||null},
 [S('sj-todo__n',String((i||0)+1),1),h('span',null,[S('sj-todo__t',pick(o,'text')),s?S('sj-todo__s',s):null]),o.href?S('sj-todo__go',t('view')+' ›',1):null]);}
-function seatGrid(seats,cols,cb){var g=h('div',{'class':'sj-seats',role:'group','aria-label':t('seats_free'),style:'--sj-cols:'+(+cols||4)}),i;
-function picked(){var o=[],q=g.querySelectorAll('[aria-pressed="true"]'),j;for(j=0;j<q.length;j++)o.push(q[j].sjSeat);return o;}
+function seatGrid(seats,cols,cb){var g=h('div',{'class':'sj-seats',role:'group','aria-label':t('seats_free'),style:'--sj-cols:'+(+cols||4)}),i;function picked(){var o=[],q=g.querySelectorAll('[aria-pressed="true"]'),j;for(j=0;j<q.length;j++)o.push(q[j].sjSeat);return o;}
 function mk(s){var bk=s.state!=='free',b=h('button',{type:'button','class':'sj-seat '+(bk?'is-booked':'is-free')+(s.ladies?' is-ladies':''),disabled:bk,'aria-pressed':bk?null:'false','data-no':s.no,
 'aria-label':(s.lb||s.no)+(s.ladies?' · '+t('ladies'):'')+' · '+t(bk?'booked':'free')},s.lb||s.no);
 if(!bk)b.addEventListener('click',function(){var on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));b.classList.toggle('is-picked',on);b.classList.toggle('is-free',!on);cb&&cb(picked());});
 b.sjSeat=s;return b;}
-for(i=0;i<(seats||[]).length;i++)g.appendChild(seats[i]?mk(seats[i]):S('sj-seat is-gap','',1));
-function lg(c,k){return h('span',null,[h('i',{'class':'sj-seat '+c,'aria-hidden':'true'}),t(k)]);}
+for(i=0;i<(seats||[]).length;i++)g.appendChild(seats[i]?mk(seats[i]):S('sj-seat is-gap','',1));function lg(c,k){return h('span',null,[h('i',{'class':'sj-seat '+c,'aria-hidden':'true'}),t(k)]);}
 return{el:g,legend:D('sj-legend',[lg('is-free','free'),lg('is-picked','picked'),lg('is-booked','booked'),lg('is-ladies','ladies')]),picked:picked};}
 function steps(n,c){var s=D('sj-steps',S('sj-sr',t('step')+' '+c+'/'+n)),i;
 for(i=1;i<=n;i++)s.appendChild(S('sj-step'+(i<c?' is-done':i===c?' is-on':''),'',1));return s;}
-function sos(o){var lb=o.label||'🆘 '+t('sos'),T0=0,b,wr,tel=String(o.tel||'').replace(/[^\d+]/g,'');
-function off(){b.classList.remove('is-armed');b.textContent=lb;}
+function sos(o){var lb=o.label||'🆘 '+t('sos'),T0=0,b,wr,tel=String(o.tel||'').replace(/[^\d+]/g,'');function off(){b.classList.remove('is-armed');b.textContent=lb;}
 b=B('sj-sos',lb,function(){clearTimeout(T0);if(!b.classList.contains('is-armed')){b.classList.add('is-armed');b.textContent=t('sos_again');T0=setTimeout(off,4000);return;}off();o.onFire&&o.onFire();});
 b.setAttribute('aria-live','assertive');wr=h('div',null,b);
 if(tel)wr.appendChild(h('a',{'class':'sj-btn',href:'tel:'+tel,style:'width:100%;margin-top:8px'},'📞 '+t('call')));return wr;}
@@ -78,7 +66,7 @@ E.appendChild(D('sj-page',[empty('⚠️',t('error')),btn(t('retry'),function(){
 var F=[h,t,add,lang,pick,money,npr,num,tile,cta,btn,nav,sheet,toast,skel,empty,kpi,todoRow,seatGrid,steps,sos,register,mount];
 'h t add lang pick money npr num tile cta btn nav sheet toast skel empty kpi todoRow seatGrid steps sos register mount'.split(' ').forEach(function(n,j){K[n]=F[j];});w.SHGSajilo=K;
 }(window,document));
-
+/* ==== customer home (sj-cust) ==== */
 (function(w,d){'use strict';var B=w.SHG_BOOT,K=w.SHGSajilo,E=d.getElementById('sjCust'),L=[],h,t;
 if(!(B&&B.settings&&B.settings.sajilo_ui_on===true&&E&&K)||B.door==='staff'||B.staff)return;h=K.h;t=K.t;
 function tb(l,v){var a=v.split('|'),o={},k='next left seats book s1 s3 off mine offl none all til'.split(' '),i;for(i=0;i<k.length;i++)o['c_'+k[i]]=a[i];var x={};x[l]=o;K.add(x);}

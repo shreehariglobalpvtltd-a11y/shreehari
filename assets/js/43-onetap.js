@@ -1021,7 +1021,7 @@
     [['div', 'ot-tk', [['div', 'ot-tk-main', [['div', 'ot-tk-meta', [['span', '', '📅'], ['span', '', '🕐'], ['span', '', '📍']]]]], ['div', 'ot-tk-foot', [['span', 'ot-stamp', '✓⏳'], ['b', '', '₹']]]]]],
     [['div', 'ot-x', [['div', 'ot-xc', [['div', 'ot-xh', '📍💳'], ['b', 'ot-xn', '·']]]]]],
     [['div', 'ot-x', [['div', 'ot-xc', [['a', 'ot-xa', '🧭📲'], ['small', 'ot-xs', '📱']]]]]],
-    [['p', 'ot-wa', '✅⚠️🎫🖨️'], ['p', 'ot-why', '↩️'], ['p', 'ot-dl', '⏳⬇️✅⚠️']],
+    [['p', 'ot-wa', '✅⚠️🎫🖨️'], ['p', 'ot-why', '↩️'], ['p', 'ot-dl', '⏳⬇️✅⚠️⌛🔁🔄']],
     [['div', 'ot-hi', [['div', '', [['b', '', '📲→']], 'font-size:13px;line-height:1.45']]]],
     [['a', 'ot-act ot-act--wa ot-hi', '💬—'], ['div', 'ot-acts', [['a', 'ot-act ot-act--main', '💳🎫'], ['button', 'ot-act ot-act--dl', '⬇️']]]],
     [['div', 'ot-acts', [['a', 'ot-act', '📄🖨️✏️📲']]], ['button', 'ot-dl-auto', '⬇️'], ['button', 'ot-mantra', '🔔🔇'], ['button', 'ot-go ot-go--again', '➕']]

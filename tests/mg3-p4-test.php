@@ -162,6 +162,7 @@ function mkDom() {
   doc.documentElement = new El('html');
   doc.body = new El('body'); doc.documentElement.appendChild(doc.body);
   doc.createElement = function (t) { return new El(t); };
+  if (!doc.addEventListener) doc.addEventListener = function () {}; // tix1: the card listens for the page coming back into view
   doc.createTextNode = function (v) { return new Txt(String(v)); };
   doc.getElementById = function (id) { var r = null; walk(doc.documentElement, function (n) { if (!r && n.id === id) r = n; }); return r; };
   doc.querySelector = function (s) { return doc.documentElement.querySelector(s); };
@@ -185,7 +186,7 @@ function boot(o) {
   qt.appendChild(card); doc.body.appendChild(qt);
   var w = {
     document: doc, console: console, Date: Date, Math: Math, JSON: JSON, Object: Object, String: String, Array: Array, RegExp: RegExp, Promise: Promise,
-    URLSearchParams: URLSearchParams, setTimeout: setTimeout, clearTimeout: clearTimeout, encodeURIComponent: encodeURIComponent,
+    URLSearchParams: URLSearchParams, setTimeout: setTimeout, clearTimeout: clearTimeout, setInterval: setInterval, clearInterval: clearInterval, encodeURIComponent: encodeURIComponent,
     location: { search: '' }, pageYOffset: 0,
     navigator: { vibrate: function (p) { vib.push(p); return true; } },
     matchMedia: function () { return { matches: !!o.osReduce }; },
