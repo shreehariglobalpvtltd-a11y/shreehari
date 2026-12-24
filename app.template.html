@@ -1123,7 +1123,7 @@ window.shgGoDraw = function (hash) {
         : '<div class="empty-state"><div class="big">🔍</div><h3>' + w.stNotFoundT + '</h3><p>' + w.stNotFoundP.replace('{id}', m[1]) + '</p><a class="btn btn-blue">' + w.btnHome + '</a></div>') + '</div></div>';
     } else if (/^#\/my(\?|$)/.test(hash)) {
       var u = get('shg:user'), ph = u && u.phone ? dg(u.phone) : '';
-      var mine = all.filter(function (x) { return !ph || dg(x.contact && x.contact.phone) === ph; }).sort(function (x, y) { return y.createdAt - x.createdAt; });
+      var mine = all.filter(function (x) { return !ph || x.acct === ph || dg(x.contact && x.contact.phone) === ph; }).sort(function (x, y) { return y.createdAt - x.createdAt; });
       h = '<div class="flow-head"><div class="container"><h2>' + w.myTitle + '</h2><p class="sub">' + w.mySub + '</p></div></div><div class="flow-body"><div class="container" style="max-width:760px">'
         + (ph ? '<span class="skel" style="height:96px"></span>' : '<div class="my-hello"><div><b>🎫 All Bookings</b></div><button class="btn btn-orange btn-sm" type="button">👤 ' + w.lgTitle + '</button></div>')
         + (mine.length ? mine.slice(0, 6).map(function (x) { return '<div class="mybk-card"><div class="mybk-head"><b>' + esc(x.id) + '</b><span>' + state(x) + '</span><small>' + esc(day(x.date)) + '</small></div><div class="mybk-route">' + way(x) + '</div></div>'; }).join('')

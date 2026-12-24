@@ -1890,12 +1890,15 @@ final class TicketBot
         } catch (RuntimeException $e) {
             $planError = $e->getMessage();
             // A learned pickup / direction that cannot be sold today must not block the desk: fall back to auto once.
-            if ($opts['boarding'] !== '' || $opts['direction'] !== '') {
+            /* pro1 (24 Dec 2026): a direction the person CHOSE stays. A day without a bus to Nepal was answered with the bus coming
+               back from Nepal, one tap from being sold. Only a learned or guessed direction gives way. */
+            $keepDir = $opts['direction'] !== '' && !$opts['dirAuto'] && in_array($fields['direction']['source'] ?? '', ['input', 'text'], true) ? $opts['direction'] : '';
+            if ($opts['boarding'] !== '' || ($opts['direction'] !== '' && $keepDir === '')) {
                 try {
-                    $plan = QuickTicket::plan(['seats' => $opts['seats'], 'gender' => $opts['gender'], 'date' => $opts['date'], 'customer' => $opts['customer'], 'prefer' => $opts['prefer'], 'near' => $opts['near']]);
+                    $plan = QuickTicket::plan(['direction' => $keepDir, 'seats' => $opts['seats'], 'gender' => $opts['gender'], 'date' => $opts['date'], 'customer' => $opts['customer'], 'prefer' => $opts['prefer'], 'near' => $opts['near']]);
                     $reasons[] = 'Suggested pickup / direction is not sellable right now — switched to auto.';
                     $set('boarding', '', 'auto', 'Auto (suggestion not sellable).', 0.5);
-                    $set('direction', '', 'auto', '', 0.5);
+                    if ($keepDir === '') { $set('direction', '', 'auto', '', 0.5); }
                     $planError = '';
                 } catch (RuntimeException $e2) {
                     $planError = $e2->getMessage();

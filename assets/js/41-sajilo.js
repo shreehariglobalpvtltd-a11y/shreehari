@@ -115,7 +115,7 @@ a=K.cta('🎫 '+t('c_book'),function(){go('');});P.appendChild(a);
 if(o.length){c=h('div',{'class':'sj-card'});for(i=0;i<o.length;i++)c.appendChild(row(o[i].title||o[i].code,h('span',{'class':'sj-bus__s'},o[i].code+(o[i].until?' · '+o[i].until:'')),h('span',{'class':'sj-bus__badge is-open'},'−'+(o[i].type==='percent'?o[i].value+'%':K.money(o[i].value)))));
 P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🏷 '+t('c_off')),c]));}
 a=db().bookings;if(!(a&&a.length))try{a=JSON.parse(localStorage.getItem('shg:bookings')||'[]');}catch(e){a=[];}
-/* same scope as #/my (08-signin renderMyBookings): signed in = only this phone's tickets */
+/* same scope as #/my (08-signin isMyBooking): signed in = this account's tickets */
 var me=typeof USER!=='undefined'&&USER&&USER.phone?dg(USER.phone):'';
 a=(a instanceof Array?a:[]).filter(function(b){return b&&b.id&&(!me||b.acct===me||dg(b.contact&&b.contact.phone)===me);}).sort(function(p,q){return(q.createdAt||0)-(p.createdAt||0);});
 u=a.filter(up);a=(u.length?u:a).slice(0,2);c=h('div',{'class':'sj-card'});

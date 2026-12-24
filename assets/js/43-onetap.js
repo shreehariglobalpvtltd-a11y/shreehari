@@ -115,13 +115,14 @@
   var q = (function () { try { return new URLSearchParams(w.OT_Q || w.location.search); } catch (e) { return null; } })();   // OT_Q: the address as the page opened (05-router.js clears it)
   /* pro1: "book this day" links - /?from=&to=&date= (routine), /?dir=&town=&date= (route pages, ads) - used to fill the
      hidden old form only; this card kept its own day and direction, and one tap sold the wrong bus. */
+  function lastDay() { var n = C.days || ((w.SHG_BOOT || {}).settings || {}).booking_horizon_days; return ist(Math.max(1, +n || 30)); }   // the last day on sale
   var land = (function () {
     var g = function (k) { return C.cust && q ? String(q.get(k) || '').trim().toLowerCase() : ''; }, o = { dir: '', date: '', town: '' };
     var way = g('dir'), np = /^(rupaidiha|nepalgunj|kohalpur|nepal)/;
     if (/^(back|return|toindia|nepal|np)$/.test(way)) o.dir = 'toIndia';
     else if (/^(go|going|tonepal|india|in)$/.test(way)) o.dir = 'toNepal';
     else if (g('from') && g('to')) o.dir = np.test(g('from')) ? 'toIndia' : np.test(g('to')) ? 'toNepal' : '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(g('date')) && g('date') >= ist(0)) o.date = g('date');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(g('date')) && g('date') >= ist(0) && g('date') <= lastDay()) o.date = g('date');
     if (o.dir === 'toNepal' && way) o.town = String(q.get('town') || '').trim().slice(0, 60);
     return o;
   }());
@@ -475,7 +476,7 @@
   /* pro1: any other day - the phone's own calendar behind the chip (today and tomorrow were the only days the card sold) */
   function dayChip(p, today, tom) {
     var other = p.date !== today && p.date !== tom, inp;
-    var last = C.days || ((w.SHG_BOOT || {}).settings || {}).booking_horizon_days, max = ist(Math.max(1, +last || 30));
+    var max = lastDay();
     inp = h('input', { type: 'date', 'class': 'ot-day-in', min: today, max: max, value: p.date, 'aria-label': 'अर्को मिति · Other date',
       on: { change: function () { if (/^\d{4}-\d{2}-\d{2}$/.test(inp.value) && inp.value >= today && inp.value !== s.date) { s.date = inp.value; ask(0); } },
             click: function () { try { if (inp.showPicker) inp.showPicker(); } catch (e) { /* the browser opens it itself */ } } } });

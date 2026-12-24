@@ -23,7 +23,7 @@ const run = (hash, b, u, lang) => { box.innerHTML = ''; document.documentElement
 const A = { status: 'confirmed', id: 'SHG-2026-00001', date: '2026-12-20', createdAt: 1, boarding: 'Surat · Kamrej [21.2, 72.9]', drop: 'Rupaidiha', contact: { phone: '+91 98000-00001' } };
 const B = { status: 'cancelled', id: 'SHG-2026-00002', date: '2026-12-21', createdAt: 2, boarding: 'Vapi @16:00', drop: 'Rupaidiha', contact: { phone: '919800000002' } };
 const X = { id: '<img src=x onerror=1>', date: '2026-12-21', createdAt: 3, boarding: '<script>1</script>', drop: '"><b>', contact: {} };
-console.log(JSON.stringify({ my: run('#/my', []), list: run('#/my', [A, B]), mine: run('#/my', [A, B], { phone: '919800000001' }), bad: run('#/my', [X]), tk: run('#/ticket/SHG-2026-00002', [A, B]), none: run('#/ticket/SHG-2026-00009', [A], null, 'hi'), odd: run('#/ticket/SHG-"><b>', [A]), broken: run('#/my', '{{'), gu: run('#/my', [], null, 'gu'), other: run('#/terms', []) }));
+console.log(JSON.stringify({ my: run('#/my', []), list: run('#/my', [A, B]), mine: run('#/my', [A, B], { phone: '919800000001' }), forOther: run('#/my', [A, Object.assign({ acct: '919800000001' }, B)], { phone: '919800000001' }), bad: run('#/my', [X]), tk: run('#/ticket/SHG-2026-00002', [A, B]), none: run('#/ticket/SHG-2026-00009', [A], null, 'hi'), odd: run('#/ticket/SHG-"><b>', [A]), broken: run('#/my', '{{'), gu: run('#/my', [], null, 'gu'), other: run('#/terms', []) }));
 JS;
 $tmp = tempnam(sys_get_temp_dir(), 'tk2') . '.js'; file_put_contents($tmp, $h); $o = json_decode((string) shell_exec('node ' . escapeshellarg($tmp) . ' 2>&1'), true); @unlink($tmp);
 check('the drawing runs', is_array($o));
@@ -31,7 +31,8 @@ $o = is_array($o) ? $o : []; $t = static fn(string $k): string => (string) ($o[$
 check('no ticket kept: the same words the real page says', str_contains($t('my'), $w['ne']['myNone']) && str_contains($t('my'), $w['ne']['myTrackP']));
 check('kept tickets, newest first', ($p = strpos($t('list'), 'SHG-2026-00002')) !== false && $p < strpos($t('list'), 'SHG-2026-00001'));
 $renderer = (string) file_get_contents($root . '/assets/js/08-signin.js');
-check('signed in: only this phone\'s tickets, by the renderer\'s own rule', str_contains($renderer, 'digits(b.contact && b.contact.phone) === uPhone') && str_contains($t('mine'), 'SHG-2026-00001') && !str_contains($t('mine'), 'SHG-2026-00002'));
+check('signed in: only this phone\'s tickets, by the renderer\'s own rule', str_contains($renderer, 'digits(b.contact && b.contact.phone) === me || b.acct === me') && str_contains($t('mine'), 'SHG-2026-00001') && !str_contains($t('mine'), 'SHG-2026-00002'));
+check('signed in: a ticket bought here for somebody else is in the list', str_contains($t('forOther'), 'SHG-2026-00001') && str_contains($t('forOther'), 'SHG-2026-00002'));
 check('a ticket link: its own number, stops and time', str_contains($t('tk'), 'SHG-2026-00002') && str_contains($t('tk'), 'Vapi <em>→</em> Rupaidiha') && str_contains($t('tk'), '16:00') && !str_contains($t('tk'), 'SHG-2026-00001'));
 check('a ticket this phone does not have: "not found" in the chosen language', str_contains($t('none'), $w['hi']['stNotFoundT']) && str_contains($t('none'), 'SHG-2026-00009'));
 check('a cancelled ticket says so, a confirmed one too', str_contains($t('tk'), $w['ne']['stCancT']) && str_contains($t('mine'), $w['ne']['stConfT']));

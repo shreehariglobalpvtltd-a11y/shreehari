@@ -260,6 +260,21 @@ try {
         Health::resolve('pro1.test');
         check('owner alarm: silent for a warning, once when critical, once when over', $w === $n0 && $c === $n0 + 1 && $n() === $n0 + 2, ($c - $n0) . ' / ' . ($n() - $n0));
     });
+    $crewDb(static function (): void {
+        require_once INCLUDE_PATH . '/ticketbot.php';
+        foreach (['toNepal' => 6, 'toIndia' => 7] as $dir => $in) {   // one direction stopped on that day, the other one runs
+            $day = date('Y-m-d', strtotime("+$in days"));
+            foreach (Database::fetchAll('SELECT * FROM routes') as $r) {
+                if (QuickTicket::directionOf($r) !== $dir) { continue; }
+                foreach ([1, 2, 3] as $slot) {
+                    try { Database::insert('schedules', ['route_id' => (int) $r['id'], 'travel_date' => $day, 'slot' => $slot, 'status' => 'cancelled']); } catch (Throwable $e) { /* that day is there already */ }
+                }
+                Database::run("UPDATE schedules SET status = 'cancelled' WHERE travel_date = :d AND route_id = :r", ['d' => $day, 'r' => (int) $r['id']]);
+            }
+            $p = TicketBot::suggest(['direction' => $dir, 'date' => $day, 'seats' => 1], null)['plan'] ?? null;
+            check("a day without a bus never turns $dir round", $p === null || $p['direction'] === $dir, $p === null ? 'no bus' : $p['direction']);
+        }
+    });
     check('health page error list runs', is_array(Health::recentErrors()));
     $drv = (string) file_get_contents($root . '/driver/index.php');
     check('driver page: camera stays open, undo, unsent SOS kept', str_contains($drv, 'function scanSeen(') && str_contains($drv, "mark('board_undo'") && str_contains($drv, "'shg_drv_sos0'"));
