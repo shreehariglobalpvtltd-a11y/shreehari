@@ -850,7 +850,9 @@ final class AlertBus
             $event  = $who <= 0 ? 'new_booking' : ($role === 'agent' ? 'agent_ticket' : 'desk_ticket');
             $def    = self::EVENTS[$event];
             $n      = (int) ($b['seat_count'] ?? 0);
-            $seats  = mb_substr((string) ($b['seats'] ?? ''), 0, 60);
+            // tix1: the name printed on the ticket (F1), not the stored id (L35)
+            require_once INCLUDE_PATH . '/seats.php';
+            $seats  = mb_substr(implode(', ', array_map(static fn(string $s): string => Seats::displayLabel(trim($s)), array_filter(explode(',', (string) ($b['seats'] ?? '')), 'strlen'))), 0, 60);
             $parts  = [];
             if ($byDesk) {
                 $name = trim((string) ($b['cutter_name'] ?? ''));

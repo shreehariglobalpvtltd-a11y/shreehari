@@ -118,9 +118,9 @@ foreach ($rows as $r) {
 admin_header('Tickets to hand over', 'wa-pending');
 ?>
 <style>
-  .wp-note{background:#fff8e6;border:1px solid #f0d89a;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:13px;line-height:1.6}
+  .wp-note{background:#fff8e6;color:#3a2c00;border:1px solid #f0d89a;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:13px;line-height:1.6}
   .wp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
-  .wp-card{background:#fff;border:1px solid #e5e9f0;border-radius:12px;padding:14px}
+  .wp-card{background:#fff;color:#0f1b33;border:1px solid #e5e9f0;border-radius:12px;padding:14px}
   .wp-card .hv{font-size:22px;font-weight:700}
   .wp-msg{font-size:11px;color:#66708a;white-space:pre-wrap;max-height:60px;overflow:hidden}
 </style>
