@@ -996,6 +996,7 @@ admin_page_head(
    visitors stop, from the product beacon (app_events, one row per screen
    change, anonymous visit id), and which online bookings an ad brought. */
 $funnel = [];
+$cards = $cardFails = [];
 $adLand = 0;
 try {
     $fp = ['f' => $from . ' 00:00:00', 't' => $to . ' 23:59:59'];
@@ -1007,6 +1008,17 @@ try {
         ['Reached checkout',      (int) Database::scalar($stepSql, $fp + ['p' => '%"to":"checkout"%'], 0)],
         ['Booked (ticket shown)', (int) Database::scalar($stepSql, $fp + ['p' => '%"from":"checkout","to":"ticket"%'], 0)],
     ];
+    /* tix1 (24 Dec 2026): the one-tap card on the home page is where most tickets are bought now; it never opens those screens. */
+    $cardSql = "SELECT COUNT(DISTINCT session_key) FROM app_events WHERE created_at BETWEEN :f AND :t AND name = 'card' AND props LIKE :p";
+    $cards = [];
+    foreach (['seen' => 'Saw the one-tap card', 'typed' => 'Started typing', 'tap' => 'Tapped "get ticket"', 'done' => 'Got a ticket or a held seat', 'pay' => 'Opened a payment'] as $st => $lb) {
+        $n = $st === 'done'
+            ? (int) Database::scalar("SELECT COUNT(DISTINCT session_key) FROM app_events WHERE created_at BETWEEN :f AND :t AND name = 'card' AND (props LIKE :p OR props LIKE :q)", $fp + ['p' => '%"step":"ticket"%', 'q' => '%"step":"held"%'], 0)
+            : (int) Database::scalar($cardSql, $fp + ['p' => '%"step":"' . $st . '"%'], 0);
+        $cards[] = [$lb, $n];
+    }
+    $cardFails = Database::fetchAll("SELECT JSON_UNQUOTE(JSON_EXTRACT(props, '$.reason')) AS why, COUNT(DISTINCT session_key) AS n FROM app_events
+        WHERE created_at BETWEEN :f AND :t AND name = 'card' AND props LIKE :p GROUP BY why ORDER BY n DESC LIMIT 6", $fp + ['p' => '%"step":"fail"%']);
     $adLand = (int) Database::scalar('SELECT COUNT(DISTINCT session_key) FROM app_events WHERE created_at BETWEEN :f AND :t AND name = \'landing\' AND props LIKE :p', $fp + ['p' => '%"source":"google-ads"%'], 0);
 } catch (Throwable $e) {
     $funnel = [];
@@ -1029,6 +1041,17 @@ $gadsSet = trim(Settings::getString('google_ads_conversion', '')) !== '';
         <td class="muted" style="width:12%"><?= (int) round($n * 100 / $top) ?>%</td></tr>
       <?php endforeach; ?>
     </table>
+  <?php endif; ?>
+  <?php if ($cards !== [] && $cards[0][1] > 0): $top = $cards[0][1]; ?>
+    <p style="margin:14px 0 6px"><b>One-tap ticket card</b> <span class="muted">(counted since 24 Dec 2026)</span></p>
+    <table class="tbl no-card" style="max-width:640px">
+      <?php foreach ($cards as [$lbl, $n]): ?>
+      <tr><th style="width:45%"><?= Security::e($lbl) ?></th><td class="mono" style="width:15%"><?= $n ?></td>
+        <td><div style="height:10px;border-radius:6px;background:var(--brand,#2563eb);width:<?= max(1, min(100, (int) round($n * 100 / $top))) ?>%"></div></td>
+        <td class="muted" style="width:12%"><?= (int) round($n * 100 / $top) ?>%</td></tr>
+      <?php endforeach; ?>
+    </table>
+    <?php if ($cardFails !== []): ?><p class="muted" style="margin:6px 0 0">Why it did not go through: <?= Security::e(implode(' · ', array_map(static fn(array $r): string => (string) $r['why'] . ' (' . (int) $r['n'] . ')', $cardFails))) ?></p><?php endif; ?>
   <?php endif; ?>
   <p style="margin:14px 0 6px"><b>Google Ads clicks that reached the site:</b> <?= $adLand ?>
     <span class="muted">(counted since 5 Oct 2026)</span></p>

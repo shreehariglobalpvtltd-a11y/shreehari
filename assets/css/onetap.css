@@ -73,6 +73,10 @@ html.ot-on.ot-full #otCard{display:none}
 .ot-fact--w{grid-column:span 1}
 .ot-fact--seat{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;background:#fff;border:2px solid var(--ot-o)}
 .ot-fact--seat b{font-size:28px;color:var(--ot-o)}
+.ot-note{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#eef4ff;color:#12305f;font-size:13.5px;font-weight:600;line-height:1.45}
+.ot-hold{font-size:15px;font-variant-numeric:tabular-nums}
+.ot-hold.is-over{background:#fff4e0;color:#6b3a00}
+.ot-err .ot-row{margin-top:8px}
 .ot-why{margin:4px 0;font-size:13px;font-weight:600;color:#5b6b82}
 .ot-fare{display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:2px dotted #d5deea}
 .ot-fare small{font-size:14px;font-weight:700;color:#5b6b82}
@@ -129,7 +133,7 @@ html.ot-on.ot-full #otCard{display:none}
 .ot-tk-cut{position:relative;height:0;border-top:2px dashed #d5deea;margin:0 14px}
 .ot-tk-cut::before,.ot-tk-cut::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:var(--ot-card)}
 .ot-tk-cut::before{left:-25px}.ot-tk-cut::after{right:-25px}
-.ot-tk-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+.ot-tk-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:12px 16px}.ot-tk-foot>b{margin-left:auto}
 .ot-tk-foot b{font-size:24px;font-weight:900}
 .ot-tk-bars{flex:1 1 auto;min-width:40px;max-width:160px;height:34px;background:repeating-linear-gradient(90deg,#0f172a 0 2px,transparent 2px 4px,#0f172a 4px 5px,transparent 5px 8px,#0f172a 8px 11px,transparent 11px 12px)}
 .ot-stamp{flex:0 0 auto;padding:3px 9px;border:3px solid #16a34a;border-radius:8px;color:#16a34a;font-weight:900;font-size:14px;letter-spacing:.05em;white-space:nowrap;

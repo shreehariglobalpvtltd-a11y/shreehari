@@ -79,16 +79,15 @@ var F=[h,t,add,lang,pick,money,npr,num,tile,cta,btn,nav,sheet,toast,skel,empty,k
 'h t add lang pick money npr num tile cta btn nav sheet toast skel empty kpi todoRow seatGrid steps sos register mount'.split(' ').forEach(function(n,j){K[n]=F[j];});w.SHGSajilo=K;
 }(window,document));
 
-/* ==== customer home (sj-cust) ==== */
 (function(w,d){'use strict';var B=w.SHG_BOOT,K=w.SHGSajilo,E=d.getElementById('sjCust'),L=[],h,t;
 if(!(B&&B.settings&&B.settings.sajilo_ui_on===true&&E&&K)||B.door==='staff'||B.staff)return;h=K.h;t=K.t;
-function tb(l,v){var a=v.split('|'),o={},k='next left seats book s1 s3 off mine offl none all'.split(' '),i;for(i=0;i<k.length;i++)o['c_'+k[i]]=a[i];var x={};x[l]=o;K.add(x);}
-tb('ne','अर्को बस|बाँकी|सिट हेर्नुहोस्|टिकट बुक गर्नुहोस्|कहाँबाट-कहाँसम्म|सिट र पैसा|अफर|मेरा टिकट|Offline मा पनि खुल्छ|अहिले कुनै टिकट छैन|सबै टिकट');
-tb('hi','अगली बस|बाकी|सीट देखें|टिकट बुक करें|कहाँ से-कहाँ तक|सीट और भुगतान|ऑफ़र|मेरे टिकट|Offline भी खुलता है|अभी कोई टिकट नहीं|सभी टिकट');
-tb('en','Next bus|left|See seats|Book a ticket|From - To|Seat & pay|Offers|My tickets|Opens offline too|No tickets yet|All tickets');
+function tb(l,v){var a=v.split('|'),o={},k='next left seats book s1 s3 off mine offl none all til'.split(' '),i;for(i=0;i<k.length;i++)o['c_'+k[i]]=a[i];var x={};x[l]=o;K.add(x);}
+tb('ne','अर्को बस|बाँकी|सिट हेर्नुहोस्|टिकट बुक गर्नुहोस्|कहाँबाट-कहाँसम्म|सिट र पैसा|अफर|मेरा टिकट|Offline मा पनि खुल्छ|अहिले कुनै टिकट छैन|सबै टिकट|सम्म');
+tb('hi','अगली बस|बाकी|सीट देखें|टिकट बुक करें|कहाँ से-कहाँ तक|सीट और भुगतान|ऑफ़र|मेरे टिकट|Offline भी खुलता है|अभी कोई टिकट नहीं|सभी टिकट|तक');
+tb('en','Next bus|left|See seats|Book a ticket|From - To|Seat & pay|Offers|My tickets|Opens offline too|No tickets yet|All tickets|last call');
 function fn(n){return typeof w[n]==='function'?w[n]:null;}
-function db(){return typeof DB!=='undefined'&&DB?DB:{};}
-function ist(){var n=new Date();return new Date(n.getTime()+(n.getTimezoneOffset()+330)*6e4);}
+function sp(c,x){return h('span',{'class':c},x);}function db(){return typeof DB!=='undefined'&&DB?DB:{};}
+function ist(u){var n=u?new Date(u*1e3):new Date();return new Date(n.getTime()+(n.getTimezoneOffset()+330)*6e4);}
 function p2(n){return(n<10?'0':'')+n;}
 function iso(x){return x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate());}
 function rt(id){var r=db().routes,i;if(!(r&&r.length))try{r=fn('seedRoutes')?w.seedRoutes():[];}catch(e){r=[];}
@@ -100,27 +99,28 @@ if(fn('setSearchDir'))try{w.setSearchDir(dir==='toIndia'?'back':'go');}catch(e){
 if(fn('scrollHomeTarget'))w.scrollHomeTarget('smartBook');
 setTimeout(function(){var f=d.querySelector(on?'#smartBook .sb-dir-b.on':'#search-anchor button');if(f)try{f.focus({preventScroll:true});}catch(e){}},700);}
 function row(a,s,end,href){return h(href?'a':'div',{'class':'sj-bus',href:href||null},[h('span',{style:'flex:1;min-width:0'},[h('b',{'class':'sj-bus__t'},a)].concat(s)),end]);}
-function bus(id,dir,fare,c){var r=rt(id),F=w.FACTS||B.facts||{},g=(F.fares&&F.fares.go)||[],hm=r&&r.active!==false?r.depTime:id==='r2'&&g[0]?g[0].time:'',n=ist(),x,p,s;
-if(!/^\d{1,2}:\d\d/.test(hm||''))return;p=hm.split(':');x=new Date(n.getFullYear(),n.getMonth(),n.getDate(),+p[0],+p[1]);if(x<=n)x=new Date(x.getTime()+864e5);
-s=h('span',{'class':'sj-bus__s'},left(x));L.push([s,x]);
-c.appendChild(row(r?r.from+' → '+r.to:'Surat → Rupaidiha',[h('span',{'class':'sj-bus__s'},t(iso(x)===iso(n)?'today':'tomorrow')+' '+hm+(fare?' · '+K.money(fare)+'+ ('+K.npr(fare)+')':'')),s],K.btn(t('c_seats'),function(){go(dir,iso(x));})));}
+function bus(id,dir,fare,c){var r=rt(id),F=w.FACTS||B.facts||{},g=(F.fares&&F.fares.go)||[],hm=r&&r.active!==false?r.depTime:id==='r2'&&g[0]?g[0].time:'',n=ist(),x,p,s,u;
+if(!/^\d{1,2}:\d\d/.test(hm||''))return;p=hm.split(':');x=new Date(n.getFullYear(),n.getMonth(),n.getDate(),+p[0],+p[1]);if(x<=n){((w.SHG_ROUTINE||{}).departures||[]).forEach(function(y){if(y.until&&y.toNepal===(id==='r2'))u=ist(y.until);});
+if(u>n){x=u;hm=p2(x.getHours())+':'+p2(x.getMinutes())+' '+t('c_til');}else x=new Date(+x+864e5);}
+s=sp('sj-bus__s',left(x));L.push([s,x]);
+c.appendChild(row(r?r.from+' → '+r.to:'Surat → Rupaidiha',[sp('sj-bus__s',t(iso(x)===iso(n)?'today':'tomorrow')+' '+hm+(fare?' · '+K.money(fare)+'+ ('+K.npr(fare)+')':'')),s],K.btn(t('c_seats'),function(){go(dir);})));}
 function up(b){return b.date>=iso(ist())&&!/cancel|reject/.test(b.status||'');}
 function bp(x){return String(x||'').split(/\s+[·@[]/)[0].trim();}
 function dg(x){return String(x||'').replace(/\D/g,'');}
 function render(R){var P=h('div',{'class':'sj-page',style:'min-height:0;padding:12px 16px 8px'}),F=w.FACTS||B.facts||{},rg=(F.fares&&F.fares.range)||{},c=h('div',{'class':'sj-card'}),o=B.offers||[],a,u,i,k=K.lang()==='ne'?'१२३':'123';
+function sec(n,x){P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},n)].concat(x)));}
 L=[];bus('r2','toNepal',rg.go&&rg.go.min,c);bus('r7','toIndia',rg.back&&rg.back.min,c);
-if(c.firstChild)P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🚌 '+t('c_next')),c]));
+if(c.firstChild)sec('🚌 '+t('c_next'),c);
 P.appendChild(h('ol',{'class':'sj-todo',style:'margin:0;list-style:none'},(fn('shgOneTapLand')?['c_o1','c_o2','c_o3']:['c_s1','date','c_s3']).map(function(s,j){return h('li',{'class':'sj-todo__row is-info'},[h('span',{'class':'sj-todo__n','aria-hidden':'true'},k.charAt(j)),h('b',{'class':'sj-todo__t'},t(s))]);})));
 a=K.cta('🎫 '+t('c_book'),function(){go('');});P.appendChild(a);
-if(o.length){c=h('div',{'class':'sj-card'});for(i=0;i<o.length;i++)c.appendChild(row(o[i].title||o[i].code,h('span',{'class':'sj-bus__s'},o[i].code+(o[i].until?' · '+o[i].until:'')),h('span',{'class':'sj-bus__badge is-open'},'−'+(o[i].type==='percent'?o[i].value+'%':K.money(o[i].value)))));
-P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🏷 '+t('c_off')),c]));}
+if(o.length){c=h('div',{'class':'sj-card'});for(i=0;i<o.length;i++)c.appendChild(row(o[i].title||o[i].code,sp('sj-bus__s',o[i].code+(o[i].until?' · '+o[i].until:'')),sp('sj-bus__badge is-open','−'+(o[i].type==='percent'?o[i].value+'%':K.money(o[i].value)))));
+sec('🏷 '+t('c_off'),c);}
 a=db().bookings;if(!(a&&a.length))try{a=JSON.parse(localStorage.getItem('shg:bookings')||'[]');}catch(e){a=[];}
-/* same scope as #/my (08-signin isMyBooking): signed in = this account's tickets */
 var me=typeof USER!=='undefined'&&USER&&USER.phone?dg(USER.phone):'';
 a=(a instanceof Array?a:[]).filter(function(b){return b&&b.id&&(!me||b.acct===me||dg(b.contact&&b.contact.phone)===me);}).sort(function(p,q){return(q.createdAt||0)-(p.createdAt||0);});
 u=a.filter(up);a=(u.length?u:a).slice(0,2);c=h('div',{'class':'sj-card'});
-for(i=0;i<a.length;i++){u=rt(a[i].routeId)||{};c.appendChild(row(a[i].id,h('span',{'class':'sj-bus__s'},(fn('fmtDate')?w.fmtDate(a[i].date):a[i].date)+' · '+(bp(a[i].boarding)||u.from||'')+' → '+(bp(a[i].drop)||u.to||'')),h('span',{'class':'sj-todo__go','aria-hidden':'true'},'›'),'#/ticket/'+encodeURIComponent(a[i].id)));}
-P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🎫 '+t('c_mine')),a.length?c:K.empty('🎫',t('c_none')),a.length?h('p',{'class':'sj-muted',style:'margin:6px 0'},'📶 '+t('c_offl')):null,h('a',{'class':'sj-btn',href:'#/my',style:'width:100%'},t('c_all')+' ›')]));
+for(i=0;i<a.length;i++){u=rt(a[i].routeId)||{};c.appendChild(row(a[i].id,sp('sj-bus__s',(fn('fmtDate')?w.fmtDate(a[i].date):a[i].date)+' · '+(bp(a[i].boarding)||u.from||'')+' → '+(bp(a[i].drop)||u.to||'')),h('span',{'class':'sj-todo__go','aria-hidden':'true'},'›'),'#/ticket/'+encodeURIComponent(a[i].id)));}
+sec('🎫 '+t('c_mine'),[a.length?c:K.empty('🎫',t('c_none')),a.length?h('p',{'class':'sj-muted',style:'margin:6px 0'},'📶 '+t('c_offl')):null,h('a',{'class':'sj-btn',href:'#/my',style:'width:100%'},t('c_all')+' ›')]);
 R.appendChild(P);}
 K.register('cust',render);
 function mount(){E.hidden=false;E.style.setProperty('display','block','important');E.style.setProperty('order','-9','important');

@@ -9,4 +9,7 @@
 .tka-row--big{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));box-sizing:border-box;width:100%;min-width:0;max-width:760px;margin:12px auto}
 .tka-row--big .tka{min-height:50px}
 .tka-row--big .tka--main{grid-column:1/-1;min-height:56px;font-size:17px}
-@media print{.tka-row{display:none}}
+.tka-tell{margin:0 0 14px;padding:12px 14px;border:1.5px solid #f0c48a;border-radius:14px;background:#fff6e9;color:#5a3200}
+.tka-tell .tka-row{margin:8px 0 0}
+@media (hover:hover) and (pointer:fine){.tka--sms{display:none}} /* a desktop has no SMS app */
+@media print{.tka-row,.tka-tell{display:none}}

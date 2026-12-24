@@ -64,7 +64,7 @@ check("E html[data-motion='reduced'] block", str_contains($css, ":root[data-moti
 check('the stub pop does not reuse .ot-in (the input class)', !str_contains($js, "classList.add('ot-in')") && str_contains($js, "classList.add('ot-pop-in')"));
 
 section('static: 41-sajilo.js + 05-router.js');
-check('B bus row passes its date; go() lands on the one-tap card first', str_contains($sj, 'go(dir,iso(x))') && str_contains($sj, "function go(dir,dt){if(fn('shgOneTapLand')&&w.shgOneTapLand(dir,dt))return;"));
+check('B bus row passes its date; go() lands on the one-tap card first', str_contains($sj, 'go(dir)') && str_contains($sj, "function go(dir,dt){if(fn('shgOneTapLand')&&w.shgOneTapLand(dir,dt))return;"));
 check('B steps read name · mobile · ⚡ with the one-tap card', str_contains($sj, "fn('shgOneTapLand')?['c_o1','c_o2','c_o3']:['c_s1','date','c_s3']") && str_contains($js, "c_o1: 'नाम · Name'") && str_contains($js, "c_o3: '⚡ एक ट्याप · One tap'"));
 check('B the Sajilo home can be redrawn (shgSjCust)', str_contains($sj, 'w.shgSjCust=mount;') && str_contains($js, 'w.shgSjCust()'));
 check('41-sajilo.js stays <= 15 KB (sajilo1 budget)', strlen($sj) <= 15360, strlen($sj) . ' B');

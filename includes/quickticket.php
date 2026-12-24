@@ -70,6 +70,22 @@ final class QuickTicketPlanChanged extends RuntimeException
     }
 }
 
+/**
+ * tix1 (24 Dec 2026): the second tap after a lost answer. This BROWSER already holds a live ticket for the same bus and
+ * day (its own session's PNR list, Auth::ownPnrs) - the card opens that ticket instead of refusing. Never thrown for a
+ * booking somebody else made: rule R5, a PNR is told only to its holder.
+ */
+final class QuickTicketAlreadyYours extends RuntimeException
+{
+    public string $pnr;
+
+    public function __construct(string $pnr)
+    {
+        parent::__construct('तपाईंको टिकट पहिल्यै बनेको छ · Your ticket is already made — PNR ' . $pnr);
+        $this->pnr = $pnr;
+    }
+}
+
 final class QuickTicket
 {
     /** Stamped into the payment note so the register can tell these sales apart. */
@@ -347,6 +363,7 @@ final class QuickTicket
     {
         $coords   = self::stopCoords((int) $route['id']);   // ob1: stop name => [lat, lng]
         $clockNote = null;   // why today's bus was skipped by the sales closing clock
+        $fullNote  = null;   // tix1: the first day skipped because this party did not fit
         $clockSoon = null;   // wx6: today's bus is still on sale - when its clock closes (shown before it does)
         $routeId  = (int) $route['id'];
         $today    = todayISO();
@@ -567,11 +584,15 @@ final class QuickTicket
                 }
             }
             if ($seatPick['seats'] === []) {
+                /* tix1: "the bus is full" only when it is - a party that does not fit is told so */
+                $tooMany = $count > 1 && (int) ($seatPick['seatsLeft'] ?? 0) > 0;
                 $full = 'Bus ' . $route['from_city'] . ' → ' . $route['to_city'] . ' on ' . formatDate($date)
-                      . ' has no free seat for ' . $count . ' passenger(s). / ' . formatDate($date) . ' को बस भरिएको छ।';
+                      . ' has no free seat for ' . $count . ' passenger(s). / ' . formatDate($date)
+                      . ($tooMany ? ' को बसमा ' . $count . ' जनालाई मिल्ने सिट पुगेन — जना घटाउनुहोस्, अर्को दिन हेर्नुहोस् वा अफिसमा फोन गर्नुहोस्।' : ' को बस भरिएको छ।');
                 if ($wantDate !== '') {
                     throw new RuntimeException($full);
                 }
+                $fullNote ??= ['date' => $date, 'dateLabel' => formatDate($date), 'party' => $tooMany];
                 continue;              // full — the next running date
             }
 
@@ -619,6 +640,7 @@ final class QuickTicket
                 'departsInMin'   => $chosen['ts'] !== null ? (int) floor(($chosen['ts'] - $now) / 60) : null,
                 'matchedDesk'    => $matchedDesk,
                 'clockNote'      => $clockNote,   // set when today's bus was closed by the clock and this is a later day
+                'fullNote'       => $fullNote,    // tix1: an earlier day was skipped - full, or too few seats for this party
                 'clockSoon'      => $clockSoon,   // wx6: set while today's bus is still on sale and has a closing clock
                 'seats'          => $seatPick['seats'],
                 'seatLabels'     => self::seatLabels($seatPick['seats'], (string) $seatPick['coach'], (string) $seatPick['bookingMode']),
@@ -1329,7 +1351,8 @@ final class QuickTicket
                 if ($typedFor) {
                     self::assertChatNotRepeating(array_map('strval', (array) ($input['chatPnrs'] ?? [])), (int) $plan['routeId'], (string) $plan['date']);
                 } else {
-                    self::assertCustomerNotRepeating($phone, (int) $plan['routeId'], (string) $plan['date'], ($user !== null && $forOther === '') || $sender === $phone);
+                    self::assertCustomerNotRepeating($phone, (int) $plan['routeId'], (string) $plan['date'], ($user !== null && $forOther === '') || $sender === $phone,
+                        $sender === '' ? array_map('strval', (array) ($input['ownPnrs'] ?? [])) : [], !empty($input['more']));
                 }
                 if ($cod) {
                     self::assertCustomerOpenCap($phone, !$typedFor && $forOther === '');   // unpaid one-tap tickets per number
@@ -1526,10 +1549,10 @@ final class QuickTicket
      * re-trying after a slow network. The desk sells many tickets to one
      * office phone all day, so this guard is customer-only.
      */
-    private static function assertCustomerNotRepeating(string $phone, int $routeId, string $travelDate, bool $own = false): void
+    private static function assertCustomerNotRepeating(string $phone, int $routeId, string $travelDate, bool $own = false, array $browserPnrs = [], bool $more = false): void
     {
         $row = Database::fetch(
-            "SELECT b.pnr FROM bookings b
+            "SELECT b.pnr, b.status FROM bookings b
                JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound'
                JOIN schedules s ON s.id = l.schedule_id
               WHERE b.contact_phone = :p AND s.route_id = :r AND l.travel_date = :d
@@ -1538,9 +1561,17 @@ final class QuickTicket
            ORDER BY b.id DESC LIMIT 1",
             ['p' => $phone, 'r' => $routeId, 'd' => $travelDate]
         );
+        /* tix1 (24 Dec 2026): made by this very browser - its own ticket is opened; "more" is the passenger's explicit
+           "another ticket for the rest of my group" on that screen (the open-ticket cap still applies) */
+        if ($row !== null && in_array(strtoupper((string) $row['pnr']), $browserPnrs, true)) {
+            if ($more) {
+                return;
+            }
+            throw new QuickTicketAlreadyYours(strtoupper((string) $row['pnr']));
+        }
         if ($row !== null && !$own) {
             // round 3 (R5): the number is not proven to be the requester's own — its PNR is never told
-            throw new RuntimeException('You already have a ticket on this bus for ' . formatDate($travelDate) . ' made in the last hour — the ticket was sent to that number\'s WhatsApp. / यो बसमा ' . formatDate($travelDate) . ' को टिकट भर्खरै बनिसकेको छ — टिकट त्यही नम्बरको WhatsApp मा गएको छ।');
+            throw new RuntimeException('A booking for this bus on ' . formatDate($travelDate) . ' was just made with this number. If you cannot see the ticket, please call the office. / यो नम्बरबाट ' . formatDate($travelDate) . ' को यही बसको बुकिङ भर्खरै भएको छ। टिकट नदेखिए अफिसमा फोन गर्नुहोस्।');
         }
         if ($row !== null) {
             throw new RuntimeException('You already have a ticket on this bus for ' . formatDate($travelDate) . ' — PNR ' . $row['pnr'] . '. Open My Bookings to see it. / यो बसमा ' . formatDate($travelDate) . ' को टिकट (PNR ' . $row['pnr'] . ') पहिले नै छ — My Bookings हेर्नुहोस्।');
@@ -1753,6 +1784,10 @@ final class QuickTicket
                 'to'   => (string) ($out['whatsapp']['to'] ?? ''),
             ];
             // Free undo window for a mistaken one-click tap (customerUndo).
+            /* tix1 (24 Dec 2026): how long the unpaid seat really stays (seconds from now, so a wrong phone clock does not
+               matter). Nobody was told; a buyer who paid after it had a released seat and a refused UTR. */
+            $heldTs = !$confirmed ? strtotime((string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => $bid], '')) : false;
+            $out['expiresIn'] = $heldTs !== false ? max(0, $heldTs - time()) : null;
             $out['undoMin']    = $confirmed && !empty($booking['is_cod']) ? max(1, Settings::getInt('quick_ticket_undo_min', 10)) : 0;
         }
 

@@ -73,6 +73,7 @@ const ALLOWED_EVENTS = [
     'lang_switch',       // the language was changed
     'error_boundary',    // a JS error was caught by the app shell
     'landing',           // a campaign link opened the app (?src=&town=&dir=&date=) - 4 Oct 2026
+    'card',              // tix1 (24 Dec 2026): the one-tap card - step = seen|typed|change|tap|fail|held|ticket|pay|yours; reason = a fixed word
     'book_fail',         // pg3-01 (30 Nov 2026): a SmartBook Book tap failed; reason = net|timeout|http_5xx|http_4xx|json
 ];
 

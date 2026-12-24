@@ -15,6 +15,7 @@ $admin = admin_boot('bookings.view');
 require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/ticketactions.php';
+require_once INCLUDE_PATH . '/advancepay.php';
 
 $q   = mb_substr(trim(Security::clean($_GET['q'] ?? '', 80)), 0, 80);
 $pnr = strtoupper(trim(Security::clean($_GET['pnr'] ?? '', 40)));
@@ -29,7 +30,9 @@ if ($desk !== null && CounterDesk::stampColumn()) { $where .= ' AND ' . CounterD
 $cols = "SELECT b.*, bl.travel_date, bl.boarding_stop, r.from_city, r.to_city, t.ticket_number,
                 (SELECT bp.full_name FROM booking_passengers bp WHERE bp.booking_id = b.id ORDER BY bp.is_primary DESC, bp.id LIMIT 1) AS pax_name,
                 (SELECT GROUP_CONCAT(DISTINCT bs.seat_no ORDER BY bs.seat_no SEPARATOR ', ') FROM booking_seats bs
-                  WHERE bs.booking_id = b.id AND bs.released_at IS NULL) AS seat_list
+                  WHERE bs.booking_id = b.id AND bs.released_at IS NULL) AS seat_list,
+                " . AdvancePay::dueSql('b') . " AS due_left,
+                (SELECT CONCAT(p.status, '|', COALESCE(p.utr_number, ''), '|', p.amount) FROM payments p WHERE p.booking_id = b.id ORDER BY p.id DESC LIMIT 1) AS pay_last
            FROM bookings b
            LEFT JOIN booking_legs bl ON bl.id = (SELECT MIN(l2.id) FROM booking_legs l2 WHERE l2.booking_id = b.id)
            LEFT JOIN schedules s ON s.id = bl.schedule_id
@@ -82,6 +85,31 @@ $facts = static function (array $b) use ($seats): string {
     ], 'strlen'));
 };
 
+/** tix1 (24 Dec 2026): paid or not, at a glance - and the money taken at the window recorded from here (Booking view's own action). */
+$money = static function (array $b): string {
+    if ((string) $b['status'] !== 'confirmed') {
+        return '';
+    }
+    $due = round((float) $b['due_left'], 2);
+    if ($due <= 0) {
+        return '<span class="pill ok">✅ तिरेको · Paid</span>';
+    }
+    [$st, $utr, $amt] = array_pad(explode('|', (string) $b['pay_last'], 3), 3, '');
+    $out = '<span class="pill warn">🟠 बाँकी · Due ' . Security::e(inr($due)) . '</span>';
+    if ($st !== 'cod_pending') {
+        return $out;
+    }
+    if (trim($utr) !== '') {
+        return $out . ' <span class="muted">अनलाइन तिरेको भन्नुभएको छ — अफिसले जाँच्दैछ · online payment being checked</span>';
+    }
+    if (!Auth::can('payments.verify')) {
+        return $out;
+    }
+    $a = inr((float) $amt);
+    return $out . ' <form method="post" action="/admin/booking-view.php?pnr=' . urlencode((string) $b['pnr']) . '" style="display:inline-block;margin:0" onsubmit="return confirm(\'' . Security::e($a) . ' नगद हातमा लिनुभयो? · Cash received?\')">'
+        . Security::csrfField() . '<input type="hidden" name="note" value="Find ticket"><button class="tka" type="submit" name="action" value="cod_settle">💵 ' . Security::e($a) . ' नगद लिएँ · Cash taken</button></form>';
+};
+
 admin_header('टिकट खोज्ने र प्रिन्ट · Find & print ticket', 'ticket-find.php');
 ?>
 <style>
@@ -99,6 +127,7 @@ admin_header('टिकट खोज्ने र प्रिन्ट · Find 
 <form class="tf-form" method="get" role="search">
   <input type="search" name="q" value="<?= Security::e($q !== '' ? $q : $pnr) ?>" placeholder="PNR, मोबाइल वा नाम · PNR, phone or name" aria-label="PNR, phone or name" autocomplete="off"<?= $one === null ? ' autofocus' : '' ?>>
   <button class="btn" type="submit">🔎 खोज्नुहोस् · Find</button>
+  <a class="btn ghost" href="/admin/wa-pending.php">📮 टिकट नपुगेका यात्रु · Not delivered</a>
 </form>
 <?php if ($pnr !== '' && $one === null): ?>
   <div class="flash bad">टिकट भेटिएन · No ticket found<?= $scope !== null ? ' — आफूले काटेको टिकट मात्र देखिन्छ · you see only tickets you sold' : '' ?>.</div>
@@ -106,6 +135,7 @@ admin_header('टिकट खोज्ने र प्रिन्ट · Find 
   <section class="panel tf-one">
     <h2><?= $bar !== '' ? '✅ टिकट तयार छ · Ticket ready' : 'टिकट · Ticket' ?> · <span class="mono"><?= Security::e((string) $one['pnr']) ?></span> <?= admin_pill((string) $one['status']) ?></h2>
     <p class="muted"><?= $facts($one) ?></p>
+    <p><?= $money($one) ?></p>
     <?php if ($bar !== ''): ?>
       <?= $bar ?>
       <img src="<?= Security::e((string) TicketActions::links($one)['view']) ?>" alt="Ticket <?= Security::e((string) $one['pnr']) ?>">
@@ -125,6 +155,7 @@ admin_header('टिकट खोज्ने र प्रिन्ट · Find 
   <div class="tf-row">
     <a class="mono" style="font-weight:800" href="?pnr=<?= urlencode((string) $b['pnr']) ?>"><?= Security::e((string) $b['pnr']) ?></a> <?= admin_pill((string) $b['status']) ?>
     <p><?= $facts($b) ?></p>
+    <p><?= $money($b) ?></p>
     <?= TicketActions::bar($b) ?>
     <div class="tf-more"><?= $resend($b) ?></div>
   </div>

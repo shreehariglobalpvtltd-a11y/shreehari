@@ -214,6 +214,40 @@ final class Boarding
     }
 
     /**
+     * tix1 (24 Dec 2026): the moment ONLINE sales of today's bus end - the closing clock, or the last pickup minus its
+     * cut-off, whichever comes first. The Surat bus leaves its origin at 13:00 but calls at Nadiad, Emli Bhupal and
+     * Nana Chiloda until 23:00: the home page judged it by 13:00 and sent same-day buyers to tomorrow's bus.
+     * Null when no time is known.
+     */
+    public static function onlineSaleEnds(array $route, string $date): ?int
+    {
+        $id   = (int) ($route['id'] ?? 0);
+        $dep  = (string) ($route['dep_time'] ?? '');
+        $last = null;
+        $cut  = self::cutoffMinutes() * 60;
+        foreach (self::stopsFor($id) as $s) {
+            $name = (string) $s['name'];
+            $t    = ($s['time'] !== null && $s['time'] !== '') ? (string) $s['time'] : $dep;
+            $ts   = self::stopAt($id, $date, $name) ?? ($t !== '' ? (strtotime($date . ' ' . $t) ?: null) : null);
+            if ($ts === null) {
+                continue;
+            }
+            $town = self::townClose($name, $date, null, $ts - $cut);
+            $end  = $town !== null ? (int) $town['closesAt'] : $ts - $cut;
+            $last = $last === null ? $end : max($last, $end);
+        }
+        if ($last === null) {
+            $ts   = $dep !== '' ? strtotime($date . ' ' . $dep) : false;
+            $last = $ts !== false ? $ts - $cut : null;
+        }
+        $clock = self::clockClose($route, $date, 'online');
+        if ($clock !== null) {
+            $last = $last === null ? (int) $clock['closesAt'] : min($last, (int) $clock['closesAt']);
+        }
+        return $last;
+    }
+
+    /**
      * The town a stop label names, lowercased, for comparison.
      *
      * Server rows read "Ahmedabad — Paldi Bus Stand" while the browser

@@ -400,7 +400,7 @@ try {
     check('  the passenger is told which number the ticket went to', ($resC['whatsapp']['to'] ?? '') !== '' && array_key_exists('sent', $resC['whatsapp']), (string) ($resC['whatsapp']['to'] ?? '—'));
     check('  no admin link leaks to a passenger', $resC['adminUrl'] === null);
     check('  under 10 seconds', (int) $resC['elapsedMs'] < 10000, $resC['elapsedMs'] . ' ms');
-    throws('a second Quick Ticket on the same bus within the hour is refused', fn() => QuickTicket::sellCustomer(['name' => 'Quick Cust', 'phone' => QT_PHONE . '007', 'date' => $DC, 'direction' => 'toNepal'], null), 'already have a ticket');
+    throws('a second Quick Ticket on the same bus within the hour is refused', fn() => QuickTicket::sellCustomer(['name' => 'Quick Cust', 'phone' => QT_PHONE . '007', 'date' => $DC, 'direction' => 'toNepal'], null), 'just made with this number');
 
     /* ---- one click, pinned to the card (6 Sep 2026) --------------------- */
     echo "\n== one click: pinned sale · cut-off parity · free undo ==\n";

@@ -378,6 +378,7 @@ admin_header('Schedule Manager', 'schedule');
                 onclick='openCancelModal(<?= (int) $sid ?>, <?= json_encode($routeStr, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP) ?>, "<?= Security::e($r['travel_date']) ?>", <?= (int) $booked ?>)'>❌</button>
             <?php else: ?>
               <span class="pill" style="background:#f7dcdc;color:#8a1f1f">Cancelled</span>
+              <?php if ($booked > 0): ?><a class="sm-btn warn" href="/admin/manifest.php?sid=<?= (int) $sid ?>&amp;date=<?= Security::e((string) $r['travel_date']) ?>" title="Call and move the passengers">📞 <?= (int) $booked ?></a><?php endif; ?>
               <?php if ($isSuperadmin): ?>
                 <button type="button" class="sm-btn ok" title="Reopen this cancelled trip"
                   onclick='openUncancelModal(<?= (int) $sid ?>, <?= json_encode($routeStr, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP) ?>, "<?= Security::e($r['travel_date']) ?>")'>↩</button>
@@ -556,12 +557,12 @@ window.SHG_SCHED = {
     var warn = bookedCount > 0
       ? '<div class="form-warn">⚠️ This trip has <b>' + bookedCount + '</b> confirmed booking(s). ' +
         'Cancelling only marks the trip cancelled — seats are NOT auto-released and refunds are NOT auto-issued. ' +
-        'Handle each PNR from the Refund Desk once the trip is confirmed off.</div>'
+        'After this, the 📞 button on the row opens the passenger list: call each one, then change the date or cancel the ticket.</div>'
       : '';
     openModal(
       'Cancel trip',
       '<p class="modal-intro">You are about to cancel <b>' + esc(routeStr) + '</b> on <b>' + esc(dateStr) + '</b>. ' +
-        'New bookings will be refused. Existing tickets remain valid until refunded from the Refund Desk.</p>' +
+        'New bookings will be refused. Existing tickets stay open until you move them to another day or cancel them one by one.</p>' +
       '<div class="form-grid"><div class="form-group form-group-full">' +
         '<label for="cancelReason">Reason (required)</label>' +
         '<textarea id="cancelReason" maxlength="255" placeholder="e.g. Mechanical issue — bus swap not possible"></textarea>' +

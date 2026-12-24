@@ -196,14 +196,14 @@ admin_header('Ticket Requests', 'ticket-requests');
         <?php if ($tel !== ''): ?><a class="btn ghost" href="tel:<?= Security::e($tel) ?>">📞 <?= Security::e((string) $r['contact_phone']) ?></a><?php endif; ?>
         <?php if ($wa !== ''): ?><a class="btn ghost" href="<?= Security::e(whatsappLink($wa, 'Namaste, S Hari office here about your request for ticket ' . $pnr . '.')) ?>" target="_blank" rel="noopener">💬 WhatsApp</a><?php endif; ?>
         <a class="btn ghost" href="<?= $base ?>/admin/booking-view.php?pnr=<?= urlencode($pnr) ?>">🎫 Open ticket</a>
-        <?php if ($open && $kind === 'change_date'): ?><a class="btn ghost" href="<?= $base ?>/admin/reschedule.php?pnr=<?= urlencode($pnr) ?>">📅 Change date</a><?php endif; ?>
+        <?php if ($open && $kind === 'change_date'): ?><a class="btn ghost" href="<?= $base ?>/admin/reschedule.php?pnr=<?= urlencode($pnr) ?><?= !empty($r['wanted_date']) ? '&amp;date=' . urlencode((string) $r['wanted_date']) . '&amp;auto=1' : '' ?>">📅 Change date</a><?php endif; ?>
       </div>
       <?php if ($open && $canAct): ?>
         <form method="post" class="tr-form" action="?status=<?= Security::e($tab) ?>#tr-<?= $id ?>">
           <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>">
           <input type="hidden" name="id" value="<?= $id ?>">
           <?php /* Enter in the note must not submit: the first button (Done) would close a request the staff meant to Reject. */ ?>
-          <input type="text" name="staff_note" maxlength="255" aria-label="Staff note" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();}" placeholder="के गरियो / किन मिलेन? · What was done / why not (office only)">
+          <input type="text" name="staff_note" maxlength="255" aria-label="Staff note" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();}" placeholder="के गरियो / किन मिलेन? · यात्रुले देख्छ · the passenger sees this">
           <button type="submit" class="btn ok" name="action" value="done">✓ Done · भयो</button>
           <button type="submit" class="btn bad" name="action" value="reject" onclick="var n=this.form.staff_note;if(n.value.trim().length<3){n.focus();alert('Write why it is not possible. · किन मिलेन लेख्नुहोस्।');return false;}return true;">✕ Reject</button>
         </form>

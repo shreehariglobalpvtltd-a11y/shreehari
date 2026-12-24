@@ -572,7 +572,12 @@ final class BookingService
             }
             // Departed / arrived blocks the anonymous customer, but a valid
             // agent inside the 24h window may still record the ticket.
-            if (in_array($schedStatus, ['departed', 'arrived'], true) && !$agentOverride && !$staffAnyDate) {
+            /* tix1 (24 Dec 2026): 'departed' is written by cron/lifecycle.php 5 minutes after the FIRST town (Surat 13:00).
+               It shut every customer out of Vadodara 17:00 .. Nana Chiloda 23:00 too - not one same-day online ticket
+               was sold after 13:05 in 60 days. The pickup cut-off below decides, as its own comment always said.
+               Switch sell_after_origin_on (default on). 'arrived' still refuses. */
+            $leftOrigin = $schedStatus === 'departed' && $travelDate === todayISO() && !$agentOverride && !$staffAnyDate && Settings::getBool('sell_after_origin_on', true);
+            if (in_array($schedStatus, ['departed', 'arrived'], true) && !$leftOrigin && !$agentOverride && !$staffAnyDate) {
                 throw new RuntimeException('Booking closed — this bus has already departed for the day. / बुकिङ बन्द छ — आजको बस पहिले नै छुटिसकेको छ।');
             }
         }
@@ -674,6 +679,10 @@ final class BookingService
         // still refuses a gone pickup.
         if (!$cutoff['open'] && !$agentOverride && !$staffAnyDate) {
             throw new RuntimeException($cutoff['reason']);
+        }
+        // tix1: the bus is on the road - only a listed pickup whose own time is known and still ahead can be sold online.
+        if (!empty($leftOrigin) && ($boardingIsOther || ($cutoff['time'] ?? null) === null)) {
+            throw new RuntimeException('बस हिँडिसक्यो — अगाडिको चढ्ने ठाउँ सूचीबाट छान्नुहोस्, वा भोलिको बस लिनुहोस्। / The bus has departed from its first stop. Please choose a later pickup from the list, or tomorrow\'s bus.');
         }
 
         /* ---- Sales closing clock (19 Nov 2026, NP-3) ------------------
@@ -1587,7 +1596,7 @@ final class BookingService
      *                        default keeps today's behaviour byte-for-byte.
      * @return array{booking: array<string,mixed>, changed: bool}
      */
-    public static function rebookLeg(int $bookingId, int $newScheduleId, array $newSeatNos, string $newDate, int $actorAdminId, string $reason = '', string $legType = 'outbound'): array
+    public static function rebookLeg(int $bookingId, int $newScheduleId, array $newSeatNos, string $newDate, int $actorAdminId, string $reason = '', string $legType = 'outbound', bool $counter = false): array
     {
         /* ---- Pre-transaction gates (no locks held) -------------------- */
         if (!in_array($legType, ['outbound', 'return'], true)) {
@@ -1650,13 +1659,29 @@ final class BookingService
         $bookingMode = (string) ($booking['booking_mode'] ?? 'sharing');
 
         // Trip-state gates: can't move a departed source; target must be bookable.
+        // tix1 (24 Dec 2026): a trip the COMPANY cancelled is exactly the one its passengers must be moved off.
+        require_once __DIR__ . '/tripstatus.php';
         $srcGate = TripStatus::editableFor($oldScheduleId);
-        if (!($srcGate['editable'] ?? false) && !Auth::isSuperadmin()) {
+        if (!($srcGate['editable'] ?? false) && ($srcGate['state'] ?? '') !== TripStatus::STATE_CANCELLED && !Auth::isSuperadmin()) {
             throw new RuntimeException('This booking’s trip is ' . ($srcGate['label'] ?? 'closed') . ' — it can no longer be moved.');
         }
+        // tix1: the desk page ($counter) may move onto any bus it could SELL a seat on (one that is boarding now).
         $dstGate = TripStatus::editableFor($newScheduleId);
-        if (!($dstGate['bookable'] ?? false) && !Auth::isSuperadmin()) {
+        $dstOk   = ($dstGate['bookable'] ?? false) || ($counter && ($dstGate['counterBookable'] ?? false));
+        if (!$dstOk && !Auth::isSuperadmin()) {
             throw new RuntimeException('The target trip is ' . ($dstGate['label'] ?? 'not bookable') . '.');
+        }
+
+        /* tix1: a bus on the road still counts as bookable (it is only "delayed" to TripStatus). Every caller, the
+           AI correction included, could move a Surat passenger onto a bus that left Surat hours ago. An extra bus
+           (slot 2+) has its own clock and a pickup without a known time is left to the desk. */
+        $stop = trim((string) ($leg['boarding_stop'] ?? ''));
+        if ($stop !== '' && !Auth::isSuperadmin() && Boarding::stopRow((int) $newSchedule['route_id'], $stop) !== null
+            && (int) Database::scalar('SELECT slot FROM schedules WHERE id = :i', ['i' => $newScheduleId], 1) === 1) {
+            $at = Boarding::stopAt((int) $newSchedule['route_id'], $newDate, $stop);
+            if ($at !== null && $at <= time()) {
+                throw new RuntimeException('यो बस ' . Boarding::stopDisplay($stop)['name'] . ' बाट ' . date('H:i', $at) . ' मा गइसक्यो — अर्को मिति छान्नुहोस् · That bus has already passed this pickup.');
+            }
         }
 
         $allowStaffSeats = Auth::isSuperadmin();
@@ -1670,6 +1695,58 @@ final class BookingService
             [],
             $reason
         );
+    }
+
+    /**
+     * tix1 (24 Dec 2026): the pickup / drop of a leg rewritten for ANOTHER bus line that calls at the same town at its
+     * own hour - the ticket kept the old bus's time. [] = nothing to change (same line, own typed pickup, unknown town).
+     *
+     * @return array<string, ?string>
+     */
+    private static function legStopsOn(int $oldScheduleId, int $newScheduleId, int $legId): array
+    {
+        $route = static fn(int $s): int => (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :i', ['i' => $s], 0);
+        $to    = $route($newScheduleId);
+        $leg   = Database::fetch('SELECT * FROM booking_legs WHERE id = :i', ['i' => $legId]);
+        if ($leg === null || $to <= 0 || $to === $route($oldScheduleId)) {
+            return [];
+        }
+        $upd = [];
+        $b   = trim((string) ($leg['boarding_stop'] ?? ''));
+        $row = $b !== '' && trim((string) ($leg['boarding_time'] ?? '')) === '' ? Boarding::stopRow($to, $b) : null;
+        if ($row !== null && $row['active']) {
+            $t   = (string) Boarding::timeForStop($to, $row['name']);
+            $new = $row['name'] . ($t !== '' ? ' @ ' . substr($t, 0, 5) : '');
+            if ($new !== $b) { $upd['boarding_stop'] = $new; }
+        }
+        $d   = trim((string) ($leg['drop_stop'] ?? ''));
+        $row = $d !== '' ? Boarding::stopRow($to, $d, 'drop') : null;
+        if ($row !== null && $row['active'] && $row['time'] !== null && $row['time'] !== '') {
+            $new = $row['name'] . ' @ ' . substr((string) $row['time'], 0, 5);
+            if ($new !== $d) { $upd['drop_stop'] = $new; }
+        }
+        return $upd;
+    }
+
+    /**
+     * tix1 (24 Dec 2026): after a move onto another bus line - does that bus call at this passenger's pickup and drop?
+     * '' = yes; else one sentence for the desk (the label stays as sold until someone who spoke to the passenger edits it).
+     */
+    public static function stopWarning(int $bookingId, string $legType = 'outbound'): string
+    {
+        $l = Database::fetch('SELECT l.boarding_stop, l.drop_stop, r.* FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id
+                               WHERE l.booking_id = :b AND l.leg_type = :t ORDER BY l.id LIMIT 1', ['b' => $bookingId, 't' => $legType]);
+        if ($l === null) {
+            return '';
+        }
+        $bad = [];
+        foreach (['boarding' => 'boarding_stop', 'drop' => 'drop_stop'] as $type => $col) {
+            $label = trim((string) $l[$col]);
+            if ($label !== '' && Boarding::labelStatus($l, $label, $type) !== 'ok') {
+                $bad[] = Boarding::stopDisplay($label)['name'];
+            }
+        }
+        return $bad === [] ? '' : ' ⚠️ यो बस ' . implode(', ', $bad) . ' रोकिँदैन — यात्रुलाई सोधेर टिकटमा ठाउँ बदल्नुहोस् · This bus does not call there: ask the passenger and change the stop on the ticket.';
     }
 
     /**
@@ -1792,6 +1869,7 @@ final class BookingService
         // Target trip must still accept a counter booking (wider than the
         // online gate — the next service may already be boarding/running when a
         // late entry is made). Superadmin bypasses.
+        require_once __DIR__ . '/tripstatus.php';
         $dstGate = TripStatus::editableFor($newScheduleId);
         if (!($dstGate['counterBookable'] ?? false) && !Auth::isSuperadmin()) {
             throw new RuntimeException('The target trip is ' . ($dstGate['label'] ?? 'not bookable') . ' and can no longer take a booking.');
@@ -1944,7 +2022,7 @@ final class BookingService
                 ['b' => $bookingId, 'l' => $legId]
             ), 'seat_no');
             $pax = Database::fetchAll(
-                'SELECT id, gender FROM booking_passengers WHERE booking_id = :b AND leg_id = :l ORDER BY id',
+                'SELECT * FROM booking_passengers WHERE booking_id = :b AND leg_id = :l ORDER BY id',
                 ['b' => $bookingId, 'l' => $legId]
             );
             if (count($pax) !== count($newSeatNos)) {
@@ -1963,7 +2041,9 @@ final class BookingService
             Seats::assertGenderAllowed($newScheduleId, $coach, $bookingMode, $newSeatNos, $genders);
 
             // 3) Move the leg row — SAME leg id, fare untouched.
-            Database::update('booking_legs', [
+            $legStops = self::legStopsOn($oldScheduleId, $newScheduleId, $legId);
+            $oldStops = $legStops === [] ? [] : array_intersect_key((array) Database::fetch('SELECT boarding_stop, drop_stop FROM booking_legs WHERE id = :i', ['i' => $legId]), $legStops);
+            Database::update('booking_legs', $legStops + [
                 'schedule_id' => $newScheduleId,
                 'travel_date' => $newDate,
                 'seat_count'  => count($newSeatNos),
@@ -1974,8 +2054,17 @@ final class BookingService
 
             // 5) Re-point this leg's passengers onto the new seats, by index —
             //    critical so a later reject→re-approve reclaims the NEW seats.
+            //    tix1 (24 Dec 2026): "did not come" was said about the OLD bus. It
+            //    goes, or the new bus's crew list opens with the person already
+            //    marked absent and the office is never told they are missing.
+            $oldNoShow = [];
             foreach ($pax as $i => $p) {
-                Database::update('booking_passengers', ['seat_no' => $newSeatNos[$i]], 'id = :id', ['id' => (int) $p['id']]);
+                $clear = [];
+                if (array_key_exists('no_show_at', $p) && $p['no_show_at'] !== null) {
+                    $clear = ['no_show_at' => null];
+                    $oldNoShow[] = (string) $p['no_show_at'];
+                }
+                Database::update('booking_passengers', ['seat_no' => $newSeatNos[$i]] + $clear, 'id = :id', ['id' => (int) $p['id']]);
             }
 
             // 6) Ticket: new signed QR, PNG redrawn, one audit row and the
@@ -1997,8 +2086,9 @@ final class BookingService
                 'schedule' => $newScheduleId, 'date' => $newDate, 'seats' => implode(',', $newSeatNos),
             ] + $auditExtraNew;
             Logger::audit($auditAction, 'booking', (string) $locked['pnr'],
-                ['schedule' => $oldScheduleId, 'date' => $oldDate, 'seats' => implode(',', $oldSeats)],
-                $newAudit,
+                ['schedule' => $oldScheduleId, 'date' => $oldDate, 'seats' => implode(',', $oldSeats)]
+                    + ($oldNoShow !== [] ? ['no_show_at' => implode(',', $oldNoShow)] : []) + $oldStops,
+                $newAudit + $legStops,
                 $auditDetail,
                 $reason);
 
@@ -3504,14 +3594,23 @@ final class BookingService
                 throw new RuntimeException('This booking is already cancelled.');
             }
 
+            /* tix1 (24 Dec 2026): a seat refund already paid or waiting on this ticket is a record of real money -
+               force-cancel adds no refund of its own, but it no longer wipes that one. */
+            $keepRefund = in_array((string) ($booking['refund_status'] ?? 'none'), ['processed', 'pending'], true)
+                && (float) ($booking['refund_amount'] ?? 0) > 0;
             Database::update('bookings', [
                 'status'        => 'cancelled',
                 'cancel_reason' => $reason,
                 'cancelled_at'  => date('Y-m-d H:i:s'),
-                'refund_amount' => 0,
-                'refund_status' => 'none',
+                'refund_amount' => $keepRefund ? (float) $booking['refund_amount'] : 0,
+                'refund_status' => $keepRefund ? (string) $booking['refund_status'] : 'none',
                 'updated_at'    => date('Y-m-d H:i:s'),
             ], 'id = :id', ['id' => $bookingId]);
+            // As cancel(): nothing was collected on the open pay-on-the-bus row, so it is closed, not left "to collect".
+            Database::update('payments', [
+                'status'        => 'rejected',
+                'reject_reason' => 'Voided: ticket cancelled before the cash was collected',
+            ], "booking_id = :b AND status = 'cod_pending'", ['b' => $bookingId]);
 
             Seats::releaseBooking($bookingId);
             // Terminal, so any still-spent redeemed points come back. The
@@ -3648,6 +3747,13 @@ final class BookingService
             // Lock the booking row.
             $locked = Database::fetchForUpdate('SELECT * FROM bookings WHERE id = :id', ['id' => $bookingId])[0] ?? null;
             if ($locked === null) { throw new RuntimeException('Booking not found.'); }
+            /* tix1 (24 Dec 2026): the fare share and the refund above were worked out before this lock. If another
+               desk changed the ticket in between, they are old numbers - stop, the page reloads with the new ones. */
+            if ((string) $locked['status'] !== (string) $booking['status']
+                || abs((float) $locked['total_amount'] - (float) $booking['total_amount']) > 0.004
+                || (int) Database::scalar('SELECT COUNT(*) FROM booking_seats WHERE booking_id = :b AND released_at IS NULL', ['b' => $bookingId], 0) !== $seatCount) {
+                throw new RuntimeException('यो टिकट भर्खरै अर्को ठाउँबाट बदलियो — पेज फेरि खोलेर गर्नुहोस् · This ticket was just changed elsewhere. Reload and try again.');
+            }
 
             // 15 Oct 2026: who sat here, read BEFORE the row goes - the audit
             // below keeps the cancelled passenger's identity (it was lost).
@@ -3667,28 +3773,51 @@ final class BookingService
             );
 
             // 3) Update booking totals.
-            $existingRefund = (float) ($locked['refund_amount'] ?? 0);
-            $newRefundTotal = round($existingRefund + $refund['amount'], 2);
+            /* tix1 (24 Dec 2026): cancel()'s rule. A refund the owner has already PAID stays 'processed' with its own
+               amount; the new seat's part is told to the office and settled by hand. It used to turn the paid one back
+               to 'pending' with both added together. */
+            $existingRefund = round((float) ($locked['refund_amount'] ?? 0), 2);
+            $existingStatus = (string) ($locked['refund_status'] ?? 'none');
+            $refundPaid     = $existingStatus === 'processed';
+            if ($refundPaid) {
+                $newRefundTotal  = $existingRefund;
+                $newRefundStatus = 'processed';
+            } elseif ($existingStatus === 'pending') {
+                $newRefundTotal  = round($existingRefund + $refund['amount'], 2);
+                $newRefundStatus = $newRefundTotal > 0 ? 'pending' : 'none';
+            } else {
+                $newRefundTotal  = $refund['amount'] > 0 ? (float) $refund['amount'] : $existingRefund;
+                $newRefundStatus = $refund['amount'] > 0 ? 'pending' : $existingStatus;
+            }
+            if ($refundPaid && $refund['amount'] > 0) {
+                self::notifyAdmin('💵', 'Seat refund to settle by hand · ' . (string) $locked['pnr'],
+                    'Seat ' . $seatNo . ' cancelled. ' . inr($existingRefund) . ' was already refunded on this ticket; the new part is '
+                    . inr((float) $refund['amount']) . '. पहिलेको फिर्ता दिइसकिएको छ — नयाँ सिटको हातले मिलाउनुहोस्।', $bookingId);
+            }
 
             Database::update('bookings', self::fxFollow($locked, (float) $newTotal) + [
                 'total_amount'  => $newTotal,
                 'refund_amount' => $newRefundTotal,
-                'refund_status' => $newRefundTotal > 0 ? 'pending' : ($locked['refund_status'] ?? 'none'),
+                'refund_status' => $newRefundStatus,
                 'updated_at'    => date('Y-m-d H:i:s'),
                 // appendNote keeps the newest lines inside the 255-character
                 // column (strict mode refused the whole cancel once it filled).
-                'admin_note'    => self::appendNote((string) ($locked['admin_note'] ?? ''), 'Seat ' . $seatNo . ' cancelled' . ($reason !== '' ? ': ' . $reason : '') . ' [' . date('j M H:i') . ']'),
+                'admin_note'    => self::appendNote((string) ($locked['admin_note'] ?? ''), 'Seat ' . $seatNo . ' cancelled' . ($reason !== '' ? ': ' . $reason : '')
+                    . ($refundPaid && $refund['amount'] > 0 ? ' - ' . inr((float) $refund['amount']) . ' हातले मिलाउन बाँकी' : '') . ' [' . date('j M H:i') . ']'),
             ], 'id = :id', ['id' => $bookingId]);
 
-            /* adv1 review: the open balance of an advance booking follows the new fare (total - money in) */
-            if ((float) ($locked['advance_amount'] ?? 0) > 0) {
+            /* adv1 review: the open balance follows the new fare (total - money in). tix1 (24 Dec 2026): on EVERY
+               pay-on-the-bus ticket, not only one with an advance - the crew's scan reads this row, so after one of
+               two seats was cancelled it still said "collect" the fare of both. A row with an online claim (UTR) on
+               it keeps the amount the passenger says was paid; the office checks that one. */
+            $isAdvance = (float) ($locked['advance_amount'] ?? 0) > 0;
+            $balRow    = Database::fetch("SELECT id, amount, utr_number FROM payments WHERE booking_id = :b AND status = 'cod_pending' ORDER BY id DESC LIMIT 1", ['b' => $bookingId]);
+            if ($balRow !== null && ($isAdvance || trim((string) ($balRow['utr_number'] ?? '')) === '')) {
                 require_once __DIR__ . '/advancepay.php';
-                $balRow = Database::fetch("SELECT id, amount FROM payments WHERE booking_id = :b AND status = 'cod_pending' ORDER BY id DESC LIMIT 1", ['b' => $bookingId]);
-                if ($balRow !== null) {
-                    $newBal = max(0.0, round((float) $newTotal - AdvancePay::verified($bookingId), 2));
-                    Database::update('payments', ['amount' => $newBal], 'id = :id', ['id' => (int) $balRow['id']]);
-                    Logger::audit('booking.advance_balance', 'booking', (string) $locked['pnr'], ['balance' => (float) $balRow['amount']], ['balance' => $newBal], 'Seat ' . $seatNo . ' cancelled');
-                }
+                $newBal = max(0.0, round((float) $newTotal - AdvancePay::verified($bookingId), 2));
+                Database::update('payments', ['amount' => $newBal], 'id = :id', ['id' => (int) $balRow['id']]);
+                Logger::audit($isAdvance ? 'booking.advance_balance' : 'booking.balance', 'booking', (string) $locked['pnr'],
+                    ['balance' => (float) $balRow['amount']], ['balance' => $newBal], 'Seat ' . $seatNo . ' cancelled');
             }
 
             // 4) Update the outbound leg's seat_count.

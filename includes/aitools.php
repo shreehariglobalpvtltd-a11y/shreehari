@@ -4614,7 +4614,7 @@ final class AiTools
         $topViews = [];
         try {
             foreach (Database::fetchAll(
-                "SELECT JSON_UNQUOTE(JSON_EXTRACT(props, '$.view')) AS v, COUNT(*) AS n
+                "SELECT JSON_UNQUOTE(JSON_EXTRACT(props, '$.to')) AS v, COUNT(*) AS n
                    FROM app_events
                   WHERE name = 'view' AND created_at >= :d0 AND props IS NOT NULL
                   GROUP BY v ORDER BY n DESC LIMIT 8",

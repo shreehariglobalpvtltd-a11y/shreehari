@@ -19,7 +19,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v380';   // pro1: audit fixes, crew scan and undo, paper void, owner alarm
+var VERSION = 'shg-v381';   // pro1: audit fixes, crew scan and undo, paper void, owner alarm
 // var VERSION = 'shg-v362';   // cb1: SHG Sahayak number menu (web widget + WhatsApp "0") + admin/chatbot.php
 // var VERSION = 'shg-v360';   // tc1: one-tap ticket in the logo's colours (navy/blue + orange/yellow/red), ticket shows at once, counter closing time per town
 // var VERSION = 'shg-v359';   // voice1: every spoken line prefers a female voice (voice-pick.js), softer pitch 1.1
@@ -121,7 +121,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261224a';
+var ASSET_VER = '20261224b';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is

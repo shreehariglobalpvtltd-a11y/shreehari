@@ -90,7 +90,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
             );
             $oldDate = (string) ($oldLeg['travel_date'] ?? '');
 
-            BookingService::rebookLeg((int) $b['id'], $newScheduleId, $seats, $newDate, (int) $admin['id'], $reason, $legType);
+            BookingService::rebookLeg((int) $b['id'], $newScheduleId, $seats, $newDate, (int) $admin['id'], $reason, $legType, true);
+            // tix1: the passenger asked for exactly this date - their open request is answered by this move
+            try {
+                require_once INCLUDE_PATH . '/ticketrequests.php';
+                foreach (TicketRequests::forBooking((int) $b['id']) as $rq) {
+                    if ((string) $rq['kind'] === 'change_date' && (string) $rq['status'] === 'open' && (string) $rq['wanted_date'] === $newDate) {
+                        TicketRequests::decide((int) $rq['id'], 'done', 'मिति सारियो · Date changed', (int) $admin['id']);
+                    }
+                }
+            } catch (Throwable $ex) {
+                Logger::warning('date request not closed: ' . $ex->getMessage(), ['pnr' => $pnr]);
+            }
 
             // Display-only row-letter labels in the TARGET bus's real coach;
             // $seats stays canonical for the engine.
@@ -105,7 +116,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                page reports its REAL outcome: the first-ticket idempotency guard
                used to swallow the message while this page audited "sent". */
             $flash = ['ok', 'Rescheduled to ' . formatDate($newDate) . ' · seat(s) ' . implode(', ', $seatLabels) . '.'
-                . TicketSync::note(TicketSync::last((int) $b['id']))];
+                . TicketSync::note(TicketSync::last((int) $b['id'])) . BookingService::stopWarning((int) $b['id'], $legType)];
             // Re-fetch so the "current trip" card below shows the NEW leg.
             $b = BookingService::detail($pnr);
         } catch (Throwable $e) {
@@ -125,6 +136,7 @@ admin_page_head(
 
 if ($flash !== null) {
     echo '<div class="flash ' . $flash[0] . '">' . Security::e($flash[1]) . '</div>';
+    if ($flash[0] === 'ok') { require_once INCLUDE_PATH . '/ticketactions.php'; echo TicketActions::tellLast(); }   // tix1: the passenger was not reached? one tap from here
 }
 
 if ($b === null) {
@@ -186,7 +198,8 @@ $autoPref = in_array((string) ($_GET['pref'] ?? ''), ['lower', 'upper'], true) ?
 $autoPick = null;
 
 $srcGate     = TripStatus::editableFor($curScheduleId);
-$srcMoveable = ($srcGate['editable'] ?? false) || Auth::isSuperadmin();
+$srcCancelled = ($srcGate['state'] ?? '') === TripStatus::STATE_CANCELLED;   // tix1: the company cancelled this bus - move them off it
+$srcMoveable = ($srcGate['editable'] ?? false) || $srcCancelled || Auth::isSuperadmin();
 
 /* ---- Upcoming same-route dates (one chip per date, all buses) ------ */
 $upcoming = Database::fetchAll(
@@ -351,6 +364,7 @@ $autoSeats = ($autoPick['ok'] ?? false) ? array_values(array_map('strval', $auto
     <?php endif; ?>
   </div></div>
 <?php else: ?>
+<?php if ($srcCancelled): ?><div class="flash warn">यो बस रद्द भएको छ — यात्रुलाई अर्को बस वा मितिमा सार्नुहोस् · This bus was cancelled. Move the passenger to another bus or date.</div><?php endif; ?>
 
 <div class="panel">
   <h2><svg class="a-ic"><use href="#a-calendar-move"/></svg> 1 · Pick a new date <span class="muted" style="font-weight:500">(any bus going the same way)</span></h2>
@@ -414,7 +428,10 @@ $autoSeats = ($autoPick['ok'] ?? false) ? array_values(array_map('strval', $auto
         <?php endif; ?>
       </div>
 
-      <?php if (!($targetGate['bookable'] ?? false) && !Auth::isSuperadmin()): ?>
+      <?php if (($targetGate['counterBookable'] ?? false) && !($targetGate['bookable'] ?? false)): ?>
+        <div class="flash warn" style="margin-bottom:0">यो बसमा यात्रु चढ्दैछन् / हिँडिसक्यो (<?= Security::e((string) $targetGate['label']) ?>) — सारेपछि बस स्टाफलाई फोन गर्नुहोस् · Tell the bus crew after moving.</div>
+      <?php endif; ?>
+      <?php if (!($targetGate['bookable'] ?? false) && !($targetGate['counterBookable'] ?? false) && !Auth::isSuperadmin()): ?>
         <div class="flash bad" style="margin-bottom:0"><?= Security::e(rsDepLabel($targetSchedule)) ?> on <?= Security::e(formatDate($targetDate)) ?> is <?= Security::e((string) ($targetGate['label'] ?? 'not bookable')) ?>.</div>
       <?php elseif (count($openSeats) < $seatCount): ?>
         <div class="flash bad" style="margin-bottom:0">Only <?= count($openSeats) ?> free seat(s) on <?= Security::e(rsDepLabel($targetSchedule)) ?>, <?= Security::e(formatDate($targetDate)) ?> — this booking needs <?= $seatCount ?>.</div>

@@ -69,7 +69,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                inside rebookMissedLeg() right after the commit; this page only
                reports the real outcome (see reschedule.php). */
             $flash = ['ok', 'Missed-bus rebooked to ' . formatDate($newDate) . ' · seat(s) ' . implode(', ', $seatLabels) . '. Logged.'
-                . TicketSync::note(TicketSync::last((int) $b['id']))];
+                . TicketSync::note(TicketSync::last((int) $b['id'])) . BookingService::stopWarning((int) $b['id'])];
             $b = BookingService::detail($pnr);
         } catch (Throwable $e) {
             $flash = ['bad', $e->getMessage()];
@@ -81,6 +81,7 @@ admin_header('Missed-bus rebooking', 'bookings');
 
 if ($flash !== null) {
     echo '<div class="flash ' . $flash[0] . '">' . Security::e($flash[1]) . '</div>';
+    if ($flash[0] === 'ok') { require_once INCLUDE_PATH . '/ticketactions.php'; echo TicketActions::tellLast(); }   // tix1
 }
 
 if ($b === null) {

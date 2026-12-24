@@ -58,6 +58,28 @@ require_once __DIR__ . '/_init.php';
 require_once INCLUDE_PATH . '/quickticket.php';
 require_once INCLUDE_PATH . '/ticketbot.php';
 
+/** What the PASSENGER's card needs beside the plan itself: the advance box (adv1, India only, switch advance_pay_on) and
+ *  the cancellation rule shown before the tap (pro1). One place, so a "plan changed" answer carries them too (tix1). */
+function qt_customer_extras(array $plan): array
+{
+    require_once INCLUDE_PATH . '/advancepay.php';
+    $plan['advance'] = AdvancePay::on() ? ['min' => AdvancePay::min(), 'note' => AdvancePay::NO_REFUND] : null;
+    $plan['policy']  = Fare::refundPolicyLine('ne') . ' · ' . Fare::refundPolicyLine('en');
+    return $plan;
+}
+
+/** tix1: one fixed word for a refusal, for the "where do buyers stop" count - the text itself is never recorded. */
+function qt_reason(string $m): string
+{
+    foreach (['closed' => 'closed', 'already left' => 'left', 'no free seat' => 'full', 'was just made' => 'repeat', 'already have a ticket' => 'repeat',
+        'already holds' => 'cap', 'cannot take another' => 'cap', 'not running' => 'norun', 'No bus' => 'nobus', 'Part payment' => 'advance'] as $has => $word) {
+        if (stripos($m, $has) !== false) {
+            return $word;
+        }
+    }
+    return 'other';
+}
+
 try {
     Security::requirePost();
     Security::requireCsrf();
@@ -146,7 +168,8 @@ try {
                 'dirAuto'      => !empty($in['dirAuto']),                   // ob1: direction from the time zone only
             ], null);
             if (!is_array($s['plan'] ?? null)) {
-                Response::error((string) ($s['planError'] ?? 'No bus can be sold right now. / अहिले कुनै बस बिक्रीमा छैन।'), 409);
+                $why = (string) ($s['planError'] ?? 'No bus can be sold right now. / अहिले कुनै बस बिक्रीमा छैन।');
+                Response::error($why, 409, ['code' => 'no_plan', 'reason' => qt_reason($why)]);
             }
             $plan = $s['plan'];
             // What the card shows and sends back: the parsed line, the
@@ -175,12 +198,7 @@ try {
             $plan['missing']    = $s['missing'];
             $plan['ask']        = $s['ask'];
             $plan['sameAsLast'] = $s['sameAsLast'];
-            /* adv1 (20 Dec 2026): the card may offer "pay only an advance now" - India (₹) only, switch advance_pay_on */
-            require_once INCLUDE_PATH . '/advancepay.php';
-            $plan['advance'] = AdvancePay::on() ? ['min' => AdvancePay::min(), 'note' => AdvancePay::NO_REFUND] : null;
-            /* pro1 (24 Dec 2026): the cancellation rule is shown before the tap, not only in the terms */
-            $plan['policy'] = Fare::refundPolicyLine('ne') . ' · ' . Fare::refundPolicyLine('en');
-            Response::success($plan);
+            Response::success(qt_customer_extras($plan));
         }
         // 'IN' / 'NP' from the card's picker ('91' / '977' accepted too);
         // anything else is '' and sellCustomer falls back (D4-05).
@@ -199,6 +217,9 @@ try {
             'forOther'   => !empty($in['forOther']),
             // adv1: the part the passenger chose to pay now (₹, >= advance_pay_min) - QuickTicket::sellCustomer
             'advance'    => is_scalar($in['advance'] ?? null) ? Security::clean((string) $in['advance'], 10) : '',
+            // tix1: what this browser itself booked (never from the request) + "one more ticket for my group"
+            'ownPnrs'    => Auth::ownPnrs(),
+            'more'       => !empty($in['more']),
         ];
         /* app1 A3 (1 Dec 2026, cod_otp_on - default off): this one-tap sale is pay at boarding while
            allow_cod is on - the mobile is proven first (includes/codotp.php); never blocks when no
@@ -246,6 +267,16 @@ try {
            code (api/otp.php). No `user` key in the reply. */
         Auth::rememberOwnPnr((string) ($result['pnr'] ?? ''));
         unset($result['user']);
+        /* tix1 (24 Dec 2026): the ad / campaign link that brought the buyer - the one-tap card never recorded it, only the
+           seat-map checkout did (api/book.php). Never blocks the sale. */
+        if (is_array($in['ad'] ?? null) && $in['ad'] !== []) {
+            try {
+                require_once INCLUDE_PATH . '/adattribution.php';
+                AdAttribution::record((int) ($result['bookingId'] ?? 0), $in['ad']);
+            } catch (Throwable $e) {
+                Logger::warning('ad attribution failed (one-tap)', ['e' => $e->getMessage()]);
+            }
+        }
         /* ob1 (owner 5 Dec 2026): "auto send hos, navaye admin lai msg jaos" - the ticket did not
            leave on WhatsApp by itself: the office bell (and its ring) gets the name, number and PNR
            so someone forwards it by hand. Once per PNR. Switch quick_ticket_wa_alert_on. */
@@ -460,7 +491,13 @@ try {
 } catch (QuickTicketPlanChanged $e) {
     // The card is stale: hand the fresh plan back so the app re-renders it
     // and asks for one more tap instead of selling a bus never shown.
-    Response::error($e->getMessage(), 409, ['code' => 'plan_changed', 'plan' => $e->plan]);
+    // tix1: with the advance box and the cancellation line, as customer_plan sends it - without them the next tap
+    // silently became a pay-on-bus sale.
+    Response::error($e->getMessage(), 409, ['code' => 'plan_changed', 'plan' => ($action ?? '') === 'customer_sell' ? qt_customer_extras($e->plan) : $e->plan]);
+} catch (QuickTicketAlreadyYours $e) {
+    $mine = BookingService::detail($e->pnr);
+    Response::error($e->getMessage(), 409, ['code' => 'yours', 'pnr' => $e->pnr, 'status' => (string) ($mine['status'] ?? ''),
+        'customer' => $mine !== null ? shg_customer_payload($mine) : null]);
 } catch (SaleAlreadyDone $e) {
     Response::error($e->getMessage(), 409, ['code' => 'already_sold', 'first' => $e->first]);
 } catch (SaleKeyUsed $e) {
@@ -471,7 +508,7 @@ try {
     Response::serverError($e);
 } catch (RuntimeException $e) {
     // Rule refusals carry a desk-safe / passenger-safe bilingual message.
-    Response::error($e->getMessage(), 409);
+    Response::error($e->getMessage(), 409, ($action ?? '') === 'customer_sell' ? ['code' => 'refused', 'reason' => qt_reason($e->getMessage())] : []);
 } catch (Throwable $e) {
     Response::serverError($e);
 }

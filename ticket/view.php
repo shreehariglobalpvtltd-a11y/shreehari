@@ -24,6 +24,7 @@ require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/ticketlink.php';
 require_once INCLUDE_PATH . '/seats.php';
 require_once INCLUDE_PATH . '/ticketrequests.php';   // 15 Nov 2026 (P6): date-change / seat-cancel REQUESTS
+require_once INCLUDE_PATH . '/ticketactions.php';    // tix1: pickup clock, pin and balance
 require_once INCLUDE_PATH . '/companyrules.php';     // acct1 (owner 1 Dec 2026): the passenger rules under the ticket
 
 header('Content-Type: text/html; charset=utf-8');
@@ -62,7 +63,8 @@ if ($b !== null) {
         }
         return $parts[0] . ' ' . mb_substr((string) end($parts), 0, 1) . '.';
     };
-    $time = substr((string) (($leg['boarding_time'] ?? '') !== '' ? $leg['boarding_time'] : ($leg['dep_time'] ?? '')), 0, 5);
+    $trip = TicketActions::trip($b);   // tix1: the passenger's own pickup clock (a Mehsana ticket said Surat's 13:00 when the leg had no time of its own)
+    $time = $trip['hm'] !== '' ? $trip['hm'] : substr((string) (($leg['boarding_time'] ?? '') !== '' ? $leg['boarding_time'] : ($leg['dep_time'] ?? '')), 0, 5);
     /* 29 Nov 2026 (fx5): BS beside AD and the IST time (NPT too on a Nepal company's ticket),
        the same helpers the PNG / PDF print with (Ticket::bsDateLabel / zonedTime).
        Switch ticket_web_bs_date_on (default ON); off = the bare AD date + HH:MM, as before. */
@@ -97,6 +99,9 @@ if ($b !== null) {
         'time'     => $time,
         // The stored stop carries its map point ("Surat - Departure @ 13:00 [21.17,72.83]"): words only here.
         'boarding' => trim((string) preg_replace('/\s*\[[-\d.,\s]+\]\s*$/', '', (string) ($leg['boarding_stop'] ?? ''))),
+        'map'      => $trip['lat'] !== null ? 'https://www.google.com/maps/dir/?api=1&destination=' . $trip['lat'] . ',' . $trip['lng'] : '',
+        'due'      => (string) $b['status'] === 'confirmed' ? $trip['due'] : 0.0,
+        'tripOff'  => $trip['off'] && in_array((string) $b['status'], ['confirmed', 'pending'], true),
         'drop'     => trim((string) preg_replace('/\s*\[[-\d.,\s]+\]\s*$/', '', (string) ($leg['drop_stop'] ?? ''))),
         // 29 Oct 2026 audit: the same seat label the ticket prints (A1..F12), never the raw L/U id.
         'pax'      => array_map(static fn(array $p): array => ['name' => $short((string) $p['full_name']),
@@ -177,8 +182,8 @@ if ($facts !== null && TicketRequests::ready()) {
 }
 
 $badge = match ($facts['status'] ?? '') {
-    'confirmed', 'completed' => ['ok', '✅ CONFIRMED · पक्का'],
-    'pending'                => ['wait', '⏳ PAYMENT PENDING · भुक्तानी बाँकी'],
+    'confirmed', 'completed' => !empty($facts['tripOff']) ? ['bad', '⛔ बस रद्द · BUS CANCELLED'] : ['ok', '✅ CONFIRMED · पक्का'],
+    'pending'                => !empty($facts['tripOff']) ? ['bad', '⛔ बस रद्द · BUS CANCELLED'] : ['wait', '⏳ PAYMENT PENDING · भुक्तानी बाँकी'],
     'cancelled', 'rejected'  => ['bad', '❌ CANCELLED · रद्द'],
     default                  => ['wait', strtoupper((string) ($facts['status'] ?? ''))],
 };
@@ -271,10 +276,13 @@ details.rq[open]>summary{border-color:var(--brand)}
   <div class="card">
     <span class="badge <?= $e($badge[0]) ?>"><?= $e($badge[1]) ?></span>
     <div class="pnr"><?= $e($facts['pnr']) ?></div>
+    <?php if ($facts['tripOff']): ?><p class="rq-note"><b>यो बस कम्पनीले रद्द गरेको छ।</b> अर्को बसको लागि अफिसमा फोन गर्नुहोस्।<br>This bus was cancelled by the company. Please call the office about another bus.<?php if ($office !== ''): ?> <a href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?></p><?php endif; ?>
     <?php if ($facts['route'] !== ''): ?><div class="row"><span>Route · यात्रा</span><b><?= $e($facts['route']) ?></b></div><?php endif; ?>
     <?php if ($facts['date'] !== ''): ?><div class="row"><span>Date · मिति</span><b><?= $e($facts['date']) ?><?= $facts['time'] !== '' ? ' · ' . $e($facts['time']) : '' ?></b></div><?php endif; ?>
     <?php if ($facts['boarding'] !== ''): ?><div class="row"><span>Boarding · चढ्ने</span><b><?= $e($facts['boarding']) ?></b></div><?php endif; ?>
+    <?php if ($facts['map'] !== '' && !$facts['tripOff']): ?><a class="btn" href="<?= $e($facts['map']) ?>" target="_blank" rel="noopener" style="margin:0 0 8px">🧭 चढ्ने ठाउँको बाटो · Directions to the pickup</a><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>
+    <?php if ($facts['due'] > 0): ?><div class="row"><span>तिर्न बाँकी · Left to pay</span><b><?= $e(Ticket::moneyParts($b, (float) $facts['due'])['main']) ?></b></div><?php endif; ?>
     <?php if (!empty($facts['bus'])): $bl = $facts['bus']; ?>
       <div class="row bus-line"><span>तपाईंको बस · Your bus</span><b><?= $e(SiteFacts::busLineLabel($bl)) ?><?= $bl['number'] !== '' ? '<small>' . $e($bl['number']) . '</small>' : '' ?></b></div>
       <div class="bus-acts">
@@ -397,7 +405,9 @@ details.rq[open]>summary{border-color:var(--brand)}
       <li>
         <b><?= $e($rk[0] . ' · ' . $rk[1]) ?> <?= $e($rd) ?></b>
         <span class="badge <?= $e($rb) ?>"><?= $e(($rb === 'ok' ? '✅ ' : ($rb === 'bad' ? '✖ ' : '⏳ ')) . $rs[0] . ' · ' . $rs[1]) ?></span>
-        <small>माग गरेको · asked <?= $e(formatDate((string) $r['created_at'], 'j M, H:i')) ?><?= (string) $r['status'] === 'open' ? ' · कार्यालयले सम्पर्क गर्छ · the office will contact you' : '' ?></small>
+        <small>माग गरेको · asked <?= $e(formatDate((string) $r['created_at'], 'j M, H:i')) ?><?= (string) $r['status'] === 'open' ? ' · कार्यालयले सम्पर्क गर्छ · the office will contact you' : '' ?><?php
+          /* tix1: the office's answer. Only answers written since staff were told the passenger reads them. */
+          if ((string) $r['status'] !== 'open' && (string) ($r['handled_at'] ?? '') >= '2026-12-25' && trim((string) ($r['staff_note'] ?? '')) !== ''): ?><br>अफिसको जवाफ · Office: <?= $e((string) $r['staff_note']) ?><?php endif; ?></small>
       </li>
       <?php endforeach; ?>
     </ul>

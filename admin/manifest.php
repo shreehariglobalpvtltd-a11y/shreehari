@@ -1960,7 +1960,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
   </details>
   <?php endif; ?>
 
-  <?php if ($mfFlash !== null): ?><div class="flash <?= $mfFlash[0] === 'ok' ? 'ok' : 'bad' ?>"><?= Security::e($mfFlash[1]) ?></div><?php endif; ?>
+  <?php if ($mfFlash !== null): ?><div class="flash <?= $mfFlash[0] === 'ok' ? 'ok' : 'bad' ?>"><?= Security::e($mfFlash[1]) ?></div><?php if ($mfFlash[0] === 'ok') { require_once INCLUDE_PATH . '/ticketactions.php'; echo TicketActions::tellLast(); } endif; ?>
 
   <?php /* 4 Dec 2026 (chal2): everything a new ticket or a correction changes sits in ONE box
            (#mfLiveZone) the live poll swaps in place - no page reload, nothing typed is lost. */ ?>

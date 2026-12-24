@@ -98,11 +98,33 @@
     return n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2);
   }
   function digits(v) { return String(v || '').replace(/\D/g, ''); }
+  /* tix1 (24 Dec 2026): how far a buyer gets on this card (api/events.php "card": a step and one fixed word, never a name,
+     number or PNR). The office's funnel only knew the old search screens, so it was empty for the card that sells. */
+  var told = {};
+  function track(step, why, every) {
+    if (!C.cust || typeof w.shgBeacon !== 'function' || (!every && told[step + why])) return;
+    told[step + why] = 1;
+    try { w.shgBeacon('card', { step: step, reason: why || '', direction: s.plan ? s.plan.direction : s.dir }); } catch (e) { /* counting never stops a sale */ }
+  }
+  /* tix1: a person to talk to, wherever the card can not sell */
+  function office(msg) {
+    var c = (w.SHG_BOOT && w.SHG_BOOT.contact) || {}, tl = String(c.phone || '').replace(/[^\d+]/g, ''), wa = digits(c.wa);
+    if (!C.cust || (!tl && !wa)) return null;
+    if (wa.length === 10) wa = '91' + wa;
+    return h('div', { 'class': 'ot-row' }, [
+      tl ? h('a', { 'class': 'ot-chip', href: 'tel:' + tl, style: 'text-decoration:none' }, '📞 अफिस · Call') : null,
+      wa ? h('a', { 'class': 'ot-chip', href: 'https://wa.me/' + wa + '?text=' + encodeURIComponent(msg || 'Namaste, bus ticket'), target: '_blank', rel: 'noopener', style: 'text-decoration:none' }, '💬 WhatsApp') : null
+    ]);
+  }
+  /* tix1: the public seat limit is the office's setting, not a fixed 6 */
+  function maxSeats() { return C.cust ? Math.max(1, +(((w.SHG_BOOT || {}).settings || {}).max_seats_per_booking) || 6) : Math.max(1, +C.max || 6); }
   /* pro1 (24 Dec 2026): a mobile as people paste it - +91 98765 43210, 0091..., 919876543210, 977 98..., 098... - becomes
      its ten digits and its country. It used to keep the FIRST ten digits, so a pasted 919876543210 sold the ticket to
      9198765432, somebody else's phone. While a number that starts with 91 / 977 is still being typed its digits stay. */
   function tel(v) {
     var x = digits(v).replace(/^0+/, ''), cc = '';
+    /* tix1: a pasted Gulf / Malaysia number (+971 50 123 4567) was cut to ten digits - a stranger's Indian mobile. Refused whole. */
+    if (/^\s*(\+|00)/.test(String(v || '')) ? x.length > 5 && !/^(91|977)/.test(x) : x.length > 11 && !/^(91|977)/.test(x)) return { d: '', cc: '', foreign: true };
     if (x.length > 10) {
       if (x.slice(0, 3) === '977') { if (x.length >= 13) { cc = 'NP'; x = x.slice(3, 13); } }
       else if (x.slice(0, 2) === '91') { if (x.length >= 12) { cc = 'IN'; x = x.slice(2, 12); } }
@@ -208,11 +230,15 @@
         return { status: (e && e.status) || 0, err: e, j: { ok: false, error: (e && e.message) || 'नेट छैन · No network', fields: e && e.fields, data: e && e.data } };
       });
     }
+    /* tix1: a stalled line left the desk on "टिकट छापिँदै…" for ever; reloading and typing again could cut a second ticket.
+       Now it gives up, says so, and the next tap carries the same sale key (one ticket). */
+    var ctl = w.AbortController ? new AbortController() : null, tmo = ctl ? setTimeout(function () { ctl.abort(); }, body.action === 'sell' ? 30000 : 12000) : 0;
     return fetch(API, {
-      method: 'POST', credentials: 'same-origin',
+      method: 'POST', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined,
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': C.csrf || '' },
       body: JSON.stringify(body)
     }).then(function (r) {
+      if (tmo) clearTimeout(tmo);
       if (r.status === 419 && !again) {   /* pro1: the page is older than the login's form key - the live key, then once more (a 419 is refused before any work) */
         return fetch('/api/csrf.php', { credentials: 'same-origin' }).then(function (c) { return c.json(); }).then(function (c) {
           if (c && c.data && c.data.csrf) C.csrf = c.data.csrf;
@@ -228,8 +254,15 @@
     clearTimeout(tmr);
     tmr = setTimeout(think, delay === undefined ? 450 : delay);
   }
+  var asked = null, askedAt = 0, closeTmr = 0;
+  /* tix1: the plan on the screen answers THIS day / direction / pickup / number of people. After a tap on भोलि or + the old
+     plan stays drawn until the new one comes; selling it then cut a ticket for the wrong day or for one person too few. */
+  function tripKey() { return [s.dir, s.date, s.board, s.seats].join('|'); }
+  function stale() { return !!s.plan && (s.planKey !== tripKey() || (!C.cust && digits(s.phone).length === 10 && s.planPhone !== digits(s.phone))); }   /* desk: Enter right after the last digit must not beat "this number already has a ticket" */
   function think() {
-    var my = ++s.seq;
+    var my = ++s.seq, myKey = tripKey(), nowQ = { dir: s.dir, date: s.date, pickup: s.board, seats: s.seats, gender: s.gTouched ? s.gender : '' }, kq;
+    if (asked) for (kq in nowQ) if (nowQ[kq] !== asked[kq]) track('change', kq);
+    asked = nowQ; askedAt = Date.now();
     s.loading = true; s.err = ''; paintAi();
     var ph = digits(s.phone);
     post({
@@ -246,9 +279,11 @@
       /* a link's own date with no bus on sale (closed, cancelled): the next bus once, and the date chip shows which day that is */
       if ((!j.ok || !j.data) && land.date && s.date === land.date) { land.date = ''; s.date = ''; return ask(0); }
       if (!j.ok || !j.data) { s.data = null; s.plan = null; s.err = j.error || 'AI ले बस भेटेन · No bus found'; return paintAi(); }
-      s.data = j.data; s.plan = j.data.plan || null;
+      s.data = j.data; s.plan = j.data.plan || null; s.planKey = myKey; s.planPhone = ph;
       if (!s.plan) s.err = j.data.planError || 'अहिले बेच्न मिल्ने बस छैन · No bus on sale right now';
       if (s.plan) land.date = '';
+      track('seen', s.plan ? '' : 'noplan');
+      watchClose();
       var f = j.data.fields || {};
       if (!s.gTouched) s.gender = f.gender && f.gender.value ? f.gender.value : null;
       /* a known number brings its name (the desk; a signed-in passenger their own) */
@@ -261,9 +296,19 @@
       paintAi();
     }, function () {
       if (my !== s.seq) return;
-      s.loading = false; s.err = 'नेट छैन · No network'; paintAi();
+      s.loading = false; s.err = 'नेट छैन · No network'; if (stale()) s.plan = null; paintAi(); paintGo();
     });
   }
+
+  /* tix1: today's sale ends while the page is open (or the phone was in a pocket) - the card asks again by itself */
+  function watchClose() {
+    clearTimeout(closeTmr);
+    var c = s.plan && s.plan.clockSoon, ms = c && +c.closesAt ? +c.closesAt * 1000 - Date.now() + 1500 : 0;
+    if (ms > 0 && ms < 43200000) closeTmr = setTimeout(function () { if (!s.busy && !s.res) ask(0); }, ms);
+  }
+  d.addEventListener('visibilitychange', function () {
+    if (d.visibilityState === 'visible' && C.cust && askedAt && !s.busy && !s.res && !s.loading && Date.now() - askedAt > 600000) ask(0);
+  });
 
   /* ---------------- the card ---------------- */
   var el = {};
@@ -303,7 +348,7 @@
       if (cc0 === 'NP' || cc0 === 'IN') { s.cc = cc0; s.ccTouched = true; store('cc', cc0); }
     }
     el.name = h(body0 ? d.getElementById('otName') : 'input', { id: 'otName', 'class': 'ot-in', autocomplete: C.cust ? 'name' : 'off', autocapitalize: 'words', maxlength: '80', placeholder: 'जस्तै: Sita Sharma', enterkeyhint: 'next', value: s.name,
-      on: { focus: geoFirstTap, input: function () { s.name = el.name.value; if (!s.gTouched) ask(); paintGo(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); el.phone.focus(); } } } });
+      on: { focus: geoFirstTap, input: function () { track('typed', ''); s.name = el.name.value; if (!s.gTouched) ask(); paintGo(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); el.phone.focus(); } } } });
     el.cc = body0 ? body0.querySelector('.ot-cc') : h('div', { 'class': 'ot-cc', role: 'group', 'aria-label': 'देश कोड · Country code' }, [
       h('button', { type: 'button', 'data-cc': 'IN', on: { click: function () { setCc('IN'); } } }, '🇮🇳 +91'),
       h('button', { type: 'button', 'data-cc': 'NP', on: { click: function () { setCc('NP'); } } }, '🇳🇵 +977')
@@ -315,6 +360,9 @@
         s.phone = t.d;
         if (t.cc && t.cc !== s.cc) { s.cc = t.cc; s.ccTouched = true; paintCc(); }
         if (s.phone.length === 10 || s.phone.length === 0) ask(250); paintGo();
+        s.foreign = !!t.foreign;
+        if (t.foreign) showErr('🌍 यो नम्बर भारत / नेपालको होइन — +91 वा +977 को नम्बर राख्नुहोस्' + (C.cust ? '' : ', वा खाली छोडेर टिकट सेयर गर्नुहोस्') + ' · Only an Indian or Nepali mobile');
+        else if (el.err.textContent.indexOf('🌍') > -1) showErr('');
       },
             keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } } } });
 
@@ -413,7 +461,8 @@
       return;
     }
     if (!p) {
-      add(box, h('div', { 'class': 'ot-stub is-bad' }, [h('p', { text: '⚠️ ' + (s.err || 'AI ले बस भेटेन') }), chip('🔄 फेरि हेर्नुहोस् · Retry', function () { ask(0); })]));
+      add(box, h('div', { 'class': 'ot-stub is-bad' }, [h('p', { text: '⚠️ ' + (s.err || 'AI ले बस भेटेन') }), chip('🔄 फेरि हेर्नुहोस् · Retry', function () { ask(0); }),
+        s.seats > 1 ? chip('👥 − ' + (s.seats - 1) + ' जना', function () { s.seats--; ask(0); }) : null]));   /* tix1: a party that does not fit can be made smaller here */
       /* never a dead end: another day, the next bus or the other direction */
       add(box, h('div', { 'class': 'ot-row' }, [
         s.date ? chip('🚌 अर्को बस · Next bus', function () { s.date = ''; s.board = ''; ask(0); }) : null,
@@ -422,6 +471,7 @@
         dayChip({ date: s.date || ist(0), dateLabel: s.date }, ist(0), ist(1)),
         chip('⇄', function () { s.dir = s.dir === 'toIndia' ? 'toNepal' : 'toIndia'; s.dirAuto = false; s.date = ''; s.board = ''; ask(0); }, 'ot-chip--swap')
       ]));
+      add(box, office('Namaste, ' + s.seats + ' seat'));
       paintGo();
       return;
     }
@@ -450,7 +500,7 @@
         dayChip(p, today, tom)
       ]),
       h('div', { 'class': 'ot-facts' }, [
-        h('div', { 'class': 'ot-fact' }, [h('small', { text: '🕐 छुट्ने' }), h('b', { text: t12(p.boardingTime || p.depTime) })]),
+        h('div', { 'class': 'ot-fact' }, [h('small', { text: '🕐 ' + (p.dateLabel ? String(p.dateLabel).replace(/,? \d{4}$/, '') : 'छुट्ने') }), h('b', { text: t12(p.boardingTime || p.depTime) })]),
         pickFact(p),
         h('div', { 'class': 'ot-fact ot-fact--seat' }, [h('small', { text: '💺 सिट · Seat' }), h('b', { text: seatsTxt })])
       ]),
@@ -458,11 +508,14 @@
       h('div', { 'class': 'ot-row ot-row--pick' }, [
         gChip,
         h('span', { 'class': 'ot-step', role: 'group', 'aria-label': 'यात्री · Passengers' }, [
-          chip('−', function () { if (s.seats > 1) { s.seats--; ask(0); } }, 'ot-chip--n'),
+          chip('−', function () { s.cap = false; if (s.seats > 1) { s.seats--; ask(0); } }, 'ot-chip--n'),
           h('b', { text: '👥 ' + s.seats }),
-          chip('+', function () { if (s.seats < 6) { s.seats++; ask(0); } }, 'ot-chip--n')
+          chip('+', function () { if (s.seats < maxSeats()) { s.seats++; paintAi(); ask(300); } else { s.cap = true; paintAi(); } }, 'ot-chip--n')
         ])
       ]),
+      s.cap ? h('div', { 'class': 'ot-note', text: '👥 एक पटकमा ' + maxSeats() + ' जनासम्म। धेरै जना भए ' + (C.cust ? 'अफिसले एकै ठाउँ मिलाइदिन्छ' : 'पूरा फारम खोल्नुहोस्') + ' · Up to ' + maxSeats() + ' in one ticket' }) : null,
+      s.cap ? office('Namaste, ' + (maxSeats() + 1) + '+ seats, ' + p.dateLabel) : null,
+      dayNotes(p),
       gAuto ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट ' + (g === 'Female' ? '♀ महिला' : '♂ पुरुष') + ' अनुमान — गलत भए ट्याप गर्नुहोस्' }) : null,
       !g && s.seats === 1 && s.name.trim().length > 1 ? h('p', { 'class': 'ot-why', text: '🤖 नामबाट थाहा भएन — सुरक्षित (एक्लो) सिट दियो; ♂/♀ ट्याप गर्न सक्नुहुन्छ' }) : null,
       h('div', { 'class': 'ot-fare' }, [h('small', { text: 'जम्मा · Total' }), h('b', { text: cash(fare.total) })]),
@@ -472,6 +525,17 @@
     flashChanges(box, p, seatsTxt);
     paintDisc();
     paintGo();
+  }
+  /* tix1: why this day and not today, and until when today sells. The server always sent it; the card kept quiet and a buyer
+     who wanted today's bus was shown tomorrow's without a word. */
+  function dayNotes(p) {
+    var o = [], n = p.clockNote, f = p.fullNote, c = p.clockSoon;
+    if (n && !s.date) o.push('ℹ️ आजको टिकट ' + t12(n.at) + ' मा बन्द भयो — यो ' + p.dateLabel + ' को बस हो · Today closed, this is the next bus');
+    if (f && f.date !== p.date && !s.date) o.push('ℹ️ ' + f.dateLabel + (f.party ? ' को बसमा ' + s.seats + ' जनाको सिट पुगेन' : ' को बस भरियो') + ' — यो ' + p.dateLabel + ' को बस हो · ' + (f.party ? 'Not enough seats for your group that day' : 'That bus is full'));
+    if (!n && !f && !s.date && p.date !== ist(0)) o.push('📅 यो टिकट आजको होइन, ' + p.dateLabel + ' को हो · This ticket is not for today');
+    if (c && c.at && p.date === ist(0)) o.push('⏰ आजको टिकट ' + t12(c.at) + (/Kathmandu/.test(c.tz || '') ? ' (नेपाल समय)' : '') + ' सम्म मात्र · On sale until then');
+    if (!C.cust && p.departed) o.push('⚠️ यो बस यहाँबाट गइसक्यो — चढिसकेको यात्रुको मात्र काट्नुहोस् · Already left: only for a passenger on board');
+    return o.length ? o.map(function (x) { return h('div', { 'class': 'ot-note', text: x }); }) : null;
   }
   /* pro1: any other day - the phone's own calendar behind the chip (today and tomorrow were the only days the card sold) */
   function dayChip(p, today, tom) {
@@ -583,7 +647,7 @@
 
   function ready() {
     var nm = s.name.trim().length >= 2, ph = digits(s.phone);
-    return { ok: nm && (ph.length === 10 || (ph.length === 0 && !C.cust)) && !!s.plan && !s.busy, nm: nm, ph: ph };
+    return { ok: nm && (ph.length === 10 || (ph.length === 0 && !C.cust)) && !!s.plan && !s.busy && !stale(), nm: nm, ph: ph };
   }
   /* ---------------- adv1: pay an advance now (₹min .. the fare), the rest at boarding or online ---------------- */
   function advOk() {
@@ -647,16 +711,27 @@
     if (s.busy) { add(el.go, ['🖨️ टिकट छापिँदै…', h('small', { text: 'Issuing ticket' })]); return; }
     if (!r.nm) { add(el.go, ['✍️ नाम लेख्नुहोस्', h('small', { text: 'Type the passenger name' })]); return; }
     if ((r.ph.length || C.cust) && r.ph.length !== 10) { add(el.go, ['📱 १० अंकको मोबाइल', h('small', { text: '10-digit mobile' })]); return; }
+    if (stale()) { add(el.go, ['⏳ मिलाउँदै… एकछिन', h('small', { text: 'Checking the bus for your change' })]); return; }
     if (advOk()) {
       add(el.go, ['⚡ ' + money(advNow()) + ' तिरेर सिट राख्नुहोस्', h('small', { text: 'Pay ' + money(advNow()) + ' by UPI — the seat is held' })]);
       return;
     }
-    add(el.go, ['⚡ टिकट काट्नुहोस्' + (tot ? ' · ' + cash(tot) : ''), h('small', { text: C.cust ? 'One tap — ticket + WhatsApp' : payName() + agentName() + (r.ph.length ? '' : ' · नम्बर बिना, छापेर दिनुहोस्') })]);
+    add(el.go, ['⚡ ' + (!C.cust && s.plan && s.plan.date !== ist(0) ? s.plan.dateLabel + ' को टिकट' : 'टिकट काट्नुहोस्') + (tot ? ' · ' + cash(tot) : ''), h('small', { text: C.cust ? 'One tap — ticket on this phone' : payName() + agentName() + (r.ph.length ? '' : ' · नम्बर बिना, छापेर दिनुहोस्') })]);
   }
 
-  function showErr(m) {
+  function showErr(m, kids) {
     el.err.textContent = m ? '⚠️ ' + m : '';
+    if (m && kids) add(el.err, kids);
     el.err.hidden = !m;
+  }
+  /* tix1: what is different on the new plan, in words - "details changed" left the buyer to find it */
+  function changed(a, b) {
+    var o = [], fa = a && a.fare ? +a.fare.total || 0 : 0, fb = b.fare ? +b.fare.total || 0 : 0;
+    if (!a) return '';
+    if (a.date !== b.date) o.push('📅 ' + a.dateLabel + ' → ' + b.dateLabel);
+    if (a.boardingName !== b.boardingName) o.push('📍 ' + (a.boardingName || '') + ' → ' + (b.boardingName || ''));
+    if (fa !== fb) o.push('💰 ' + cash(fa) + ' → ' + cash(fb));
+    return o.length ? o.join(' · ') + ' — ' : '';
   }
 
   /* ---------------- the ONE button ---------------- */
@@ -690,7 +765,7 @@
       if (miss) { try { miss.focus(); } catch (e) { /* hidden */ } }
       shake(miss || el.go);
       if (!RMf() && typeof w.shgHaptic === 'function') { try { w.shgHaptic('error'); } catch (e) { /* no buzz */ } }
-      if (!s.plan && !s.loading) ask(0);
+      if ((!s.plan || stale()) && !s.loading) ask(0);
       return;
     }
     el.name.removeAttribute('aria-invalid'); el.phone.removeAttribute('aria-invalid');
@@ -703,7 +778,7 @@
     if (!C.cust && !s.agent && !C.own && !C.counter) { showErr('एजेन्ट छान्नुहोस् · Select the agent'); if (el.agSel) el.agSel.focus(); return; }
     var p = s.plan, dc = discNow(), data = s.data || {};
     mantraUnlock();   // ob1: iPhone/Safari only lets sound start from inside a tap
-    s.busy = true; showErr(''); paintGo();
+    s.busy = true; showErr(''); paintGo(); track('tap', '', true);
     var body = {
       action: C.cust ? 'customer_sell' : 'sell',
       name: s.name.trim(), phone: r.ph, country: s.cc,
@@ -713,6 +788,10 @@
       expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 }
     };
     if (forOther() && el.other && !el.other.hidden) body.forOther = true;   /* pro1: the ticket goes to the number typed, not to the account's */
+    if (C.cust) {   /* tix1: which ad / link brought the buyer (the seat-map checkout already sent it), and "one more ticket" */
+      try { if (w.ShgAds) body.ad = w.ShgAds.forBooking(); } catch (e) { /* direct visit */ }
+      if (s.more) body.more = true;
+    }
     if (advOk()) body.advance = String(advNow());   /* adv1: the server keeps it only inside the owner's rules */
     if (!C.cust) {
       body.agentCode = C.own || s.agent; body.pay = payNow();
@@ -725,22 +804,42 @@
       if (!C.cust && w.SHGTicketActs && w.SHGTicketActs.saleDone(x.j)) { sell(); return; }
       var j = x.j;
       if (j.ok && j.data) {
-        s.res = j.data;
+        s.res = j.data; s.more = false;
+        track(j.data.status && j.data.status !== 'confirmed' ? 'held' : 'ticket', '', true);
+        if (C.cust) { try { if (w.ShgAds) w.ShgAds.booked(j.data.pnr, j.data.total); } catch (e) { /* no tag */ } }
         if (C.cust && typeof w.shgQtAdopt === 'function') w.shgQtAdopt(j.data, r.ph);
         done(); return;
       }
       /* the app's WhatsApp-code sheet (cod_otp_on), then the same tap again */
       if (C.cust && x.err && w.ShgCodOtp && w.ShgCodOtp.handle(x.err, function () { sell(); })) { paintGo(); return; }
       if (j.fields && j.fields.code === 'plan_changed' && j.fields.plan) {
-        s.plan = j.fields.plan; paintAi();
-        showErr('बसको विवरण बदलियो — हेरेर फेरि थिच्नुहोस् · Details changed, check and tap again');
+        var was = s.plan;
+        s.plan = j.fields.plan; s.planKey = tripKey(); s.planPhone = digits(s.phone);
+        if (was && was.advance && s.plan.advance === undefined) s.plan.advance = was.advance;   /* tix1: an older server's plan came without it, and the next tap became a pay-on-bus sale */
+        if (was && !s.plan.policy) s.plan.policy = was.policy;
+        paintAi(); track('fail', 'changed', true);
+        showErr(changed(was, s.plan) + 'बसको विवरण बदलियो — हेरेर फेरि थिच्नुहोस् · Details changed, check and tap again');
         return;
       }
+      /* tix1: the first tap did sell, its answer was lost on a weak net - open that ticket, never a dead end */
+      if (C.cust && j.fields && j.fields.code === 'yours' && j.fields.pnr) {
+        var unpaid = j.fields.status !== 'confirmed';
+        if (j.fields.customer && typeof w.shgQtAdopt === 'function') w.shgQtAdopt({ pnr: j.fields.pnr, customer: j.fields.customer, date: p.date }, r.ph);
+        paintGo(); track('yours', '', true);
+        showErr('तपाईंको टिकट पहिल्यै बनेको छ · PNR ' + j.fields.pnr + (unpaid ? ' — पैसा तिर्न बाँकी' : ''), h('div', { 'class': 'ot-row' }, [
+          h('a', { 'class': 'ot-act ot-act--main', href: '#/ticket/' + encodeURIComponent(j.fields.pnr) }, unpaid ? '💳 खोलेर पैसा तिर्नुहोस् · Pay' : '🎫 टिकट खोल्नुहोस् · Open'),
+          chip('➕ अर्को टिकट चाहियो · One more', function () { s.more = true; sell(); })
+        ]));
+        return;
+      }
+      track('fail', (j.fields && (j.fields.reason || j.fields.code)) || (x.status ? 'http_' + x.status : 'net'), true);
       paintGo();
       showErr(j.error || 'टिकट बनेन · Ticket not issued');
       if (x.status === 409) ask(0);
     }, function () {
-      s.busy = false; paintGo(); showErr('नेट छैन — फेरि थिच्नुहोस् · No network, tap again');
+      s.busy = false; paintGo(); track('fail', 'net', true);
+      showErr(C.cust ? 'नेट छैन — फेरि थिच्नुहोस् · No network, tap again' : 'नेट ढिलो छ — फेरि थिच्नुहोस्, एउटै टिकट बन्छ · Slow network: tap again, it stays one ticket',
+        C.cust ? null : h('div', { 'class': 'ot-row' }, [h('a', { 'class': 'ot-chip', href: '/admin/ticket-find.php', style: 'text-decoration:none' }, '🔎 टिकट खोज्नुहोस् · Find ticket')]));
     });
   }
 
@@ -764,6 +863,57 @@
         h('a', { href: link, target: '_blank', rel: 'noopener', style: 'font-weight:700', text: 'wa.me/' + n })
       ])
     ]);
+  }
+
+  /* tix1 (24 Dec 2026): how long the unpaid seat stays, in the open. It was released after 15-30 minutes without a word and
+     the QR stayed on the screen, so a slow payer paid for a seat that was gone. At zero the office's own record is asked
+     (a payment on its way keeps the seat); only then the pay buttons go away. */
+  var holdTmr = 0;
+  function holdBox(x) {
+    clearInterval(holdTmr);
+    if (!C.cust || x.status === 'confirmed' || !(+x.expiresIn > 0)) return null;
+    var end = Date.now() + x.expiresIn * 1000, box = h('div', { 'class': 'ot-note ot-hold', role: 'status' }), asking = false, nextAsk = 0;
+    function payBtns(on) { var p = el.done.querySelectorAll('.ot-xc--pay, .ot-act--main'), i; for (i = 0; i < p.length; i++) if (!box.contains(p[i])) p[i].style.display = on ? '' : 'none'; }
+    function over(msg, kids) { clearInterval(holdTmr); box.className = 'ot-note ot-hold is-over'; box.textContent = msg; add(box, kids); }
+    function check() {
+      if (asking || Date.now() < nextAsk) return;
+      asking = true;
+      shgApi.post('/paylive.php', { action: 'status', pnr: x.pnr }).then(function (r) {
+        asking = false;
+        if (s.res !== x) return;
+        if (r.paid || r.status === 'confirmed') return over('✅ पैसा पुग्यो, टिकट पक्का भयो · Paid, ticket confirmed', h('a', { 'class': 'ot-act ot-act--main', href: '#/ticket/' + encodeURIComponent(x.pnr) }, '🎫 टिकट खोल्नुहोस् · Open'));
+        if (r.proof || r.held) return over('⏳ पैसाको विवरण पुग्यो, अफिसले जाँच्दैछ — फेरि नतिर्नुहोस् · Payment received, being checked. Do not pay again');
+        if (r.status === 'pending' && +r.expiresIn > 5) { end = Date.now() + r.expiresIn * 1000; payBtns(true); return tick(); }
+        payBtns(false);
+        track('fail', 'hold_over');
+        over('⌛ समय सकियो, सिट छाडियो — अब यो QR मा नतिर्नुहोस् · Time is over, the seat was released. Do not pay on this QR', [
+          h('button', { type: 'button', 'class': 'ot-act ot-act--main', on: { click: rehold } }, '🔁 फेरि सिट राख्नुहोस् · Hold a seat again'),
+          h('div', { text: 'पैसा तिरिसक्नुभयो? अफिसलाई भन्नुहोस् · Already paid? Tell the office' }), office('Namaste, ' + x.pnr + ' — paid')
+        ]);
+      }, function () {
+        asking = false; nextAsk = Date.now() + 15000;   /* the 1 s clock asked again every second */
+        if (s.res !== x) return;
+        payBtns(false);
+        box.textContent = 'नेट छैन, सिट अझै छ कि छैन थाहा भएन। अहिले नतिर्नुहोस् · No network: do not pay until this is checked ';
+        add(box, h('button', { type: 'button', 'class': 'ot-chip', on: { click: function () { nextAsk = 0; check(); } } }, '🔄 फेरि जाँच्नुहोस् · Check again'));
+      });
+    }
+    function tick() {
+      if (s.res !== x) { clearInterval(holdTmr); return; }
+      var left = Math.round((end - Date.now()) / 1000);
+      if (left <= 0) { check(); return; }
+      box.textContent = '⏳ सिट तपाईंको लागि ' + Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) + ' मिनेट राखिएको छ — त्यसअघि तिरेर UTR पठाउनुहोस् · Held for you until then';
+    }
+    tick();
+    holdTmr = setInterval(tick, 1000);
+    return box;
+  }
+  /* the same passenger, a fresh plan */
+  function rehold() {
+    var nm = s.name, ph = s.phone, cc = s.cc, n = s.seats;
+    again();
+    s.name = el.name.value = nm; s.phone = el.phone.value = ph; s.cc = cc; s.seats = n;
+    paintCc(); ask(0); paintGo();
   }
 
   /* ---------------- the ticket comes out ---------------- */
@@ -826,13 +976,14 @@
     ]);
     add(el.done, [
       held ? h('p', { 'class': 'ot-ok is-wait', text: '⏳ सिट राखियो — अब पैसा तिर्नुहोस् · Seat held, pay now' }) : h('p', { 'class': 'ot-ok', text: '✅ टिकट जारी भयो · Ticket issued' + (x.elapsedMs ? ' (' + (Math.round(x.elapsedMs / 100) / 10) + 's)' : '') }),
+      holdBox(x),
       el.steps,
       h('div', { 'class': 'ot-slot' }, [h('div', { 'class': 'ot-slot-mouth', 'aria-hidden': 'true' }), h('div', { 'class': 'ot-slot-paper' }, tk), burst]),
       extras(x),
       el.dl, el.real,
       h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : ''), text: C.cust
         ? held ? 'पैसा तिरेपछि UTR नम्बर पठाउनुहोस् — अफिसले जाँचेपछि टिकट पक्का हुन्छ · Pay, send the UTR, then the ticket is confirmed'
-        : (wa.sent ? '✅ टिकट WhatsApp मा पठाइयो · Sent on WhatsApp' : '🎫 टिकट तल खोल्नुहोस् — WhatsApp पनि आउँदैछ · Open your ticket below')
+        : (wa.sent ? '✅ टिकट WhatsApp मा पठाइयो · Sent on WhatsApp' : '🎫 टिकट तल खोल्नुहोस् वा सेभ गरेर राख्नुहोस्' + (hiBox(x, wa) ? ' — WhatsApp मा चाहिए "hi" बटन थिच्नुहोस्' : '') + ' · Open or save your ticket below')
         : x.phone ? (wa.sent ? '✅ WhatsApp मा पठाइयो · Sent on WhatsApp' : '⚠️ WhatsApp आफैँ गएन — यात्रुलाई QR स्क्यान गराउनुहोस् वा तलको बटन थिच्नुहोस् · not sent automatically') : '🖨️ नम्बर छैन — टिकट छापेर दिनुहोस्' }),
       held ? null : hiBox(x, wa),
       C.cust && x.undoMin > 0 ? h('p', { 'class': 'ot-why', style: 'text-align:center', text: '↩️ गल्ती भयो? ' + x.undoMin + ' मिनेटभित्र टिकट खोलेर निःशुल्क रद्द गर्न सकिन्छ' }) : null,
@@ -1145,8 +1296,9 @@
   }
 
   function again() {
-    clearTimeout(dlTmr);
+    clearTimeout(dlTmr); clearInterval(holdTmr);
     mantraStop();
+    s.more = false; s.cap = false;
     s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
     s.pay = ''; s.err = '';
     if (!C.cust) { s.cc = C.cc || 'IN'; s.ccTouched = false; if (!C.own) { s.agent = C.company || ''; if (el.agSel) el.agSel.value = s.agent; } }   /* pro1: the next passenger starts clean */
@@ -1279,6 +1431,10 @@
   if (!C.cust) w.shgOneTapNext = function () { if (s.busy || !el.name || !el.name.offsetParent) return false; again(); return true; };
 
   build();
+  if (C.cust) el.done.addEventListener('click', function (e) {   /* tix1: the pay buttons, counted */
+    var b = e.target.closest ? e.target.closest('.ot-xa--pay, .ot-act--main') : null;
+    if (b && s.res && s.res.status !== 'confirmed') track('pay', b.className.indexOf('ot-xa') === 0 ? 'app' : 'ticket');
+  });
   ask(0);
   geoAuto();
   /* p2: after the first paint - focus() forces a layout, and the page is still being built here */

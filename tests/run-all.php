@@ -428,6 +428,7 @@ const HTTP_SUITES = [
     'mc1-cards-test.php'          => '5 role card designs (lead / office / agent / crew / nepal), ap_card_role_auto switch, Studio shows 5 tiles (mc1)',
     'mc1-card-print-test.php'     => 'card print queue: roster list, filters, priority order -> team-print.php ids[] in order, access gate (mc1)',
     'vc1-visiting-cards-test.php' => 'visiting cards: 10 templates, front person + WhatsApp QR, back office + 4 buses, PNG, save gate (vc1)',
+    'tix1-ticketing-test.php' => 'tix1: sale from later pickups after departure, seat cancel = cash due, ticket message + SMS, move off a cancelled bus, no stale plan on the card',
     'pro1-fixes-test.php' => 'pro1 audit fixes: ticket for a relative, overdue agent cash, discount after re-approval, printed seat on a paper ticket, SOS answer, refused templates, refund words',
     'tkt-ticket-actions-test.php' => 'tkt: ticket buttons after every sale, one tap = one ticket, unguessable link, crew boarding / no-show, no staff code or dead links on the public page',
     'ot1-onetap-test.php'         => 'one-tap ticket: onetap_on default ON, SmartBook card on top (Sajilo quick off), AI name -> gender (party never guessed), one sale with the AI gender + seat, customer card adopts the guess (ot1)',

@@ -22,9 +22,10 @@
       el('a', 'tka', '🖼️ PNG', { href: l.png, download: 'SHG-Ticket-' + l.pnr + '.png' }),
       el('button', 'tka', '📤 सेयर · Share', { type: 'button', 'data-tka': 'share', 'data-url': l.share, 'data-text': l.text }),
       el('a', 'tka tka--wa', '💬 WhatsApp', nw(l.wa)),
+      l.sms ? el('a', 'tka tka--sms', '✉️ SMS', { href: l.sms }) : null,
       el('button', 'tka', '🔗 लिङ्क कपी · Copy link', { type: 'button', 'data-tka': 'copy', 'data-url': l.share }),
       el('a', 'tka', '👁 हेर्नुहोस् · View', nw(l.view))
-    ].forEach(function (x) { r.appendChild(x); });
+    ].forEach(function (x) { if (x) r.appendChild(x); });
     return r;
   }
   function said(b, msg) {
@@ -53,15 +54,20 @@
   });
   /* One key per sale (includes/saleonce.php). It stays until a ticket really came back, so a tap
      after a lost answer returns the FIRST ticket; another passenger or date gets a new key. */
-  var sale = null;
+  /* tix1: kept for this tab, so a page reloaded in the middle of a slow sale still asks with the SAME key.
+     Only the key and a hash of who it was for - no name or number is stored. */
+  var sale = null, SK = 'shg_sale';
+  function hash(s) { var h = 5381, i = s.length; while (i) h = (h * 33) ^ s.charCodeAt(--i); return (h >>> 0).toString(36) + s.length; }
+  function keep(v) { sale = v; try { if (v) w.sessionStorage.setItem(SK, JSON.stringify(v)); else w.sessionStorage.removeItem(SK); } catch (e) { /* private mode: this page only */ } }
+  try { sale = JSON.parse(w.sessionStorage.getItem(SK) || 'null'); if (!sale || !sale.sig || !sale.key || !(Date.now() - sale.at < 9e5)) sale = null; } catch (e) { sale = null; }
   function saleKey(b) {
-    var sig = [b.name, b.phone, b.date, b.direction].join('|'), i, a, k = '';
+    var sig = hash([b.name, b.phone, b.date, b.direction].join('|')), i, a, k = '';
     if (!sale || sale.sig !== sig) {
       if (w.crypto && w.crypto.getRandomValues) {
         a = new Uint8Array(16); w.crypto.getRandomValues(a);
         for (i = 0; i < 16; i++) k += ('0' + a[i].toString(16)).slice(-2);
       } else k = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2) + '0000000000';
-      sale = { sig: sig, key: k };
+      keep({ sig: sig, key: k, at: Date.now() });
     }
     return sale.key;
   }
@@ -69,12 +75,12 @@
   function saleDone(j) {
     var c = (j && j.fields) || {}, x = c.first || {};
     if (j && j.ok) {
-      sale = null;
+      keep(null);
       if (j.data && j.data.replayed) w.alert('यो टिकट पहिल्यै बनेको हो, फेरि काटिएको छैन।\nAlready issued — no second ticket was made.\nPNR ' + (j.data.pnr || ''));
-    } else if (c.code === 'key_used') sale = null;
+    } else if (c.code === 'key_used') keep(null);
     else if (c.code === 'already_sold') {
       if (w.confirm((j.error || '') + '\n' + [(x.seatLabels || x.seats || []).join(', '), x.boardingName, x.totalLabel].filter(Boolean).join(' · ') +
-        '\n\nअर्को नयाँ टिकट पनि काट्ने? · Issue ANOTHER ticket as well?')) { sale = null; return true; }
+        '\n\nअर्को नयाँ टिकट पनि काट्ने? · Issue ANOTHER ticket as well?')) { keep(null); return true; }
     }
     return false;
   }

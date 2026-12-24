@@ -422,6 +422,7 @@ $apps['t'] = ['🎫', 'टिकट', 'Tickets', '#0054A8',
     . $lnk('missed-bus.php', '⏰', 'बस छुटेको', 'Missed-bus rebooking')
     . $lnk('scan.php', '📷', 'टिकट स्क्यान', 'Scan boarding QR')
     . $lnk('wa-queue.php', '💬', 'WhatsApp टिकट', 'Tickets asked on WhatsApp')
+    . $lnk('wa-pending.php', '📮', 'टिकट नपुगेका यात्रु', 'Tickets not delivered yet')
     . $lnk('offers.php', '🏷️', 'अफर / छुट', 'Offers & discounts'),
     $tkPend];
 /* ops2 (owner 30 Nov): the 30-minute pickup call list gets its own app - it was reachable only from its ring.

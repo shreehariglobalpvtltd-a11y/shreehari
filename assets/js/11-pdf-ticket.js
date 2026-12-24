@@ -536,7 +536,7 @@ async function shareTicket(b) {
   const r = routeById(b.routeId) || {};
   const text = 'S Hari Global Pvt Ltd — E-Ticket ' + b.id + '\n'
     + (r.from || '') + ' → ' + (r.to || '') + ' · ' + fmtDate(b.date) + ' · Seats ' + seatLabelJoin(b.seats, r.type, b.bookingType) + '\n'
-    + 'My Trip: ' + location.origin + location.pathname + '#/trip/' + b.id;
+    + (b.ticketPage || (location.origin + location.pathname + '#/my?pnr=' + encodeURIComponent(b.id)));   // tix1: #/trip/ opens only on the buyer's own phone
   try {
     let shareData = { title: 'S Hari Global E-Ticket', text: text };
     if (navigator.canShare) {

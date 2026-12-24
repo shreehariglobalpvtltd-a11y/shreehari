@@ -411,6 +411,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                     if (!$mayF('pickup')) { $deny('pickup point'); }
                     $legUpd['boarding_stop'] = $newBoard; $changes[] = 'boarding stop';
                     $oldVals['boarding_stop'] = $curLeg['boarding_stop'] ?? null; $newVals['boarding_stop'] = $newBoard;
+                    // tix1: a time stored for the OLD pickup beat the new one in every reminder. The label / timetable decides now.
+                    $legUpd['boarding_time'] = null;
                 }
                 if ($newDrop !== '' && $newDrop !== (string) ($curLeg['drop_stop'] ?? '')) {
                     if (!$mayF('pickup')) { $deny('drop point'); }
@@ -1498,6 +1500,7 @@ function bv_share_tools(array $b, string $pnr, bool $withSend): string
 
 if ($flash !== null) {
     echo '<div class="flash ' . $flash[0] . '">' . Security::e($flash[1]) . '</div>';
+    if ($flash[0] === 'ok') { require_once INCLUDE_PATH . '/ticketactions.php'; echo TicketActions::tellLast(); }   // tix1: changed or cancelled, and the passenger was not told
     // After a successful correction: share / send the corrected ticket right here.
     if ($bvEdited && $flash[0] === 'ok' && ($share = bv_share_tools($b, $pnr, true)) !== '') {
         echo '<div class="qe-after">' . $share . '<span class="muted">The ticket was regenerated — share or send the corrected copy.</span></div>';
@@ -1523,7 +1526,7 @@ $k    = CSRF_TOKEN_NAME;
    error, each status. The pill next to the resend button reads the FIRST
    WhatsApp row here (the most recent attempt). */
 $msgLogs = Database::fetchAll(
-    'SELECT channel, provider, to_number, status, provider_ref, error, created_at
+    'SELECT channel, provider, to_number, status, provider_ref, error, created_at, purpose
        FROM message_logs
       WHERE booking_id = :b
       ORDER BY id DESC
@@ -1532,7 +1535,8 @@ $msgLogs = Database::fetchAll(
 );
 $waLatest = null;
 foreach ($msgLogs as $row) {
-    if ($row['channel'] === 'whatsapp') { $waLatest = $row; break; }
+    // tix1: the pill answers "did the PASSENGER get it" - the office's and the seller's own copies do not count
+    if ($row['channel'] === 'whatsapp' && preg_match('/^(booking_office|booking_agent|seller_copy)/', (string) ($row['purpose'] ?? '')) !== 1) { $waLatest = $row; break; }
 }
 $waPillLabel = null;
 if ($waLatest !== null) {
@@ -3076,14 +3080,15 @@ if (is_array($bvCashNote) && $bvCashNote !== []):
   </p>
   <?php if ((int) ($b['is_cod'] ?? 0) === 1 && ($pay['status'] ?? '') === 'cod_pending'): ?>
     <div style="background:#fff4d1;border:1px solid #f0d48a;border-radius:10px;padding:12px 14px;margin-bottom:12px">
-      <b style="font-size:13.5px">💵 Cash on delivery — <?= Security::e(inr((float) $b['total_amount'])) ?> still to collect</b>
+      <?php $bvOwed = (float) (($b['payment']['status'] ?? '') === 'cod_pending' ? ($b['payment']['amount'] ?? $b['total_amount']) : $b['total_amount']);   /* tix1: what is LEFT, after an advance or a cancelled seat */ ?>
+      <b style="font-size:13.5px">💵 Cash on delivery — <?= Security::e(inr($bvOwed)) ?> still to collect</b>
       <p class="muted" style="font-size:12.5px;margin:4px 0 10px">
         The ticket is already valid; the fare is collected in cash at the boarding counter.
         Record it here once you have the money — that settles the payment and posts the agent commission and loyalty points.
       </p>
       <?php if (Auth::can('payments.verify')): ?>
         <form method="post" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"
-              onsubmit="return confirm('Record <?= Security::e(inr((float) $b['total_amount'])) ?> cash as collected for this booking?')">
+              onsubmit="return confirm('Record <?= Security::e(inr($bvOwed)) ?> cash as collected for this booking?')">
           <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>">
           <input type="text" name="note" placeholder="Who collected it / receipt no. (optional)"
                  style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px">

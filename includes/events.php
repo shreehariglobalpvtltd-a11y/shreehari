@@ -246,6 +246,37 @@ final class EventBus
             GemVault::noteBooking($booking);
         });
 
+        /* tix1 (24 Dec 2026): a ticket sold while the bus is already on the road - tell its crew (their list refreshes only
+           every 5 minutes, on an open screen), or the office when no crew is set. No name, no phone. Once per ticket;
+           can never fail a sale. */
+        $lateSale = static function (array $d): void {
+            try {
+                $b = $d['booking'] ?? [];
+                $id = (int) ($b['id'] ?? 0);
+                if ($id <= 0) { return; }
+                $l = Database::fetch(
+                    "SELECT b.pnr, b.status, b.total_amount, l.boarding_stop, l.schedule_id, l.travel_date, l.seat_count
+                       FROM bookings b JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound' JOIN schedules s ON s.id = l.schedule_id
+                      WHERE b.id = :i AND s.status = 'departed' LIMIT 1", ['i' => $id]);
+                if ($l === null || (string) $l['status'] !== 'confirmed' || (string) $l['travel_date'] !== todayISO() || !self::claim('latesale:' . $l['pnr'], 'late_sale')) {
+                    return;
+                }
+                foreach (['boarding', 'seats', 'advancepay', 'crewinbox', 'adminalerts'] as $f) { require_once __DIR__ . '/' . $f . '.php'; }
+                $seats = array_map(static fn($s): string => Seats::displayLabel((string) $s), pluck(Database::fetchAll(
+                    'SELECT seat_no FROM booking_seats WHERE booking_id = :b AND released_at IS NULL ORDER BY seat_no', ['b' => $id]), 'seat_no'));
+                $due  = max(0.0, round((float) $l['total_amount'] - AdvancePay::verified($id), 2));
+                $text = trim((string) $l['boarding_stop']) . ' · सिट ' . implode(', ', $seats) . ' · ' . (int) $l['seat_count'] . ' जना · ' . ($due > 0 ? 'पैसा लिनुहोस् ' . inr($due) : 'पैसा तिरेको');
+                if (CrewInbox::send((int) $l['schedule_id'], 'system', '🎫 बाटोमा नयाँ यात्रु · New passenger', $text, null, false, null) === 0) {
+                    AdminAlerts::push('late_sale', '🎫 हिँडिसकेको बसमा नयाँ टिकट — चालकलाई फोन गर्नुहोस्', (string) $l['pnr'] . ' · ' . $text,
+                        '/admin/manifest.php?sid=' . (int) $l['schedule_id'], '🎫', 'latesale:' . $l['pnr']);
+                }
+            } catch (Throwable $e) {
+                Logger::warning('late sale crew note: ' . $e->getMessage());
+            }
+        };
+        self::on('booking.approved', $lateSale);
+        self::on('booking.created', $lateSale);
+
         /* ---------------- booking lifecycle ---------------- */
 
         self::on('booking.created', static function (array $d) use ($notify): void {

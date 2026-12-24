@@ -914,6 +914,7 @@ if ($flash !== null) {
     echo '<div class="flash ' . Security::e((string) $flash[0])
         . ($smToast ? ' sm-toast" role="status" aria-live="polite" id="smToast" data-kind="' . Security::e((string) $flash[0]) . '"' : '"')
         . '>' . Security::e($flash[1]) . '</div>';
+    if ($flash[0] === 'ok') { require_once INCLUDE_PATH . '/ticketactions.php'; echo TicketActions::tellLast(); }   // tix1
 }
 // Live sync (2 Oct 2026): the tiles already repaint every 15 s; the tables
 // below (bookings on this trip, all seats, the quick-action seat lists) are

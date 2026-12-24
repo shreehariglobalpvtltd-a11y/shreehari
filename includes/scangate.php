@@ -77,7 +77,7 @@ final class ScanGate
         $status  = (string) ($b['status'] ?? '');
         $pay     = $b['payment'] ?? null;
         $cash    = ($pay !== null && (string) ($pay['status'] ?? '') === 'cod_pending')
-            ? (float) (($pay['amount'] ?? 0) ?: ($b['total_amount'] ?? 0)) : 0.0;
+            ? (float) ($pay['amount'] ?? ($b['total_amount'] ?? 0)) : 0.0;   // tix1: 0 left to pay is 0, not the whole fare
 
         $r = ['outcome' => 'valid', 'tone' => 'green', 'canBoard' => true, 'needNote' => false, 'needId' => false,
               'cash' => $cash, 'leg' => $leg, 'flags' => []];

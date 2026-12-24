@@ -25,8 +25,9 @@ require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/pdf.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/notify.php';
+require_once INCLUDE_PATH . '/ticketactions.php';
 
-$canSend = Auth::isSuperadmin() || Auth::can('bookings.edit') || Auth::can('payments.verify');
+$canSend = Auth::isSuperadmin() || Auth::isCounterAgent() || Auth::can('bookings.edit') || Auth::can('payments.verify');
 /* 15 Oct 2026 (2G-retry-share): "Resend" posts to booking-view.php's own
    resend_wa - the same handler, gate (payments.verify) and send path as the
    button on the booking page; nothing new sends from here. */
@@ -43,6 +44,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $b   = $bid > 0 ? Database::fetch('SELECT * FROM bookings WHERE id = :i', ['i' => $bid]) : null;
         if ($b === null) {
             $flash = ['bad', 'That booking no longer exists.'];
+        } elseif (!TicketActions::mayHandle($b)) {   // tix1: the list is scoped, so the button must be too
+            $flash = ['bad', 'यो टिकट तपाईंको होइन · This ticket belongs to another desk or agent.'];
         } else {
             /* The same row the automatic send writes, so every screen that
                reads delivery state agrees — and the retry cron lets go. */
@@ -67,6 +70,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
    WhatsApp number can be built per row without a second SELECT. */
 $scopeId  = Auth::bookingScopeAdminId();
 $scopeSql = $scopeId !== null ? ' AND b.sold_by_admin_id = :scope' : '';
+$deskCode = Auth::deskScopeCode();   // tix1: an isolated counter sees its own desk, as on Find ticket
+if ($deskCode !== null && CounterDesk::stampColumn()) { $scopeSql .= ' AND ' . CounterDesk::scopeClause('b', 'desk'); }
 /* qa1 (30 Nov 2026): the "hi" queue's own delivered ticket (AiSensy / the free window) counts too */
 $queueSql = (int) Database::scalar(
     "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wa_ticket_queue'", [], 0
@@ -84,10 +89,10 @@ $rows = Database::fetchAll(
                        AND (m2.purpose IS NULL OR m2.purpose IN ('ticket','ticket_update','ticket_resend','ticket_rescue','aisensy_ticket'))
                      ORDER BY m2.id DESC LIMIT 1)
       WHERE b.status = 'confirmed'
-        AND m.status = 'failed'
+        AND m.status IN ('failed', 'skipped')   -- tix1: a send held back to save money (Nepal, free-window only) reached nobody either
         -- qa1 (30 Nov 2026): the newest TICKET row decides (an office / agent copy that failed after
         -- the ticket is not the passenger's ticket), and a ticket AiSensy / the hi-queue delivered
-        -- is not pending - the retry cron's own rule ($alreadyHasTicket)
+        -- is not pending - the retry cron's own rule (alreadyHasTicket)
         AND NOT EXISTS (SELECT 1 FROM message_logs a
                          WHERE a.booking_id = b.id AND a.provider = 'aisensy'
                            AND (a.purpose IS NULL OR a.purpose <> 'seller_copy')
@@ -97,27 +102,11 @@ $rows = Database::fetchAll(
     . $scopeSql . "
       ORDER BY travel_date ASC, b.id DESC
       LIMIT 200",
-    $scopeId !== null ? ['scope' => $scopeId] : []
+    ($scopeId !== null ? ['scope' => $scopeId] : []) + (str_contains($scopeSql, ':desk') ? ['desk' => $deskCode] : [])
 );
 
-/** The message the desk will send, already written. */
-$composeFor = static function (array $r): string {
-    $company = Settings::getString('company_name', APP_NAME);
-    $pnr     = (string) $r['pnr'];
-
-    $lines = ['🚌 ' . $company, 'तपाईंको टिकट तयार छ।', '', 'बुकिङ नं.: ' . $pnr];
-    if (!empty($r['travel_date'])) {
-        $lines[] = 'मिति: ' . formatDate((string) $r['travel_date'], 'D, j M Y');
-    }
-    $lines[] = 'जम्मा: ' . inr((float) $r['total_amount']);
-    $lines[] = '';
-    $lines[] = 'ई-टिकट: ' . Ticket::imageUrl($pnr);
-    $lines[] = 'प्रिन्ट (PDF): ' . Ticket::downloadUrl($pnr);
-    $lines[] = '';
-    $lines[] = 'परिचयपत्र साथमा राख्नुहोस्, बस छुट्नु ३० मिनेट अगाडि पुग्नुहोस्। शुभ यात्रा!';
-
-    return implode("\n", $lines);
-};
+/** tix1: the desk sends the same words as every other ticket button (date, pickup, seats, balance, short link). */
+$linksFor = static fn(array $r): ?array => TicketActions::links($r);
 
 $blocked = 0;
 foreach ($rows as $r) {
@@ -172,8 +161,8 @@ admin_header('Tickets to hand over', 'wa-pending');
       $intl   = Notify::usablePhone((string) $r['contact_phone']) !== ''
               ? Notify::whatsappNumberFor($r)
               : '';
-      $msg    = $composeFor($r);
-      $link   = $intl !== '' ? whatsappLink($intl, $msg) : '';
+      $acts   = $linksFor($r);
+      $link   = $intl !== '' && $acts !== null ? $acts['wa'] : '';
   ?>
     <tr>
       <td class="mono">
@@ -197,6 +186,7 @@ admin_header('Tickets to hand over', 'wa-pending');
         <?php endif; ?>
         <?php if ($link !== ''): ?>
           <a class="btn" href="<?= Security::e($link) ?>" target="_blank" rel="noopener">💬 Send on WhatsApp</a>
+          <?php if ($acts['sms'] !== ''): ?><a class="btn ghost tka--sms" href="<?= Security::e($acts['sms']) ?>">✉️ SMS</a><?php endif; ?>
           <?php if ($canSend): ?>
             <form method="post" style="display:inline">
               <?= Security::csrfField() ?>

@@ -71,6 +71,7 @@ if (OneTapCard::on()):
     $otCfg = [
         'csrf'     => Security::csrfToken(),
         'own'      => $otOwn,
+        'max'      => BookingService::maxSeatsFor(true),   // tix1: the desk's own limit, not a fixed 6
         'ownName'  => (string) (($otAdmin['full_name'] ?? '') ?: ($otAdmin['username'] ?? '')),
         'agents'   => $otOwn !== '' ? [] : $otAgents,
         'company'  => isset($coCode) && is_string($coCode) ? $coCode : Settings::getString('company_agent_code', 'SHG-0001'),

@@ -105,6 +105,7 @@ final class BusRoutine
                     'direction' => $dir,
                     'dirLabel'  => self::dirLabel($dir),
                     'routeId'   => (int) ($r['id'] ?? 0),
+                    'routeCode' => (string) ($r['route_code'] ?? ''),
                     'from'      => (string) ($r['from_city'] ?? ''),
                     'to'        => (string) ($r['to_city'] ?? ''),
                     'depTime'   => isset($r['dep_time']) ? substr((string) $r['dep_time'], 0, 5) : '',
@@ -129,10 +130,17 @@ final class BusRoutine
     public static function publicList(int $days): array
     {
         $out = [];
-        $now = date('H:i');
         foreach (self::departures(todayISO(), $days) as $d) {
-            if ($d['date'] === todayISO() && $d['depTime'] !== '' && $d['depTime'] <= $now) {
-                continue;   // today's bus that has already left is not offered
+            /* tix1 (24 Dec 2026): today's bus stays until its online sale really ends - it still calls at later pickups
+               after it has left its first town */
+            $until = null;
+            if ($d['date'] === todayISO()) {
+                require_once INCLUDE_PATH . '/boarding.php';
+                $until = Boarding::onlineSaleEnds(['id' => $d['routeId'], 'route_code' => $d['routeCode'], 'dep_time' => $d['depTime'],
+                    'from_city' => $d['from'], 'to_city' => $d['to']], $d['date']);
+                if ($until !== null && $until <= time()) {
+                    continue;
+                }
             }
             $out[] = [
                 'date'      => $d['date'],
@@ -142,7 +150,7 @@ final class BusRoutine
                 'to'        => $d['to'],
                 'depTime'   => $d['depTime'],
                 'busNumber' => $d['busNumber'],
-            ];
+            ] + ($until !== null ? ['until' => $until] : []);
         }
         return ['on' => self::enabled(), 'today' => todayISO(), 'departures' => $out];
     }
@@ -225,10 +233,10 @@ final class BusRoutine
             return $cache[$key];
         }
         if ($id > 0) {
-            return $cache[$key] = Database::fetch('SELECT id, from_city, to_city, dep_time FROM routes WHERE id = :i', ['i' => $id]);
+            return $cache[$key] = Database::fetch('SELECT id, route_code, from_city, to_city, dep_time FROM routes WHERE id = :i', ['i' => $id]);
         }
         require_once INCLUDE_PATH . '/fare.php';
-        foreach (Database::fetchAll('SELECT id, from_city, to_city, dep_time FROM routes WHERE is_active = 1 ORDER BY sort_order, id') as $r) {
+        foreach (Database::fetchAll('SELECT id, route_code, from_city, to_city, dep_time FROM routes WHERE is_active = 1 ORDER BY sort_order, id') as $r) {
             if ((Fare::routeDir($r) === 'toNepal') === ($leg === 'out')) {
                 return $cache[$key] = $r;
             }

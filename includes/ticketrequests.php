@@ -185,7 +185,8 @@ final class TicketRequests
         $now ??= time();
         try {
             $legs = Database::fetchAll(
-                'SELECT bl.id, bl.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.status AS sched_status
+                'SELECT bl.id, bl.travel_date, bl.boarding_stop, bl.boarding_time, s.slot, s.route_id, r.dep_time AS route_dep,
+                        COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.status AS sched_status
                    FROM booking_legs bl
                    JOIN schedules s ON s.id = bl.schedule_id
                    JOIN routes    r ON r.id = s.route_id
@@ -197,10 +198,23 @@ final class TicketRequests
             return null;
         }
         foreach ($legs as $l) {
-            if (in_array((string) ($l['sched_status'] ?? ''), ['departed', 'arrived'], true)) {
+            /* tix1 (24 Dec 2026): THIS passenger's pickup decides. The cron marks the bus 'departed' at 13:05 in Surat; a
+               passenger boarding at Nana Chiloda 23:00 was told "this bus has already left" for ten hours. */
+            if ((string) ($l['sched_status'] ?? '') === 'arrived') {
                 continue;
             }
             $time = (string) ($l['dep_time'] ?? '');
+            $pick = Boarding::pickupTs((string) $l['travel_date'], (string) ($l['boarding_stop'] ?? ''), $l['boarding_time'] !== null ? (string) $l['boarding_time'] : null,
+                $time, (string) ($l['route_dep'] ?? ''), (int) ($l['slot'] ?? 1), (int) ($l['route_id'] ?? 0));
+            if ($pick > 0) {
+                if ($pick > $now) {
+                    return ['leg_id' => (int) $l['id'], 'travel_date' => (string) $l['travel_date'], 'dep_time' => date('H:i', $pick), 'ts' => $pick];
+                }
+                continue;
+            }
+            if ((string) ($l['sched_status'] ?? '') === 'departed') {
+                continue;
+            }
             $ts   = strtotime((string) $l['travel_date'] . ' ' . ($time !== '' ? substr($time, 0, 8) : '23:59:59'));
             if ($ts !== false && $ts > $now) {
                 return ['leg_id' => (int) $l['id'], 'travel_date' => (string) $l['travel_date'], 'dep_time' => substr($time, 0, 5), 'ts' => (int) $ts];
@@ -255,7 +269,7 @@ final class TicketRequests
         }
         try {
             return Database::fetchAll(
-                'SELECT id, kind, wanted_date, seats, ' . (self::seatChangeReady() ? 'wanted_seats' : 'NULL AS wanted_seats') . ', note, status, created_at, handled_at
+                'SELECT id, kind, wanted_date, seats, ' . (self::seatChangeReady() ? 'wanted_seats' : 'NULL AS wanted_seats') . ', note, status, created_at, handled_at, staff_note
                    FROM ticket_requests WHERE booking_id = :b ORDER BY id DESC LIMIT ' . max(1, min(50, $limit)),
                 ['b' => $bookingId]
             );
