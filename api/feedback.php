@@ -66,15 +66,16 @@ try {
         Response::error('Only a confirmed journey can be rated.', 409);
     }
 
-    $arrived = (int) Database::scalar(
-        "SELECT COUNT(*)
+    // pro1 (24 Dec 2026): or 40 hours after departure when nobody pressed "arrived" - the same rule the app's card uses
+    $legs = Database::fetchAll(
+        'SELECT bl.leg_type, bl.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.status AS schedule_status
            FROM booking_legs bl
            JOIN schedules s ON s.id = bl.schedule_id
-          WHERE bl.booking_id = :b AND s.status = 'arrived'",
-        ['b' => (int) $booking['id']],
-        0
+           JOIN routes r ON r.id = s.route_id
+          WHERE bl.booking_id = :b',
+        ['b' => (int) $booking['id']]
     );
-    if ($arrived === 0) {
+    if (!shg_trip_ratable($legs)) {
         Response::error('You can rate the journey once the bus has arrived.', 409);
     }
 
@@ -132,6 +133,13 @@ try {
 
     Logger::audit('feedback.submitted', 'booking', $pnr, null,
         ['rating' => $rating, 'hasComment' => $comment !== ''], 'Passenger rated the journey');
+    /* pro1 (24 Dec 2026): an unhappy passenger is called back, not only counted - one bell for 1 or 2 stars */
+    if ($rating <= 2) {
+        require_once INCLUDE_PATH . '/adminalerts.php';
+        AdminAlerts::push('low_rating', str_repeat('⭐', $rating) . ' यात्रु खुसी छैनन् · Unhappy passenger: ' . $pnr,
+            ($comment !== '' ? '"' . mb_substr($comment, 0, 200) . '" — ' : '') . 'फोन गरेर कुरा गर्नुहोस् · Please call them back.',
+            '/admin/booking-view.php?pnr=' . rawurlencode($pnr), '☎️', 'lowrating:' . (int) $booking['id']);
+    }
 
     Response::success(['pnr' => $pnr, 'rating' => $rating, 'saved' => true],
         'Thank you — your rating helps us run a better bus.');

@@ -370,6 +370,13 @@ try {
         Response::success($res + ['alerts' => $crewAlerts()]);
     }
 
+    /* ---------------- ops3: the crew read the office's messages (pro1: also when no trip runs) ---------------- */
+    if ($action === 'ack') {
+        Security::requireRateLimit('driver_ack', 'dev' . $driver['deviceId'], 60, 600);
+        $ids = Response::field('ids', []);
+        Response::success(['read' => is_array($ids) ? CrewInbox::ack((int) $driver['driverId'], $ids) : 0]);
+    }
+
     /* ---------------- GPS points / End Trip / buttons: only on this phone's trip ---------------- */
     $trip   = $ownTrip();
     $tripId = (int) $trip['id'];
@@ -484,13 +491,6 @@ try {
             try { require_once INCLUDE_PATH . '/navlive.php'; NavLive::publishTrip((int) $trip['schedule_id']); } catch (Throwable $e) {}
         }
         Response::success($res + ['pingSec' => LiveTrips::pingSeconds(), 'alerts' => $crewAlerts(), 'net' => $netCfg()] + $appNet());
-    }
-
-    /* ---------------- ops3: the crew read the office's messages ---------------- */
-    if ($action === 'ack') {
-        Security::requireRateLimit('driver_ack', 'dev' . $driver['deviceId'], 60, 600);
-        $ids = Response::field('ids', []);
-        Response::success(['read' => is_array($ids) ? CrewInbox::ack((int) $driver['driverId'], $ids) : 0]);
     }
 
     if ($action === 'end') {

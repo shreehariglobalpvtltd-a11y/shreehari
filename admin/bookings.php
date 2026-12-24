@@ -66,6 +66,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         $flash = ['bad', 'Could not verify ' . $pnr . ': ' . $e->getMessage()];
                     }
                 }
+            } elseif (in_array($act, ['toggle_border_id', 'update_transit'], true)
+                && (!(Auth::can('bookings.edit') || Auth::can('bookings.create'))
+                    || (Auth::bookingScopeAdminId() !== null && (int) ($bRow['sold_by_admin_id'] ?? 0) !== Auth::bookingScopeAdminId()))) {
+                /* pro1 (24 Dec 2026): a login that may only look at tickets could change these on any PNR; an agent may on own tickets */
+                $flash = ['bad', 'यो टिकट बदल्ने अनुमति छैन · You can only change this on tickets you may edit.'];
             } elseif ($act === 'toggle_border_id') {
                 $cur = (int) ($bRow['border_id_verified'] ?? 0);
                 $new = $cur === 1 ? 0 : 1;

@@ -137,7 +137,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         $res = TripNotify::notifyDelay($sid, $mins, $note, (int) $admin['id']);
                     } catch (Throwable $e) {
                         // Non-fatal — delay is saved even if WA/SMS fails.
-                        Logger::error('trip.set_delay.notify', $e->getMessage());
+                        Logger::error('trip.set_delay.notify', ['error' => $e->getMessage()]);
                         $res = ['failed' => 1, 'message' => 'Passengers could not be messaged — see the error log.'];
                     }
                 }

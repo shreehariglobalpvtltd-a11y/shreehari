@@ -21,6 +21,13 @@ final class WaMarketing
         if ($phone === '') {
             return ['text' => 'WhatsApp number could not be verified. Please contact the office to update offer preferences.', 'media' => null];
         }
+        /* pro1 (24 Dec 2026): on a server without the marketing tables a passenger who wrote STOP was told it could not be
+           saved. The offer list the site really uses (MkTouch) has its own opt-out; say that it is off. */
+        require_once __DIR__ . '/mktouch.php';
+        if (!MkTouch::tableHere('wa_marketing_consents')) {
+            return $state === 'opted_out' && MkTouch::tableHere('mk_optout')   // includes/wabot.php has just written this STOP there
+                ? ['text' => 'तपाईंको नम्बरमा प्रचार/अफर सन्देश बन्द गरियो। Ticket सम्बन्धी आवश्यक सूचना जारी रहन्छ।', 'media' => null] : null;
+        }
         try {
             Database::run(
                 'INSERT INTO wa_marketing_consents (phone,country,state,evidence,source,revision,updated_at)
@@ -251,6 +258,10 @@ final class WaMarketing
     {
         if ($messageId === '' || !in_array($state, ['delivered', 'read', 'failed'], true)) { return; }
         try {
+            // pro1: Meta-direct marketing tables are optional (not installed on live). Without this check
+            // every delivery receipt of every normal message wrote a whatsapp.ERROR line.
+            require_once INCLUDE_PATH . '/mktouch.php';
+            if (!MkTouch::tableHere('wa_marketing_recipients')) { return; }
             $allowed = match ($state) {
                 'read' => ['accepted', 'delivered', 'failed', 'unknown'],
                 'delivered' => ['accepted', 'failed', 'unknown'],

@@ -69,9 +69,11 @@ function v2_myBookings(array $ctx): array
         }
         $owner = 'b.pnr IN (' . implode(', ', $marks) . ')';
     }
+    // pro1: day 2 of the journey is still "upcoming" (api/my-bookings.php has the same rule)
+    $open = "(bl.travel_date >= CURDATE() OR (bl.travel_date = CURDATE() - INTERVAL 1 DAY AND NOT EXISTS (SELECT 1 FROM schedules sx WHERE sx.id = bl.schedule_id AND sx.status = 'arrived')))";
     $filter = match ($tab) {
-        'upcoming' => " AND b.status IN ('pending','confirmed') AND EXISTS (SELECT 1 FROM booking_legs bl WHERE bl.booking_id = b.id AND bl.leg_type = 'outbound' AND bl.travel_date >= CURDATE())",
-        'completed' => " AND (b.status = 'completed' OR (b.status = 'confirmed' AND NOT EXISTS (SELECT 1 FROM booking_legs bl WHERE bl.booking_id = b.id AND bl.leg_type = 'outbound' AND bl.travel_date >= CURDATE())))",
+        'upcoming' => " AND b.status IN ('pending','confirmed') AND EXISTS (SELECT 1 FROM booking_legs bl WHERE bl.booking_id = b.id AND bl.leg_type = 'outbound' AND $open)",
+        'completed' => " AND (b.status = 'completed' OR (b.status = 'confirmed' AND NOT EXISTS (SELECT 1 FROM booking_legs bl WHERE bl.booking_id = b.id AND bl.leg_type = 'outbound' AND $open)))",
         'cancelled' => " AND b.status IN ('cancelled','rejected','expired')",
         default => '',
     };

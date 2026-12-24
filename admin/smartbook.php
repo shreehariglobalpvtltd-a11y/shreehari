@@ -525,12 +525,19 @@ if (<?= $mode === 'admin' ? 'true' : 'false' ?>) document.documentElement.classL
 /* The few app globals the card uses, for a panel page that does not load the app bundle. */
 if (typeof window.shgApi === 'undefined') {
   window.shgApi = {
-    post: function (path, body) {
+    post: function (path, body, again) {
       var ov = document.getElementById('sbxOvIn');
       if (ov && ov.value.trim() && body && body.action !== 'boot') body.overrideReason = ov.value.trim();
       return fetch('/api' + path, { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.SHG_BOOT.csrf }, body: JSON.stringify(body || {}) })
-        .then(function (r) { return r.json().then(function (j) {
+        .then(function (r) {
+          if (r.status === 419 && !again) {   // pro1: the page is older than the form key - the live key, then once more
+            return fetch('/api/csrf.php', { credentials: 'same-origin' }).then(function (c) { return c.json(); }).then(function (c) {
+              if (c && c.data && c.data.csrf) window.SHG_BOOT.csrf = c.data.csrf;
+              return window.shgApi.post(path, body, true);
+            });
+          }
+          return r.json().then(function (j) {
           if (!j || j.ok !== true) { var er = new Error((j && j.error) || 'Error'); er.fields = j && j.fields; er.status = r.status; throw er; }
           return j.data; }); });
     }
@@ -676,6 +683,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (e.altKey || e.metaKey) return;
     if (e.key === 'F2') {                       // a fresh card for the next customer
       e.preventDefault();
+      if (window.shgOneTapNext && window.shgOneTapNext()) { return; }   // pro1: the one-tap card is what the clerk sees
       if (sb() && sb().resetForNext) { sb().resetForNext(); }
       if (vis('sbTicket')) { document.getElementById('sbTicket').hidden = true; }
       var ph = document.getElementById('sbPhone'); if (ph) { ph.focus(); }
@@ -683,7 +691,7 @@ document.addEventListener('DOMContentLoaded', function () {
       e.preventDefault();
       var q = document.querySelector('.tb-search input[name="q"]');
       if (q) { q.focus(); q.select(); }
-    } else if (e.key === 'F5' && !e.ctrlKey && !e.shiftKey) {   // Ctrl+F5 / Shift+F5 still reload the page
+    } else if (e.key === 'F5' && !e.ctrlKey && !e.shiftKey && !(document.documentElement.classList.contains('ot-on') && !document.documentElement.classList.contains('ot-full'))) {   // pro1: with the one-tap card up F5 is a normal reload   // Ctrl+F5 / Shift+F5 still reload the page
       e.preventDefault();
       if (sb() && sb().requote) { sb().requote(0); }
     } else if (e.key === 'Escape') {            // the seat map has no Esc of its own

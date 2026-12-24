@@ -878,6 +878,75 @@ function shg_payment_proof_sent(int $bookingId): bool
     }
 }
 
+/**
+ * pro1 (24 Dec 2026): may the passenger rate this trip? Yes once a coach is marked arrived - or 40 hours after the
+ * departure: the "arrived" button is often not pressed, and then nobody on that bus was ever asked for a rating.
+ * A departure the office cancelled is never rated.
+ *
+ * @param array<int, array<string, mixed>> $legs rows with travel_date, dep_time, schedule_status, leg_type
+ */
+function shg_trip_ratable(array $legs): bool
+{
+    foreach ($legs as $leg) {
+        $st = (string) ($leg['schedule_status'] ?? '');
+        if ($st === 'arrived') {
+            return true;
+        }
+        if ($st === 'cancelled' || (string) ($leg['leg_type'] ?? 'outbound') !== 'outbound') {
+            continue;
+        }
+        $dep = strtotime((string) ($leg['travel_date'] ?? '') . ' ' . substr((string) ($leg['dep_time'] ?? '00:00:00'), 0, 8));
+        if ($dep !== false && (string) ($leg['travel_date'] ?? '') !== '' && $dep + 40 * 3600 <= time()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * pro1 (24 Dec 2026): what a passenger sees of the refund after a cancellation - the refund desk's own state
+ * (includes/refunddesk.php; the owner settles by hand, nothing here changes money). null = not a cancelled booking.
+ *
+ * @param array<string, mixed> $detail
+ * @return array{state: string, amount: float, ref: string}|null state: checking | approved | sent | denied | none
+ */
+function shg_customer_refund_state(array $detail): ?array
+{
+    if (!in_array((string) ($detail['status'] ?? ''), ['cancelled', 'rejected'], true)) {
+        return null;
+    }
+    $ref = preg_replace('/[^A-Za-z0-9]/', '', (string) ($detail['refund_ref'] ?? '')) ?? '';
+    $st  = (string) ($detail['refund_status'] ?? 'none');
+    $state = match ($st) {
+        'pending'   => 'checking',
+        'processed' => $ref !== '' ? 'sent' : 'approved',
+        'denied'    => 'denied',
+        default     => 'none',
+    };
+    if ($state === 'none' && (string) $detail['status'] === 'rejected') {
+        return null;   // a refused payment has its own "send it again" note
+    }
+    return [
+        'state'  => $state,
+        'amount' => in_array($state, ['none', 'denied'], true) ? 0.0 : round((float) ($detail['refund_amount'] ?? 0), 2),
+        'ref'    => $state === 'sent' ? substr($ref, -4) : '',
+    ];
+}
+
+/** pro1: the ticket's own short page (ticket/view.php) - opens on any phone and holds the "change date" request. '' = none. */
+function shg_ticket_page(array $detail): string
+{
+    if (($detail['status'] ?? '') !== 'confirmed') {
+        return '';
+    }
+    try {
+        require_once INCLUDE_PATH . '/ticketlink.php';
+        return TicketLink::forBooking((int) ($detail['id'] ?? 0));
+    } catch (Throwable $e) {
+        return '';
+    }
+}
+
 function shg_customer_payload(array $detail): array
 {
     $legs = array_map(static function (array $leg): array {
@@ -949,6 +1018,10 @@ function shg_customer_payload(array $detail): array
         ], $detail['passengers'] ?? []),
         'legs'        => $legs,
         'arrived'     => $arrived,
+        'canRate'     => shg_trip_ratable($detail['legs'] ?? []),   // pro1
+        'refund'      => shg_customer_refund_state($detail),        // pro1
+        'ticketPage'  => shg_ticket_page($detail),                  // pro1
+        'advance'     => (float) ($detail['advance_amount'] ?? 0),  // pro1: this part is never refunded
         'payment'     => [
             'method' => $detail['payment']['method'] ?? '',
             'status' => $detail['payment']['status'] ?? '',

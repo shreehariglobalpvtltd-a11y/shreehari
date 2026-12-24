@@ -155,7 +155,7 @@ final class CrewInbox
         }
         try {
             $ev = Database::fetch('SELECT id, schedule_id, kind, driver_ref FROM driver_events WHERE id = :i', ['i' => $eventId]);
-            if ($ev === null || empty($ev['schedule_id'])) {
+            if ($ev === null) {
                 return 0;
             }
             $tel = '';
@@ -166,10 +166,23 @@ final class CrewInbox
             } catch (Throwable $e) {
             }
             $what = (string) $ev['kind'] === 'breakdown' ? '🔧 ब्रेकडाउन' : '🆘 SOS';
-            return self::send((int) $ev['schedule_id'], 'sos_ack',
-                '✅ अफिसले देख्यो · Office has seen it',
-                $what . ' — सहयोग आउँदैछ, फोन खुला राख्नुहोस् · Help is coming, keep your phone on.',
-                $tel, true, $adminId);
+            $title = '✅ अफिसले देख्यो · Office has seen it';
+            $body  = $what . ' — सहयोग आउँदैछ, फोन खुला राख्नुहोस् · Help is coming, keep your phone on.';
+            if (!empty($ev['schedule_id'])) {
+                return self::send((int) $ev['schedule_id'], 'sos_ack', $title, $body, $tel, true, $adminId);
+            }
+            /* pro1 (24 Dec 2026): an SOS sent without a trip has no departure - the answer goes to the person who sent it
+               (driver_ref "D<id>"). They never heard back. */
+            if (preg_match('/^D(\d+)$/', (string) ($ev['driver_ref'] ?? ''), $m) !== 1 || !self::ready()) {
+                return 0;
+            }
+            Database::insert(self::TABLE, [
+                'driver_id' => (int) $m[1], 'bus_id' => null, 'schedule_id' => null,
+                'kind' => 'sos_ack', 'title' => $title, 'body' => $body,
+                'tel' => $tel !== '' ? mb_substr((string) preg_replace('/[^0-9+]/', '', $tel), 0, 20) : null, 'urgent' => 1,
+                'created_by' => $adminId, 'expires_at' => date('Y-m-d H:i:s', time() + self::hours() * 3600),
+            ]);
+            return 1;
         } catch (Throwable $e) {
             return 0;
         }

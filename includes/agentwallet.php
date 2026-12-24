@@ -2007,6 +2007,21 @@ final class AgentWallet
                 );
             }
 
+            /* pro1: the agent's own discount comes out of the commission again - it stayed returned, so a reject by
+               mistake followed by an approve paid the agent the discount too. Only a row voidFor() emptied. */
+            foreach (Database::fetchAll(
+                "SELECT id, note FROM agent_ledger
+                  WHERE booking_id = :b AND entry_type = 'adjustment' AND ref LIKE 'DISCOUNT %' AND amount = 0 AND note LIKE '%[was -%'",
+                ['b' => $bookingId]
+            ) as $dr) {
+                if (preg_match('/\[was (-\d+(?:\.\d+)?)\]$/', (string) $dr['note'], $was) === 1) {
+                    Database::update('agent_ledger', [
+                        'amount' => (float) $was[1],
+                        'note'   => 'Discount given on ' . ($booking['pnr'] ?? '') . ' — taken from commission again after re-approval · छुट कमिसनबाट',
+                    ], 'id = :i AND amount = 0', ['i' => (int) $dr['id']]);
+                }
+            }
+
             $total = (float) ($booking['total_amount'] ?? 0);
             // Flat commission is paid PER PASSENGER, so the seat count is part
             // of the sum — read from the live seat rows rather than trusting a
@@ -2112,10 +2127,14 @@ final class AgentWallet
             }
 
             // 13 Nov 2026 (mg20): a cancelled ticket gives the agent back the discount taken from their commission
-            Database::update('agent_ledger', [
-                'amount' => 0,
-                'note'   => 'Discount returned — ' . ($reason !== '' ? mb_substr($reason, 0, 80) : 'booking cancelled') . ' (' . ($booking['pnr'] ?? '') . ')',
-            ], "booking_id = :b AND entry_type = 'adjustment' AND ref LIKE 'DISCOUNT %' AND amount < 0", ['b' => $bookingId]);
+            // pro1 (24 Dec 2026): the amount stays readable in the note ([was -200.00]) - accrue() puts it back if the
+            // ticket is approved again. `note` is written before `amount` (MySQL evaluates SET from left to right).
+            Database::run(
+                "UPDATE agent_ledger SET note = CONCAT(:n, ' [was ', amount, ']'), amount = 0
+                  WHERE booking_id = :b AND entry_type = 'adjustment' AND ref LIKE 'DISCOUNT %' AND amount < 0",
+                ['n' => 'Discount returned — ' . ($reason !== '' ? mb_substr($reason, 0, 80) : 'booking cancelled') . ' (' . ($booking['pnr'] ?? '') . ')',
+                 'b' => $bookingId]
+            );
 
             $earned = Database::fetch(
                 "SELECT agent_admin_id, amount FROM agent_ledger
@@ -4047,9 +4066,11 @@ final class AgentWallet
     /**
      * How many days PAST the company's settlement window this agent's cash
      * has been sitting (agent_settlement_due_days; 0 = the rule is off).
-     * Measured from the oldest cash_due row after their last handover —
-     * the sale whose cash has waited longest. 0 when nothing is overdue
-     * or the agent holds no cash.
+     * Measured from the oldest cash that is still unpaid, a handover paying
+     * the oldest sale first (DeskTools::agingBuckets, as admin/agent-aging.php).
+     * 0 when nothing is overdue or the agent holds no cash. pro1 (24 Dec 2026):
+     * it used to count from the last handover, so handing in ₹100 of ₹50,000
+     * made an overdue agent look up to date.
      */
     public static function settlementOverdueDays(int $adminId): int
     {
@@ -4061,22 +4082,15 @@ final class AgentWallet
             if (self::balances($adminId)['cash'] <= 0.009) {
                 return 0;
             }
-            $lastHandover = Database::scalar(
-                "SELECT MAX(created_at) FROM agent_ledger
-                  WHERE agent_admin_id = :a AND entry_type = 'cash_handover'",
-                ['a' => $adminId],
-                null
-            );
-            $oldest = Database::scalar(
-                "SELECT MIN(created_at) FROM agent_ledger
-                  WHERE agent_admin_id = :a AND entry_type = 'cash_due' AND created_at > :after",
-                ['a' => $adminId, 'after' => (string) ($lastHandover ?? '1970-01-01 00:00:00')],
-                null
-            );
-            if ($oldest === null || $oldest === '') {
+            require_once __DIR__ . '/desktools.php';
+            $oldest = DeskTools::agingBuckets(Database::fetchAll(
+                "SELECT amount, created_at FROM agent_ledger WHERE agent_admin_id = :a AND account = 'cash' ORDER BY id",
+                ['a' => $adminId]
+            ))['oldestDays'];
+            if ($oldest === null) {
                 return 0;
             }
-            $ageDays = (int) floor((time() - (int) strtotime((string) $oldest)) / 86400);
+            $ageDays = (int) $oldest;
             return $ageDays > $dueDays ? $ageDays - $dueDays : 0;
         } catch (Throwable $e) {
             return 0;
@@ -4229,6 +4243,22 @@ final class AgentWallet
             }
 
             $schedule = Seats::schedule($routeId, $travelDate);
+            /* pro1 (24 Dec 2026): the seat as printed on the ticket and the coach (E1, B5-6) - only the stored id (L9, U3)
+               was accepted, so clerks left the seat empty and the berth stayed on sale. A stored id still works. */
+            $coach = Seats::coachForSchedule((int) $schedule['id']);
+            $ids   = [];
+            foreach ($seats as $typed) {
+                if (preg_match('/^[LU]\d{1,2}$/', $typed) === 1) {
+                    $ids[] = $typed;
+                    continue;
+                }
+                $map = Seats::storageIdsForLabel($typed, $coach, 'sharing');
+                if ($map === []) {
+                    throw new RuntimeException('सिट "' . $typed . '" यो बसमा छैन — टिकटमा छापिएको नाम लेख्नुहोस् (जस्तै E1) · Seat "' . $typed . '" is not on this bus. Type it as printed, e.g. E1.');
+                }
+                $ids = array_merge($ids, $map);
+            }
+            $seats    = array_values(array_unique($ids));
             $booking  = BookingService::counterSale($route, (int) $schedule['id'], $travelDate, $seats, [
                 'name'          => $name,
                 'phone'         => $phone,

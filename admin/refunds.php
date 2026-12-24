@@ -111,6 +111,8 @@ $paidThisMonth = (float) Database::scalar(
 );
 $approvedUnpaid = 0;
 if (RefundDesk::ready()) {
+    // pro1 (24 Dec 2026): by the day it was approved (the card's own words), not the day the ticket was cancelled
+    $paidThisMonth = (float) Database::scalar("SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE status IN ('approved', 'paid') AND approved_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [], 0);
     $approvedUnpaid = (int) Database::scalar("SELECT COUNT(*) FROM refunds WHERE status = 'approved'", [], 0);
 }
 
@@ -400,8 +402,8 @@ if ($flash !== null) {
 <?php
 /* Deep link from booking-view.php (?pnr=): highlight + scroll to that row. */
 if ($hlPnr !== '') {
-    echo '<script>(function(){var p=' . json_encode($hlPnr) . ';var tds=document.querySelectorAll("td");'
-       . 'for(var i=0;i<tds.length;i++){if(tds[i].textContent.trim()===p){var tr=tds[i].closest("tr");'
-       . 'if(tr){tr.classList.add("row-highlight");tr.scrollIntoView({block:"center"});}break;}}})();</script>';
+    echo '<script>(function(){var p=' . json_encode($hlPnr) . ';var r=document.querySelectorAll("tr[data-pnr]");'
+       . 'for(var i=0;i<r.length;i++){if(r[i].getAttribute("data-pnr")===p){'
+       . 'r[i].classList.add("row-highlight");r[i].scrollIntoView({block:"center"});break;}}})();</script>';
 }
 admin_footer();

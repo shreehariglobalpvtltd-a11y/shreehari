@@ -97,7 +97,16 @@ if (!Security::isValidDate($date) || $date < date('Y-m-d', strtotime($today . ' 
    buses run on alternate days, so on a day with no departure it opens the
    next day that has one instead of an empty page — same link, every day. */
 $autoNext = '';
+$onRoad = '';   // pro1: a bus that left yesterday (or the day before) and is still running
 if (!isset($_GET['d'])) {
+    try {
+        $onRoad = (string) Database::scalar(
+            "SELECT MAX(s.travel_date) FROM live_trips lt JOIN schedules s ON s.id = lt.schedule_id
+              WHERE lt.status IN ('running', 'paused') AND s.travel_date < :a AND s.travel_date >= :b AND lt.last_ping_at >= :f",
+            ['a' => $today, 'b' => date('Y-m-d', strtotime($today . ' ' . $winLo . ' days')), 'f' => date('Y-m-d H:i:s', time() - 6 * 3600)], '');
+    } catch (Throwable $ex) {
+        $onRoad = '';
+    }
     try {
         $nx = (string) Database::scalar(
             "SELECT MIN(s.travel_date) FROM schedules s JOIN routes r ON r.id = s.route_id
@@ -142,6 +151,11 @@ $xCols .= CounterDesk::stampColumn() ? ', b.counter_code' : ", '' AS counter_cod
 foreach (['fx_currency', 'fx_rate', 'fx_total'] as $fc) {
     $xCols .= CounterDesk::hasColumn('bookings', $fc) ? ', b.' . $fc : ', NULL AS ' . $fc;
 }
+/* pro1 (24 Dec 2026): the verified advance, as ChalaniPng reads it - the crew was told to collect the whole fare from a
+   passenger who had already paid part of it. */
+$xCols .= CounterDesk::hasColumn('bookings', 'advance_amount')
+    ? ", IF(b.advance_amount > 0, (SELECT COALESCE(SUM(av.amount), 0) FROM payments av WHERE av.booking_id = b.id AND av.status = 'verified' AND av.method <> 'cod'), 0) AS adv_paid"
+    : ', 0 AS adv_paid';
 /* "रू 4,480 (₹2,800)" for an NPR desk's sale, "₹2,800" for every other. */
 $bkMoney = static function (float $inr, array $r): string {
     $desk = (string) ($r['counter_code'] ?? '');
@@ -353,6 +367,7 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
   </nav>
   <?php if ($autoNext !== ''): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">आज बस छैन — अर्को बस <?= $e(formatDate($autoNext, 'l, j M')) ?> को चलानी देखाइएको छ · No bus today; showing the next one.</p><?php endif; ?>
   <div class="tools"><button type="button" onclick="location.reload()">🔄 Refresh</button><button type="button" onclick="window.print()">🖨 Print</button></div>
+  <?php if ($onRoad !== ''): ?><p style="margin:8px 0"><a href="?<?= $e($lk) ?>&amp;d=<?= $e($onRoad) ?>" style="display:flex;align-items:center;min-height:52px;padding:8px 14px;border-radius:12px;background:var(--orange);color:#1F1300;font-weight:800;text-decoration:none">🚌 बाटोमा भएको बस (<?= $e(formatDate($onRoad, 'j M')) ?>) को सूची खोल्नुहोस् · Open the bus on the road</a></p><?php endif; ?>
   <?php if ($dateRefused): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">यो मिति यो link मा खुल्दैन — आजको देखाइएको छ · This date is outside this link's days; showing today.</p><?php endif; ?>
   <?php if ($crew): /* fp1: the ground staff's day at a glance - how many buses and people, and the money */ ?>
     <section class="day" aria-label="Day total">
@@ -381,7 +396,8 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
                             'claim' => $pmMode === 'boarding' && ChalaniPng::payClaimSent($r)];   // a UTR sent - the office checks it
           }
           if ($pmB[$bid]['mode'] === 'boarding') {
-              $pmB[$bid]['amt'] += round(max(0.0, (float) ($r['total_amount'] ?? 0) - $extrasOf($r)) / ($paxPerBooking[$bid] ?? 1));
+              $pmB[$bid]['amt'] += max(0.0, round(max(0.0, (float) ($r['total_amount'] ?? 0) - $extrasOf($r)) / ($paxPerBooking[$bid] ?? 1))
+                  - round((float) ($r['adv_paid'] ?? 0) / ($paxPerBooking[$bid] ?? 1)));   // pro1: less the advance (ChalaniPng's own split)
               $boardDueN++;
           }
           if (Seats::isExtraSeat((string) $r['seat_no'])) { $exN++; }
@@ -528,8 +544,31 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
   var due = Date.now() + 30000;
   var reread = function () {
     if ((d && d.open) || document.visibilityState === 'hidden' || Date.now() < due) { return; }
-    try { sessionStorage.setItem('chl_y', String(window.scrollY)); } catch (e) {}
-    location.reload();
+    /* pro1 (24 Dec 2026): read the new page first and open it only when it is really there. A reload without signal
+       replaced the passenger list by the browser's error page, for good. */
+    due = Date.now() + 30000;
+    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+    fetch(location.href, { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.text();
+    }).then(function (html) {
+      clearTimeout(tm);
+      if ((d && d.open) || html.indexOf('class="wrap"') < 0) return;
+      var n = new DOMParser().parseFromString(html, 'text/html'), a = document.querySelector('.wrap'), b = n.querySelector('.wrap');
+      var u = n.getElementById('upd'), me = document.getElementById('upd');
+      if (!a || !b) return;
+      var y = window.scrollY;
+      a.replaceWith(document.importNode(b, true));
+      window.scrollTo(0, y);
+      if (u && me) { me.textContent = u.textContent; me.style.cssText = ''; }
+    }).catch(function () {
+      clearTimeout(tm);
+      var me = document.getElementById('upd');
+      if (me && me.textContent.indexOf('📴') < 0) {
+        me.textContent = '📴 इन्टरनेट छैन — पुरानो सूची · No internet, last ' + me.textContent;
+        me.style.cssText = 'background:#FEF3C7;color:#92400E;border-radius:8px;padding:2px 8px;font-weight:800';
+      }
+    });
   };
   setInterval(reread, 5000);
   document.addEventListener('visibilitychange', reread);

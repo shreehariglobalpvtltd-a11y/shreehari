@@ -137,7 +137,7 @@ JS;
 
     private const LOADER = <<<'JS'
 (function (W, D) {
-  var R = D.documentElement, A = /*ATTRS*/, h = location.hash, deep = /^#\/(ticket\/[A-Za-z0-9-]+|my(\?.*)?)$/.test(h), g = function (k) { return R.getAttribute('data-' + k) || ''; };
+  var R = D.documentElement, A = /*ATTRS*/, h = location.hash, deep = /^#\/(ticket\/[A-Za-z0-9-]+|my(\?.*)?|track)$/.test(h), g = function (k) { return R.getAttribute('data-' + k) || ''; };
   var txt = function (id) { return D.getElementById(id).textContent; }, crit = D.getElementById('fpCrit'), ok = false;
   var own = function (k) { return (localStorage.getItem('shg:' + k) || '').replace(/"/g, ''); };
   try {
@@ -208,15 +208,18 @@ JS;
     try { l.fetchPriority = 'high'; } catch (e) {}
     return l;
   };
+  var scripts = function () { return urls(txt('fpJs'), /src="([^"]+)"/g).filter(function (u) { return !(FP.early && u.indexOf('41-sajilo.js') > 0); }); };
   var tries = [];
   urls(txt('fpCss'), /href="([^"]+)"/g).forEach(function (u, i) { tries[i] = 0; links.push(mk(u, i)); left++; });
   var mark = D.createComment('fp'); me.parentNode.insertBefore(mark, me);
   var fetchCss = function () { if (!mark.parentNode) return; links.forEach(function (l) { mark.parentNode.insertBefore(l, mark); }); mark.parentNode.removeChild(mark);
+    /* pro1: the scripts are fetched beside the stylesheets (they still run after them, in order): a slow phone used to wait for one, then ask for the other */
+    scripts().forEach(function (u) { var l = D.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = u; try { l.fetchPriority = 'low'; } catch (e) {} D.head.appendChild(l); });
     setTimeout(function () { if (!cssIn) { lost = true; go(); } }, 20000); };   /* one that hangs does not hold the page back */
   /* 3. the scripts: after the DOM, the stylesheets and one drawn frame */
   var add = function () {
     if (started) return; started = true;
-    var js = urls(txt('fpJs'), /src="([^"]+)"/g).filter(function (u) { return !(FP.early && u.indexOf('41-sajilo.js') > 0); }), n = js.length, f = D.createDocumentFragment();
+    var js = scripts(), n = js.length, f = D.createDocumentFragment();
     js.forEach(function (u) { var s = D.createElement('script'); s.async = false; s.src = u; s.onload = s.onerror = function () { if (!--n) finish(); }; f.appendChild(s); });
     D.head.appendChild(f);
   };

@@ -427,10 +427,12 @@ final class AdminAlerts
         try {
             if ($on('not_boarded')) {
                 $mins = max(5, $num('not_boarded', 'minutes'));
+                require_once INCLUDE_PATH . '/crewboard.php';
+                $nsAnd = CrewBoard::noShowReady() ? ' AND bp.no_show_at IS NULL' : '';   // pro1: the crew has answered about these (their own bell)
                 foreach (Database::fetchAll(
                     "SELECT s.id, s.travel_date, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep,
-                            SUM(bp.boarded_at IS NULL) AS missing, SUM(bp.boarded_at IS NOT NULL) AS boarded,
-                            GROUP_CONCAT(CASE WHEN bp.boarded_at IS NULL THEN bp.full_name END ORDER BY bp.seat_no SEPARATOR ', ') AS names
+                            SUM(bp.boarded_at IS NULL" . $nsAnd . ") AS missing, SUM(bp.boarded_at IS NOT NULL) AS boarded,
+                            GROUP_CONCAT(CASE WHEN bp.boarded_at IS NULL" . $nsAnd . " THEN bp.full_name END ORDER BY bp.seat_no SEPARATOR ', ') AS names
                        FROM schedules s
                        JOIN routes r ON r.id = s.route_id
                        JOIN booking_legs bl ON bl.schedule_id = s.id

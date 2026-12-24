@@ -108,6 +108,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
             $bk = trim($bk);
             if ($bk !== '' && !(str_ends_with($bk, '_key') && !Settings::isSecretKey($bk))) { $pairs[$bk] = isset($_POST['s'][$bk]) ? '1' : '0'; }   // fp1: never a link key
         }
+        /* pro1 (24 Dec 2026): the page posts every row it was opened with, so a Save from a page left open put yesterday's
+           values back over newer ones. The page lists what was really changed (_changed); without it (no script) all rows
+           are written, as before. */
+        if (is_string($_POST['_changed'] ?? null) && $_POST['_changed'] !== '') {
+            $chg   = array_flip(array_filter(array_map('trim', explode(',', (string) $_POST['_changed']))));
+            $pairs = array_intersect_key($pairs, $chg);
+        }
         $suSkipped = [];   // 25 Nov 2026 (mp1-lg review): a lock switch / security row posted by a non-super-admin
         $suJson = static fn(string $v) => trim($v) === '' ? null : (json_decode($v, true) ?? ['#raw' => trim($v)]);
         foreach (array_keys($pairs) as $sk) {
@@ -281,9 +288,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
             }
             /* The legacy in-app "Main-point fares" override (main_fares) would win
                over fare_to_* inside Fare::dirFares(); keep it in step when it exists. */
-            if (isset($pairs['fare_to_nepal'], $pairs['fare_to_india']) && Settings::get('main_fares', null) !== null
-                && (float) $pairs['fare_to_nepal'] > 0 && (float) $pairs['fare_to_india'] > 0) {
-                Settings::set('main_fares', ['toNepal' => (float) $pairs['fare_to_nepal'], 'toIndia' => (float) $pairs['fare_to_india']], 'json', 'pricing', false);
+            // pro1: only one of the two may have been changed - the other keeps its stored fare
+            $fN = (float) ($pairs['fare_to_nepal'] ?? Settings::getFloat('fare_to_nepal', 0.0));
+            $fI = (float) ($pairs['fare_to_india'] ?? Settings::getFloat('fare_to_india', 0.0));
+            if ((isset($pairs['fare_to_nepal']) || isset($pairs['fare_to_india'])) && Settings::get('main_fares', null) !== null
+                && $fN > 0 && $fI > 0) {
+                Settings::set('main_fares', ['toNepal' => $fN, 'toIndia' => $fI], 'json', 'pricing', false);
             }
             Settings::flush();
             foreach ($tkBefore as $tk => $was) {
@@ -1004,6 +1014,7 @@ $ceoPhoto = dirname(__DIR__) . '/assets/img/ceo.jpg';
 <form method="post">
   <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>">
   <input type="hidden" name="_boolkeys" value="<?= Security::e(implode(',', $boolKeys)) ?>">
+  <input type="hidden" name="_changed" id="setChanged" value="">
 
   <?php
   /* -- Fares & booking rules (3 Sep 2026) ------------------------------
@@ -1338,6 +1349,28 @@ $ceoPhoto = dirname(__DIR__) . '/assets/img/ceo.jpg';
     <div class="toolbar save-sticky"><span class="set-dirty" id="setDirty" hidden>You have unsaved changes</span><button class="btn" type="submit">Save all settings</button></div>
   <?php endif; ?>
 </form>
+<script>
+/* pro1 (24 Dec 2026): remember every row as the server drew it, and on Save name only the rows that differ. */
+(function () {
+  var box = document.getElementById('setChanged'), f = box && box.form, was = {};
+  if (!f) return;
+  function now() {
+    var o = {};
+    Array.prototype.forEach.call(f.elements, function (e) {
+      var m = /^s\[([^\]]+)\]/.exec(e.name || '');
+      if (!m) return;
+      var v = e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? '1:' + e.value : '0') : String(e.value);
+      o[m[1]] = (o[m[1]] === undefined ? '' : o[m[1]] + '|') + v;
+    });
+    return o;
+  }
+  was = now();
+  f.addEventListener('submit', function () {
+    var n = now(), c = Object.keys(n).filter(function (k) { return n[k] !== was[k]; });
+    box.value = c.length ? c.join(',') : '-';
+  });
+}());
+</script>
 <style>
 .set-search { width: 100%; min-height: 46px; padding: 10px 14px; border: 1.5px solid var(--line-control); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 16px; }
 .set-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }

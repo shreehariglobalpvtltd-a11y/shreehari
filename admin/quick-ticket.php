@@ -751,12 +751,20 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
   var t0 = 0, clockTimer = null;
 
   /* ---- transport ---------------------------------------------------- */
-  function api(body) {
+  /* pro1 (24 Dec 2026): 419 = this page is older than the login's form key. Fetch the live key once and send again - the
+     server refuses a 419 before doing any work, so nothing is sold twice. */
+  function api(body, again) {
     return fetch('/api/quick-ticket.php', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
       body: JSON.stringify(body)
     }).then(function (r) {
+      if (r.status === 419 && !again) {
+        return fetch('/api/csrf.php', { credentials: 'same-origin' }).then(function (c) { return c.json(); }).then(function (c) {
+          if (c && c.data && c.data.csrf) CSRF = c.data.csrf;
+          return api(body, true);
+        });
+      }
       return r.json().catch(function () { return { ok: false, error: 'Server error (HTTP ' + r.status + ')' }; });
     });
   }

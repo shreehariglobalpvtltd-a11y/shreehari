@@ -134,8 +134,8 @@ try {
         );
         $shLoose = ['n' => (int) ($lr['n'] ?? 0), 'cash' => (float) ($lr['cash'] ?? 0)];
     }
-} catch (Throwable $e) {
-    Logger::warning('reconcile shifts: ' . $e->getMessage());
+} catch (Throwable $ex) {   // pro1: never $e - that is this page's escaping function
+    Logger::warning('reconcile shifts: ' . $ex->getMessage());
 }
 
 /* 7. Day closes (19 Nov 2026, WA-6) - the last 14 days of counter_day_close:

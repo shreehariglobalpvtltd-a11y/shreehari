@@ -177,6 +177,9 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   </form>
 </section>
 
+<!-- pro1 (24 Dec 2026): the office's messages to this crew (crew_alerts) - only the Android app showed them -->
+<div id="crewMsgs" aria-live="assertive"></div>
+
 <!-- 2. Pick today's bus -->
 <section class="card" id="vPick" hidden>
   <h1 id="pickT">Which bus are you driving? · कौन सी बस?</h1>
@@ -185,6 +188,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   <div id="tripList"></div>
   <button class="btn go" type="button" id="bStart" disabled>START TRIP<small>यात्रा शुरू करें</small></button>
   <div class="err" id="ePick" role="alert"></div>
+  <button type="button" class="btn sos" id="aSos0" style="margin-top:12px">SOS<small>आपतकाल · Emergency</small></button>
   <?= $crewRules ?>
 </section>
 
@@ -435,6 +439,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       if (!j.ok) { $('ePick').textContent = j.error || 'Could not load.'; show('vPick'); return; }
       if ($('ePick').textContent === NO_NET) $('ePick').textContent = '';   // the line of a try that failed
       S.pingSec = j.data.pingSec || 15;
+      crewMsgs(j.data.alerts);
       netCfg(j.data);
       $('whoName').textContent = j.data.driver.name;
       lsSet(K.role, j.data.driver.role || 'driver'); roleText();
@@ -589,6 +594,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         S.lastSentAt = Date.now();
         S.batch = Math.min(200, lim * 2);   // it got through: the next upload may carry more
         if (j.data.pingSec) S.pingSec = j.data.pingSec;
+        crewMsgs(j.data.alerts);
         netCfg(j.data);
         return qDrop(trip.tripId, j.data.ack).then(function () {
           S.sending = false;
@@ -1077,19 +1083,66 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   });
 
   /* SOS: a second, deliberate tap - a pocket or a bump on the dashboard never sends it */
-  $('aSos').addEventListener('click', function () {
+  /* pro1 (24 Dec 2026): the office's messages stay on top until the crew taps "Seen" (that is what the office reads back) */
+  var msgSeen = {};
+  function crewMsgs(list) {
+    var box = $('crewMsgs');
+    if (!box || !Array.isArray(list)) return;
+    var fresh = false;
+    list.forEach(function (m) {
+      if (!m || !m.id || msgSeen[m.id]) return;
+      msgSeen[m.id] = 1; fresh = true;
+      var c = el('div', ''); c.className = 'card'; c.setAttribute('role', 'alert');
+      c.style.cssText = 'margin-bottom:12px;border-left:6px solid ' + (m.urgent ? '#DC2626' : '#F07C1F');
+      var t = el('b', '📣 ' + (m.title || '')); t.style.cssText = 'display:block;font-size:18px';
+      var p = el('p', m.body || ''); p.style.cssText = 'margin:6px 0 10px;font-size:16px';
+      c.appendChild(t); c.appendChild(p);
+      if (m.tel) { var a = el('a', '📞 ' + m.tel); a.href = 'tel:' + m.tel; a.className = 'btn call2'; c.appendChild(a); }
+      var b = el('button', '✓ देखेँ · Seen'); b.type = 'button'; b.className = 'btn go';
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        api('POST', { action: 'ack', ids: [m.id] }).then(function (j) {
+          if (j.ok) c.remove(); else { b.disabled = false; toast(j.error || 'फेरि थिच्नुहोस् · Tap again', true); }
+        }).catch(function () { b.disabled = false; toast('सिग्नल छैन — फेरि थिच्नुहोस् · No signal, tap again', true); });
+      });
+      c.appendChild(b); box.appendChild(c);
+    });
+    if (fresh) buzz();
+  }
+  /* pro1: an SOS from the bus-choice page. The server takes it without a trip (api/driver.php action sos). It is sent
+     until the server answers: `t` names this one tap, so a second try is never a second alarm. */
+  function sosNoTrip(ev) {
+    var place = function (lat, lng) { if (lat != null) { ev.lat = +lat.toFixed(7); ev.lng = +lng.toFixed(7); } };
+    var go = function (n) {
+      toast('🆘 पठाउँदै… · Sending…');
+      api('POST', ev).then(function (j) {
+        if (j.ok) { alertSent('sos'); return; }
+        if (j.status >= 500 && n < 20) { setTimeout(function () { go(n + 1); }, 4000); return; }
+        toast(j.error || 'अफिसमा फोन गर्नुहोस् · Call the office', true);
+      }).catch(function () {
+        toast('सिग्नल छैन — फेरि पठाउँदै, फोन पनि गर्नुहोस् · No signal, trying again. Call too.', true);
+        if (n < 100) setTimeout(function () { go(n + 1); }, 4000);
+      });
+    };
+    var sent = false, once = function () { if (!sent) { sent = true; go(0); } };
+    if (navigator.geolocation) navigator.geolocation.getCurrentPosition(function (p) { place(p.coords.latitude, p.coords.longitude); once(); }, once, { enableHighAccuracy: true, timeout: 5000, maximumAge: 120000 });
+    setTimeout(once, 5500);   // never waits longer for a place
+  }
+  $('aSos0').addEventListener('click', function () { askSos(); });
+  $('aSos').addEventListener('click', function () { askSos(); });
+  function askSos() {
     sheet('🆘 SOS पठाउने? · Send SOS?', function (b) {
       var p = el('p', 'Owner र अफिसलाई तुरुन्त खबर जान्छ — बस, ठाउँ र समय सहित। गल्तीले थिच्नुभयो भने रद्द थिच्नुहोस्। · The owner and the office are alerted at once with the bus, the place and the time. Tapped by mistake? Press Cancel.');
       p.className = 'mut'; b.appendChild(p);
       var go = el('button', 'हो, SOS पठाउनुहोस् · YES, SEND SOS'); go.type = 'button'; go.className = 'btn sos';
       go.style.fontSize = '20px';
-      go.addEventListener('click', function () { if (!armed()) return; hideSheet(); report('sos'); });
+      go.addEventListener('click', function () { if (!armed()) return; hideSheet(); if (S.trip) report('sos'); else sosNoTrip({ action: 'sos', t: Date.now() }); });
       b.appendChild(go);
       callOffice(b);
     });
     $('shClose').focus();   // Cancel first: Enter on a stray keyboard cancels, never sends
     S.sosT = setTimeout(hideSheet, 15000);
-  });
+  }
 
   /* Aaram suru / Aaram sakiyo */
   function renderRestBtn() {

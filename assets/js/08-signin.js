@@ -1105,12 +1105,20 @@ let MY_TAB = 'all';
 /* "Upcoming" is about the JOURNEY, not the booking row: a confirmed ticket
    for tomorrow is upcoming, the same ticket next week is completed.
    Mirrors the SQL in api/my-bookings.php. */
+/* pro1 (24 Dec 2026): the trip is still ahead or under way - India's date, and day 2 of the journey counts
+   until the coach is marked arrived (it stood under "Completed" while the passenger was on the bus). */
+function tripOpen(b) {
+  const d = ((b && b.date) || '').slice(0, 10), now = Date.now() + 19800000;
+  if (d === '') return false;
+  if (d >= new Date(now).toISOString().slice(0, 10)) return true;
+  return !b.arrived && d === new Date(now - 86400000).toISOString().slice(0, 10);
+}
+window.tripOpen = tripOpen;
 function myTabMatch(b, tab) {
   if (!b || tab === 'all') return true;
   const st = b.status || 'pending';
   const d  = (b.date || '').slice(0, 10);
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const future = d !== '' && d >= todayStr;
+  const future = tripOpen(b);
   if (tab === 'upcoming')  return (st === 'pending' || st === 'confirmed') && future;
   if (tab === 'completed') return st === 'completed' || (st === 'confirmed' && !future);
   if (tab === 'cancelled') return st === 'cancelled' || st === 'rejected' || st === 'expired';
@@ -1185,6 +1193,7 @@ async function refreshMyBookingsFromServer(force) {
         pay: b.pay !== undefined ? b.pay : (cur.pay || null),
         dlKey: b.dlKey || cur.dlKey || '', verifyUrl: b.verifyUrl || cur.verifyUrl || null,
         delayMin: b.delayMin, delayNote: b.delayNote, tripStatus: b.tripStatus, arrived: b.arrived,
+        canRate: b.canRate, refund: b.refund, ticketPage: b.ticketPage || cur.ticketPage || '', advance: b.advance,
         live_status: b.live_status || cur.live_status || null,
         contact: Object.assign({}, cur.contact || {}, b.contact && b.contact.cc ? { cc: b.contact.cc } : {}),
         createdAt: cur.createdAt || b.createdAt });
@@ -1301,12 +1310,14 @@ function myBookingCard(b) {
     </div>
     <div class="mybk-route">${esc(parseBP(b.boarding).name || r.from || '?')} <em>→</em> ${esc(parseBP(b.drop).name || r.to || '?')} · ${seatLabelJoin(b.seats, r.type, b.bookingType)} · <b>${inr(b.total)}</b>${b.agentCode ? ' · <span style="font-family:var(--f-code);font-size:12px;color:var(--orange-800,#7a3d00)">🏷️ ' + esc(b.agentCode) + '</span>' : ''}</div>
     ${myPayBox(b)}
+    ${typeof refundBox === 'function' ? refundBox(b) : ''}
     <div class="mybk-actions">
       <a class="btn btn-blue btn-sm" href="#/ticket/${esc(b.id)}">🎫 ${t('st5')}</a>
       ${b.status === 'confirmed' ? '<button class="btn btn-ghost btn-sm" type="button" data-mypdf="' + esc(b.id) + '">' + t('btnPdf') + '</button>' : ''}
       ${b.status === 'confirmed' && !tripCx ? '<a class="btn btn-ghost btn-sm" href="' + esc(trackHref) + '">' + esc(t('myTrackOne')) + '</a>' : ''}
       ${b.status === 'confirmed' ? '<button class="btn btn-ghost btn-sm" type="button" data-mywa="' + esc(b.id) + '">🟢 WhatsApp</button>' : ''}
       <button class="btn btn-orange btn-sm" type="button" data-myrebook="${esc(b.id)}">${t('btnRebook')}</button>
+      ${typeof moveDateBtn === 'function' ? moveDateBtn(b, ' btn-sm') : ''}
       ${canCancel(b) ? '<button class="btn btn-danger-ghost btn-sm" type="button" data-mycancel="' + esc(b.id) + '">' + t('btnCancel') + '</button>' : ''}
       ${b.status === 'confirmed' && !tripCx && b.trackUrl && typeof famShareBtn === 'function' && typeof famShareOn === 'function' && famShareOn() ? famShareBtn(b.trackUrl) : ''}
     </div>

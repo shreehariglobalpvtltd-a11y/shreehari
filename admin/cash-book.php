@@ -184,7 +184,7 @@ if (($_GET['export'] ?? '') === 'csv') {
 
 admin_header('Cash book', 'cash-book');
 $base = '';
-$label = ['pending' => '⏳ Pending', 'collected' => '✅ Collected', 'cancelled' => '✖ Cancelled', 'noshow' => '🚌 No-show', 'all' => 'All'];
+$label = ['pending' => '⏳ Pending', 'collected' => '✅ Collected', 'cancelled' => '✖ Cancelled', 'noshow' => '🚌 पैसा उठेको छैन · Not collected', 'all' => 'All'];
 ?>
 <style>
 .cb-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px}

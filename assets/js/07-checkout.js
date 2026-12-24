@@ -840,6 +840,20 @@ function rebookFrom(bookingId, reverse) {
      and stayed on its old direction while the toast said "route loaded". Put the direction on
      the card itself - its own button, so its own reset runs - and toast only once the card
      shows it. A staff session (card hidden) or a failed engine boot keeps the classic path. */
+  /* pro1 (24 Dec 2026): the one-tap card is the booking door now and SmartBook under it is hidden - the button changed the
+     hidden form and said "route loaded" while the card still sold the other direction. Same passenger, right direction,
+     and the toast only after the card on screen has taken it. */
+  if (document.documentElement.classList.contains('ot-cust-on') && typeof window.shgOneTapLand === 'function') {
+    const np1 = (typeof isNepalPoint === 'function') ? isNepalPoint : (() => false);
+    const lead1 = (b.passengers || [])[0] || {}, cc1 = String((b.contact && b.contact.cc) || '');
+    const who1 = { name: String(lead1.name || '').trim(), phone: digits((b.contact && b.contact.phone) || ''), cc: cc1 === '977' ? 'NP' : (cc1 === '91' ? 'IN' : '') };
+    if (location.hash !== '#/') location.hash = '#/';
+    setTimeout(function () {
+      if (window.shgOneTapLand(np1(reverse ? r.to : r.from) ? 'toIndia' : 'toNepal', '', who1)) toast(t(reverse ? 'tRebookRet' : 'tRebookOn'));
+    }, 150);
+    return;
+  }
+
   const sbRoot = document.getElementById('smartBook');
   if (document.documentElement.classList.contains('sb-on') && sbRoot && !sbRoot.hidden && window.SmartBook && window.SmartBook.state) {
     const nepFn = (typeof isNepalPoint === 'function') ? isNepalPoint : (() => false);
@@ -2057,6 +2071,7 @@ function coServerExtras(d, out) {
     live_status: (d.live_status && d.live_status.key) ? d.live_status : null,
     depTime: (out && out.depTime) || '',
     arrived: !!d.arrived,
+    canRate: !!d.canRate, refund: d.refund || null, ticketPage: String(d.ticketPage || ''), advance: Number(d.advance) || 0,   /* pro1 */
     /* 19 Nov 2026 (u3 TK-5): the NPR a Nepal window froze on this sale (track.php /
        book.php) - 11-pdf-ticket.js fbMoney() prints 'NPR …' from it, tkGoldPay() keeps
        a UPI-amount code off it. undefined = an older server; nothing is guessed. */
@@ -2146,6 +2161,9 @@ async function syncBooking(b) {
   if (typeof d.paidAmount === 'number' && b.paidAmount !== d.paidAmount) { b.paidAmount = d.paidAmount; changed = true; }
   if (d.currency && b.currency !== d.currency) { b.currency = d.currency; changed = true; }
   if (d.ticketNumber && b.ticketNumber !== d.ticketNumber) { b.ticketNumber = d.ticketNumber; changed = true; }
+  /* pro1: refund state, rating, the ticket's own page */
+  ['canRate', 'advance', 'ticketPage'].forEach(k => { if (d[k] !== undefined && b[k] !== d[k]) { b[k] = d[k]; changed = true; } });
+  if (d.refund !== undefined && JSON.stringify(b.refund || null) !== JSON.stringify(d.refund || null)) { b.refund = d.refund || null; changed = true; }
   if (d.trackUrl !== undefined && b.trackUrl !== (d.trackUrl || null)) { b.trackUrl = d.trackUrl || null; changed = true; }
   if (typeof d.isCod === 'boolean' && !!b.codFlag !== d.isCod) { b.codFlag = d.isCod; changed = true; }
   b.payment = b.payment || {};
@@ -2264,7 +2282,8 @@ function waShare(id) {
        can tap through to the live ticket page. Not a signed verify URL (that
        needs Ticket::downloadToken server-side), just the SPA route which the
        recover-booking flow will validate on open. */
-    + '\n' + (location.origin + location.pathname + '#/ticket/' + b.id);
+    /* pro1: the ticket's short page opens on any phone; '#/ticket/PNR' only on the phone that booked */
+    + '\n' + (b.ticketPage || (location.origin + location.pathname + '#/my?pnr=' + encodeURIComponent(b.id)));
 
   /* Send the TICKET, not a description of it.
      On a phone, navigator.share with a File hands WhatsApp the actual
@@ -2324,11 +2343,23 @@ function wireCxNeedOtp(b) {
     if (typeof openLoginModal === 'function') openLoginModal({ u: u });
   };
 }
+/* pro1 (24 Dec 2026): "change the date" beside Cancel - the request form was only on the WhatsApp ticket page, so a
+   passenger whose leave moved saw Cancel alone and lost the money. The office answers; nothing changes by itself. */
+function moveDateBtn(b, cls) {
+  if (!b || !b.ticketPage || !canCancel(b) || !(depTimestamp(b) > Date.now())) return '';
+  return '<a class="btn btn-ghost' + (cls || '') + '" href="' + esc(b.ticketPage) + '#treq">' + esc(t('btnMoveDate')) + '</a>';
+}
+/* pro1: where the refund stands, on the cancelled ticket and in My Bookings (the refund desk's own state) */
+function refundBox(b) {
+  const f = b && b.refund; if (!f || !f.state) return '';
+  const k = { checking: 'rfCheck', approved: 'rfOk', sent: 'rfSent', denied: 'rfDenied', none: 'rfNone' }[f.state];
+  return k ? '<div class="verify-note" data-refund="' + esc(f.state) + '" style="margin:8px 0">💰 <span>' + esc(tf(k, { a: inr(f.amount), r: f.ref || '' })) + '</span></div>' : '';
+}
 function openCancelModal(id) {
   const b = DB.bookings.find(x => x.id === id); if (!b || !canCancel(b)) return;
   const r = routeById(b.routeId) || {};
   const ri = refundInfo(b);
-  const refundMsg = ri.pct > 0 ? tf('refundLine', { a: inr(ri.amount), p: ri.pct }) : t('noRefund');
+  const refundMsg = ri.nothingPaid ? t('rfNothing') : ri.advanceOnly ? t('rfAdvance') : ri.pct > 0 ? tf('refundLine', { a: inr(ri.amount), p: ri.pct }) : t('noRefund');
   /* May THIS device cancel? A WhatsApp-code-verified session, or the ticket
      was booked in this browser (the server remembers it for the session).
      Otherwise say so up front instead of a button the server refuses. */
@@ -2426,7 +2457,7 @@ function barcodeSVG(id) {
    a skipped question stores NULL rather than a number nobody picked.
    ------------------------------------------------------------------- */
 function ratingCard(b) {
-  if (!b || !b.arrived || b.status !== 'confirmed') return '';
+  if (!b || !(b.arrived || b.canRate) || (b.status !== 'confirmed' && b.status !== 'completed')) return '';
   if (b._rated) {
     return '<div class="rate-card done"><div class="rate-h"><b>' + esc(t('rateDone')) + '</b></div></div>';
   }
@@ -2930,7 +2961,10 @@ function renderStatus(id) {
   if (!b) {
     if (typeof TicketPoll !== 'undefined') TicketPoll.stop();
     body.innerHTML = '<div class="empty-state"><div class="big">🔍</div><h3>' + t('stNotFoundT') + '</h3><p>'
-      + tf('stNotFoundP', { id: esc(id) }) + '</p><a class="btn btn-blue" href="#/">' + t('btnHome') + '</a></div>';
+      + tf('stNotFoundP', { id: esc(id) }) + '</p>'
+      /* pro1: a shared or old link on another phone - ticket number + mobile opens it */
+      + (/^SHG-[A-Za-z0-9-]{4,30}$/.test(String(id || '')) ? '<a class="btn btn-orange" style="margin:0 8px 8px 0" href="#/my?pnr=' + encodeURIComponent(id) + '">' + esc(t('stOpenPhone')) + '</a>' : '')
+      + '<a class="btn btn-blue" href="#/">' + t('btnHome') + '</a></div>';
     return;
   }
   /* A ticket this browser just sold (the checkout or the Quick Ticket card)
@@ -3144,7 +3178,7 @@ function renderStatus(id) {
   else if (b.status === 'pending' && !isCod2) note2 = '<div class="tk2-note wait">⏳ ' + tf(payNotSent(b) ? 'stPayNowP' : 'stPendP', { s: seatLabelJoin(b.seats, r.type, b.bookingType) }) + '</div>';
   else if (b.status === 'pending' && isCod2) note2 = '<div class="tk2-note cash">💵 ' + esc(seatLabelJoin(b.seats, r.type, b.bookingType)) + ' · ' + t('codCashNote') + '</div>';
   else if (conf && isCod2) note2 = '<div class="tk2-note cash">' + t('codCashNote') + '</div>';
-  else if (b.status === 'cancelled') note2 = '<div class="tk2-note">' + t('stCancP') + (b.refundNote ? ' ' + esc(b.refundNote) : '') + '</div>';
+  else if (b.status === 'cancelled') note2 = '<div class="tk2-note">' + t('stCancP') + (b.refundNote ? ' ' + esc(b.refundNote) : '') + '</div>' + refundBox(b);
   else if (b.status === 'expired' || b.status === 'completed') note2 = '<div class="tk2-note">' + t('stExpP') + ' — ' + t('supportLbl') + ': ' + esc(S().phone) + '</div>';
   else if (!conf) note2 = '<div class="tk2-note">' + esc(b.payment.reason || t('stRejP')) + ' — ' + t('supportLbl') + ': ' + esc(S().phone) + '</div>';
   /* Did the office's WhatsApp ticket reach the passenger? (17 Sep 2026.) Known
@@ -3245,6 +3279,7 @@ function renderStatus(id) {
       + (soon ? '<button class="btn btn-ghost" type="button" data-ics="' + esc(b.id) + '">' + t('btnCal') + '</button>' : '')
       + ((typeof navigator.share === 'function') ? '<button class="btn btn-ghost" id="shareBtn" type="button">' + t('btnShare') + '</button>' : '')
       + (tripCancelled ? '' : '<a class="btn btn-ghost" href="#/trip/' + esc(b.id) + '">🚌 ' + esc(t('tcMyTrip')) + '</a>')
+      + moveDateBtn(b, '')
       + (canCancel(b) ? '<button class="btn btn-danger-ghost" id="cancelBtn" type="button">' + t('btnCancel') + '</button>' : '')
       + '<a class="btn btn-ghost" href="#/">' + t('tkNewTicket') + '</a>' : '')
     + fixBtn2

@@ -2536,7 +2536,7 @@ function renderNextTrip() {
   const phone = (typeof USER !== 'undefined' && USER) ? USER.phone : '';
   if (!phone) { box.hidden = true; box.innerHTML = ''; return; }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);   // pro1: India's date
   /* bank1 (30 Nov 2026): money still due on one of my bookings = one pay card on top (b.pay from
      my-bookings, the same box My Tickets shows); display only, the office verifies. */
   const dueBk = (DB.bookings || []).find(b => b && b.pay && (b.pay.state === 'due' || b.pay.state === 'rejected')
@@ -2545,7 +2545,7 @@ function renderNextTrip() {
     ? '<div class="next-trip" style="display:block"><span class="nt-when">💳 ' + esc(dueBk.id) + '</span>' + window.myPayBox(dueBk) + '</div>'
     : '';
   const next = (DB.bookings || [])
-    .filter(b => b && b.status === 'confirmed' && (b.date || '') >= today
+    .filter(b => b && b.status === 'confirmed' && (typeof tripOpen === 'function' ? tripOpen(b) : (b.date || '') >= today)
                  && digits(b.contact && b.contact.phone) === phone)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
 
@@ -2553,7 +2553,7 @@ function renderNextTrip() {
 
   const r    = routeById(next.routeId) || {};
   const days = Math.round((new Date(next.date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
-  const when = days <= 0 ? t('ntToday') : (days === 1 ? t('ntTomorrow') : tf('ntInDays', { n: days }));
+  const when = days < 0 ? t('ntOnWay') : days === 0 ? t('ntToday') : (days === 1 ? t('ntTomorrow') : tf('ntInDays', { n: days }));
 
   box.innerHTML = dueHtml +
     '<a class="next-trip" href="#/trip/' + esc(next.id) + '">'
@@ -4036,6 +4036,13 @@ if (store.local && !store.remote) {
   var p = new URLSearchParams(location.search);
   var want = { from: p.get('from') || '', to: p.get('to') || '', date: p.get('date') || '' };
   if (!want.from || !want.to || !/^\d{4}-\d{2}-\d{2}$/.test(want.date)) return;
+  /* pro1 (24 Dec 2026): the one-tap card reads this day and direction itself (43-onetap.js, OT_Q); running the hidden old
+     search only bounced the passenger back to the home page. The address is cleaned so a reload starts fresh. */
+  if (document.documentElement.classList.contains('ot-cust-on')) {
+    window.OT_Q = window.OT_Q || location.search;
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+    return;
+  }
   function pick(sel, v) {
     if (!sel) return false;
     var k = townKeyJS(v);

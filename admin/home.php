@@ -569,6 +569,13 @@ $apps['w'] = ['💬', 'म्यासेज र AI', 'Messages & AI', '#128C4A'
     . $lnk('messages-log.php', '🗒️', 'म्यासेज लग', 'WhatsApp & SMS logs')
     . (isset($navOk['settings.php']) ? $raw('/admin/settings.php#cat=messages', '🔑', 'API key र सेटिङ', 'WhatsApp API · Messenger · AI keys') : ''),
     0];
+/* pro1 (24 Dec 2026): a critical fault is counted on the tile - it stood on the Health page only, which nobody opens unasked */
+$hBad = '';
+if (Auth::isSuperadmin()) {
+    require_once INCLUDE_PATH . '/health.php';
+    $hN   = Health::summary()['critical'];
+    $hBad = $hN > 0 ? ' 🔴' . $hN : '';
+}
 $apps['g'] = ['⚙️', 'सेटिङ', 'Settings', '#475569',
     '',
     $lnk('easy-settings.php', '🤖', 'AI लाई भनेर बदल्ने', 'Tell S Hari AI — it shows, then changes', 0, true)
@@ -576,7 +583,7 @@ $apps['g'] = ['⚙️', 'सेटिङ', 'Settings', '#475569',
     . $lnk('company.php', '🏢', 'कम्पनी र शाखा', 'Company & branches')
     . $lnk('sessions.php', '🛡️', 'लगइन सुरक्षा', 'Sessions & login security')
     . $lnk('backup.php', '💾', 'ब्याकअप', 'Backups')
-    . $lnk('health.php', '🩺', 'सिस्टम ठीक छ?', 'System health')
+    . $lnk('health.php', '🩺', 'सिस्टम ठीक छ?' . $hBad, 'System health')
     . $lnk('activity-log.php', '🧾', 'कसले के गर्‍यो', 'Activity log'),
     0];
 /* mc2 (3 Dec 2026, canvas tile "स्टाफ"): staff logins, roles and drivers in one app (staff.php and

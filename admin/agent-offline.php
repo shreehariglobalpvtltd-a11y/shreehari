@@ -53,6 +53,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     if (!Security::verifyCsrf()) {
         $flash = ['bad', 'Session expired — please try again.'];
+        $retry = true;   // pro1 (24 Dec 2026): not a refusal of the ticket - the page fetches a new form key and sends it again
     } else {
         try {
             // An agent may only file their own paper tickets; a supervisor
@@ -102,6 +103,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         echo json_encode([
             'ok'         => $ok,
             'duplicate'  => $dup,
+            'retry'      => !empty($retry),
+            'csrf'       => !empty($retry) ? Security::csrfToken() : '',   // this login's own key (the guard above has already checked the login)
             'message'    => $msg,
             'pnr'        => (string) ($lastResult['pnr'] ?? ''),
             'mode'       => (string) ($lastResult['mode'] ?? ''),
@@ -205,7 +208,7 @@ if ($flash !== null) {
     <div style="margin-top:18px;padding:14px 16px;border:1px dashed var(--line);border-radius:11px;background:var(--head)">
       <strong style="font-size:13px">💺 Seat numbers <span class="muted" style="font-weight:400">— optional, but use them when you know them</span></strong>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:10px">
-        <label style="font-size:12px;color:var(--mut)">Seats to reserve <span class="muted">(e.g. <span class="mono">3A, 3B</span>)</span>
+        <label style="font-size:12px;color:var(--mut)">Seats to reserve <span class="muted">(टिकटमा छापिएको जस्तै, e.g. <span class="mono">E1, E2</span>)</span>
           <input type="text" name="seats" maxlength="120" placeholder="leave blank for register-only" style="<?= $inp ?>;text-transform:uppercase"></label>
         <label style="font-size:12px;color:var(--mut)">Or just note the seat
           <input type="text" name="seat_text" maxlength="120" placeholder="e.g. back row" style="<?= $inp ?>"></label>
@@ -370,15 +373,26 @@ if ($flash !== null) {
     p.append(CSRF_NAME, CSRF_TOK);   // always the live session token
     return p;
   }
-  function send(o) {
+  var needLogin = false;
+  function send(o, again) {
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, 15000);
     return fetch(ENDPOINT, {
       method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body(o).toString()
-    }).then(function (r) { clearTimeout(timer); if (!r.ok) throw new Error('http'); return r.json(); },
-            function (e) { clearTimeout(timer); throw e; });
+    }).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('http');
+      /* pro1: the login page came back instead of an answer - the internet works, the login is over */
+      if (r.redirected && /login/.test(r.url)) { needLogin = true; throw new Error('login'); }
+      return r.json();
+    }, function (e) { clearTimeout(timer); throw e; }).then(function (j) {
+      if (j && j.retry && j.csrf && !again) { CSRF_TOK = j.csrf; return send(o, true); }
+      if (j && j.retry) throw new Error('retry');   // still waiting, never marked as refused
+      needLogin = false;
+      return j;
+    });
   }
   function showBar(cls, html) {
     bar.className = 'off-bar ' + cls; bar.innerHTML = html; bar.hidden = false;
@@ -404,16 +418,22 @@ if ($flash !== null) {
         failed.forEach(function (it) {
           var pn = (it.fields && it.fields.paper_no) ? it.fields.paper_no : '(no number)';
           html += '<li>' + esc(pn) + ' — ' + esc(it.error)
-               + ' <button type="button" data-del="' + it.id + '">Remove</button></li>';
+               + ' <button type="button" data-try="' + it.id + '">फेरि पठाउने · Try again</button> <button type="button" data-del="' + it.id + '">Remove</button></li>';
         });
         html += '</ul></div>';
       }
       if (pending.length) {
         html += '<div style="width:100%">📴 ' + pending.length + ' ticket' + (pending.length === 1 ? '' : 's')
-             + ' saved offline, waiting to sync. <button type="button" id="offSyncNow">Try now</button></div>';
+             + (needLogin ? ' पर्खिरहेको छ — पहिले फेरि <a href="/admin/login.php">लगइन गर्नुहोस् · log in again</a>.' : ' saved offline, waiting to sync.') + ' <button type="button" id="offSyncNow">Try now</button></div>';
       }
       showBar(failed.length ? 'bad' : 'warn', html);
       var sb = document.getElementById('offSyncNow'); if (sb) sb.onclick = flush;
+      bar.querySelectorAll('button[data-try]').forEach(function (b) {
+        b.onclick = function () {
+          var id = parseInt(b.getAttribute('data-try'), 10);
+          qAll(function (all) { all.forEach(function (it) { if (it.id === id) { delete it.error; qPut(it, flush); } }); });
+        };
+      });
       bar.querySelectorAll('button[data-del]').forEach(function (b) {
         b.onclick = function () { qDel(parseInt(b.getAttribute('data-del'), 10), updateBar); };
       });
@@ -470,7 +490,8 @@ if ($flash !== null) {
           return;
         }
         form.reset(); updateBar();
-        showFlash('warn', 'No internet — saved on this device. It will sync automatically when you are back online.');
+        showFlash('warn', needLogin ? 'लगइन सकिएको छ — टिकट यो device मा सेभ छ। फेरि लगइन गरेपछि आफैँ जान्छ · Saved here. Log in again and it is sent.'
+          : 'No internet — saved on this device. It will sync automatically when you are back online.');
       });
     }
 

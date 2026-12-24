@@ -91,7 +91,7 @@ $busUpdate = static function (array $admin) use ($dashKinds): array {
         try {
             $res = TripNotify::notifyDelay($sid, $mins, $note, $me);
         } catch (Throwable $e) {
-            Logger::error('trip.set_delay.notify', $e->getMessage());   // the delay is saved even if WhatsApp / SMS fails
+            Logger::error('trip.set_delay.notify', ['error' => $e->getMessage()]);   // the delay is saved even if WhatsApp / SMS fails
             $res = ['failed' => 1, 'message' => 'Passengers could not be messaged — see the error log.'];
         }
         return [((int) ($res['failed'] ?? 0)) > 0 ? 'bad' : 'ok',
@@ -116,7 +116,7 @@ $busUpdate = static function (array $admin) use ($dashKinds): array {
         if ($e instanceof AnnounceRefused) {
             return ['bad', $e->getMessage()];   // switched off, too long, a number / link in it, the daily cap ... - meant for the person
         }
-        Logger::error('dashboard.announce', $e->getMessage());
+        Logger::error('dashboard.announce', ['error' => $e->getMessage()]);
         return ['bad', 'सूचना पठाउन सकिएन — फेरि प्रयास गर्नुहोस् · The announcement could not be sent. Please try again.'];
     }
     $what = $dashKinds[$kind][0] . ' ' . $dashKinds[$kind][1] . ' · ' . $dashKinds[$kind][2] . ' — ' . $label . ': ';
@@ -221,14 +221,14 @@ try {
         "SELECT COALESCE(SUM(p.amount),0) FROM payments p
           JOIN bookings b ON b.id = p.booking_id
          WHERE p.status IN ('verified','completed') AND p.method IN ('cash','cod')
-           AND p.created_at >= :d0 AND p.created_at < :d1",
+           AND COALESCE(p.verified_at, p.created_at) >= :d0 AND COALESCE(p.verified_at, p.created_at) < :d1",   // pro1: the day the money came, not the day it was booked
         ['d0' => $today, 'd1' => $todayEnd]
     );
     $collOnlineToday = (float) Database::scalar(
         "SELECT COALESCE(SUM(p.amount),0) FROM payments p
           JOIN bookings b ON b.id = p.booking_id
          WHERE p.status IN ('verified','completed') AND p.method IN ('upi','esewa','bank','wallet')
-           AND p.created_at >= :d0 AND p.created_at < :d1",
+           AND COALESCE(p.verified_at, p.created_at) >= :d0 AND COALESCE(p.verified_at, p.created_at) < :d1",   // pro1: the day the money came, not the day it was booked
         ['d0' => $today, 'd1' => $todayEnd]
     );
 } catch (Throwable $e) {}
@@ -273,6 +273,19 @@ try {
         ['m0' => $monthStart, 'm1' => $monthEnd]
     );
 } catch (Throwable $e) { $topAgents = []; }
+
+/* pro1 (24 Dec 2026): the "Top Agent Today" box printed the month's leader. */
+$topToday = null;
+try {
+    $topToday = Database::fetch(
+        "SELECT a.full_name, a.username, COUNT(*) AS confirmed, COALESCE(SUM(b.total_amount),0) AS revenue
+           FROM bookings b JOIN admins a ON a.id = b.sold_by_admin_id
+          WHERE a.role='agent' AND a.is_active=1 AND b.status='confirmed' AND b.created_at >= :d0 AND b.created_at < :d1
+          GROUP BY a.id, a.full_name, a.username
+          ORDER BY confirmed DESC, revenue DESC LIMIT 1",
+        ['d0' => $today, 'd1' => $todayEnd]
+    );
+} catch (Throwable $e) { $topToday = null; }
 
 $srcRows = Database::fetchAll("SELECT source, COUNT(*) c FROM bookings WHERE created_at>=:d0 AND created_at<:d1 GROUP BY source", ['d0' => $today, 'd1' => $todayEnd]);
 $src = ['online' => 0, 'offline' => 0, 'agent' => 0];
@@ -712,7 +725,7 @@ admin_header('Dashboard', 'index');
     <!-- KPI 6: Top Performing Agents -->
     <div class="ek-card ek-border-red">
       <div class="ek-label">Top Agent Today</div>
-      <?php if (!empty($topAgents[0])): $ta0 = $topAgents[0]; ?>
+      <?php if (!empty($topToday)): $ta0 = $topToday; ?>
         <div class="ek-val" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
           🥇 <?= Security::e((string)($ta0['full_name'] ?: $ta0['username'])) ?>
         </div>
@@ -1092,17 +1105,20 @@ function doPaxLookup(val) {
       .then(function(res){
         var rows = (res.results || []).filter(function(x){ return x.type === 'booking'; });
         if (rows.length === 0) {
-          box.innerHTML = '<p class="muted" style="text-align:center;font-size:13px;margin:20px 0">No bookings matched "' + q + '".</p>';
+          box.innerHTML = '<p class="muted" style="text-align:center;font-size:13px;margin:20px 0">No bookings matched.</p>';
           return;
         }
         var html = '';
         rows.forEach(function(b){
-          var pnr = b.primary || '';
-          var pax = b.secondary || '';
-          var badge = b.badge || 'Booking';
-          var route = b.sub || '';
+          /* pro1: the names admin/api/search.php really sends (these four never existed: blank rows, dead links);
+             escaped, because a passenger types their own name */
+          var x = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+          var pnr = String(b.title || '').split(' — ')[0];
+          var pax = x(String(b.title || '').split(' — ').slice(1).join(' — '));
+          var badge = x(b.meta || 'Booking');
+          var route = x(b.subtitle || '');
           html += '<div style="background:var(--hover);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'
-               + '<div><b>' + pnr + '</b> — <span>' + pax + '</span><div style="font-size:11.5px;color:var(--mut);margin-top:2px">' + route + ' · <span class="pill" style="font-size:10px">' + badge + '</span></div></div>'
+               + '<div><b>' + x(pnr) + '</b> — <span>' + pax + '</span><div style="font-size:11.5px;color:var(--mut);margin-top:2px">' + route + ' · <span class="pill" style="font-size:10px">' + badge + '</span></div></div>'
                + '<div style="display:flex;gap:6px">'
                + '<a class="btn ghost" style="font-size:11px;padding:4px 8px" href="/admin/booking-view.php?pnr=' + encodeURIComponent(pnr) + '">👁 View</a>'
                + '<a class="btn" style="background:#25d366;color:#fff;font-size:11px;padding:4px 8px" target="_blank" href="https://wa.me/?text=' + encodeURIComponent('S Hari Global ticket for PNR ' + pnr + ': https://www.shreehariglobal.in/ticket/png.php?pnr=' + pnr) + '">📲 WA</a>'

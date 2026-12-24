@@ -68,6 +68,11 @@ const EXPECTED = [
                               'what'  => 'No database backup has been taken. A disk failure right now loses every booking since the last good backup.'],
     'backup-offsite.php'  => ['every' => 1440, 'grace' => 480,  'severity' => Health::CRITICAL,
                               'what'  => 'The nightly backup is no longer being sent off this server. If the server is lost, every booking since the last emailed backup is lost with it.'],
+    /* pro1 (24 Dec 2026): these ring the office phones and call lists - nobody was told when they stopped */
+    'alert-ring.php'      => ['every' => 1,    'grace' => 20,   'severity' => Health::CRITICAL,
+                              'what'  => 'Office phones no longer ring for new bookings, cancel requests and SOS.'],
+    'pickup-calls.php'    => ['every' => 5,    'grace' => 40,   'severity' => Health::WARN,
+                              'what'  => 'The list of passengers to call before the bus is no longer made.'],
     'eta-alerts.php'      => ['every' => 3,    'grace' => 30,   'severity' => Health::WARN,
                               'what'  => 'The "bus is near your stop" check has stopped - waiting passengers are no longer told when the coach is close. Selling is unaffected.'],
     'data-audit.php'      => ['every' => 1440, 'grace' => 480,  'severity' => Health::WARN,
@@ -167,6 +172,16 @@ foreach (EXPECTED as $job => $spec) {
    Observe only. Checked once the engine is configured (nav_valhalla_url or
    the older nav_engine_url row). */
 require_once INCLUDE_PATH . '/navengine.php';
+
+/* pro1 (24 Dec 2026): the nightly job reports "skipped" as a normal run while the off-server copy is switched off, so this
+   page called it healthy. One quiet card until a copy really leaves the server. Observe only. */
+if (Settings::getBool('backup_offsite_on', false) || Settings::getBool('gdrive_auto', false)) {
+    Health::resolve('backup.no_offsite');
+} else {
+    Health::open('backup_no_offsite', 'backup.no_offsite', Health::WARN, 'No backup copy leaves this server',
+        'The database is backed up every night, but only on this same server. If the server is lost, the backups are lost with it.',
+        'Admin -> Backups: switch on the off-site copy (e-mail or Google Drive).');
+}
 $navUrl = (Settings::getString('nav_valhalla_url', '') !== '' || Settings::getString('nav_engine_url', '') !== '') ? NavEngine::base() : '';
 if ($navUrl !== '') {
     [$navHttp] = NavEngine::call($navUrl, '/status', null, 5);

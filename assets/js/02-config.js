@@ -1523,7 +1523,11 @@ function liveRefundSlabs() {
 function refundInfo(b) {
   const hrs = (depTimestamp(b) - Date.now()) / 3600000;
   const slab = liveRefundSlabs().find(s => hrs >= s.minHrs) || { pct: 0 };
-  return { hrs: hrs, pct: slab.pct, amount: Math.round((b.total || 0) * slab.pct / 100) };
+  /* pro1 (24 Dec 2026): only money the company really received can come back, and the advance never does
+     (BookingService::cancel). It was the slab of the whole fare: a passenger who had paid nothing was promised 75%. */
+  const known = typeof b.paidAmount === 'number', adv = Math.max(0, Number(b.advance) || 0);
+  const base = known ? Math.max(0, Math.min(Number(b.total) || 0, b.paidAmount) - adv) : (b.total || 0);
+  return { hrs: hrs, pct: slab.pct, amount: Math.round(base * slab.pct / 100), nothingPaid: known && b.paidAmount <= 0, advanceOnly: known && b.paidAmount > 0 && adv > 0 && base <= 0 };
 }
 
 /* Fare maths for one or two legs: base − group discount + fee. */

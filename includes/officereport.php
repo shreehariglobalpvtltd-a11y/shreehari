@@ -611,7 +611,10 @@ final class OfficeReport
         }
         $tpl = self::counterDayTemplate($day, $rep);
         $out['template'] = $tpl !== null ? (string) $tpl['name'] : '';
-        foreach ($nums as $n) {
+        foreach ($nums as $i => $n) {
+            if ($i > 0 && $tpl !== null) {
+                $tpl = self::counterDayTemplate($day, $rep);   // pro1: Meta may have refused it on the number before
+            }
             self::deliver($n, $rep['text'], null, 'counter_day', $tpl) ? $out['sent']++ : $out['failed']++;
         }
         $out['email'] = self::emailFallback($out, 'S Hari counter-wise report · ' . $day, $rep['text']);

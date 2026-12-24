@@ -178,6 +178,8 @@ try {
             /* adv1 (20 Dec 2026): the card may offer "pay only an advance now" - India (₹) only, switch advance_pay_on */
             require_once INCLUDE_PATH . '/advancepay.php';
             $plan['advance'] = AdvancePay::on() ? ['min' => AdvancePay::min(), 'note' => AdvancePay::NO_REFUND] : null;
+            /* pro1 (24 Dec 2026): the cancellation rule is shown before the tap, not only in the terms */
+            $plan['policy'] = Fare::refundPolicyLine('ne') . ' · ' . Fare::refundPolicyLine('en');
             Response::success($plan);
         }
         // 'IN' / 'NP' from the card's picker ('91' / '977' accepted too);
@@ -193,6 +195,8 @@ try {
             'expect'     => is_array($in['expect'] ?? null) ? $in['expect'] : null,
             // Optional agent code (SHG-NNN); an unknown code is a direct sale, never a refusal.
             'agentCode'  => Security::clean($in['agentCode'] ?? '', 20),
+            // pro1: a signed-in customer books for somebody else's number (shown on the card before the tap)
+            'forOther'   => !empty($in['forOther']),
             // adv1: the part the passenger chose to pay now (₹, >= advance_pay_min) - QuickTicket::sellCustomer
             'advance'    => is_scalar($in['advance'] ?? null) ? Security::clean((string) $in['advance'], 10) : '',
         ];
@@ -204,7 +208,8 @@ try {
             require_once INCLUDE_PATH . '/codotp.php';
             $qtMe    = Auth::user();
             $qtPhone = $qtMe !== null && normalisePhone((string) ($qtMe['phone'] ?? '')) !== '' ? (string) $qtMe['phone'] : (string) $input['phone'];
-            $qtCc    = $qtCountry !== '' || $qtMe === null ? $qtCountry
+            $qtOther = $input['forOther'] && normalisePhone((string) $input['phone']) !== normalisePhone($qtPhone);   // the picked country is the other person's
+            $qtCc    = ($qtCountry !== '' && !$qtOther) || $qtMe === null ? $qtCountry
                 : ((string) Database::scalar('SELECT country_code FROM users WHERE id = :id', ['id' => (int) $qtMe['id']], '') === '977' ? 'NP' : '');
             $codGate = CodOtp::gate($qtPhone, $qtCc);
             if ($codGate['state'] === 'need_otp') {
@@ -376,6 +381,9 @@ try {
                a note on a Cash sale only; BookingService::cashNoteClean() keeps what is real
                and it never confirms or changes a payment. */
             'cashNote'      => is_array($in['cashNote'] ?? null) ? $in['cashNote'] : null,
+            /* pro1 (24 Dec 2026): the one-tap card already sent what it showed (day, way, pickup, seats, fare); the desk door
+               dropped it, so a fare changed while the card was open was sold silently at the new price. */
+            'expect'        => is_array($in['expect'] ?? null) ? $in['expect'] : null,
         ];
         /* 5 Oct 2026 (owner): the agent is compulsory on Quick Ticket as well.
            The page already asks for it, but the server used to fall back to

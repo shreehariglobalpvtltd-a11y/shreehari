@@ -398,3 +398,14 @@ html.ot-pre.ot-adv-on #otCard:not([data-ready]){min-height:990px}
 @media (min-width:900px){html.ot-pre #otCard:not([data-ready]){min-height:625px}html.ot-pre.ot-adv-on #otCard:not([data-ready]){min-height:812px}}
 /* hf1: with the card above, the Sajilo card's "1 Name 2 Mobile 3 One tap" steps and its Book button only pointed at it */
 html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .sj-cta{display:none!important}
+/* pro1 (24 Dec 2026): other-day chip (the phone's calendar lies over it), the desk's Paid by row, a held seat is amber */
+.ot-chip--day{position:relative;overflow:hidden}
+.ot-chip--day .ot-day-in{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;font-size:16px}
+.ot-chip--day:focus-within{outline:3px solid var(--ot-b);outline-offset:2px}
+.ot-pay{margin:10px 0 2px}
+.ot-pay .ot-chip{flex:1 1 0;min-width:88px;padding:0 8px}
+.ot.is-done .ot-pay{display:none!important}
+.ot-ok.is-wait{color:#8a5a00}
+/* pro1: whose phone gets the ticket (signed-in customer booking for somebody else) */
+.ot-other{margin:6px 0 0;padding:8px 10px;border-radius:10px;background:#eef4ff;color:#12305f;font-size:13px;line-height:1.45}
+[data-theme=dark] .ot-other,[data-theme=amoled] .ot-other{background:#16294a;color:#dbe7ff}

@@ -13,7 +13,7 @@ $e = static fn($s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8')
 /* The policy's real revision date (8 Oct 2026, D3-17). It printed date()
    — always "today" — so a legal page had no knowable effective date.
    Change this line, by hand, whenever the wording below changes. */
-if (!defined('POLICY_REVISED')) { define('POLICY_REVISED', '8 October 2026'); }
+if (!defined('POLICY_REVISED')) { define('POLICY_REVISED', '24 December 2026'); }
 
 /* 9 Oct 2026 (site facts): the company name, phones, email and CIN come from
    Admin (includes/sitefacts.php), the same values the tickets print - no
@@ -29,6 +29,8 @@ $telHelp = (string) $F['support']['tel'];
 $slabs      = Fare::refundSlabs();
 $policyLine = Fare::refundPolicyLine('en');
 $refundDays = Fare::refundDays();
+require_once INCLUDE_PATH . '/advancepay.php';   // pro1: the advance rule belongs on the policy page too
+$advOn = AdvancePay::on();
 
 header('Content-Type: text/html; charset=UTF-8');
 ?>
@@ -87,6 +89,9 @@ h1.page-title, h2 { font-family: 'Cinzel', Georgia, serif; font-size: 28px; font
 .note { font-size: 13px; color: var(--muted); margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .back { display: inline-flex; align-items: center; gap: 6px; color: var(--gold); text-decoration: none; font-weight: 600; font-size: 14px; margin-bottom: 24px; }
 .back:hover { text-decoration: underline; }
+/* pro1: links a thumb can hit, and the two short translations */
+.card li a, .back, .footer a { display: inline-flex; align-items: center; min-height: 44px; }
+.lang summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
 .footer { background: var(--navy); color: var(--muted); text-align: center; padding: 24px 16px; font-size: 13px; }
 .footer a { color: var(--gold); text-decoration: none; }
 </style>
@@ -146,6 +151,27 @@ foreach ($slabs as $s) {
       </tbody>
     </table>
     <p class="note">Refund percentages are calculated on the base fare. Platform/service fees may not be refundable.</p>
+  </div>
+
+<?php if ($advOn): ?>
+  <div class="card">
+    <h3>Advance payment</h3>
+    <ul>
+      <li>You may hold a seat by paying an advance (₹<?= (int) AdvancePay::min() ?> or more) and pay the rest at boarding.</li>
+      <li><b>The advance is not refunded</b> if you cancel or do not travel. If <?= $e($coShort) ?> cancels the bus, it is refunded in full.</li>
+    </ul>
+  </div>
+<?php endif; ?>
+
+  <div class="card">
+    <details class="lang" lang="ne"><summary>नेपालीमा छोटकरीमा</summary>
+      <p><?= $e(Fare::refundPolicyLine('ne')) ?></p>
+      <?php if ($advOn): ?><p>अग्रिम (₹<?= (int) AdvancePay::min() ?> वा बढी) तिरेर सिट राख्न मिल्छ, बाँकी बस चढ्दा तिर्नुहोस्। आफैँ रद्द गर्दा अग्रिम फिर्ता हुँदैन; कम्पनीले बस रद्द गरे पूरै फिर्ता हुन्छ।</p><?php endif; ?>
+    </details>
+    <details class="lang" lang="hi"><summary>हिन्दी में संक्षेप</summary>
+      <p><?= $e(Fare::refundPolicyLine('hi')) ?></p>
+      <?php if ($advOn): ?><p>एडवांस (₹<?= (int) AdvancePay::min() ?> या ज़्यादा) देकर सीट रख सकते हैं, बाकी बस में चढ़ते समय दें। खुद कैंसिल करने पर एडवांस वापस नहीं होता; कंपनी बस रद्द करे तो पूरा वापस मिलता है।</p><?php endif; ?>
+    </details>
   </div>
 
   <div class="card">

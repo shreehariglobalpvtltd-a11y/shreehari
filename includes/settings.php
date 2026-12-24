@@ -363,6 +363,7 @@ final class Settings
         }
         /* adv1 / hf1 (20 Dec 2026): the one-tap card keeps room for the advance box from its first frame */
         $out['advance_pay_on']  = self::getBool('advance_pay_on', false);
+            $out['booking_horizon_days'] = max(1, self::getInt('booking_horizon_days', 30));   // pro1: the card's calendar ends where sales end
         $out['advance_pay_min'] = max(1, self::getInt('advance_pay_min', 100));
 
         /* 25 Nov 2026 (cp1, customer portal): the customer-only 4-part home, the 3-second boot scene + its

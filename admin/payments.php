@@ -287,8 +287,10 @@ $codCount = (int) $codRow['c'];
 $codTotal = (float) $codRow['t'];
 
 $collectionTotal = (float) Database::fetch(
-    "SELECT COALESCE(SUM(b.total_amount),0) AS t
-       FROM bookings b WHERE b.status='confirmed' AND b.confirmed_at >= CURDATE() AND b.confirmed_at < CURDATE() + INTERVAL 1 DAY" . $deskAnd, $deskP
+    /* pro1 (24 Dec 2026): money really received today. It summed every ticket confirmed today, pay-at-boarding ones included. */
+    "SELECT COALESCE(SUM(p.amount),0) AS t
+       FROM payments p JOIN bookings b ON b.id = p.booking_id
+      WHERE p.status = 'verified' AND p.verified_at >= CURDATE() AND p.verified_at < CURDATE() + INTERVAL 1 DAY" . $deskAnd, $deskP
 )['t'];
 
 /* Pending split: proof received (a UTR or a screenshot) vs awaiting payment. */

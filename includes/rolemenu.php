@@ -251,7 +251,7 @@ final class RoleMenu
             'operations' => ['people' => 'drivers.php', 'tickets' => 'bookings.php'],
             'accountant' => ['money' => 'payments.php'],
             'support'    => ['tickets' => 'ticket-requests.php', 'people' => 'customers.php', 'settings' => 'wa-inbox.php'],
-            'counter'    => ['buses' => 'manifest.php', 'money' => 'cash-book.php'],
+            'counter'    => ['buses' => 'manifest.php', 'money' => ['day-close.php', 'cash-book.php']],   // pro1: a clerk counts and closes the day; the cash book is one tap further
             'agent'      => ['buses' => 'map.php', 'money' => ['agent-home.php', 'settlements.php'], 'people' => '/me/'],
         ];
     }

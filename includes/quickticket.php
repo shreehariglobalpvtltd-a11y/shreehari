@@ -1239,8 +1239,17 @@ final class QuickTicket
         $phone     = normalisePhone($rawPhone);
         /* A signed-in customer books against their own number (the api/book.php
            rule): the form cannot aim a ticket at somebody else's WhatsApp. */
-        if ($user !== null && normalisePhone((string) ($user['phone'] ?? '')) !== '') {
-            $phone = normalisePhone((string) $user['phone']);
+        /* pro1 (24 Dec 2026): ...unless they say it is for somebody else (`forOther`, the api/book.php rule of the seat-map
+           checkout): the ticket goes to the number they typed, stays on their account, and their own number is the
+           second WhatsApp number. The card used to send a father's ticket to the son's phone without a word. */
+        $forOther = '';
+        $accPhone = $user !== null ? normalisePhone((string) ($user['phone'] ?? '')) : '';
+        if ($accPhone !== '') {
+            if (!empty($input['forOther']) && $phone !== $accPhone && Security::isValidPhone($phone)) {
+                $forOther = $accPhone;
+            } else {
+                $phone = $accPhone;
+            }
         }
         if ($phone === '' || !Security::isValidPhone($phone)) {
             throw new RuntimeException('Enter a valid 10-digit mobile number — the ticket goes to that WhatsApp. / सही १० अंकको मोबाइल नम्बर लेख्नुहोस् — टिकट त्यही WhatsApp मा जान्छ।');
@@ -1255,6 +1264,9 @@ final class QuickTicket
         if ($country === '' && $user !== null && (int) ($user['id'] ?? 0) > 0) {
             $acc     = (string) Database::scalar('SELECT country_code FROM users WHERE id = :id LIMIT 1', ['id' => (int) $user['id']], '');
             $country = $acc === '977' ? 'NP' : ($acc === '91' ? 'IN' : '');
+            if ($forOther !== '') {   // the account's country says nothing about the other person's number
+                $country = '';
+            }
         }
         if ($country === '') {
             $country = (str_starts_with($digitsAll, '977') && strlen($digitsAll) === 13) ? 'NP' : 'IN';
@@ -1317,10 +1329,10 @@ final class QuickTicket
                 if ($typedFor) {
                     self::assertChatNotRepeating(array_map('strval', (array) ($input['chatPnrs'] ?? [])), (int) $plan['routeId'], (string) $plan['date']);
                 } else {
-                    self::assertCustomerNotRepeating($phone, (int) $plan['routeId'], (string) $plan['date'], $user !== null || $sender === $phone);
+                    self::assertCustomerNotRepeating($phone, (int) $plan['routeId'], (string) $plan['date'], ($user !== null && $forOther === '') || $sender === $phone);
                 }
                 if ($cod) {
-                    self::assertCustomerOpenCap($phone, !$typedFor);   // unpaid one-tap tickets per number
+                    self::assertCustomerOpenCap($phone, !$typedFor && $forOther === '');   // unpaid one-tap tickets per number
                 }
                 /* PINNED sale (one-click, 6 Sep 2026): the card showed a day, a
                    direction, a pickup, a party and a price. If the fresh plan
@@ -1337,6 +1349,10 @@ final class QuickTicket
                 }
             }
             $request = self::requestFor($plan, $name, $phone, $gender, $idType, $given, $agentCode, $country);
+            if ($forOther !== '') {
+                $request['contact']['altPhone']   = $forOther;
+                $request['contact']['altCountry'] = (string) Database::scalar('SELECT country_code FROM users WHERE id = :id LIMIT 1', ['id' => (int) ($user['id'] ?? 0)], '91') === '977' ? 'NP' : 'IN';
+            }
             // Pay-at-counter when the office allows it (confirmed now); else the normal UPI-pending path.
             $request['isCod']         = $cod;
             $request['paymentMethod'] = $cod ? 'cod' : 'upi';

@@ -645,6 +645,13 @@ final class PickupCalls
             Database::run("UPDATE alert_events SET ring_until = :n
                             WHERE event IN ('pickup_call', 'pickup_call_office') AND src_key LIKE :k AND ring_until > :n2",
                 ['n' => $stamp, 'n2' => $stamp, 'k' => 'pcall:' . $taskId . ':%']);
+            /* pro1 (24 Dec 2026): the calls were made - that answers the ring. It was left unseen, so the log said "nobody
+               tapped Seen" about lists the office had finished. A list closed by the clock stays unseen, as it should. */
+            if (in_array($reason, ['done', 'empty'], true)) {
+                Database::run("UPDATE alert_events SET acked_at = :n, ack_via = 'calls'
+                                WHERE event IN ('pickup_call', 'pickup_call_office') AND src_key LIKE :k AND acked_at IS NULL",
+                    ['n' => $stamp, 'k' => 'pcall:' . $taskId . ':%']);
+            }
         }
         return $n > 0;
     }

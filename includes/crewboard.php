@@ -144,6 +144,15 @@ final class CrewBoard
         if ($chk['cash'] > 0) {
             Logger::audit('ticket.board_cash', 'booking', $pnr, null, ['cash' => $chk['cash'], 'door' => 'driver app'],
                 'Crew ticked cash collected (' . $who . ') — settle it in Payments → Cash Due');
+            /* pro1 (24 Dec 2026): it stood in the audit log only, so nobody asked the crew for the money. The office still
+               settles it by hand in Payments (nothing is marked paid here). */
+            try {
+                require_once INCLUDE_PATH . '/adminalerts.php';
+                AdminAlerts::push('crew_cash', 'बसमा नगद लिइयो · Cash with the crew: ' . inr($chk['cash']),
+                    $pnr . ' · ' . $out['name'] . ' · ' . implode(', ', $out['seats']) . ' — ' . $who . '। पैसा बुझेपछि Payments → Cash Due मा मिलाउनुहोस् · Settle it when the crew hands it in.',
+                    '/admin/payments.php?q=' . rawurlencode($pnr), '💵', 'crewcash:' . $bid);
+            } catch (Throwable $e) {
+            }
         }
         return $out;
     }
@@ -179,6 +188,16 @@ final class CrewBoard
         );
         Logger::audit($set ? 'ticket.no_show' : 'ticket.no_show_undo', 'booking', $out['pnr'], ['no_show' => $was ? 1 : 0], ['no_show' => $set ? 1 : 0],
             ($set ? 'Did not come' : 'No-show taken back') . ' — ' . $who . ' (crew #' . (int) $driver['driverId'] . ', driver app). No money or seat changed.');
+        if ($set) {
+            /* pro1 (24 Dec 2026): the crew's screen says "a note for the office" - the office never got it. One bell a booking. */
+            try {
+                require_once INCLUDE_PATH . '/adminalerts.php';
+                AdminAlerts::push('no_show', 'यात्रु आएनन् · Did not come: ' . $out['name'] . ' · ' . implode(', ', $out['seats']),
+                    $out['pnr'] . ' — crew ले चिन्ह लगायो। फोन गर्नुहोस्; पैसा र सिट जस्ताको तस्तै छ · Marked by the crew. Call them; money and seat are unchanged.',
+                    '/admin/booking-view.php?pnr=' . rawurlencode((string) $out['pnr']), '🚷', 'noshow:' . $sid . ':' . $out['bid']);
+            } catch (Throwable $e) {
+            }
+        }
         return $out;
     }
 

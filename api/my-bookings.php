@@ -92,19 +92,23 @@ try {
        ticket for tomorrow is upcoming, the same ticket next week is
        completed. Judged on the outbound leg's travel date, which is what
        the passenger means by "my next trip". */
+    /* pro1 (24 Dec 2026): the journey takes more than a day - on day 2, still on the bus, the ticket used to stand under
+       "Completed". It stays open until the coach is marked arrived, or the day after the travel date is over. */
+    $open = "(bl.travel_date >= CURDATE() OR (bl.travel_date = CURDATE() - INTERVAL 1 DAY
+                 AND NOT EXISTS (SELECT 1 FROM schedules sx WHERE sx.id = bl.schedule_id AND sx.status = 'arrived')))";
     if ($tab === 'upcoming') {
         $filter = " AND b.status IN ('pending','confirmed')
                     AND EXISTS (SELECT 1 FROM booking_legs bl
                                  WHERE bl.booking_id = b.id
                                    AND bl.leg_type = 'outbound'
-                                   AND bl.travel_date >= CURDATE())";
+                                   AND {$open})";
     } elseif ($tab === 'completed') {
         $filter = " AND (b.status = 'completed'
                      OR (b.status = 'confirmed'
                          AND NOT EXISTS (SELECT 1 FROM booking_legs bl
                                           WHERE bl.booking_id = b.id
                                             AND bl.leg_type = 'outbound'
-                                            AND bl.travel_date >= CURDATE())))";
+                                            AND {$open})))";
     } elseif ($tab === 'cancelled') {
         $filter = " AND b.status IN ('cancelled','rejected','expired')";
     }

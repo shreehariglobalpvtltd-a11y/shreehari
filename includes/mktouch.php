@@ -39,7 +39,7 @@ final class MkTouch
     private function __construct() {}
 
     /** True when $t exists in this database (cached per request). */
-    private static function tableHere(string $t): bool
+    public static function tableHere(string $t): bool
     {
         static $seen = [];
         if (!array_key_exists($t, $seen)) {

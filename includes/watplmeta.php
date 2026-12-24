@@ -405,7 +405,14 @@ final class WaTplMeta
         if (trim($name) === '' || !in_array($code, self::REFUSAL_CODES, true)) {
             return;
         }
-        self::kvSet('refused.' . $name, ['at' => time(), 'code' => $code]);
+        /* pro1 (24 Dec 2026): each refusal in a row waits longer (6 h, 1 day, 3 days, then a week): a template Meta does not
+           have was tried again every six hours, for every number. An accepted send or a fresh sync starts over. */
+        $was = self::kvGet('refused.' . $name);
+        $n   = $was !== null && (int) ($was['at'] ?? 0) > time() - 14 * 86400 ? (int) ($was['n'] ?? 1) : 0;
+        if ($was !== null && (int) ($was['at'] ?? 0) > time() - 600) {
+            $n = max(0, $n - 1);   // the same batch of numbers is one refusal
+        }
+        self::kvSet('refused.' . $name, ['at' => time(), 'code' => $code, 'n' => min(4, $n + 1)]);
     }
 
     public static function refusedRecently(string $name): bool
@@ -415,7 +422,8 @@ final class WaTplMeta
             return false;
         }
         $hours = max(0, min(72, Settings::getInt('wa_tpl_refused_hours', 6)));
-        return (int) ($r['at'] ?? 0) > time() - $hours * 3600;
+        $wait = [1 => $hours, 2 => max($hours, 24), 3 => max($hours, 72), 4 => max($hours, 168)][max(1, min(4, (int) ($r['n'] ?? 1)))];
+        return $hours > 0 && (int) ($r['at'] ?? 0) > time() - $wait * 3600;
     }
 
     /** APPROVED, switched on, and Meta has not just refused it. */
