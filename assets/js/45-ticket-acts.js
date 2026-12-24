@@ -81,7 +81,7 @@
     else if (c.code === 'already_sold') {
       if (w.confirm((j.error || '') + '\n' + [(x.seatLabels || x.seats || []).join(', '), x.boardingName, x.totalLabel].filter(Boolean).join(' · ') +
         '\n\nअर्को नयाँ टिकट पनि काट्ने? · Issue ANOTHER ticket as well?')) { keep(null); return true; }
-    } else if (c.code === 'sale_busy' && sale && Date.now() - sale.at > 6e4) {   /* tix1: the server died half way - a person looks, then sells afresh */
+    } else if (c.code === 'sale_busy' && +c.age >= 60) {   /* tix1: the server died half way - a person looks, then sells afresh */
       if (w.confirm((j.error || '') + '\n\n"टिकट खोज्नुहोस्" मा हेर्नुभयो, टिकट छैन? नयाँ काट्ने? · Checked Find ticket and it is NOT there? Issue a new one?')) { keep(null); return true; }
     }
     return false;

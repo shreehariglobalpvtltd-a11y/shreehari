@@ -407,20 +407,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
 
                 // Boarding/drop stops
                 $legUpd = [];
+                /* tix1: a typed pickup in a town this line serves gets that town's timetable hour in its label (as a listed one
+                   has), so a retimed bus and a later move to another line shift it. */
+                if ($newBoard !== '' && $newBoard !== (string) ($curLeg['boarding_stop'] ?? '') && preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) !== 1) {
+                    require_once INCLUDE_PATH . '/boarding.php';
+                    $stopRow = Boarding::stopRow((int) Database::scalar('SELECT route_id FROM schedules WHERE id = :i', ['i' => (int) ($curLeg['schedule_id'] ?? 0)], 0), $newBoard);
+                    if ($stopRow !== null && $stopRow['active'] && (string) ($stopRow['time'] ?? '') !== '') {
+                        $newBoard .= ' @ ' . substr((string) $stopRow['time'], 0, 5);
+                    }
+                }
                 if ($newBoard !== '' && $newBoard !== (string) ($curLeg['boarding_stop'] ?? '')) {
                     if (!$mayF('pickup')) { $deny('pickup point'); }
                     $legUpd['boarding_stop'] = $newBoard; $changes[] = 'boarding stop';
                     $oldVals['boarding_stop'] = $curLeg['boarding_stop'] ?? null; $newVals['boarding_stop'] = $newBoard;
-                    // tix1: a time stored for the OLD pickup beat the new one in every reminder. The label's own time decides, else
-                    // the timetable of that town; a typed stop nobody has a time for keeps the hour it was sold with.
-                    if (preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) === 1) {
-                        $legUpd['boarding_time'] = null;
-                    } else {
-                        require_once INCLUDE_PATH . '/boarding.php';
-                        $legRoute = (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :i', ['i' => (int) ($curLeg['schedule_id'] ?? 0)], 0);
-                        $stopTime = Boarding::stopRow($legRoute, $newBoard) !== null ? (string) Boarding::timeForStop($legRoute, $newBoard) : '';
-                        if ($stopTime !== '') { $legUpd['boarding_time'] = $stopTime; }
-                    }
+                    // tix1: a time stored for the OLD pickup beat the new label's own time in every reminder. A stop without a
+                    // known time leaves the stored hour alone.
+                    if (preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) === 1) { $legUpd['boarding_time'] = null; }
                 }
                 if ($newDrop !== '' && $newDrop !== (string) ($curLeg['drop_stop'] ?? '')) {
                     if (!$mayF('pickup')) { $deny('drop point'); }

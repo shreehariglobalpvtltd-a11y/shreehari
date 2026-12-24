@@ -501,7 +501,7 @@ try {
 } catch (SaleAlreadyDone $e) {
     Response::error($e->getMessage(), 409, ['code' => 'already_sold', 'first' => $e->first]);
 } catch (SaleBusy $e) {
-    Response::error($e->getMessage(), 409, ['code' => 'sale_busy']);
+    Response::error($e->getMessage(), 409, ['code' => 'sale_busy', 'age' => $e->age]);
 } catch (SaleKeyUsed $e) {
     Response::error($e->getMessage(), 409, ['code' => 'key_used']);
 } catch (PDOException $e) {

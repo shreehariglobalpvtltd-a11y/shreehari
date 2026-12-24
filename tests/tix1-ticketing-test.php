@@ -261,6 +261,13 @@ try {
     $leftNow = array_filter(BusRoutine::publicList(1)['departures'], static fn(array $x): bool => $x['date'] === $today && $x['depTime'] !== '' && $x['depTime'] <= date('H:i'));
     check('switch off: the home list drops a bus that has left as well', $leftNow === [], json_encode($leftNow));
     Settings::set('sell_after_origin_on', '1', 'bool', 'booking', false); $fresh();
+    require_once INCLUDE_PATH . '/saleonce.php';
+    $key = 'tix1test' . bin2hex(random_bytes(8)); $what = ['n' => 'x'];
+    refusal(static fn() => SaleOnce::run($key, 1, $what, static function (): array { throw new Error('died'); }));
+    Database::run('UPDATE smartbook_requests SET updated_at = NOW() - INTERVAL 90 SECOND WHERE idem_key = :k', ['k' => $key]);
+    $busy = null; try { SaleOnce::run($key, 1, $what, static fn(): array => ['pnr' => 'X', 'bookingId' => 0]); } catch (SaleBusy $x) { $busy = $x; }
+    Database::run('DELETE FROM smartbook_requests WHERE idem_key = :k', ['k' => $key]);
+    check('a sale that died half way says how long ago, and is not sold again by itself', $busy !== null && $busy->age >= 88 && $busy->age < 200, (string) ($busy->age ?? 'none'));
 } catch (Throwable $e) {
     check('no exception', false, get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 }
@@ -274,7 +281,7 @@ $acts = (string) file_get_contents($root . '/assets/js/45-ticket-acts.js');
 check('"one more" names the ticket that was shown', str_contains($js, 'body.more = s.more') && str_contains($js, 's.more = j.fields.pnr') && !str_contains($js, 's.more = true'));
 check('a sale that died half way can be made again after a person looked', str_contains($acts, "c.code === 'sale_busy'") && str_contains((string) file_get_contents($root . '/api/quick-ticket.php'), 'catch (SaleBusy $e)'));
 $bv = (string) file_get_contents($root . '/admin/booking-view.php');
-check('a typed pickup nobody has a time for keeps its hour', str_contains($bv, "if (\$stopTime !== '') { \$legUpd['boarding_time'] = \$stopTime; }") && substr_count($bv, "\$legUpd['boarding_time'] = null;") === 1);
+check('a typed pickup: the town\'s hour goes into the label, an unknown stop leaves the stored hour alone', str_contains($bv, "\$newBoard .= ' @ ' . substr((string) \$stopRow['time'], 0, 5);") && substr_count($bv, "\$legUpd['boarding_time']") === 1);
 $ex = (string) file_get_contents($root . '/cron/expire.php');
 check('pay-on-bus auto-cancel counts from the own pickup', str_contains($ex, 'Boarding::pickupTs(') && !str_contains($ex, 'TIMESTAMP(l.travel_date, COALESCE(l.boarding_time'));
 $digits = preg_match('/^\s*function digits\(.*$/m', $js, $dg) ? $dg[0] : '';

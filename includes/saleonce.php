@@ -31,6 +31,8 @@ final class SaleKeyUsed extends RuntimeException
 /** The first tap is still running, or it died half way: only a person who looked in Find ticket may sell again. */
 final class SaleBusy extends RuntimeException
 {
+    /** seconds since that tap started on the server */
+    public int $age = 0;
 }
 
 final class SaleOnce
@@ -84,7 +86,9 @@ final class SaleOnce
             );
             if ($took < 1) {
                 /* Still running, or it died half way. Never sell again on a guess. */
-                throw new SaleBusy('यो टिकट बन्दैछ वा बनिसक्यो — "टिकट खोज्नुहोस्" मा हेर्नुहोस्; नभए १ मिनेटपछि फेरि थिच्नुहोस्। / This ticket is being made or is already made — check Find ticket; if it is not there, tap again after a minute.');
+                $e = new SaleBusy('यो टिकट बन्दैछ वा बनिसक्यो — "टिकट खोज्नुहोस्" मा हेर्नुहोस्; नभए १ मिनेटपछि फेरि थिच्नुहोस्। / This ticket is being made or is already made — check Find ticket; if it is not there, tap again after a minute.');
+                $e->age = (int) Database::scalar('SELECT TIMESTAMPDIFF(SECOND, COALESCE(updated_at, created_at), NOW()) FROM smartbook_requests WHERE idem_key = :k', ['k' => $key], 0);
+                throw $e;
             }
         }
         try {
