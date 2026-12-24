@@ -75,6 +75,16 @@ $check('paid answer with the unsigned service charge: success', ($r['state'] ?? 
 $check('the page then shows a confirmed real payment', str_contains($page([]), 'last real payment confirmed'));
 FakeBank::env('uat');
 $check('UAT: no yes needed', ($json(['ajax' => 'sale'])['ok'] ?? null) === true);
+$was = [Settings::getString('icici_prod_mid', ''), Settings::getString('icici_prod_agg', '')];
+$row = static fn(string $k): string => (string) Database::scalar('SELECT svalue FROM settings WHERE skey = :k', ['k' => $k], '');
+Settings::set('icici_prod_agg', '100000000000001', 'string', 'payments');
+$html = $page(['act' => 'prod_keys', 'icici_prod_agg' => 'someone.long@example.com']);
+$check('an autofilled e-mail never replaces the Aggregator ID', $row('icici_prod_agg') === '100000000000001' && str_contains($html, 'nothing saved'));
+$page(['act' => 'prod_keys', 'icici_prod_mid' => '100000000000003', 'icici_prod_agg' => '100000000000002']);
+$check("the bank's numbers are saved", $row('icici_prod_agg') === '100000000000002' && $row('icici_prod_mid') === '100000000000003');
+$check('Chrome is told not to fill the key box', str_contains($html, 'name="icici_prod_key" autocomplete="new-password"'));
+Settings::set('icici_prod_mid', $was[0], 'string', 'payments');
+Settings::set('icici_prod_agg', $was[1], 'string', 'payments');
 Database::query("DELETE FROM pay_intents WHERE ref LIKE 'SHL%'");
 echo "\n  $pass passed, $fail failed\n";
 exit($fail === 0 ? 0 : 1);

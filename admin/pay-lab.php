@@ -174,10 +174,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $appid = preg_replace('/[^A-Za-z0-9]/', '', (string) ($_POST['icici_prod_appid'] ?? '')) ?? '';
         $key   = trim((string) ($_POST['icici_prod_key'] ?? ''));
         $bad   = [];
-        if ($mid !== '' && strlen($mid) < 6) {
+        /* icl2 (24 Dec 2026): Chrome filled the owner's e-mail into Aggregator ID; only the bank's number form is taken */
+        if ($mid !== '' && preg_match('/^\d{10,20}$/', trim((string) ($_POST['icici_prod_mid'] ?? ''))) !== 1) {
             $bad[] = 'MID';
         }
-        if ($agg !== '' && strlen($agg) < 6) {
+        if ($agg !== '' && preg_match('/^A?\d{10,20}$/', trim((string) ($_POST['icici_prod_agg'] ?? ''))) !== 1) {
             $bad[] = 'Aggregator ID';
         }
         if ($key !== '' && (strlen($key) < 16 || strlen($key) > 200 || preg_match('/\s/', $key) === 1)) {
@@ -382,9 +383,9 @@ echo PaySheet::css();
     <form method="post" class="pl-form" autocomplete="off">
       <input type="hidden" name="<?= $e(CSRF_TOKEN_NAME) ?>" value="<?= $e($csrf) ?>"><input type="hidden" name="act" value="prod_keys">
       <label>Production MID<input type="text" name="icici_prod_mid" inputmode="numeric" placeholder="<?= $e($prodSet['mid'] !== '' ? $mask($prodSet['mid']) . ' (saved)' : '1000…') ?>"></label>
-      <label>Aggregator ID<input type="text" name="icici_prod_agg" placeholder="<?= $e($prodSet['agg'] !== '' ? $mask($prodSet['agg']) . ' (saved)' : '1000…') ?>"></label>
-      <label>App ID<input type="text" name="icici_prod_appid" placeholder="<?= $e($prodSet['appid'] !== '' ? $mask($prodSet['appid']) . ' (saved)' : '') ?>"></label>
-      <label>Secret key<input type="password" name="icici_prod_key" placeholder="<?= $prodSet['key'] ? '•••••• (saved — blank keeps it)' : '' ?>"></label>
+      <label>Aggregator ID<input type="text" name="icici_prod_agg" inputmode="numeric" autocomplete="off" placeholder="<?= $e($prodSet['agg'] !== '' ? $mask($prodSet['agg']) . ' (saved)' : '1000…') ?>"></label>
+      <label>App ID<input type="text" name="icici_prod_appid" autocomplete="off" placeholder="<?= $e($prodSet['appid'] !== '' ? $mask($prodSet['appid']) . ' (saved)' : '') ?>"></label>
+      <label>Secret key<input type="password" name="icici_prod_key" autocomplete="new-password" placeholder="<?= $prodSet['key'] ? '•••••• (saved — blank keeps it)' : '' ?>"></label>
       <div><button type="submit" class="btn">💾 सेभ · Save</button></div>
     </form>
     <p style="font-size:12.5px;color:var(--mut)">Key बन्द बाकसमा (SecretBox) राखिन्छ, फेरि कहिल्यै देखाइँदैन। खाली छोडे पुरानै रहन्छ।</p>
