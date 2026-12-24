@@ -6,6 +6,8 @@
  *   B  one seat off a pay-on-bus ticket: the cash to collect follows; a refund already paid is not rewritten
  *   C  the message that carries the ticket: date, time, pickup, seat, money due, one link; SMS as well as WhatsApp
  *   D  moving off a cancelled bus, no-show mark cleared, a stop the new line does not serve is named
+ *   F  what the review before going live found: a lost answer never makes a third ticket, a hold that ran out can be taken
+ *      again, a late bus still takes passengers, no "ticket changed" text for money, the pickup hour is never lost
  *   E  the one-tap card: never sells the plan of the previous tap; foreign numbers are refused whole
  *
  * Rows of its own, removed at the end. Test database only.
@@ -14,7 +16,7 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
-foreach (['quickticket', 'ticketactions', 'scangate', 'boarding', 'ticketsync', 'ticketrequests'] as $f) { if (is_file(INCLUDE_PATH . "/$f.php")) { require_once INCLUDE_PATH . "/$f.php"; } }
+foreach (['quickticket', 'ticketactions', 'scangate', 'boarding', 'ticketsync', 'ticketrequests', 'busroutine'] as $f) { if (is_file(INCLUDE_PATH . "/$f.php")) { require_once INCLUDE_PATH . "/$f.php"; } }
 if (stripos(DB_NAME, 'test') === false) { exit("Refusing to run: not a test database.\n"); }
 
 $pass = 0; $fail = 0;
@@ -40,7 +42,7 @@ $staff = Database::fetch("SELECT * FROM admins WHERE role = 'superadmin' AND is_
 $r2    = Database::fetch("SELECT * FROM routes WHERE route_code = 'r2'");
 $rid   = (int) $r2['id'];
 $stops = Database::fetchAll("SELECT id, stop_name, stop_time, is_active FROM route_stops WHERE route_id = :r AND stop_type = 'boarding' ORDER BY sort_order, id", ['r' => $rid]);
-$todayRow = Database::fetch('SELECT id, status, is_blocked, dep_time_override FROM schedules WHERE route_id = :r AND travel_date = :d AND slot = 1', ['r' => $rid, 'd' => $today]);
+$todayRow = Database::fetch('SELECT id, status, is_blocked, dep_time_override, delay_minutes FROM schedules WHERE route_id = :r AND travel_date = :d AND slot = 1', ['r' => $rid, 'd' => $today]);
 $made = [];
 $fresh = static function (): void {
     Settings::flush(); Boarding::flush();
@@ -187,6 +189,78 @@ try {
     check('a stop the bus serves gives no warning', BookingService::stopWarning($mid) === '', BookingService::stopWarning($mid));
     Database::update('booking_legs', ['boarding_stop' => 'Timbuktu @ 10:00'], 'booking_id = :b', ['b' => $mid]);
     check('a stop the bus does not serve is named', str_contains(BookingService::stopWarning($mid), 'Timbuktu'), BookingService::stopWarning($mid));
+
+    echo "\nF  found by the review\n";
+    $adminOff();
+    $ph = TX_PHONE . '60'; $u = ['id' => 0, 'phone' => $ph, 'name' => 'Tix'];
+    $buy = static fn(array $x): array => QuickTicket::sellCustomer($x + ['name' => 'Tix Group', 'phone' => $ph, 'country' => 'IN', 'date' => $D2, 'direction' => 'toNepal', 'boarding' => (string) $ahead['stop_name'], 'seats' => 1, 'gender' => 'M'], $u);
+    $cnt = static fn(): int => (int) Database::scalar("SELECT COUNT(*) FROM bookings WHERE contact_phone = :p AND status IN ('pending','confirmed')", ['p' => $ph], 0);
+    $t1 = $buy([]);
+    $e  = refusal(static fn() => $buy(['ownPnrs' => [$t1['pnr']]]));
+    check('the same tap again opens the first ticket', str_starts_with($e, 'QuickTicketAlreadyYours') && $cnt() === 1, $e);
+    $t2 = null; $e = refusal(static function () use (&$t2, $buy, $t1): void { $t2 = $buy(['ownPnrs' => [$t1['pnr']], 'more' => $t1['pnr']]); });
+    check('"one more" sells the second ticket', $e === '' && $cnt() === 2, $e);
+    $own = [$t1['pnr'], (string) ($t2['pnr'] ?? '')];
+    $e = refusal(static fn() => $buy(['ownPnrs' => $own, 'more' => $t1['pnr']]));
+    check('...and its lost answer, tapped again, never makes a third', str_starts_with($e, 'QuickTicketAlreadyYours') && $cnt() === 2, $e . ' n=' . $cnt());
+    check('...an old page that sends more = true makes none either', refusal(static fn() => $buy(['ownPnrs' => $own, 'more' => true])) !== '' && $cnt() === 2);
+
+    $hid = (int) Database::scalar('SELECT id FROM bookings WHERE pnr = :p', ['p' => $own[1]], 0);
+    Database::update('bookings', ['status' => 'cancelled'], 'pnr = :p', ['p' => $t1['pnr']]);
+    Database::update('bookings', ['status' => 'pending', 'is_cod' => 0, 'expires_at' => date('Y-m-d H:i:s', time() - 60)], 'id = :i', ['i' => $hid]);
+    Database::update('payments', ['status' => 'pending', 'method' => 'upi', 'utr_number' => null], 'booking_id = :i', ['i' => $hid]);
+    $t3 = null; $e = refusal(static function () use (&$t3, $buy, $own): void { $t3 = $buy(['ownPnrs' => $own]); });
+    check('a hold that ran out a minute ago is freed and the seat can be held again', $e === '' && ($t3['pnr'] ?? $own[1]) !== $own[1] && Database::scalar('SELECT status FROM bookings WHERE id = :i', ['i' => $hid], '') === 'expired', $e);
+    if ($t3 !== null) {
+        $pid3 = (int) Database::scalar('SELECT id FROM bookings WHERE pnr = :p', ['p' => $t3['pnr']], 0);
+        Database::update('bookings', ['status' => 'pending', 'is_cod' => 0, 'expires_at' => date('Y-m-d H:i:s', time() - 60)], 'id = :i', ['i' => $pid3]);
+        Database::update('payments', ['status' => 'pending', 'method' => 'upi', 'utr_number' => '512345678901'], 'booking_id = :i', ['i' => $pid3]);
+        $e = refusal(static fn() => $buy(['ownPnrs' => [$t3['pnr']]]));
+        check('...but one with a payment number on it is never freed', str_starts_with($e, 'QuickTicketAlreadyYours') && Database::scalar('SELECT status FROM bookings WHERE id = :i', ['i' => $pid3], '') === 'pending', $e);
+    }
+
+    $adminOn();
+    $g  = QuickTicket::sell(['name' => 'Tix Late', 'phone' => TX_PHONE . '82', 'date' => $D2, 'direction' => 'toNepal', 'pay' => 'cash', 'seats' => 2], $staff);
+    $gid = (int) $g['bookingId']; $gl = (int) Database::scalar('SELECT id FROM booking_legs WHERE booking_id = :b', ['b' => $gid], 0);
+    if (date('H:i') >= '00:10' && date('H:i') <= '23:00') {
+        $now = Seats::schedule($rid, $today);
+        Database::update('schedules', ['status' => 'scheduled', 'is_blocked' => 0, 'dep_time_override' => null, 'delay_minutes' => 0], 'id = :i', ['i' => (int) $now['id']]);
+        Database::update('routes', ['dep_time' => date('H:i:00', time() - 300)], 'id = :i', ['i' => $rid]);
+        Database::update('route_stops', ['stop_time' => date('H:i:00', time() - 300)], 'id = :i', ['i' => (int) $gone['id']]);
+        Database::update('booking_legs', ['boarding_stop' => (string) $gone['stop_name']], 'id = :i', ['i' => $gl]);
+        $_SESSION['shg_admin']['role'] = 'manager'; $fresh();
+        $use2 = $seatsOn((int) $now['id'], 2);
+        $go   = static fn(): string => refusal(static fn() => BookingService::rebookLeg($gid, (int) $now['id'], $use2, $today, (int) $staff['id'], 'late bus', 'outbound', true));
+        $e0 = $go();
+        check('a pickup the bus left five minutes ago is refused', $e0 !== '', $e0);
+        Database::update('schedules', ['delay_minutes' => 120], 'id = :i', ['i' => (int) $now['id']]); $fresh();
+        $e1 = $go();
+        check('...unless the office declared the bus two hours late', !str_contains($e1, 'passed this pickup'), $e1);
+        Database::update('schedules', ['delay_minutes' => (int) ($todayRow['delay_minutes'] ?? 0)], 'id = :i', ['i' => (int) $now['id']]);
+        $adminOn();
+    }
+
+    Database::update('bookings', ['refund_status' => 'processed', 'refund_amount' => 100.0], 'id = :i', ['i' => $gid]);
+    require_once INCLUDE_PATH . '/refunddesk.php';
+    BookingService::forceCancel($gid, 'test');
+    $has = static fn(): bool => in_array($gid, array_map('intval', array_column(RefundDesk::heldMoney()['forced'], 'booking_id')), true);
+    check('force-cancelled with only one seat refunded: the rest stays on the refund desk', $has());
+    Database::update('bookings', ['refund_amount' => 9999999], 'id = :i', ['i' => $gid]);
+    check('...and leaves it once everything is refunded', !$has());
+
+    $c2 = QuickTicket::sell(['name' => 'Tix Tell', 'phone' => TX_PHONE . '83', 'date' => $D2, 'direction' => 'toNepal', 'pay' => 'cash'], $staff);
+    TicketSync::afterBookingChange((int) $c2['bookingId'], 'paid', [], ['silent' => true, 'notify' => false]);
+    check('cash taken: no "your ticket changed" message is offered', TicketActions::tellLast() === '');
+    TicketSync::afterBookingChange((int) $c2['bookingId'], 'stops', [], ['silent' => true, 'notify' => false]);
+    check('...a changed pickup still offers it', TicketActions::tellLast() !== '');
+    Database::update('route_stops', ['landmark' => 'Toll naka', 'latitude' => 23.1481, 'longitude' => 72.6521], 'route_id = :r', ['r' => $tmpRoute]); $fresh();
+    Database::update('booking_legs', ['boarding_stop' => $ahead['stop_name'] . ' @ 23:00', 'boarding_time' => null], 'id = :i', ['i' => $lid]);
+    $new = $ls->invoke(null, (int) $to['id'], (int) $tmpSch['id'], $lid);
+    check('a moved ticket keeps the landmark and the map pin', ($new['boarding_stop'] ?? '') === $ahead['stop_name'] . ' · Toll naka @ 21:15 [23.1481,72.6521]', json_encode($new, JSON_UNESCAPED_UNICODE));
+    Settings::set('sell_after_origin_on', '0', 'bool', 'booking', false); $fresh();
+    $leftNow = array_filter(BusRoutine::publicList(1)['departures'], static fn(array $x): bool => $x['date'] === $today && $x['depTime'] !== '' && $x['depTime'] <= date('H:i'));
+    check('switch off: the home list drops a bus that has left as well', $leftNow === [], json_encode($leftNow));
+    Settings::set('sell_after_origin_on', '1', 'bool', 'booking', false); $fresh();
 } catch (Throwable $e) {
     check('no exception', false, get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 }
@@ -196,6 +270,13 @@ $js = str_replace("\r", '', (string) file_get_contents($root . '/assets/js/43-on
 check('the button waits for the plan of THIS date / pickup / seats', str_contains($js, '!s.busy && !stale()') && str_contains($js, 's.planKey = myKey') && str_contains($js, 's.plan = j.fields.plan; s.planKey = tripKey()') && str_contains($js, 's.planPhone !== digits(s.phone)'));
 check('a stalled sale gives up and says one ticket', str_contains($js, 'ctl.abort()') && str_contains($js, 'एउटै टिकट बन्छ'));
 check('the desk limit comes from the server', str_contains((string) file_get_contents($root . '/admin/_onetap.php'), 'BookingService::maxSeatsFor(true)'));
+$acts = (string) file_get_contents($root . '/assets/js/45-ticket-acts.js');
+check('"one more" names the ticket that was shown', str_contains($js, 'body.more = s.more') && str_contains($js, 's.more = j.fields.pnr') && !str_contains($js, 's.more = true'));
+check('a sale that died half way can be made again after a person looked', str_contains($acts, "c.code === 'sale_busy'") && str_contains((string) file_get_contents($root . '/api/quick-ticket.php'), 'catch (SaleBusy $e)'));
+$bv = (string) file_get_contents($root . '/admin/booking-view.php');
+check('a typed pickup nobody has a time for keeps its hour', str_contains($bv, "if (\$stopTime !== '') { \$legUpd['boarding_time'] = \$stopTime; }") && substr_count($bv, "\$legUpd['boarding_time'] = null;") === 1);
+$ex = (string) file_get_contents($root . '/cron/expire.php');
+check('pay-on-bus auto-cancel counts from the own pickup', str_contains($ex, 'Boarding::pickupTs(') && !str_contains($ex, 'TIMESTAMP(l.travel_date, COALESCE(l.boarding_time'));
 $digits = preg_match('/^\s*function digits\(.*$/m', $js, $dg) ? $dg[0] : '';
 $from   = strpos($js, '  function tel(v) {'); $to2 = strpos($js, "\n  }\n", $from);
 $tel    = substr($js, $from, $to2 - $from + 4);

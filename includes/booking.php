@@ -1676,9 +1676,11 @@ final class BookingService
            AI correction included, could move a Surat passenger onto a bus that left Surat hours ago. An extra bus
            (slot 2+) has its own clock and a pickup without a known time is left to the desk. */
         $stop = trim((string) ($leg['boarding_stop'] ?? ''));
+        $dst  = Database::fetch('SELECT slot, delay_minutes FROM schedules WHERE id = :i', ['i' => $newScheduleId]) ?? [];
         if ($stop !== '' && !Auth::isSuperadmin() && Boarding::stopRow((int) $newSchedule['route_id'], $stop) !== null
-            && (int) Database::scalar('SELECT slot FROM schedules WHERE id = :i', ['i' => $newScheduleId], 1) === 1) {
+            && (int) ($dst['slot'] ?? 1) === 1) {
             $at = Boarding::stopAt((int) $newSchedule['route_id'], $newDate, $stop);
+            if ($at !== null) { $at += max(0, (int) ($dst['delay_minutes'] ?? 0)) * 60; }   // declared late: still standing there
             if ($at !== null && $at <= time()) {
                 throw new RuntimeException('यो बस ' . Boarding::stopDisplay($stop)['name'] . ' बाट ' . date('H:i', $at) . ' मा गइसक्यो — अर्को मिति छान्नुहोस् · That bus has already passed this pickup.');
             }
@@ -1711,18 +1713,26 @@ final class BookingService
         if ($leg === null || $to <= 0 || $to === $route($oldScheduleId)) {
             return [];
         }
+        /* the label as api/search.php writes it: name · landmark @ HH:MM [lat,lng] - the Directions button reads the pin from it */
+        $label = static function (array $row, string $hm): string {
+            $s    = Database::fetch('SELECT landmark, latitude, longitude FROM route_stops WHERE id = :i', ['i' => (int) $row['id']]) ?? [];
+            $lm   = trim((string) ($s['landmark'] ?? ''));
+            $time = $hm !== '' ? ' @ ' . substr($hm, 0, 5) : '';
+            $pin  = (string) ($s['latitude'] ?? '') !== '' && (string) ($s['longitude'] ?? '') !== '' ? ' [' . (float) $s['latitude'] . ',' . (float) $s['longitude'] . ']' : '';
+            $full = $row['name'] . ($lm !== '' ? ' · ' . $lm : '') . $time . $pin;
+            return mb_strlen($full) <= 190 ? $full : $row['name'] . $time . $pin;
+        };
         $upd = [];
         $b   = trim((string) ($leg['boarding_stop'] ?? ''));
         $row = $b !== '' && trim((string) ($leg['boarding_time'] ?? '')) === '' ? Boarding::stopRow($to, $b) : null;
         if ($row !== null && $row['active']) {
-            $t   = (string) Boarding::timeForStop($to, $row['name']);
-            $new = $row['name'] . ($t !== '' ? ' @ ' . substr($t, 0, 5) : '');
+            $new = $label($row, (string) Boarding::timeForStop($to, $row['name']));
             if ($new !== $b) { $upd['boarding_stop'] = $new; }
         }
         $d   = trim((string) ($leg['drop_stop'] ?? ''));
         $row = $d !== '' ? Boarding::stopRow($to, $d, 'drop') : null;
         if ($row !== null && $row['active'] && $row['time'] !== null && $row['time'] !== '') {
-            $new = $row['name'] . ' @ ' . substr((string) $row['time'], 0, 5);
+            $new = $label($row, (string) $row['time']);
             if ($new !== $d) { $upd['drop_stop'] = $new; }
         }
         return $upd;
@@ -3623,7 +3633,8 @@ final class BookingService
             AgentWallet::voidFor($booking, $reason);
 
             self::notifyAdmin('🚫', 'Booking force-cancelled · ' . (string) $booking['pnr'],
-                'Superadmin force-cancelled this booking. Seats released, commission voided, no refund computed.',
+                'Superadmin force-cancelled this booking. Seats released, commission voided, no refund computed.'
+                . ($keepRefund ? ' An earlier refund of ' . inr((float) $booking['refund_amount']) . ' stays as recorded; any other money received is to be settled by hand (Refund desk).' : ''),
                 $bookingId);
 
             TicketSync::afterBookingChange($bookingId, 'void', [], ['reason' => $reason, 'actor' => 'superadmin force-cancel']);

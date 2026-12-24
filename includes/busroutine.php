@@ -138,6 +138,10 @@ final class BusRoutine
                 require_once INCLUDE_PATH . '/boarding.php';
                 $until = Boarding::onlineSaleEnds(['id' => $d['routeId'], 'route_code' => $d['routeCode'], 'dep_time' => $d['depTime'],
                     'from_city' => $d['from'], 'to_city' => $d['to']], $d['date']);
+                if ($d['depTime'] !== '' && !Settings::getBool('sell_after_origin_on', true)) {   // the old rule: closed once it leaves its first town
+                    $dep   = (int) strtotime($d['date'] . ' ' . $d['depTime']);
+                    $until = $until === null ? $dep : min($until, $dep);
+                }
                 if ($until !== null && $until <= time()) {
                     continue;
                 }

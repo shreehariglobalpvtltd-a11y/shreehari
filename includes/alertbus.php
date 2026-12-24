@@ -794,7 +794,7 @@ final class AlertBus
                and only booked_by_admin_id still names the clerk (31 Oct 2026 column; may be absent). */
             $cut = CounterDesk::hasColumn('bookings', 'booked_by_admin_id');
             $rows = Database::fetchAll(
-                'SELECT b.id, b.pnr, b.source, b.sold_by_admin_id, b.counter_code, b.total_amount, b.is_cod,
+                'SELECT b.id, b.pnr, b.source, b.sold_by_admin_id, b.counter_code, b.total_amount, b.is_cod, b.booking_mode,
                         a.full_name AS seller_name, a.role AS seller_role,'
                 . ($cut ? ' b.booked_by_admin_id, c.full_name AS cutter_name, c.role AS cutter_role,' : '') . '
                         (SELECT COUNT(*) FROM booking_passengers p WHERE p.booking_id = b.id) AS seat_count,
@@ -852,7 +852,7 @@ final class AlertBus
             $n      = (int) ($b['seat_count'] ?? 0);
             // tix1: the name printed on the ticket (F1), not the stored id (L35)
             require_once INCLUDE_PATH . '/seats.php';
-            $seats  = mb_substr(implode(', ', array_map(static fn(string $s): string => Seats::displayLabel(trim($s)), array_filter(explode(',', (string) ($b['seats'] ?? '')), 'strlen'))), 0, 60);
+            $seats  = mb_substr(implode(', ', array_map(static fn(string $s): string => Seats::displayLabel(trim($s), 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), array_filter(explode(',', (string) ($b['seats'] ?? '')), 'strlen'))), 0, 60);
             $parts  = [];
             if ($byDesk) {
                 $name = trim((string) ($b['cutter_name'] ?? ''));

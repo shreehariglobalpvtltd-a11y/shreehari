@@ -378,7 +378,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                 $paxNames = [];   // 17 Sep 2026: who was edited, for the change notice
                 $cur = Database::fetchForUpdate('SELECT id, pnr, contact_phone, contact_country_code, contact_email, admin_note FROM bookings WHERE id = :id', ['id' => $bid])[0] ?? null;
                 if ($cur === null) { throw new RuntimeException('Booking not found.'); }
-                $curLeg = Database::fetch("SELECT boarding_stop, drop_stop FROM booking_legs WHERE booking_id = :b AND leg_type = 'outbound' LIMIT 1", ['b' => $bid]) ?? [];
+                $curLeg = Database::fetch("SELECT boarding_stop, drop_stop, schedule_id FROM booking_legs WHERE booking_id = :b AND leg_type = 'outbound' LIMIT 1", ['b' => $bid]) ?? [];
 
                 // Contact details
                 $upd = ['updated_at' => date('Y-m-d H:i:s')];
@@ -411,8 +411,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                     if (!$mayF('pickup')) { $deny('pickup point'); }
                     $legUpd['boarding_stop'] = $newBoard; $changes[] = 'boarding stop';
                     $oldVals['boarding_stop'] = $curLeg['boarding_stop'] ?? null; $newVals['boarding_stop'] = $newBoard;
-                    // tix1: a time stored for the OLD pickup beat the new one in every reminder. The label / timetable decides now.
-                    $legUpd['boarding_time'] = null;
+                    // tix1: a time stored for the OLD pickup beat the new one in every reminder. The label's own time decides, else
+                    // the timetable of that town; a typed stop nobody has a time for keeps the hour it was sold with.
+                    if (preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) === 1) {
+                        $legUpd['boarding_time'] = null;
+                    } else {
+                        require_once INCLUDE_PATH . '/boarding.php';
+                        $legRoute = (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :i', ['i' => (int) ($curLeg['schedule_id'] ?? 0)], 0);
+                        $stopTime = Boarding::stopRow($legRoute, $newBoard) !== null ? (string) Boarding::timeForStop($legRoute, $newBoard) : '';
+                        if ($stopTime !== '') { $legUpd['boarding_time'] = $stopTime; }
+                    }
                 }
                 if ($newDrop !== '' && $newDrop !== (string) ($curLeg['drop_stop'] ?? '')) {
                     if (!$mayF('pickup')) { $deny('drop point'); }

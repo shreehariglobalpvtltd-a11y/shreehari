@@ -471,9 +471,10 @@ final class RefundDesk
                    FROM bookings b
                    JOIN payments p ON p.booking_id = b.id AND p.status = 'verified'
                   WHERE b.status = 'cancelled'
-                    AND COALESCE(b.refund_status, 'none') NOT IN ('pending', 'processed')   -- tix1: a kept refund already has its own row on this desk
                     AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.action = 'booking.force_cancel' AND a.entity_id = b.pnr)
                   GROUP BY b.id
+                 HAVING COALESCE(b.refund_status, 'none') NOT IN ('pending', 'processed')
+                        OR (b.refund_status = 'processed' AND SUM(p.amount) > COALESCE(b.refund_amount, 0) + 0.01)   -- tix1: a kept refund has its own row; the money still held stays listed
                   ORDER BY b.cancelled_at DESC, b.id DESC LIMIT $limit"
             );
         } catch (Throwable $e) {

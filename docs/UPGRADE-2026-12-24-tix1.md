@@ -28,3 +28,11 @@ Base: release-20261224-icl3 (608c476e). No SQL. Service worker shg-v381, asset s
 Office boarding list with "all on board", moving a whole cancelled bus at once, names of companions on the one-tap card.
 
 Rollback: previous release release-20261224-icl3, or `sell_after_origin_on` = 0 for that part only.
+
+## Review before going live (fixed, each with its own check in tests/tix1-ticketing-test.php)
+- "One more" is tied to the ticket the passenger was shown: a lost answer opens the second ticket, never makes a third.
+- A hold that ran out is freed at once when the same phone holds again (never one with a payment on its way).
+- A bus declared late still takes a moved passenger; a typed pickup keeps its hour; a moved ticket keeps landmark and map pin.
+- Taking cash or correcting a payment no longer offers a "your ticket changed" message.
+- Force-cancel after one refunded seat: the rest of the money stays listed on the Refund desk.
+- `cod_autocancel_minutes` (0 on live) counts from the passenger's own pickup.

@@ -1352,7 +1352,7 @@ final class QuickTicket
                     self::assertChatNotRepeating(array_map('strval', (array) ($input['chatPnrs'] ?? [])), (int) $plan['routeId'], (string) $plan['date']);
                 } else {
                     self::assertCustomerNotRepeating($phone, (int) $plan['routeId'], (string) $plan['date'], ($user !== null && $forOther === '') || $sender === $phone,
-                        $sender === '' ? array_map('strval', (array) ($input['ownPnrs'] ?? [])) : [], !empty($input['more']));
+                        $sender === '' ? array_map('strval', (array) ($input['ownPnrs'] ?? [])) : [], is_string($input['more'] ?? null) ? strtoupper(trim($input['more'])) : '');
                 }
                 if ($cod) {
                     self::assertCustomerOpenCap($phone, !$typedFor && $forOther === '');   // unpaid one-tap tickets per number
@@ -1549,10 +1549,10 @@ final class QuickTicket
      * re-trying after a slow network. The desk sells many tickets to one
      * office phone all day, so this guard is customer-only.
      */
-    private static function assertCustomerNotRepeating(string $phone, int $routeId, string $travelDate, bool $own = false, array $browserPnrs = [], bool $more = false): void
+    private static function assertCustomerNotRepeating(string $phone, int $routeId, string $travelDate, bool $own = false, array $browserPnrs = [], string $more = ''): void
     {
-        $row = Database::fetch(
-            "SELECT b.pnr, b.status FROM bookings b
+        $find = static fn(): ?array => Database::fetch(
+            "SELECT b.id, b.pnr, b.status, b.expires_at FROM bookings b
                JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound'
                JOIN schedules s ON s.id = l.schedule_id
               WHERE b.contact_phone = :p AND s.route_id = :r AND l.travel_date = :d
@@ -1561,10 +1561,20 @@ final class QuickTicket
            ORDER BY b.id DESC LIMIT 1",
             ['p' => $phone, 'r' => $routeId, 'd' => $travelDate]
         );
+        $row = $find();
+        /* tix1: this browser's own hold ran out and the 5-minute sweep has not come by yet - free it now (never one with a
+           payment on its way), so "hold a seat again" does not answer "pay for the seat you just lost" */
+        if ($row !== null && (string) $row['status'] === 'pending' && (string) ($row['expires_at'] ?? '') !== '' && strtotime((string) $row['expires_at']) < time()
+            && in_array(strtoupper((string) $row['pnr']), $browserPnrs, true)) {
+            require_once __DIR__ . '/holdrelease.php';
+            HoldRelease::expireStale(1, [(int) $row['id']]);
+            $row = $find();
+        }
         /* tix1 (24 Dec 2026): made by this very browser - its own ticket is opened; "more" is the passenger's explicit
-           "another ticket for the rest of my group" on that screen (the open-ticket cap still applies) */
+           "another ticket for the rest of my group" on that screen (the open-ticket cap still applies). It names the ticket
+           they were shown: when the answer to that extra sale is lost, the next tap opens the extra ticket, never a third */
         if ($row !== null && in_array(strtoupper((string) $row['pnr']), $browserPnrs, true)) {
-            if ($more) {
+            if ($more !== '' && $more === strtoupper((string) $row['pnr'])) {
                 return;
             }
             throw new QuickTicketAlreadyYours(strtoupper((string) $row['pnr']));

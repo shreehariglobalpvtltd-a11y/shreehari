@@ -219,7 +219,7 @@ try {
             'advance'    => is_scalar($in['advance'] ?? null) ? Security::clean((string) $in['advance'], 10) : '',
             // tix1: what this browser itself booked (never from the request) + "one more ticket for my group"
             'ownPnrs'    => Auth::ownPnrs(),
-            'more'       => !empty($in['more']),
+            'more'       => is_string($in['more'] ?? null) ? strtoupper(Security::clean($in['more'], 40)) : '',   // the PNR they were shown
         ];
         /* app1 A3 (1 Dec 2026, cod_otp_on - default off): this one-tap sale is pay at boarding while
            allow_cod is on - the mobile is proven first (includes/codotp.php); never blocks when no
@@ -500,6 +500,8 @@ try {
         'customer' => $mine !== null ? shg_customer_payload($mine) : null]);
 } catch (SaleAlreadyDone $e) {
     Response::error($e->getMessage(), 409, ['code' => 'already_sold', 'first' => $e->first]);
+} catch (SaleBusy $e) {
+    Response::error($e->getMessage(), 409, ['code' => 'sale_busy']);
 } catch (SaleKeyUsed $e) {
     Response::error($e->getMessage(), 409, ['code' => 'key_used']);
 } catch (PDOException $e) {

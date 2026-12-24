@@ -207,6 +207,10 @@ final class TicketActions
             if (!$off && ((string) $b['status'] !== 'confirmed' || empty($r['hadTicket']))) {
                 return '';
             }
+            /* money taken, another agent credited, a payment row corrected: the ticket the passenger holds is still right */
+            if (!$off && in_array((string) ($r['kind'] ?? ''), ['paid', 'agent', 'payment', 'reconfirm'], true)) {
+                return '';
+            }
             $to = Notify::whatsappNumberFor($b);
             if ($to === '') {
                 return '';

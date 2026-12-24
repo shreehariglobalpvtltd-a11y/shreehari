@@ -790,7 +790,7 @@
     if (forOther() && el.other && !el.other.hidden) body.forOther = true;   /* pro1: the ticket goes to the number typed, not to the account's */
     if (C.cust) {   /* tix1: which ad / link brought the buyer (the seat-map checkout already sent it), and "one more ticket" */
       try { if (w.ShgAds) body.ad = w.ShgAds.forBooking(); } catch (e) { /* direct visit */ }
-      if (s.more) body.more = true;
+      if (s.more) body.more = s.more;   /* the ticket they were shown: a lost answer can not make a third one */
     }
     if (advOk()) body.advance = String(advNow());   /* adv1: the server keeps it only inside the owner's rules */
     if (!C.cust) {
@@ -804,7 +804,7 @@
       if (!C.cust && w.SHGTicketActs && w.SHGTicketActs.saleDone(x.j)) { sell(); return; }
       var j = x.j;
       if (j.ok && j.data) {
-        s.res = j.data; s.more = false;
+        s.res = j.data; s.more = '';
         track(j.data.status && j.data.status !== 'confirmed' ? 'held' : 'ticket', '', true);
         if (C.cust) { try { if (w.ShgAds) w.ShgAds.booked(j.data.pnr, j.data.total); } catch (e) { /* no tag */ } }
         if (C.cust && typeof w.shgQtAdopt === 'function') w.shgQtAdopt(j.data, r.ph);
@@ -828,7 +828,7 @@
         paintGo(); track('yours', '', true);
         showErr('तपाईंको टिकट पहिल्यै बनेको छ · PNR ' + j.fields.pnr + (unpaid ? ' — पैसा तिर्न बाँकी' : ''), h('div', { 'class': 'ot-row' }, [
           h('a', { 'class': 'ot-act ot-act--main', href: '#/ticket/' + encodeURIComponent(j.fields.pnr) }, unpaid ? '💳 खोलेर पैसा तिर्नुहोस् · Pay' : '🎫 टिकट खोल्नुहोस् · Open'),
-          chip('➕ अर्को टिकट चाहियो · One more', function () { s.more = true; sell(); })
+          chip('➕ अर्को टिकट चाहियो · One more', function () { s.more = j.fields.pnr; sell(); })
         ]));
         return;
       }
@@ -1298,7 +1298,7 @@
   function again() {
     clearTimeout(dlTmr); clearInterval(holdTmr);
     mantraStop();
-    s.more = false; s.cap = false;
+    s.more = ''; s.cap = false;
     s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
     s.pay = ''; s.err = '';
     if (!C.cust) { s.cc = C.cc || 'IN'; s.ccTouched = false; if (!C.own) { s.agent = C.company || ''; if (el.agSel) el.agSel.value = s.agent; } }   /* pro1: the next passenger starts clean */
