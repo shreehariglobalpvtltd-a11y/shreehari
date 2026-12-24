@@ -1,6 +1,6 @@
 # tix1 - bus ticketing only (24 Dec 2026)
 
-Base: release-20261224-icl2 (a82acaa5). No SQL. Service worker shg-v381, asset stamp 20261224b.
+Base: release-20261224-icl3 (608c476e). No SQL. Service worker shg-v381, asset stamp 20261224b.
 
 ## Passenger
 - Today's bus sells online after it has left Surat, from every pickup still ahead (30 min cut-off and closing clock unchanged). It used to close for everybody at 13:05. Switch `sell_after_origin_on` (default on; 0 = old rule).
@@ -27,4 +27,4 @@ Base: release-20261224-icl2 (a82acaa5). No SQL. Service worker shg-v381, asset s
 ## Later
 Office boarding list with "all on board", moving a whole cancelled bus at once, names of companions on the one-tap card.
 
-Rollback: previous release release-20261224-icl2, or `sell_after_origin_on` = 0 for that part only.
+Rollback: previous release release-20261224-icl3, or `sell_after_origin_on` = 0 for that part only.
