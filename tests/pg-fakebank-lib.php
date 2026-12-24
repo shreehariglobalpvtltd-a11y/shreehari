@@ -69,6 +69,10 @@ function icici_log(string $c, array $d): void { }
 /* the Status Check */
 function icici_test_transport(string $url, string $body, string $type): ?string {
     @file_put_contents(SHG_FAKEBANK_DIR . '/asked.txt', "x\n", FILE_APPEND | LOCK_EX);
+    /* icl1: the Pay Lab's own ₹1 Initiate Sale goes through here */
+    if (str_contains($url, 'initiateSale')) {
+        return (string) json_encode(['responseCode' => 'R1000', 'redirectURI' => 'https://pgpay.icicibank.com/pg/showPayPage', 'tranCtx' => 'ctx']);
+    }
     $ref = (string) ((json_decode($body, true) ?: [])['originalTxnNo'] ?? '');
     $a   = shg_fakebank()['refs'][$ref] ?? ['mode' => 'NOTFOUND'];
     if ($a['mode'] === 'NONE') { return null; }
@@ -80,6 +84,8 @@ function icici_test_transport(string $url, string $body, string $type): ?string 
         default   => ['responseCode' => 'P0039', 'respDescription' => 'REQUEST_NOT_FOUND'],
     };
     $r['secureHash'] = icici_generate_secure_hash($r);
+    /* icl1: the real bank adds its service charge to a PAID reply but leaves it out of the signature (UAT, 24 Dec 2026) */
+    if ($a['mode'] === 'SUC') { $r['oth_charge'] = '0.03'; }
     return (string) json_encode($r);
 }
 /* Initiate Sale: keeps what WE asked the bank to charge */

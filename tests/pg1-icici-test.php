@@ -389,8 +389,8 @@ $ret = (string) file_get_contents($ROOT . '/payment/payment_return.php');
 check("H payment_return drops the bank POST's throw-away session and goes on with GET 303 - pg2: never with the ticket key",
     str_contains($ret, 'session_abort()') && str_contains($ret, "header_remove('Set-Cookie')") && str_contains($ret, ', 303)') && !str_contains($ret, 'Ticket::downloadToken'));
 $lab = (string) file_get_contents($ROOT . '/admin/pay-lab.php');
-check('H admin/pay-lab.php: super admin only, CSRF on every action, UAT-only lab, sealed production key', str_contains($lab, "if (!Auth::isSuperadmin())")
-    && substr_count($lab, 'Security::verifyCsrf()') >= 2 && str_contains($lab, "Lab test UAT मा मात्र") && str_contains($lab, "SecretBox::seal(\$key, 'icici')"));
+check('H admin/pay-lab.php: super admin only, CSRF on every action, a real ₹1 only after a yes, sealed production key', str_contains($lab, "if (!Auth::isSuperadmin())")
+    && substr_count($lab, 'Security::verifyCsrf()') >= 2 && str_contains($lab, "if (!\$uat && (string) (\$_POST['real'] ?? '') !== '1')") && str_contains($lab, "SecretBox::seal(\$key, 'icici')"));
 check('H customers never see a UAT (test) bank page', str_contains($lab, "if (\$on && \$uat)") && str_contains($lab, "array_diff(PaymentAdapters::enabledKeys(), ['icici'])"));
 $sheet = (string) file_get_contents($ROOT . '/includes/paysheet.php');
 check('H the sheet honours reduced motion and opens UPI apps directly (Android intent + iOS scheme)', str_contains($sheet, 'prefers-reduced-motion') && str_contains($sheet, '#Intent;scheme=upi;package=') && str_contains($sheet, 'com.phonepe.app'));

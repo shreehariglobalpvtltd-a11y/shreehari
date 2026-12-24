@@ -219,9 +219,17 @@ function icici_verify_response_hash(array $d, ?string $raw = null): bool
         $modes[] = ['', 'true', true];
         $modes[] = ['false', 'true', true];
     }
+    /* icl1 (24 Dec 2026): on a PAID transaction the bank adds its service charge ("oth_charge":"0.03")
+       but signs the reply WITHOUT it (measured on UAT: two paid replies match only so; the kit does not
+       say it). Every other field stays signed. oth_charge is therefore never used to decide anything. */
+    $sets = [$keys];
+    if (array_key_exists('oth_charge', $d)) {
+        $sets[] = array_values(array_diff($keys, ['oth_charge']));
+    }
+    foreach ($sets as $use) {
     foreach ($modes as [$f, $t, $useRaw]) {
         $text = '';
-        foreach ($keys as $k) {
+        foreach ($use as $k) {
             $v = $d[$k];
             $text .= is_array($v) ? ($useRaw && isset($nested[$k]) ? $nested[$k] : (string) json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
                 : (is_bool($v) ? ($v ? $t : $f) : (string) $v);
@@ -229,6 +237,7 @@ function icici_verify_response_hash(array $d, ?string $raw = null): bool
         if (hash_equals(hash_hmac('sha256', $text, (string) ICICI_SECRET_KEY), $recv)) {
             return true;
         }
+    }
     }
     return false;
 }

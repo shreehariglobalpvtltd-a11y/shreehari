@@ -11,7 +11,8 @@
  *   2. 🔌 Connection test: Initiate Sale (₹1, a lab reference that belongs
  *      to no booking), the kit's Status Check and Generate QR - each with
  *      its answer and whether the bank's signature matched.
- *   3. ⚡ ₹1 UPI / 💳 ₹1 card - net banking (UAT only, no real money): the
+ *   3. ⚡ ₹1 UPI / 💳 ₹1 card - net banking (UAT: no real money; icl1,
+ *      24 Dec 2026: in PRODUCTION too, a REAL ₹1, only after a yes): the
  *      same animated sheet the customer sees, asking the bank until it says
  *      SUC. Lab references (SHL…) never touch a booking or an office alert.
  *   4. Production keys (from ICICI's Merchant Dashboard → Key Management):
@@ -92,8 +93,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['ajax']
     }
 
     if ($act === 'upi' || $act === 'sale') {
-        if (!$uat) {
-            $out(['ok' => false, 'error' => 'Lab test UAT मा मात्र (असली पैसा नकाटियोस्) · the lab runs on UAT only']);
+        /* icl1 (24 Dec 2026): the live keys are proved with a real ₹1 before any customer sees ICICI */
+        if (!$uat && (string) ($_POST['real'] ?? '') !== '1') {
+            $out(['ok' => false, 'error' => 'यो असली ₹1 हो — पहिले "हो" भन्नुहोस् · this is a real ₹1, confirm first']);
         }
         if (!PayIntents::ready()) {
             $out(['ok' => false, 'error' => 'Migration pg1-pay-intents बाँकी · run the migration first']);
@@ -103,6 +105,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['ajax']
             $q = icici_generate_upi_qr($ref, '1.00', 'lab@shreehariglobal.in');
             if ($q === null) {
                 $out(['ok' => false, 'error' => 'बैंकले QR दिएन · the bank gave no QR']);
+            }
+            if (!$uat) {
+                Logger::audit('paylab.real_test', 'icici', $ref, null, ['kind' => 'upi', 'amount' => 1], 'Real ₹1 Pay Lab test started');
             }
             PayIntents::create(null, 'icici', 'lab_qr', $ref, 1.0, (string) ICICI_ENVIRONMENT, $q['upi'], max(120, $q['expiresAt'] - time()), $me);
             $tmp = tempnam(sys_get_temp_dir(), 'lab');
@@ -122,6 +127,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['ajax']
         $host = is_array($d) ? strtolower((string) parse_url((string) ($d['redirectURI'] ?? ''), PHP_URL_HOST)) : '';
         if (!is_array($d) || !isset($d['redirectURI'], $d['tranCtx']) || preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', $host) !== 1) {
             $out(['ok' => false, 'error' => 'बैंकको pay पेज बनेन · ' . (is_array($d) ? (string) ($d['respDescription'] ?? $d['responseCode'] ?? '') : 'no answer')]);
+        }
+        if (!$uat) {
+            Logger::audit('paylab.real_test', 'icici', $ref, null, ['kind' => 'sale', 'amount' => 1], 'Real ₹1 Pay Lab test started');
         }
         PayIntents::create(null, 'icici', 'lab_sale', $ref, 1.0, (string) ICICI_ENVIRONMENT, null, 1800, $me);
         $out(['ok' => true, 'ref' => $ref, 'url' => (string) $d['redirectURI'] . '?tranCtx=' . urlencode((string) $d['tranCtx'])]);
@@ -244,6 +252,9 @@ $qrOn    = Settings::getBool('icici_upi_qr_on', true);
 $prodSet = ['mid' => Settings::getString('icici_prod_mid', ''), 'agg' => Settings::getString('icici_prod_agg', ''),
             'appid' => Settings::getString('icici_prod_appid', ''), 'key' => Settings::getString('icici_prod_key_box', '') !== ''];
 $envSet  = Settings::getString('icici_env', 'uat');
+/* icl1: the last real payment the bank confirmed with these keys (lab ₹1 or a ticket) */
+$realOk  = PayIntents::ready() ? (string) Database::scalar(
+    "SELECT MAX(updated_at) FROM pay_intents WHERE provider = 'icici' AND env = 'production' AND state = 'paid'", [], '') : '';
 $recent  = PayIntents::ready() ? Database::fetchAll(
     'SELECT i.*, b.pnr FROM pay_intents i LEFT JOIN bookings b ON b.id = i.booking_id ORDER BY i.id DESC LIMIT 15'
 ) : [];
@@ -351,17 +362,18 @@ echo PaySheet::css();
   </div>
 
   <div class="pl-card">
-    <h2>⚡ ग्राहकले देख्ने जस्तै ₹1 test · Try it like a customer <?= $uat ? '<span class="pl-env uat">UAT — असली पैसा होइन</span>' : '' ?></h2>
+    <h2>⚡ ग्राहकले देख्ने जस्तै ₹1 test · Try it like a customer <?= $uat ? '<span class="pl-env uat">UAT — असली पैसा होइन</span>' : '<span class="pl-env prod">असली ₹1 · REAL MONEY</span>' ?></h2>
     <?php if ($uat): ?>
       <p style="font-size:13px;color:var(--mut);margin:0">UAT test: UPI मा <b>test@ybl</b> · Net banking मा <b>CC Avenue Test Bank</b> (OTP 123456) · card — ICICI kit (SaleApiIntegration.zip) को test card। कुनै बुकिङ / office alert हुँदैन।</p>
+    <?php else: ?>
+      <p style="font-size:13px;color:var(--mut);margin:0">तपाईंकै खाताबाट <b>असली ₹1</b> काटिन्छ र कम्पनीको ICICI खातामा जान्छ। कुनै बुकिङ बन्दैन। ग्राहकलाई देखाउनु अघि एक पटक UPI र एक पटक card गर्नुहोस् · a real ₹1 from your own account; no booking.</p>
+      <p style="font-size:13px;font-weight:700;margin:6px 0 0"><?= $realOk !== '' ? '✅ पछिल्लो सफल असली भुक्तानी · last real payment confirmed: ' . $e($realOk) : '⏳ असली भुक्तानी अझै जाँचिएको छैन · no real payment confirmed yet' ?></p>
+    <?php endif; ?>
       <div class="pl-btns">
         <button type="button" class="pri" id="plUpi">⚡ ₹1 UPI (QR) test</button>
         <button type="button" id="plSale">💳 ₹1 Card / Net banking test</button>
       </div>
       <p id="plErr" style="color:#cd4154;font-weight:700;min-height:18px;margin:8px 0 0"></p>
-    <?php else: ?>
-      <p style="font-size:13px;color:var(--mut);margin:0">Production मा lab test बन्द छ (असली पैसा काटिन्छ) — ₹1 को असली test गर्न आफ्नै एउटा टिकटमा Instant UPI प्रयोग गर्नुहोस्।</p>
-    <?php endif; ?>
   </div>
   <?php endif; ?>
 
@@ -370,7 +382,7 @@ echo PaySheet::css();
     <form method="post" class="pl-form" autocomplete="off">
       <input type="hidden" name="<?= $e(CSRF_TOKEN_NAME) ?>" value="<?= $e($csrf) ?>"><input type="hidden" name="act" value="prod_keys">
       <label>Production MID<input type="text" name="icici_prod_mid" inputmode="numeric" placeholder="<?= $e($prodSet['mid'] !== '' ? $mask($prodSet['mid']) . ' (saved)' : '1000…') ?>"></label>
-      <label>Aggregator ID<input type="text" name="icici_prod_agg" placeholder="<?= $e($prodSet['agg'] !== '' ? $mask($prodSet['agg']) . ' (saved)' : 'A1000…') ?>"></label>
+      <label>Aggregator ID<input type="text" name="icici_prod_agg" placeholder="<?= $e($prodSet['agg'] !== '' ? $mask($prodSet['agg']) . ' (saved)' : '1000…') ?>"></label>
       <label>App ID<input type="text" name="icici_prod_appid" placeholder="<?= $e($prodSet['appid'] !== '' ? $mask($prodSet['appid']) . ' (saved)' : '') ?>"></label>
       <label>Secret key<input type="password" name="icici_prod_key" placeholder="<?= $prodSet['key'] ? '•••••• (saved — blank keeps it)' : '' ?>"></label>
       <div><button type="submit" class="btn">💾 सेभ · Save</button></div>
@@ -382,7 +394,7 @@ echo PaySheet::css();
       <label class="pl-chk"><input type="radio" name="icici_env" value="production" <?= $envSet === 'production' ? 'checked' : '' ?>> PRODUCTION (असली पैसा)</label>
       <label class="pl-chk"><input type="checkbox" name="sure" value="1"> म पक्का छु · I am sure</label>
       <button type="submit" class="btn">🔁 बदल्नुहोस् · Switch</button>
-      <small style="display:block;color:var(--mut);margin-top:4px">यो छनोट टिपोट मात्र हो — असली UAT / production server को <code>payment/icici_config.php</code> ले चलाउँछ (अहिले: <b><?= $e($uat ? 'UAT' : 'PRODUCTION') ?></b>)। ग्राहकले UAT पेज कहिल्यै देख्दैनन्। · This records the choice; the server's config file decides.</small>
+      <small style="display:block;color:var(--mut);margin-top:4px">PRODUCTION तब मात्र चल्छ जब MID, Aggregator ID र Secret key तीनै सेभ छन् (अहिले चलिरहेको: <b><?= $e($uat ? 'UAT' : 'PRODUCTION') ?></b>)। ग्राहकले UAT पेज कहिल्यै देख्दैनन्। · Production runs only with all three saved.</small>
     </form>
     <form method="post" style="margin-top:10px">
       <input type="hidden" name="<?= $e(CSRF_TOKEN_NAME) ?>" value="<?= $e($csrf) ?>"><input type="hidden" name="act" value="customers">
@@ -400,7 +412,7 @@ echo PaySheet::css();
       <li>Return URL र Webhook (Payment Advice) URL माथि Copy गरेर ICICI लाई दिनुहोस् — <b>https://www</b> भएकै ठेगाना।</li>
       <li>Server IP <b>93.127.167.249</b> whitelist गर्न भन्नुहोस् (UAT मा पहिल्यै भयो)।</li>
       <li>Webhook JSON वा form — दुवै चल्छ। Settlement Advice पनि पठाउन भन्न सक्नुहुन्छ।</li>
-      <li>त्यसपछि PRODUCTION मा switch → आफ्नै टिकटमा ₹ थोरै तिरेर हेर्नुहोस् → अनि "ग्राहकलाई देखाउने" tick।</li>
+      <li>त्यसपछि PRODUCTION मा switch → 🔌 जडान जाँच → ⚡ असली ₹1 test → अनि "ग्राहकलाई देखाउने" tick।</li>
     </ol>
   </div>
 
@@ -440,6 +452,13 @@ echo PaySheet::css();
 <script>
 (function () {
   var CSRF = <?= json_encode($csrf) ?>, RET = <?= json_encode($retRef) ?>;
+  var UAT = <?= $uat ? 'true' : 'false' ?>;
+  /* icl1: production = a real ₹1; nothing starts without a yes */
+  function real(data) {
+    if (UAT) return data;
+    if (!window.confirm('असली ₹1 काटिन्छ। गर्ने हो?\nThis charges a REAL ₹1. Continue?')) return null;
+    data.real = '1'; return data;
+  }
   function post(data) {
     var fd = new FormData(); fd.append('<?= $e(CSRF_TOKEN_NAME) ?>', CSRF);
     Object.keys(data).forEach(function (k) { fd.append(k, data[k]); });
@@ -469,8 +488,8 @@ echo PaySheet::css();
     var t0 = Date.now();
     var go = goNow = function () {
       post({ ajax: 'status', ref: ref }).then(function (j) {
-        if (j.ok && j.state === 'success') { goNow = null; PaySheet.success({ amount: 1, uat: true, stay: true, sub: 'Bank txn ' + (j.txnID || '') + (j.mode ? ' · ' + j.mode : '') }); return; }
-        if (j.ok && j.state === 'failed') { goNow = null; PaySheet.fail({ uat: true, sub: (j.desc || '') + ' (' + (j.code || '') + ')' }); return; }
+        if (j.ok && j.state === 'success') { goNow = null; PaySheet.success({ amount: 1, uat: UAT, stay: true, sub: 'Bank txn ' + (j.txnID || '') + (j.mode ? ' · ' + j.mode : '') }); return; }
+        if (j.ok && j.state === 'failed') { goNow = null; PaySheet.fail({ uat: UAT, sub: (j.desc || '') + ' (' + (j.code || '') + ')' }); return; }
         if (Date.now() - t0 < 15 * 60 * 1000) watching = setTimeout(go, 3000);
       }).catch(function () { watching = setTimeout(go, 6000); });
     };
@@ -479,24 +498,26 @@ echo PaySheet::css();
   var err = document.getElementById('plErr');
   var upiB = document.getElementById('plUpi');
   if (upiB) upiB.addEventListener('click', function () {
+    var d = real({ ajax: 'upi' }); if (!d) return;
     err.textContent = ''; upiB.disabled = true;
-    post({ ajax: 'upi' }).then(function (j) {
+    post(d).then(function (j) {
       upiB.disabled = false;
       if (!j.ok) { err.textContent = j.error || 'Error'; return; }
-      PaySheet.open('wait', { amount: 1, seconds: j.expiresIn, uat: true, qr: j.qr, showQr: true,
+      PaySheet.open('wait', { amount: 1, seconds: j.expiresIn, uat: UAT, qr: j.qr, showQr: true,
         again: PaySheet.touch ? function () { location.href = j.upi; } : null, onClose: function () { clearTimeout(watching); goNow = null; } });
       watch(j.ref);
     }).catch(function () { upiB.disabled = false; err.textContent = 'Network error'; });
   });
   var saleB = document.getElementById('plSale');
   if (saleB) saleB.addEventListener('click', function () {
+    var d = real({ ajax: 'sale' }); if (!d) return;
     err.textContent = ''; saleB.disabled = true;
-    post({ ajax: 'sale' }).then(function (j) {
+    post(d).then(function (j) {
       if (!j.ok) { saleB.disabled = false; err.textContent = j.error || 'Error'; return; }
       location.href = j.url;
     }).catch(function () { saleB.disabled = false; err.textContent = 'Network error'; });
   });
-  if (RET) { PaySheet.open('wait', { amount: 1, uat: true, sub: 'बैंकबाट फर्कनुभयो — नतिजा सोध्दैछौं · asking the bank' }); watch(RET); }
+  if (RET) { PaySheet.open('wait', { amount: 1, uat: UAT, sub: 'बैंकबाट फर्कनुभयो — नतिजा सोध्दैछौं · asking the bank' }); watch(RET); }
 })();
 </script>
 <?php admin_footer();
