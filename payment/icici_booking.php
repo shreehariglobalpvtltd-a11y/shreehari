@@ -303,6 +303,21 @@ function icici_bank_rest(bool $on = true): void
 }
 
 /**
+ * icl3 (24 Dec 2026): the live Generate QR answers 101 "Domain validation fail" unless the request names the
+ * merchant's website, so every request to the bank carries it.
+ */
+function icici_http_headers(string $contentType): array
+{
+    $h = ['Content-Type: ' . $contentType, 'Accept: application/json'];
+    if (defined('SITE_BASE_URL')) {
+        $site = rtrim((string) SITE_BASE_URL, '/');
+        $h[] = 'Origin: ' . $site;
+        $h[] = 'Referer: ' . $site . '/';
+    }
+    return $h;
+}
+
+/**
  * pg1: one HTTPS POST to the bank; the raw answer text, or null. A test config may define
  * icici_test_transport() instead (never present on the server).
  */
@@ -320,7 +335,7 @@ function icici_http_post(string $url, string $body, string $contentType, int $ti
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $body,
-        CURLOPT_HTTPHEADER     => ['Content-Type: ' . $contentType, 'Accept: application/json'],
+        CURLOPT_HTTPHEADER     => icici_http_headers($contentType),
         CURLOPT_CONNECTTIMEOUT => max(2, min(8, intdiv($timeout, 2))),
         CURLOPT_TIMEOUT        => max(3, min(20, $timeout)),
         CURLOPT_SSL_VERIFYPEER => true,
