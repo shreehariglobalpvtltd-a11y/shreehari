@@ -66,7 +66,7 @@ try {
         Response::error('Only a confirmed journey can be rated.', 409);
     }
 
-    // pro1 (24 Dec 2026): or 40 hours after departure when nobody pressed "arrived" - the same rule the app's card uses
+    // pro1 (24 Dec 2026): or 54 hours after departure when nobody pressed "arrived" - the same rule the app's card uses
     $legs = Database::fetchAll(
         'SELECT bl.leg_type, bl.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.status AS schedule_status
            FROM booking_legs bl

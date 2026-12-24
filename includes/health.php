@@ -80,6 +80,10 @@ final class Health
                 static fn(string $v): bool => preg_match('/^\d{1,9}$/', $v) === 1
             )), 0, 20));
 
+            /* pro1 (24 Dec 2026): was it already known? A CRITICAL fault nobody is told about waits until the owner happens to open
+               this page - it rings once when it starts (or becomes critical), and says once when it is over. */
+            $was = Database::fetch('SELECT severity, status FROM health_incidents WHERE dedupe_key = :d', ['d' => substr($dedupeKey, 0, 120)]);
+
             /* An incident that was resolved and is happening AGAIN must come
                back as open — otherwise the second outage of the same kind is
                invisible for as long as the first one's row survives. */
@@ -112,6 +116,10 @@ final class Health
                 ]
             );
 
+            if ($sev === self::CRITICAL && ($was === null || $was['status'] === 'resolved' || $was['severity'] !== self::CRITICAL)) {
+                self::tellOwner('🔴 ' . $title, $detail, $dedupeKey . ':on:' . $now);
+            }
+
             return (int) Database::scalar(
                 'SELECT id FROM health_incidents WHERE dedupe_key = :d LIMIT 1',
                 ['d' => substr($dedupeKey, 0, 120)],
@@ -128,6 +136,40 @@ final class Health
         }
     }
 
+    /** pro1: the owner's bell and phone (super-admins only, event 'system_down'; switch health_push_on). Never throws. */
+    private static function tellOwner(string $title, string $body, string $key): void
+    {
+        try {
+            if (!Settings::getBool('health_push_on', true)) {
+                return;
+            }
+            require_once __DIR__ . '/alertbus.php';
+            AlertBus::raise('system_down', ['title' => $title, 'body' => mb_substr($body, 0, 300), 'link' => '/admin/health.php', 'icon' => '🩺', 'once' => true],
+                'health:' . substr(sha1($key), 0, 32));
+        } catch (Throwable $e) {
+        }
+    }
+
+    /**
+     * pro1: the errors of the last days grouped by message (app_logs), for admin/health.php. Phone numbers are masked.
+     * @return list<array{level:string, message:string, n:int, last:string}>
+     */
+    public static function recentErrors(int $days = 7, int $limit = 25): array
+    {
+        try {
+            $rows = Database::fetchAll(
+                "SELECT MAX(level) AS level, LEFT(message, 160) AS message, COUNT(*) AS n, MAX(created_at) AS last FROM app_logs
+                  WHERE level IN ('error','critical') AND created_at >= NOW() - INTERVAL " . max(1, min(30, $days)) . ' DAY
+                  GROUP BY LEFT(message, 160) ORDER BY last DESC LIMIT ' . max(1, min(100, $limit)));
+        } catch (Throwable $e) {
+            return [];
+        }
+        return array_map(static fn(array $r): array => [
+            'level' => (string) $r['level'], 'n' => (int) $r['n'], 'last' => (string) $r['last'],
+            'message' => (string) preg_replace_callback('/\+?\d[\d ]{8,14}\d/', static fn(array $m): string => substr($m[0], 0, 2) . '••••' . substr($m[0], -3), (string) $r['message']),
+        ], $rows);
+    }
+
     /**
      * Mark a fault class as no longer happening.
      *
@@ -139,12 +181,17 @@ final class Health
     public static function resolve(string $dedupeKey): bool
     {
         try {
-            return Database::run(
+            $was = Database::fetch("SELECT severity, title FROM health_incidents WHERE dedupe_key = :d AND status <> 'resolved'", ['d' => substr($dedupeKey, 0, 120)]);
+            $done = Database::run(
                 "UPDATE health_incidents
                     SET status = 'resolved', resolved_at = :n
                   WHERE dedupe_key = :d AND status <> 'resolved'",
                 ['d' => substr($dedupeKey, 0, 120), 'n' => date('Y-m-d H:i:s')]
             ) > 0;
+            if ($done && $was !== null && $was['severity'] === self::CRITICAL) {
+                self::tellOwner('🟢 ठीक भयो · OK again: ' . $was['title'], '', $dedupeKey . ':off:' . date('Y-m-d H:i:s'));
+            }
+            return $done;
         } catch (Throwable $e) {
             return false;
         }

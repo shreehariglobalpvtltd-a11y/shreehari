@@ -1111,7 +1111,7 @@ function tripOpen(b) {
   const d = ((b && b.date) || '').slice(0, 10), now = Date.now() + 19800000;
   if (d === '') return false;
   if (d >= new Date(now).toISOString().slice(0, 10)) return true;
-  return !b.arrived && d === new Date(now - 86400000).toISOString().slice(0, 10);
+  return !b.arrived && d >= new Date(now - 2 * 86400000).toISOString().slice(0, 10);   // includes/helpers.php SHG_TRIP_OPEN_DAYS
 }
 window.tripOpen = tripOpen;
 function myTabMatch(b, tab) {

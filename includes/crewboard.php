@@ -55,7 +55,7 @@ final class CrewBoard
     /**
      * @param array{driverId:int, name?:string} $driver
      * @param array<string, mixed> $trip live_trips row (schedule_id)
-     * @param array<string, mixed> $in   kind board|noshow|noshow_undo; qr (scanned / typed) or bid; cash, idok
+     * @param array<string, mixed> $in   kind board|noshow|noshow_undo|board_undo; qr (scanned / typed) or bid; cash, idok
      * @return array{state:string, bid:int, pnr:string, name:string, seats:list<string>, repeat:bool}
      */
     public static function mark(array $driver, array $trip, array $in): array
@@ -65,7 +65,7 @@ final class CrewBoard
         }
         $kind = is_string($in['kind'] ?? null) ? $in['kind'] : '';
         $sid  = (int) ($trip['schedule_id'] ?? 0);
-        if (!in_array($kind, ['board', 'noshow', 'noshow_undo'], true) || $sid < 1) {
+        if (!in_array($kind, ['board', 'noshow', 'noshow_undo', 'board_undo'], true) || $sid < 1) {
             throw new CrewBoardRefused('ट्रिप भेटिएन · Trip not found.', 422);
         }
         $who = trim((string) ($driver['name'] ?? '')) ?: 'Crew #' . (int) $driver['driverId'];
@@ -102,6 +102,9 @@ final class CrewBoard
                 'seats' => array_map(static fn(array $p): string => Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), $pax), 'repeat' => false];
         $isOn = $pax[0]['boarded_at'] !== null;
 
+        if ($kind === 'board_undo') {
+            return self::undo($isOn, $out, $who, $driver);
+        }
         if ($kind !== 'board') {
             return self::noShow($kind === 'noshow', $isOn, $pax[0]['no_show_at'] !== null, $out, $sid, $who, $driver);
         }
@@ -146,15 +149,78 @@ final class CrewBoard
                 'Crew ticked cash collected (' . $who . ') — settle it in Payments → Cash Due');
             /* pro1 (24 Dec 2026): it stood in the audit log only, so nobody asked the crew for the money. The office still
                settles it by hand in Payments (nothing is marked paid here). */
+            self::cashBell($pnr, $bid, $out['name'], $out['seats'], (float) $chk['cash'], $who);
+        }
+        return $out;
+    }
+
+    /** pro1: one bell a booking when the crew took the fare on the bus (all three scan doors). Never throws.
+     *  @param list<string> $seats */
+    public static function cashBell(string $pnr, int $bid, string $name, array $seats, float $cash, string $who): void
+    {
             try {
                 require_once INCLUDE_PATH . '/adminalerts.php';
-                AdminAlerts::push('crew_cash', 'बसमा नगद लिइयो · Cash with the crew: ' . inr($chk['cash']),
-                    $pnr . ' · ' . $out['name'] . ' · ' . implode(', ', $out['seats']) . ' — ' . $who . '। पैसा बुझेपछि Payments → Cash Due मा मिलाउनुहोस् · Settle it when the crew hands it in.',
+                AdminAlerts::push('crew_cash', 'बसमा नगद लिइयो · Cash with the crew: ' . inr($cash),
+                    $pnr . ' · ' . $name . ' · ' . implode(', ', $seats) . ' — ' . $who . '। पैसा बुझेपछि Payments → Cash Due मा मिलाउनुहोस् · Settle it when the crew hands it in.',
                     '/admin/payments.php?q=' . rawurlencode($pnr), '💵', 'crewcash:' . $bid);
             } catch (Throwable $e) {
             }
+    }
+
+    /**
+     * pro1 (24 Dec 2026): "✓ चढ्नुभयो" tapped for the wrong passenger. Only the phone that tapped it, for 10 minutes; later it is
+     * the office's (booking page). Money is not touched: cash the crew ticked must be handed back by hand.
+     * @param array<string, mixed> $out @param array<string, mixed> $driver
+     * @return array<string, mixed>
+     */
+    private static function undo(bool $isOn, array $out, string $who, array $driver): array
+    {
+        if (!Settings::getBool('board_undo_on', true)) {
+            throw new CrewBoardRefused('यो सुविधा अफिसले बन्द गरेको छ · Switched off by the office.', 503);
         }
+        $out['state'] = 'waiting';
+        if (!$isOn) {
+            return ['repeat' => true] + $out;
+        }
+        $last = Database::fetch(
+            "SELECT detail, created_at FROM audit_logs WHERE entity_type = 'booking' AND entity_id = :p AND action = 'ticket.board'
+                AND created_at >= NOW() - INTERVAL 10 MINUTE ORDER BY id DESC LIMIT 1", ['p' => $out['pnr']]);
+        if ($last === null || !str_contains((string) $last['detail'], ', tap ' . (int) ($driver['deviceId'] ?? 0) . '-')) {
+            throw new CrewBoardRefused('अब अफिसले मात्र फिर्ता गर्न सक्छ · Only the office can undo this now.', 422);
+        }
+        BookingService::undoBoard((string) $out['pnr'], $who . ' (crew #' . (int) $driver['driverId'] . ', driver app)', 'wrong tap');
         return $out;
+    }
+
+    /**
+     * pro1: fares the crew ticked as collected and nobody has settled yet, newest bus first (switch crew_cash_box_on).
+     * The rows are the crew's audit marks of 21 days whose payment is still cod_pending and whose passenger is still on board.
+     * @return list<array<string, mixed>>
+     */
+    public static function cashWithCrew(?string $scopeSql = null, array $scopeParams = []): array
+    {
+        if (!Settings::getBool('crew_cash_box_on', true)) {
+            return [];
+        }
+        try {
+            return Database::fetchAll(
+                "SELECT b.pnr, b.contact_name, MAX(a.created_at) AS at, MAX(a.detail) AS detail, MAX(a.new_value) AS nv,
+                        MAX(l.travel_date) AS travel_date, MAX(COALESCE(NULLIF(bs.public_code, ''), bs.bus_name, bs.bus_number)) AS bus
+                   FROM audit_logs a
+                   JOIN bookings b ON b.pnr = a.entity_id
+                   JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound'
+                   LEFT JOIN schedules s ON s.id = l.schedule_id
+                   LEFT JOIN buses bs ON bs.id = s.bus_id
+                  WHERE a.action = 'ticket.board_cash' AND a.entity_type = 'booking' AND a.created_at >= NOW() - INTERVAL 21 DAY
+                    AND b.is_cod = 1 AND b.status NOT IN ('cancelled','rejected')
+                    AND EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND p.status = 'cod_pending')
+                    AND EXISTS (SELECT 1 FROM booking_passengers bp WHERE bp.booking_id = b.id AND bp.boarded_at IS NOT NULL)"
+                . ($scopeSql !== null ? ' AND ' . $scopeSql : '')
+                . ' GROUP BY b.id, b.pnr, b.contact_name ORDER BY travel_date DESC, at DESC LIMIT 200', $scopeParams);
+        } catch (Throwable $e) {
+            Logger::warning('crew cash list failed', ['error' => $e->getMessage()]);
+            return [];
+        }
     }
 
     /** @param array<string, mixed> $driver @param array<string, mixed> $in */

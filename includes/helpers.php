@@ -878,8 +878,19 @@ function shg_payment_proof_sent(int $bookingId): bool
     }
 }
 
+/** pro1 (24 Dec 2026): a ticket stays "upcoming" this many days after its travel date while the coach is not marked arrived
+ *  (route r2 leaves at 13:00 and reaches the far end after midnight two days later). assets/js/08-signin.js tripOpen() = the same. */
+const SHG_TRIP_OPEN_DAYS = 2;
+
+/** The same rule as SQL, on booking_legs `bl`. */
+function shg_trip_open_sql(): string
+{
+    return '(bl.travel_date >= CURDATE() OR (bl.travel_date >= CURDATE() - INTERVAL ' . SHG_TRIP_OPEN_DAYS . " DAY
+                 AND NOT EXISTS (SELECT 1 FROM schedules sx WHERE sx.id = bl.schedule_id AND sx.status = 'arrived')))";
+}
+
 /**
- * pro1 (24 Dec 2026): may the passenger rate this trip? Yes once a coach is marked arrived - or 40 hours after the
+ * pro1 (24 Dec 2026): may the passenger rate this trip? Yes once a coach is marked arrived - or 54 hours after the
  * departure: the "arrived" button is often not pressed, and then nobody on that bus was ever asked for a rating.
  * A departure the office cancelled is never rated.
  *
@@ -896,7 +907,7 @@ function shg_trip_ratable(array $legs): bool
             continue;
         }
         $dep = strtotime((string) ($leg['travel_date'] ?? '') . ' ' . substr((string) ($leg['dep_time'] ?? '00:00:00'), 0, 8));
-        if ($dep !== false && (string) ($leg['travel_date'] ?? '') !== '' && $dep + 40 * 3600 <= time()) {
+        if ($dep !== false && (string) ($leg['travel_date'] ?? '') !== '' && $dep + 54 * 3600 <= time()) {
             return true;
         }
     }

@@ -113,6 +113,9 @@ final class AlertBus
            rings ONCE per alert (raised with 'once'), at most 3 per silence and alert_gps_escalate_max a night. */
         'gps_silent'        => ['बसको GPS बन्द', 'Bus GPS silent', '📡', 'alert', true,
                                 ['superadmin']],
+        /* pro1 (24 Dec 2026): a CRITICAL card opened (or closed) on admin/health.php - a job stopped, a site does not answer. Once each. */
+        'system_down'       => ['सिस्टममा समस्या', 'System problem', '🩺', 'alert', true,
+                                ['superadmin']],
     ];
 
     /** Roles a row of the matrix may name. 'viewer' is read-only and never gets an alert. */

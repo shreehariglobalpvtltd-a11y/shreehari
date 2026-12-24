@@ -1133,6 +1133,26 @@ if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['
     }
 }
 
+/* ---- pro1 (24 Dec 2026): a wrong boarding tap taken back by the office (reason needed, audited; no money changes) ---- */
+if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'board_undo') {
+    if (!Security::verifyCsrf()) {
+        $flash = ['bad', 'Session expired — please try again.'];
+    } else {
+        try {
+            Auth::requireAdmin('bookings.edit');
+            $buWhy = Security::clean((string) ($_POST['reason'] ?? ''), 150);
+            if (mb_strlen($buWhy) < 3) {
+                throw new RuntimeException('कारण लेख्नुहोस् · Write the reason.');
+            }
+            BookingService::undoBoard($pnr, 'admin #' . (int) $admin['id'], $buWhy);
+            $flash = ['ok', 'Boarding taken back — this ticket can be scanned again.'];
+            $b = BookingService::detail($pnr);
+        } catch (Throwable $e) {
+            $flash = ['bad', $e->getMessage()];
+        }
+    }
+}
+
 /* ---- Channel tag (5 Oct 2026) --------------------------------------
    "This booking began as a WhatsApp request" - ticked at the desk at sale
    time, corrected here afterwards. Anyone who may edit bookings; audited. */
@@ -2754,7 +2774,8 @@ $ticket = $b['ticket'] ?? null;
           <?php if (!empty($p['boarded_at'])): ?>
             <span class="board-yes">Boarded at <?= Security::e(formatDate($p['boarded_at'], 'g:i A')) ?></span>
           <?php else: ?>
-            <span class="board-no">Not boarded</span>
+            <?php if (!empty($p['no_show_at'])): ?><span class="board-no">आएनन् · Did not come <?= Security::e(formatDate($p['no_show_at'], 'g:i A')) ?></span>
+            <?php else: ?><span class="board-no">Not boarded</span><?php endif; ?>
           <?php endif; ?>
         </td>
         <?php if (Auth::mayCancelBooking($b) && in_array($b['status'], ['pending', 'confirmed'], true) && count($b['passengers']) > 1): ?>

@@ -4345,6 +4345,54 @@ final class AgentWallet
     }
 
     /**
+     * pro1 (24 Dec 2026): a paper ticket written wrong (₹20,000 for ₹2,000). The register-only row is marked void, its commission and
+     * cash are taken back by OPPOSITE ledger rows (nothing is deleted) and its number is free again for the right entry.
+     * One with a real booking is refused: that ticket is cancelled on its booking page, where the seat and the refund are.
+     */
+    public static function voidOfflineTicket(int $id, int $byAdminId, string $reason, ?int $onlyAgentId = null): string
+    {
+        $reason = Security::clean($reason, 100);
+        if (!Settings::getBool('offline_ticket_void_on', true)) {
+            throw new RuntimeException('यो सुविधा बन्द छ · Switched off.');
+        }
+        if (mb_strlen($reason) < 3) {
+            throw new RuntimeException('कारण लेख्नुहोस् · Write the reason.');
+        }
+        return Database::transaction(static function () use ($id, $byAdminId, $reason, $onlyAgentId): string {
+            $t = Database::fetchForUpdate('SELECT * FROM offline_tickets WHERE id = :i', ['i' => $id])[0] ?? null;
+            if ($t === null || ($onlyAgentId !== null && (int) $t['agent_admin_id'] !== $onlyAgentId)) {
+                throw new RuntimeException('कागजी टिकट भेटिएन · Paper ticket not found.');
+            }
+            if ((string) $t['status'] === 'void') {
+                throw new RuntimeException('यो पहिले नै रद्द छ · Already voided.');
+            }
+            if ($t['booking_id'] !== null) {
+                throw new RuntimeException('यसको असली booking छ: booking page बाट रद्द गर्नुहोस् · This one has a real booking: cancel it on its booking page.');
+            }
+            if ($onlyAgentId !== null && ((int) $t['created_by'] !== $byAdminId || substr((string) $t['created_at'], 0, 10) !== date('Y-m-d'))) {
+                throw new RuntimeException('आजको आफ्नै entry मात्र; अरू अफिसले गर्छ · Only your own entry of today; ask the office for the rest.');
+            }
+            $no    = (string) $t['paper_ticket_no'];
+            $agent = (int) $t['agent_admin_id'];
+            /* what was really written then (the wallet may have been switched off): the rows of this number, same minute */
+            foreach (Database::fetchAll(
+                "SELECT account, SUM(amount) AS amt FROM agent_ledger WHERE agent_admin_id = :a AND booking_id IS NULL AND ref = :r
+                    AND entry_type IN ('commission','cash_due') AND created_at BETWEEN :c - INTERVAL 2 MINUTE AND :c2 + INTERVAL 2 MINUTE GROUP BY account",
+                ['a' => $agent, 'r' => mb_substr($no, 0, 80), 'c' => $t['created_at'], 'c2' => $t['created_at']]) as $l) {
+                if ((float) $l['amt'] > 0) {
+                    self::insertEntry(['agent_admin_id' => $agent, 'booking_id' => null, 'account' => (string) $l['account'],
+                        'entry_type' => $l['account'] === 'cash' ? 'adjustment' : 'commission_void', 'amount' => -1 * round((float) $l['amt'], 2),
+                        'note' => 'Paper ticket ' . $no . ' voided — ' . $reason, 'ref' => 'VOID ' . $no, 'created_by' => $byAdminId]);
+                }
+            }
+            Database::update('offline_tickets', ['status' => 'void', 'paper_ticket_no' => mb_substr($no, 0, 48) . '#V' . $id,
+                'note' => mb_substr(trim('VOID: ' . $reason . ' · ' . (string) ($t['note'] ?? '')), 0, 255)], 'id = :i', ['i' => $id]);
+            Logger::audit('agent.offline_ticket_void', 'admin', (string) $agent, ['paper' => $no, 'amount' => (float) $t['amount']], ['status' => 'void'], $reason);
+            return $no;
+        });
+    }
+
+    /**
      * Paper tickets recorded by (or for) one agent. Pass 0 for every agent.
      *
      * @return array<int, array<string, mixed>>

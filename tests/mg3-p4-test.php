@@ -49,7 +49,7 @@ check('A seed from shg:pax only on the customer card, only while both boxes are 
 check('A re-seed on shg:onboarded', str_contains($js, "w.addEventListener('shg:onboarded'"));
 check('A autocomplete name / tel-national on the customer card, off on a desk', str_contains($js, "autocomplete: C.cust ? 'name' : 'off'") && str_contains($js, "autocomplete: C.cust ? 'tel-national' : 'off'"));
 check('A the first ticket keeps shg:pax, never over an existing record', str_contains($js, "if (w.localStorage.getItem('shg:pax')) return;") && str_contains($js, 'if (C.cust) paxKeep(x);'));
-check('B shgOneTapSet + shgOneTapLand (customer mode only)', str_contains($js, 'w.shgOneTapSet = function (o)') && str_contains($js, 'w.shgOneTapLand = function (dir, date)') && strpos($js, 'w.shgOneTapSet') > strpos($js, "  if (C.cust) {\n    /* the onboarding"));
+check('B shgOneTapSet + shgOneTapLand (customer mode only)', str_contains($js, 'w.shgOneTapSet = function (o)') && str_contains($js, 'w.shgOneTapLand = function (dir, date, who)') && strpos($js, 'w.shgOneTapSet') > strpos($js, "  if (C.cust) {\n    /* the onboarding"));
 check('D the button locks only while selling; aria-disabled + is-wait otherwise', str_contains($js, 'el.go.disabled = !!s.busy;') && str_contains($js, "el.go.setAttribute('aria-disabled', r.ok ? 'false' : 'true');") && str_contains($js, "el.go.classList.toggle('is-wait', !r.ok);"));
 check('D sell() returns before any request when not ready', (bool) preg_match('~if \(!r\.ok\) \{.*?return;\s*\}\s*el\.name\.removeAttribute~s', $js));
 check('E motion asked at each use (RMf, html[data-motion])', str_contains($js, 'function RMf()') && str_contains($js, "getAttribute('data-motion') === 'reduced'") && !preg_match('~\bRM\b(?!f)~', $js));

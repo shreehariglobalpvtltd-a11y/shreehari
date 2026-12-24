@@ -165,6 +165,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                 if ($chk['cash'] > 0) {
                     Logger::audit('ticket.board_cash', 'booking', $pnr, null,
                         ['cash' => $chk['cash']], 'Crew ticked cash collected at the gate (' . $me . ') — settle it in Payments → Cash Due');
+                    require_once INCLUDE_PATH . '/crewboard.php';
+                    if (($cbk = BookingService::detail($pnr)) !== null) {   // pro1: the same office bell as the driver app
+                        CrewBoard::cashBell($pnr, (int) $cbk['id'], (string) ($cbk['contact_name'] ?? ''), [], (float) $chk['cash'], $me);
+                    }
                 }
                 if ($chk['needId']) {
                     Logger::audit('ticket.board_idcheck', 'booking', $pnr, null, ['src' => 'unsigned'], 'Photo ID checked at the gate by ' . $me);
@@ -525,7 +529,7 @@ html[data-motion="reduced"] .sc-res{animation:none}
 </details>
 <?php endif; ?>
 
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+<script src="/assets/agentpro/vendor/jsQR.js" defer></script>
 <script>
 (function () {
   'use strict';

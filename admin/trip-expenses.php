@@ -286,7 +286,7 @@ admin_header('ट्रिप खर्च · Trip expenses', 'trip-expenses');
               <b><?= $e($np) ?></b> <span class="muted"><?= $e($en) ?></span>
               <?php if (!empty($x['litres'])): ?> · <?= $e(rtrim(rtrim((string) $x['litres'], '0'), '.')) ?> L<?php endif; ?>
               <?php if ((string) ($x['note'] ?? '') !== ''): ?><small><?= $e((string) $x['note']) ?></small><?php endif; ?>
-              <small><?= $e((string) ($x['by_name'] ?: $x['by_user'] ?: '—')) ?> · <?= $e(substr((string) $x['created_at'], 0, 16)) ?><?php if (!empty($x['receipt_path'])): ?> · <a href="<?= $e('trip-expenses.php?receipt=' . (int) $x['id']) ?>" target="_blank" rel="noopener">🧾 रसिद</a><?php endif; ?></small>
+              <small><?= $e((string) ($x['by_name'] ?: $x['by_user'] ?: (!empty($x['by_crew']) ? '🚌 ' . $x['by_crew'] . ' (crew)' : '—'))) ?> · <?= $e(substr((string) $x['created_at'], 0, 16)) ?><?php if (!empty($x['receipt_path'])): ?> · <a href="<?= $e('trip-expenses.php?receipt=' . (int) $x['id']) ?>" target="_blank" rel="noopener">🧾 रसिद</a><?php endif; ?></small>
               <?php if ($mine && $schema): ?>
               <details><summary>✏️ बदल्नुहोस् / हटाउनुहोस् · Edit / delete</summary>
                 <form method="post" action="<?= $e($self()) ?>" class="tx-o">

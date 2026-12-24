@@ -54,6 +54,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!Security::verifyCsrf()) {
         $flash = ['bad', 'Session expired — please try again.'];
         $retry = true;   // pro1 (24 Dec 2026): not a refusal of the ticket - the page fetches a new form key and sends it again
+    } elseif ((int) ($_POST['void_id'] ?? 0) > 0) {   // pro1: a wrong entry taken back (AgentWallet::voidOfflineTicket)
+        try {
+            $vno   = AgentWallet::voidOfflineTicket((int) $_POST['void_id'], $selfId, (string) ($_POST['void_reason'] ?? ''), $isSupervisor ? null : $selfId);
+            $flash = ['ok', $vno . ' रद्द भयो · Voided. Its cash and commission are taken back; write the right entry with the same number.'];
+        } catch (Throwable $e) {
+            $flash = ['bad', $e->getMessage()];
+        }
     } else {
         try {
             // An agent may only file their own paper tickets; a supervisor
@@ -262,7 +269,15 @@ if ($flash !== null) {
         <td><?= Security::e(inr((float) $p['commission'])) ?></td>
         <td class="mono"><?php if (!empty($p['pnr'])): ?>
             <a href="<?= $base ?>/admin/booking-view.php?pnr=<?= urlencode((string) $p['pnr']) ?>"><?= Security::e((string) $p['pnr']) ?></a>
-          <?php else: ?><span class="muted">register only</span><?php endif; ?></td>
+          <?php elseif (($p['status'] ?? '') === 'void'): ?><b style="color:var(--bad)">रद्द · Void</b>
+          <?php else: ?><span class="muted">register only</span>
+            <?php if (Settings::getBool('offline_ticket_void_on', true) && ($isSupervisor || ((int) ($p['created_by'] ?? 0) === $selfId && substr((string) $p['created_at'], 0, 10) === date('Y-m-d')))): ?>
+            <details><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">✕ गलत लेखियो · Void</summary>
+              <form method="post" style="margin:0"><?= Security::csrfField() ?><input type="hidden" name="void_id" value="<?= (int) $p['id'] ?>">
+                <input type="text" name="void_reason" maxlength="100" minlength="3" required placeholder="कारण · Reason" aria-label="कारण · Reason" style="min-height:44px;width:100%">
+                <button class="btn" type="submit" style="min-height:44px;margin-top:6px">रद्द गर्नुहोस् · Void</button></form></details>
+            <?php endif; ?>
+          <?php endif; ?></td>
       </tr>
     <?php endforeach; endif; ?>
     </tbody>

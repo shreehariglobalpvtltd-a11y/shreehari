@@ -3798,6 +3798,36 @@ final class BookingService
      */
     public static function markBoarded(string $pnr, ?int $adminId, string $by = ''): array
     {
+        return self::markBoardedRow($pnr, $adminId, $by);
+    }
+
+    /**
+     * pro1 (24 Dec 2026): a wrong tap at the door. The booking is "not boarded" again and its ticket can be scanned again.
+     * No money, seat or payment row changes; the audit log keeps both acts. Who may call it is the caller's decision
+     * (the crew: own phone, 10 minutes - CrewBoard; the office: a reason - admin/booking-view.php).
+     */
+    public static function undoBoard(string $pnr, string $by, string $reason = ''): void
+    {
+        Database::transaction(static function () use ($pnr, $by, $reason): void {
+            $b = self::findByPnr($pnr);
+            if ($b === null) {
+                throw new RuntimeException('Booking not found.');
+            }
+            $t = Database::fetchForUpdate('SELECT id, scanned_at, scan_count FROM tickets WHERE booking_id = :b ORDER BY id DESC LIMIT 1',
+                ['b' => (int) $b['id']])[0] ?? null;
+            if ($t === null || ($t['scanned_at'] === null && (int) $t['scan_count'] === 0)) {
+                throw new RuntimeException('यो टिकट चढेको छैन · This ticket has not boarded.');
+            }
+            Database::update('tickets', ['scan_count' => 0, 'scanned_at' => null, 'scanned_by' => null], 'id = :id', ['id' => (int) $t['id']]);
+            Database::update('booking_passengers', ['boarded_at' => null], 'booking_id = :b', ['b' => (int) $b['id']]);
+            Logger::audit('ticket.board_undo', 'booking', $pnr, ['boarded_at' => (string) $t['scanned_at']], ['boarded' => 0],
+                'Boarding taken back by ' . $by . ($reason !== '' ? ' — ' . $reason : ''));
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private static function markBoardedRow(string $pnr, ?int $adminId, string $by): array
+    {
         $result = Database::transaction(function () use ($pnr, $adminId, $by): array {
             $booking = self::findByPnr($pnr);
             if ($booking === null) {

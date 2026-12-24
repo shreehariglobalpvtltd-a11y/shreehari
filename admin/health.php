@@ -234,4 +234,25 @@ admin_header('System Health', 'health');
   </div>
 </div>
 
+<?php if (($admin['role'] ?? '') === 'superadmin'): $errs = Health::recentErrors(); ?>
+<div class="panel">
+  <h2>Errors of the last 7 days</h2>
+  <p class="muted" style="font-size:12.5px;margin:0 0 8px">Grouped by message, newest first. For the developer; phone numbers are hidden.</p>
+  <div class="dt-wrap">
+    <table class="dt card-table">
+      <thead><tr><th>What</th><th data-type="num">Times</th><th>Last</th></tr></thead>
+      <tbody>
+      <?php if ($errs === []): ?><tr><td colspan="3" class="muted" style="text-align:center;padding:18px">No errors.</td></tr><?php endif; ?>
+      <?php foreach ($errs as $er): ?>
+        <tr>
+          <td data-label="What" style="overflow-wrap:anywhere"><?= Security::e($er['message']) ?></td>
+          <td data-label="Times" data-sort="<?= $er['n'] ?>"><?= $er['n'] ?></td>
+          <td data-label="Last" data-sort="<?= Security::e($er['last']) ?>"><?= Security::e(formatDate($er['last'], 'j M, g:i A')) ?></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+<?php endif; ?>
 <?php admin_footer(); ?>

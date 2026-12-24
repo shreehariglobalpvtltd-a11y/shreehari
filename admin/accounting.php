@@ -224,7 +224,7 @@ try {
     foreach (Database::fetchAll(
         "SELECT payment_mode, COUNT(*) c, COALESCE(SUM(amount),0) amt, COALESCE(SUM(commission),0) comm
            FROM offline_tickets
-          WHERE created_at >= :f AND created_at < :t1
+          WHERE created_at >= :f AND created_at < :t1 AND status <> 'void'
           GROUP BY payment_mode",
         ['f' => $from, 't1' => addDaysISO($to, 1)]
     ) as $r) {

@@ -236,6 +236,25 @@ try {
                 ['trip' => (int) $trip['id'], 'driver' => $driver['driverId'], 'reason' => 'off duty'], 'driver app');
             $trip = null;
         }
+        /* pro1 (24 Dec 2026): END TRIP was forgotten - the phone stayed on the old bus for ever and the next one was not
+           tracked. The old trip ends when it left over 30 hours ago AND this crew's next departure is due, or after 72 h. */
+        if ($trip !== null && Settings::getBool('driver_auto_end_old_trip_on', true)) {
+            $dep = (int) strtotime((string) $trip['departure_at']);
+            if ($dep > 0 && time() - $dep > 30 * 3600) {
+                try {
+                    $due = LiveTrips::crewRun((int) $driver['driverId']);
+                    if (time() - $dep > 72 * 3600 || ($due !== null && (int) $due['scheduleId'] !== (int) $trip['schedule_id'] && (int) $due['depTs'] > $dep
+                            && !in_array((string) ($due['tripStatus'] ?? ''), ['completed', 'cancelled'], true))) {
+                        LiveTrips::end((int) $trip['id']);
+                        Logger::audit('trip.live_end', 'schedule', (string) $trip['schedule_id'], null,
+                            ['trip' => (int) $trip['id'], 'driver' => $driver['driverId'], 'reason' => 'next departure due'], 'driver app');
+                        $trip = null;
+                    }
+                } catch (Throwable $e) {
+                    Logger::warning('driver old trip check failed', ['driver' => $driver['driverId'], 'error' => $e->getMessage()]);
+                }
+            }
+        }
         if ($trip === null) {
             try {
                 if (LiveTrips::autoTripFor($driver['driverId'], $driver['deviceId']) !== null) {

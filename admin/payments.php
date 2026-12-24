@@ -787,6 +787,33 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
   <?php endforeach; ?>
 </div>
 
+<?php if ($tab === 'cod'):
+  /* pro1 (24 Dec 2026): fares the crew ticked "collected" on the bus and nobody has settled. A list only: "Settle" is the booking's own. */
+  require_once INCLUDE_PATH . '/crewboard.php';
+  $crewCash = CrewBoard::cashWithCrew($deskOn ? CounterDesk::scopeClause('b') : null, $deskOn ? ['deskScope' => $deskScope] : []);
+  if ($crewCash !== []):
+    $ccSum = 0.0;
+    foreach ($crewCash as &$ccr) { $ccr['cash'] = (float) (json_decode((string) $ccr['nv'], true)['cash'] ?? 0); $ccSum += $ccr['cash']; }
+    unset($ccr); ?>
+<div class="panel" id="crewCash">
+  <h2>💵 बससँग नगद · Cash with the crew — <?= Security::e(inr($ccSum)) ?></h2>
+  <p class="muted" style="font-size:12.5px;margin:0 0 8px">Crew ले बसमै लिएको पैसा। बुझेपछि टिकट खोलेर “settle” गर्नुहोस् · Taken on the bus; settle each ticket after the crew hands it over.</p>
+  <div class="dt-wrap"><table class="dt card-table">
+    <thead><tr><th>Bus</th><th>Passenger</th><th data-type="num">Cash</th><th>Taken by</th></tr></thead>
+    <tbody>
+    <?php foreach ($crewCash as $ccr): ?>
+      <tr>
+        <td data-label="Bus"><?= Security::e(trim((string) ($ccr['bus'] ?? '')) ?: '—') ?><br><small class="muted"><?= Security::e(formatDate((string) $ccr['travel_date'], 'j M')) ?></small></td>
+        <td data-label="Passenger"><?= Security::e((string) $ccr['contact_name']) ?><br><a class="mono" href="/admin/booking-view.php?pnr=<?= urlencode((string) $ccr['pnr']) ?>"><?= Security::e((string) $ccr['pnr']) ?></a></td>
+        <td data-label="Cash" data-sort="<?= $ccr['cash'] ?>"><b><?= Security::e(inr($ccr['cash'])) ?></b></td>
+        <td data-label="Taken by"><?= Security::e(preg_match('/\(([^)]*)\)/u', (string) $ccr['detail'], $ccm) === 1 ? $ccm[1] : '—') ?><br><small class="muted"><?= Security::e(formatDate((string) $ccr['at'], 'j M, g:i A')) ?></small></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+</div>
+<?php endif; endif; ?>
+
 <?php if ($isQueue): ?>
 <nav class="pq-sub" aria-label="Pending payments">
   <a href="<?= Security::e(tabUrl('pending', $filterQs, 'proof')) ?>" class="<?= $sub === 'proof' ? 'on' : '' ?>" data-sub="proof">🧾 Proof received · प्रमाण आयो <b data-sub-count="proof"><?= $proofCount ?></b></a>

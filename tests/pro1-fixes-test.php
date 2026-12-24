@@ -106,7 +106,7 @@ try {
         'created_at' => date('Y-m-d H:i:s', time() - $daysAgo * 86400)]);
     $led('cash', 'cash_due', 50000, 'P1 A', 20);
     $led('cash', 'cash_handover', -100, 'P1 B', 1);
-    check('₹100 handed in against an old ₹50,000 leaves the agent overdue', AgentWallet::settlementOverdueDays($agent) >= 19, (string) AgentWallet::settlementOverdueDays($agent));
+    check('₹100 handed in against an old ₹50,000 leaves the agent 13 days overdue (20 days old, 7 allowed)', AgentWallet::settlementOverdueDays($agent) === 13, (string) AgentWallet::settlementOverdueDays($agent));
     $led('cash', 'cash_handover', -49900, 'P1 C', 0);
     check('all of it handed in = not overdue', AgentWallet::settlementOverdueDays($agent) === 0);
     $led('cash', 'cash_due', 900, 'P1 D', 1);
@@ -116,11 +116,12 @@ try {
     Database::update('bookings', ['sold_by_admin_id' => $agent, 'status' => 'confirmed'], 'id = :i', ['i' => $bid]);
     $did = $led('commission', 'adjustment', -200, 'DISCOUNT ' . $r1['pnr'], 0, $bid);
     $amt = static fn(): float => (float) Database::scalar('SELECT amount FROM agent_ledger WHERE id = :i', ['i' => $did]);
-    AgentWallet::voidFor($bid, 'wrong tap');
+    $bk = static fn(): array => Database::fetch('SELECT * FROM bookings WHERE id = :i', ['i' => $bid]) ?? [];
+    AgentWallet::voidFor($bk(), 'wrong tap');
     check('cancelled: the discount is given back', abs($amt()) < 0.01, (string) $amt());
-    AgentWallet::accrue($bid);
+    AgentWallet::accrue($bk());
     check('approved again: the same discount is taken again', abs($amt() + 200) < 0.01, (string) $amt());
-    AgentWallet::accrue($bid);
+    AgentWallet::accrue($bk());
     check('... once only', abs($amt() + 200) < 0.01, (string) $amt());
 
     echo "\n== a paper ticket with the printed seat ==\n";
@@ -181,7 +182,74 @@ try {
         && $rf(['status' => 'cancelled', 'refund_status' => 'processed', 'refund_ref' => 'UTR123456']) === 'sent' && $rf(['status' => 'cancelled', 'refund_status' => 'denied']) === 'denied'
         && $rf(['status' => 'cancelled']) === 'none' && $rf(['status' => 'confirmed']) === null);
     $leg = static fn(int $h, string $st = 'scheduled'): array => [['travel_date' => date('Y-m-d', time() - $h * 3600), 'dep_time' => date('H:i:s', time() - $h * 3600), 'schedule_status' => $st, 'leg_type' => 'outbound']];
-    check('rating: opens 40 h after the departure, never for a cancelled bus', shg_trip_ratable($leg(41)) && !shg_trip_ratable($leg(20)) && shg_trip_ratable($leg(20, 'arrived')) && !shg_trip_ratable($leg(60, 'cancelled')));
+    check('rating: opens 54 h after the departure, never for a cancelled bus', shg_trip_ratable($leg(55)) && !shg_trip_ratable($leg(53)) && shg_trip_ratable($leg(20, 'arrived')) && !shg_trip_ratable($leg(60, 'cancelled')));
+
+    /* ---------- built from the ranked list (24 Dec 2026) ---------- */
+    echo "\n== boarding undo, crew cash, paper void, owner alarm ==\n";
+    require_once INCLUDE_PATH . '/health.php';
+    require_once INCLUDE_PATH . '/crewboard.php';
+    $crewDb = static function (callable $f): void {
+        try { Database::transaction(static function () use ($f): void { $f(); throw new LogicException('pro1 roll back'); }); }
+        catch (LogicException $e) { if ($e->getMessage() !== 'pro1 roll back') { throw $e; } }
+    };
+    $ob = Database::fetch("SELECT b.id, b.pnr, t.id AS tid FROM bookings b JOIN tickets t ON t.booking_id = b.id AND t.is_void = 0 JOIN booking_passengers bp ON bp.booking_id = b.id
+        WHERE b.status = 'confirmed' AND t.scan_count = 0 AND t.scanned_at IS NULL ORDER BY b.id DESC LIMIT 1");
+    if ($ob === null) {
+        check('a confirmed ticket to board exists in the test database', false);
+    } else {
+        $crewDb(static function () use ($ob): void {
+            $st = static fn(): array => Database::fetch('SELECT t.scan_count, t.scanned_at, (SELECT COUNT(*) FROM booking_passengers bp WHERE bp.booking_id = t.booking_id AND bp.boarded_at IS NOT NULL) AS n FROM tickets t WHERE t.id = :i', ['i' => $ob['tid']]);
+            BookingService::markBoarded($ob['pnr'], null, 'test');
+            $a = $st();
+            BookingService::undoBoard($ob['pnr'], 'test', 'wrong tap');
+            $b = $st();
+            check('undo: the ticket and its passengers are not boarded again', (int) $a['n'] > 0 && (int) $b['n'] === 0 && (int) $b['scan_count'] === 0 && $b['scanned_at'] === null);
+            check('undo: it boards again as a first scan', BookingService::markBoarded($ob['pnr'], null, 'test')['state'] === 'boarded');
+            BookingService::undoBoard($ob['pnr'], 'test', 'x');
+            $no = false;
+            try { BookingService::undoBoard($ob['pnr'], 'test', 'x'); } catch (RuntimeException $e) { $no = true; }
+            check('undo: a ticket that is not boarded is refused', $no);
+        });
+    }
+    check('crew cash list runs', is_array(CrewBoard::cashWithCrew()));
+    $crewDb(static function (): void {
+        $ag = (int) Database::scalar("SELECT id FROM admins WHERE role = 'agent' ORDER BY id LIMIT 1", [], 0);
+        $bal = static fn(string $acc): float => (float) Database::scalar('SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE agent_admin_id = :a AND account = :c', ['a' => $ag, 'c' => $acc], 0);
+        $c0 = $bal('cash'); $m0 = $bal('commission');
+        $id = Database::insert('offline_tickets', ['agent_admin_id' => $ag, 'paper_ticket_no' => 'PRO1V', 'travel_date' => date('Y-m-d'), 'passenger_name' => 'Void Test', 'amount' => 20000, 'commission' => 500, 'created_by' => $ag]);
+        foreach ([['cash', 'cash_due', 20000], ['commission', 'commission', 500]] as [$acc, $ty, $am]) {
+            Database::insert('agent_ledger', ['agent_admin_id' => $ag, 'account' => $acc, 'entry_type' => $ty, 'amount' => $am, 'ref' => 'PRO1V']);
+        }
+        AgentWallet::voidOfflineTicket($id, $ag, 'wrong amount', $ag);
+        check('void: cash and commission are back to what they were', $bal('cash') === $c0 && $bal('commission') === $m0, $bal('cash') . ' / ' . $c0);
+        check('void: the paper number is free again', !Database::exists('SELECT 1 FROM offline_tickets WHERE agent_admin_id = :a AND paper_ticket_no = :p', ['a' => $ag, 'p' => 'PRO1V']));
+        $twice = false;
+        try { AgentWallet::voidOfflineTicket($id, $ag, 'wrong amount'); } catch (RuntimeException $e) { $twice = true; }
+        check('void: never twice', $twice);
+    });
+    $crewDb(static function (): void {   // a refusal rolls the whole transaction back, so it is the last act of its own block
+        $ag = (int) Database::scalar("SELECT id FROM admins WHERE role = 'agent' ORDER BY id LIMIT 1", [], 0);
+        $id = Database::insert('offline_tickets', ['agent_admin_id' => $ag, 'paper_ticket_no' => 'PRO1W', 'travel_date' => date('Y-m-d'), 'passenger_name' => 'Void Test', 'amount' => 100, 'created_by' => $ag + 1]);
+        $msg = '';
+        try { AgentWallet::voidOfflineTicket($id, $ag, 'wrong amount', $ag); } catch (RuntimeException $e) { $msg = $e->getMessage(); }
+        check('void: an agent only voids their own entry', str_contains($msg, 'own entry'), $msg);
+    });
+    $crewDb(static function (): void {
+        $n = static fn(): int => (int) Database::scalar("SELECT COUNT(*) FROM alert_events WHERE event = 'system_down'", [], 0);
+        $n0 = $n();
+        Health::open('pro1', 'pro1.test', Health::WARN, 'pro1 test');
+        $w = $n();
+        Health::open('pro1', 'pro1.test', Health::CRITICAL, 'pro1 test');
+        Health::open('pro1', 'pro1.test', Health::CRITICAL, 'pro1 test');
+        $c = $n();
+        Health::resolve('pro1.test');
+        check('owner alarm: silent for a warning, once when critical, once when over', $w === $n0 && $c === $n0 + 1 && $n() === $n0 + 2, ($c - $n0) . ' / ' . ($n() - $n0));
+    });
+    check('health page error list runs', is_array(Health::recentErrors()));
+    $drv = (string) file_get_contents($root . '/driver/index.php');
+    check('driver page: camera stays open, undo, unsent SOS kept', str_contains($drv, 'function scanSeen(') && str_contains($drv, "mark('board_undo'") && str_contains($drv, "'shg_drv_sos0'"));
+    check('settings: cabin prices are written only when changed', str_contains((string) file_get_contents($root . '/admin/settings.php'), 'fp_was[single]'));
+    check('trip stays open two days, the same in PHP and JS', SHG_TRIP_OPEN_DAYS === 2 && str_contains((string) file_get_contents($root . '/assets/js/08-signin.js'), 'now - 2 * 86400000'));
 
     echo "\n== static mirrors ==\n";
     check('live chalani takes the verified advance off', str_contains($src('chalani-live.php'), 'AS adv_paid') && str_contains($src('chalani-live.php'), "(\$r['adv_paid'] ?? 0) / (\$paxPerBooking"));

@@ -378,6 +378,9 @@ final class TripExpense
                     AND amount = :a AND currency = :cur AND created_at >= NOW() - INTERVAL 120 SECOND ORDER BY id DESC LIMIT 1',
                 ['d' => $driverId, 's' => (int) $trip['id'], 'c' => $category, 'a' => $amount, 'cur' => $currency]);
             if ($dup !== null && (int) $dup > 0) {
+                /* pro1 (24 Dec 2026): two real ₹100 tolls in a row look the same - the office is asked, not nobody */
+                self::crewBell('crewexpdup:' . (int) $dup, 'एउटै खर्च दुई पटक आयो · Same cost sent twice',
+                    $category . ' ' . $currency . ' ' . $amount . ' — दोस्रो खर्च हो भने थप्नुहोस् · If it was a second real cost, add it by hand.', $trip);
                 return (int) $dup;
             }
         }
@@ -415,7 +418,28 @@ final class TripExpense
         $id = Database::insert('trip_expenses', $row);
         Logger::audit('trip_expense.add_crew', 'trip_expenses', (string) $id, null, $row,
             'Trip expense from the driver app: ' . $category . ' ' . $currency . ' ' . $amount . ' on trip #' . (int) $trip['id'] . ' by driver #' . $driverId);
+        self::crewBell('crewexp:' . (int) $trip['id'] . ':' . date('Y-m-d'), 'बसबाट खर्च आयो · Crew wrote a trip cost',
+            $category . ' ' . $currency . ' ' . $amount . ' — जाँच्नुहोस् · Please check the costs of this trip.', $trip);
         return $id;
+    }
+
+    /** pro1: one bell per key for a cost written on the bus (switch crew_expense_bell_on). Never throws. */
+    private static function crewBell(string $key, string $title, string $body, array $trip): void
+    {
+        if (!Settings::getBool('crew_expense_bell_on', true)) {
+            return;
+        }
+        try {
+            require_once __DIR__ . '/adminalerts.php';
+            AdminAlerts::push('crew_expense', $title, $body, '/admin/trip-expenses.php?sid=' . (int) $trip['id'], '🧾', $key);
+        } catch (Throwable $e) {
+        }
+    }
+
+    /** pro1: the crew member's name for a row without an admin (driver_id), as "by_crew". @return array{0:string,1:string} columns, join */
+    private static function crewJoin(): array
+    {
+        return self::hasCol('driver_id') ? [', dr.full_name AS by_crew', ' LEFT JOIN drivers dr ON dr.id = e.driver_id'] : [", NULL AS by_crew", ''];
     }
 
     /**
@@ -560,9 +584,10 @@ final class TripExpense
     public static function forSchedule(int $scheduleId): array
     {
         try {
+            [$cc, $cj] = self::crewJoin();
             if (self::hasSchema()) {
-                return Database::fetchAll('SELECT e.*, a.full_name AS by_name, a.username AS by_user FROM trip_expenses e
-                                             LEFT JOIN admins a ON a.id = e.created_by
+                return Database::fetchAll('SELECT e.*, a.full_name AS by_name, a.username AS by_user' . $cc . ' FROM trip_expenses e
+                                             LEFT JOIN admins a ON a.id = e.created_by' . $cj . '
                                             WHERE e.schedule_id = :s ORDER BY e.id DESC', ['s' => $scheduleId]);
             }
             $t = self::trip($scheduleId);

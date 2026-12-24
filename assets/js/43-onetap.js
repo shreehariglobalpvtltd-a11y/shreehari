@@ -345,7 +345,7 @@
           el.name,
           h('label', { 'class': 'ot-l', 'for': 'otPhone' }, ['📱 मोबाइल ', h('small', { text: '· WhatsApp ticket' })]),
           h('div', { 'class': 'ot-tel' }, [el.cc, el.phone]),
-          (el.other = h('p', { 'class': 'ot-other', role: 'status', hidden: true })),
+          (el.other = h('div', { 'class': 'ot-other', role: 'status', hidden: true })),
           el.disc
         ]),
         el.ai
@@ -354,7 +354,7 @@
       el.pay,
       el.err,
       el.go,
-      (el.rule = C.cust ? h('p', { id: 'otRule', style: 'margin:8px 2px 0;font-size:12px;line-height:1.5;opacity:.8;min-height:36px' }) : null),   /* pro1: room kept, so it never moves the page */
+      (el.rule = C.cust ? h('div', { id: 'otRule', style: 'margin:10px 2px 0;font-size:12px;line-height:1.5;color:#475569;min-height:72px' }) : null),   /* pro1: room kept, so it never moves the page */
       el.done
     ]);
     paintCc(); paintPay(); paintDisc(); paintAi(); paintGo();
@@ -367,7 +367,7 @@
     if (!el.pay) return;
     el.pay.textContent = '';
     PAYS.forEach(function (x) {
-      var on = payNow() === x[0], b = chip(x[1], function () { s.pay = x[0]; paintPay(); paintGo(); }, on ? 'is-on' : '');
+      var on = payNow() === x[0], b = chip(x[1], function () { s.pay = x[0]; paintPay(); paintDisc(); paintGo(); }, on ? 'is-on' : '');
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       add(el.pay, b);
     });
@@ -542,6 +542,11 @@
     if (!box) return;
     box.textContent = '';
     if (!(+C.disc > 0)) return;
+    if (C.discAgent && el.pay && payNow() !== 'cash') {   // the server refuses an agent's discount on anything but cash
+      if (s.disc || s.discOpen) add(box, h('small', { 'class': 'ot-disc-l', text: 'छुट Cash बिक्रीमा मात्र मिल्छ · Discount: cash sales only' }));
+      s.disc = 0; s.discOpen = false;
+      return;
+    }
     if (!s.discOpen) {
       add(box, chip('🏷️ छुट दिनु छ? · Discount', function () { s.discOpen = true; paintDisc(); if (el.discIn) el.discIn.focus(); }, 'ot-chip--disc'));
       return;

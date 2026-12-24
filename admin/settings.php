@@ -147,6 +147,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
            rather than exposing the blob. Flat pricing: online == offline. */
         $fpSingle = isset($_POST['fp_private_single']) ? (float) $_POST['fp_private_single'] : 0.0;
         $fpDouble = isset($_POST['fp_private_double']) ? (float) $_POST['fp_private_double'] : 0.0;
+        /* pro1 (24 Dec 2026): a cabin price is written only when its box was changed - an old page left open must not put an old price back */
+        if (isset($_POST['fp_was']) && is_array($_POST['fp_was'])) {
+            if ((float) ($_POST['fp_was']['single'] ?? -1) === $fpSingle) { $fpSingle = 0.0; }
+            if ((float) ($_POST['fp_was']['double'] ?? -1) === $fpDouble) { $fpDouble = 0.0; }
+        }
         // 16 Nov 2026 (BUG1): "2,200" / "₹2200" in a default-fare box is 2200, not refused or read as 2.
         foreach (['fare_to_nepal', 'fare_to_india'] as $fk) {
             if (isset($pairs[$fk])) {
@@ -1065,10 +1070,10 @@ $ceoPhoto = dirname(__DIR__) . '/assets/img/ceo.jpg';
         <input type="number" name="s[fare_to_india]" min="1" max="100000" step="1" value="<?= (int) round($dirFares['toIndia']) ?>" <?= $fpRo ?> <?= $fpHave('fare_to_india') ? '' : $fpMissing ?>>
         <small>toIndia · “aune” · for a drop with no fare of its own</small></label>
       <label>Private Single cabin (₹)
-        <input type="number" name="fp_private_single" min="1" max="100000" step="1" value="<?= (int) round($fpSingle) ?>" <?= $fpRo ?>>
+        <input type="hidden" name="fp_was[single]" value="<?= (int) round($fpSingle) ?>"><input type="number" name="fp_private_single" min="1" max="100000" step="1" value="<?= (int) round($fpSingle) ?>" <?= $fpRo ?>>
         <small>1 passenger · online = offline</small></label>
       <label>Private Double cabin (₹)
-        <input type="number" name="fp_private_double" min="1" max="100000" step="1" value="<?= (int) round($fpDouble) ?>" <?= $fpRo ?>>
+        <input type="hidden" name="fp_was[double]" value="<?= (int) round($fpDouble) ?>"><input type="number" name="fp_private_double" min="1" max="100000" step="1" value="<?= (int) round($fpDouble) ?>" <?= $fpRo ?>>
         <small>2 passengers · online = offline</small></label>
       <label>Max seats per booking (customers)
         <input type="number" name="s[max_seats_per_booking]" min="1" max="20" step="1" value="<?= Settings::getInt('max_seats_per_booking', 6) ?>" <?= $fpRo ?> <?= $fpHave('max_seats_per_booking') ? '' : $fpMissing ?>>

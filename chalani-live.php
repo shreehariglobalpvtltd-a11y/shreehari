@@ -97,6 +97,7 @@ if (!Security::isValidDate($date) || $date < date('Y-m-d', strtotime($today . ' 
    buses run on alternate days, so on a day with no departure it opens the
    next day that has one instead of an empty page — same link, every day. */
 $autoNext = '';
+$onRoadBy = '';
 $onRoad = '';   // pro1: a bus that left yesterday (or the day before) and is still running
 if (!isset($_GET['d'])) {
     try {
@@ -104,6 +105,16 @@ if (!isset($_GET['d'])) {
             "SELECT MAX(s.travel_date) FROM live_trips lt JOIN schedules s ON s.id = lt.schedule_id
               WHERE lt.status IN ('running', 'paused') AND s.travel_date < :a AND s.travel_date >= :b AND lt.last_ping_at >= :f",
             ['a' => $today, 'b' => date('Y-m-d', strtotime($today . ' ' . $winLo . ' days')), 'f' => date('Y-m-d H:i:s', time() - 6 * 3600)], '');
+        /* no phone or tracker sends GPS: the timetable says which bus is still on its way (its arrival + 8 hours) */
+        if ($onRoad === '') {
+            $onRoad = (string) Database::scalar(
+                "SELECT MAX(s.travel_date) FROM schedules s JOIN routes r ON r.id = s.route_id
+                  WHERE s.travel_date < :a AND s.travel_date >= :b AND s.status NOT IN ('arrived','cancelled') AND r.is_active = 1
+                    AND TIMESTAMP(s.travel_date, r.arr_time) + INTERVAL (COALESCE(r.day_offset, 1) * 1440 + 480 + GREATEST(s.delay_minutes, 0)) MINUTE > :n
+                    AND EXISTS (SELECT 1 FROM booking_legs l JOIN bookings b ON b.id = l.booking_id WHERE l.schedule_id = s.id AND b.status = 'confirmed')",
+                ['a' => $today, 'b' => date('Y-m-d', strtotime($today . ' ' . $winLo . ' days')), 'n' => date('Y-m-d H:i:s')], '');
+            $onRoadBy = $onRoad !== '' ? ' (तालिका अनुसार · by timetable)' : '';
+        }
     } catch (Throwable $ex) {
         $onRoad = '';
     }
@@ -366,8 +377,8 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
     <?php endfor; ?>
   </nav>
   <?php if ($autoNext !== ''): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">आज बस छैन — अर्को बस <?= $e(formatDate($autoNext, 'l, j M')) ?> को चलानी देखाइएको छ · No bus today; showing the next one.</p><?php endif; ?>
-  <div class="tools"><button type="button" onclick="location.reload()">🔄 Refresh</button><button type="button" onclick="window.print()">🖨 Print</button></div>
-  <?php if ($onRoad !== ''): ?><p style="margin:8px 0"><a href="?<?= $e($lk) ?>&amp;d=<?= $e($onRoad) ?>" style="display:flex;align-items:center;min-height:52px;padding:8px 14px;border-radius:12px;background:var(--orange);color:#1F1300;font-weight:800;text-decoration:none">🚌 बाटोमा भएको बस (<?= $e(formatDate($onRoad, 'j M')) ?>) को सूची खोल्नुहोस् · Open the bus on the road</a></p><?php endif; ?>
+  <div class="tools"><button type="button" data-reread>🔄 Refresh</button><button type="button" onclick="window.print()">🖨 Print</button></div>
+  <?php if ($onRoad !== ''): ?><p style="margin:8px 0"><a href="?<?= $e($lk) ?>&amp;d=<?= $e($onRoad) ?>" style="display:flex;align-items:center;min-height:52px;padding:8px 14px;border-radius:12px;background:var(--orange);color:#1F1300;font-weight:800;text-decoration:none">🚌 बाटोमा भएको बस (<?= $e(formatDate($onRoad, 'j M')) ?>) को सूची खोल्नुहोस् · Open the bus on the road<?= $e($onRoadBy) ?></a></p><?php endif; ?>
   <?php if ($dateRefused): ?><p style="margin:8px 0;padding:8px 12px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700">यो मिति यो link मा खुल्दैन — आजको देखाइएको छ · This date is outside this link's days; showing today.</p><?php endif; ?>
   <?php if ($crew): /* fp1: the ground staff's day at a glance - how many buses and people, and the money */ ?>
     <section class="day" aria-label="Day total">
@@ -542,8 +553,8 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
      for nobody; it now waits, and re-reads at once when the tab comes back (if 30 s
      have passed), so what the reader sees is as fresh as before. */
   var due = Date.now() + 30000;
-  var reread = function () {
-    if ((d && d.open) || document.visibilityState === 'hidden' || Date.now() < due) { return; }
+  var reread = function (now) {
+    if (now !== true && ((d && d.open) || document.visibilityState === 'hidden' || Date.now() < due)) { return; }
     /* pro1 (24 Dec 2026): read the new page first and open it only when it is really there. A reload without signal
        replaced the passenger list by the browser's error page, for good. */
     due = Date.now() + 30000;
@@ -571,6 +582,7 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
     });
   };
   setInterval(reread, 5000);
+  document.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('[data-reread]')) reread(true); });
   document.addEventListener('visibilitychange', reread);
 })();
 try { var y = sessionStorage.getItem('chl_y'); if (y) { window.scrollTo(0, parseInt(y, 10) || 0); sessionStorage.removeItem('chl_y'); } } catch (e) {}

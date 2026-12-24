@@ -1430,6 +1430,14 @@ admin_header('Chalani · Passenger manifest', 'manifest');
 
 $paxCount = count($rows);
 $boarded  = count(array_filter($rows, static fn($r) => !empty($r['boarded_at'])));
+$mfGone = [];   // pro1 (24 Dec 2026): whom the crew marked "did not come" (pax id => time)
+try {
+    foreach ($rows === [] ? [] : Database::fetchAll('SELECT id, no_show_at FROM booking_passengers WHERE no_show_at IS NOT NULL AND boarded_at IS NULL AND id IN ('
+        . implode(',', array_map(static fn($r) => (int) $r['pax_id'], $rows)) . ')') as $ng) {
+        $mfGone[(int) $ng['id']] = (string) $ng['no_show_at'];
+    }
+} catch (Throwable $e) {   // the column arrives with the tkt upgrade
+}
 $unpaid   = count(array_filter($rows, static fn($r) => ($r['pay_status'] ?? '') !== 'verified'));
 /* 6 Nov 2026: money on this bus by state — each passenger's share of their booking */
 $mfMoney = ['paid' => 0.0, 'agent' => 0.0, 'due' => 0.0];
@@ -2078,6 +2086,9 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
             <?= $rowWs ? '<b style="color:#C2185B" title="Woman on a single sleeper">♀ </b>' : '' ?><?= Security::e((string) $r['full_name']) ?>
             <?php if ($r['age'] || $r['gender']): ?>
               <br><small style="opacity:.7"><?= Security::e(trim(($r['age'] ? $r['age'] . 'y ' : '') . (string) $r['gender'])) ?></small>
+            <?php endif; ?>
+            <?php if (isset($mfGone[(int) $r['pax_id']])): ?>
+              <br><b style="color:var(--bad)">✗ आएनन् · Did not come <?= Security::e(formatDate($mfGone[(int) $r['pax_id']], 'g:i A')) ?></b>
             <?php endif; ?>
             <?php if (!empty($r['special_need'])): ?>
               <br><small class="mf-prio" title="Priority boarding">Priority · <?= Security::e(ucfirst((string) $r['special_need'])) ?></small>

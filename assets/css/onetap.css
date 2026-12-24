@@ -408,4 +408,7 @@ html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .
 .ot-ok.is-wait{color:#8a5a00}
 /* pro1: whose phone gets the ticket (signed-in customer booking for somebody else) */
 .ot-other{margin:6px 0 0;padding:8px 10px;border-radius:10px;background:#eef4ff;color:#12305f;font-size:13px;line-height:1.45}
-[data-theme=dark] .ot-other,[data-theme=amoled] .ot-other{background:#16294a;color:#dbe7ff}
+/* pro1: the card is always bright - redesign.css / depth.css darkened its two fields in the dark theme (#quick-ticket input) */
+#quick-ticket .ot .ot-in{background:var(--ot-soft)!important;color:var(--ot-ink)!important}
+#quick-ticket .ot .ot-in:focus{background:#fff!important}
+#quick-ticket .ot .ot-in::placeholder{color:#64748b!important}
