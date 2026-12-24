@@ -2345,7 +2345,8 @@ $ckHave = array_column($badges, 'label');
     <tbody>
       <?php foreach ($papers as $p): ?>
         <tr>
-          <td class="mono"><?= Security::e((string) $p['paper_ticket_no']) ?>
+          <?php $pVoid = ($p['status'] ?? '') === 'void'; ?>
+          <td class="mono"><?= Security::e($pVoid ? (string) preg_replace('/#V\d+$/', '', (string) $p['paper_ticket_no']) : (string) $p['paper_ticket_no']) ?>
             <div class="muted" style="font-size:11px"><?= Security::e(timeAgo((string) $p['created_at'])) ?></div></td>
           <td><?= Security::e((string) $p['passenger_name']) ?>
             <div class="muted mono" style="font-size:11px"><?= Security::e(maskPhone((string) ($p['passenger_phone'] ?? ''))) ?></div></td>
@@ -2356,6 +2357,7 @@ $ckHave = array_column($badges, 'label');
           <td><?= Security::e(inr((float) $p['commission'])) ?></td>
           <td class="mono"><?php if (!empty($p['pnr'])): ?>
               <a href="<?= $base ?>/admin/booking-view.php?pnr=<?= urlencode((string) $p['pnr']) ?>"><?= Security::e((string) $p['pnr']) ?></a>
+            <?php elseif ($pVoid): ?><b style="color:var(--bad)">रद्द · Void</b>
             <?php else: ?><span class="muted">register only</span><?php endif; ?></td>
         </tr>
       <?php endforeach; ?>

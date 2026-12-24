@@ -790,7 +790,7 @@ html[data-motion="reduced"] .pq-card,html[data-motion="reduced"] .pq-btn{transit
 <?php if ($tab === 'cod'):
   /* pro1 (24 Dec 2026): fares the crew ticked "collected" on the bus and nobody has settled. A list only: "Settle" is the booking's own. */
   require_once INCLUDE_PATH . '/crewboard.php';
-  $crewCash = CrewBoard::cashWithCrew($deskOn ? CounterDesk::scopeClause('b') : null, $deskOn ? ['deskScope' => $deskScope] : []);
+  $crewCash = CrewBoard::cashWithCrew($deskAnd !== '' ? substr($deskAnd, 5) : null, $deskP);
   if ($crewCash !== []):
     $ccSum = 0.0;
     foreach ($crewCash as &$ccr) { $ccr['cash'] = (float) (json_decode((string) $ccr['nv'], true)['cash'] ?? 0); $ccSum += $ccr['cash']; }

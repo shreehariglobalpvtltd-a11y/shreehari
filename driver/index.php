@@ -262,7 +262,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
-  function show(v) { ['vLogin', 'vPick', 'vRun'].forEach(function (id) { $(id).hidden = id !== v; }); $('who').hidden = v === 'vLogin'; if (v !== 'vRun') hideSheet(); }
+  function show(v) { var same = !$(v).hidden; ['vLogin', 'vPick', 'vRun'].forEach(function (id) { $(id).hidden = id !== v; }); $('who').hidden = v === 'vLogin'; if (v !== 'vRun' && !same) hideSheet(); }   // pro1: the same page drawn again never closes an open SOS sheet
   function el(tag, text) { var e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
 
   /* ---------- queue: IndexedDB, memory if the browser refuses ---------- */
@@ -317,7 +317,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
      S.netTimeout seconds and tried again on the next tick; each is safe to repeat (a point is stored once
      per seq, the server knows a repeated tap, a trip ends once). Sign-in, the office link and Start Trip
      are left to finish on their own. */
-  var TIMED = { me: 1, trip: 1, ping: 1, event: 1, end: 1, board: 1 };
+  var TIMED = { me: 1, trip: 1, ping: 1, event: 1, end: 1, board: 1, sos: 1 };
   function api(method, body) {
     var opt = { method: method, headers: { 'X-Driver-Token': S.token || '' }, cache: 'no-store' };
     var url = API, ctl = null, tm = 0, t0 = Date.now();
@@ -328,7 +328,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       if (body.action === 'board') S.brdCtl = ctl;   // an SOS gives this one up (report)
       /* an SOS / breakdown gets twice the time: on a weak link it may be slow, and giving it up early only
          shows "no signal" for a tap that is often already with the office */
-      var mul = body.action === 'event' && (body.kind === 'sos' || body.kind === 'breakdown') ? 2 : 1;
+      var mul = body.action === 'sos' || body.action === 'event' && (body.kind === 'sos' || body.kind === 'breakdown') ? 2 : 1;
       tm = setTimeout(function () { ctl.abort(); }, S.netTimeout * 1000 * mul);
     }
     return fetch(url, opt).then(function (r) {
@@ -477,7 +477,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     $('pickT').textContent = crew ? 'Which bus are you on? · कुन बसमा हुनुहुन्छ?' : 'Which bus are you driving? · कौन सी बस?';
   }
   function renderTrips(list) {
-    var box = $('tripList'); box.innerHTML = ''; S.pick = null; $('bStart').disabled = true;
+    var box = $('tripList'), keepId = S.pick && S.pickTap ? S.pick.scheduleId : 0; box.innerHTML = ''; S.pick = null; S.pickTap = false; $('bStart').disabled = true;
     if (!list.length) { box.innerHTML = '<p class="mut">No bus is due now. Ask the office. · अभी कोई बस नहीं है।</p>'; }
     list.forEach(function (t, i) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'trip';
@@ -487,10 +487,11 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       b.setAttribute('aria-label', t.route + ', ' + b.querySelector('.m').textContent);
       b.addEventListener('click', function () {
         box.querySelectorAll('.trip').forEach(function (x) { x.classList.remove('on'); });
-        b.classList.add('on'); S.pick = t; $('bStart').disabled = false;
+        b.classList.add('on'); S.pick = t; S.pickTap = true; $('bStart').disabled = false;
       });
       box.appendChild(b);
-      if (i === 0 && list.length === 1) b.click();
+      if (i === 0 && list.length === 1) { b.click(); S.pickTap = false; }   // chosen by the page, not by a person
+      else if (keepId && t.scheduleId === keepId) b.click();
     });
     show('vPick');
   }
@@ -653,7 +654,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
      it, every 15 s for ten minutes after an SOS. A chosen bus (START about to be pressed) is left alone. */
   var pickAt = Date.now(), sosAt = 0;
   setInterval(function () {
-    if (S.trip || !S.token || S.pick || meBusy || document.visibilityState !== 'visible') return;
+    if (S.trip || !S.token || (S.pick && (S.pickTap || $('bStart').disabled) && Date.now() - sosAt > 600000) || (S.pick && $('bStart').disabled) || meBusy || !$('sheet').hidden || document.visibilityState !== 'visible') return;
     if (Date.now() - pickAt < (Date.now() - sosAt < 600000 ? 15000 : 60000)) return;
     pickAt = Date.now(); loadMe();
   }, 5000);
@@ -930,7 +931,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   function scanStop() { if (scanStream) { scanStream.getTracks().forEach(function (t) { t.stop(); }); scanStream = null; } }
   /* pro1 (24 Dec 2026): the camera stays open - one ticket after the other, the answer big and coloured over it.
      The WhatsApp / UPI QR printed on the same ticket is not a ticket code and is passed over. */
-  var scanLast = { c: '', at: 0 };
+  var scanSent = 0, scanAt = {};   // code -> last seen: the same ticket held in front of the camera is one scan
   function scanOpen() { return !$('sheet').hidden && !!document.querySelector('#shBody .scan-v'); }
   function scanSay(ok, text) {
     var n = scanOpen() && document.querySelector('#shBody .scan-r');
@@ -941,9 +942,12 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     return true;
   }
   function scanSeen(code) {
-    if (/^(https?:\/\/(wa\.me|api\.whatsapp)|upi:)/i.test(code)) return;
-    if (code === scanLast.c && Date.now() - scanLast.at < 5000) { scanLast.at = Date.now(); return; }
-    scanLast = { c: code, at: Date.now() };
+    /* only what can be a ticket: the map, WhatsApp and UPI QR printed beside the barcode are passed over */
+    if (!/^SHG\d+-[A-Z0-9]{4,}$/i.test(code) && code.indexOf('SHG-') < 0) return;
+    var was = scanAt[code] || 0; scanAt[code] = Date.now();
+    if (Date.now() - was < 8000) return;
+    if (S.evSending && Date.now() - scanSent < 3000) { scanAt[code] = 0; return; }   // one answer at a time, but a weak signal never stops the queue
+    scanSent = Date.now();
     scanSay(null, '⏳ …'); mark('board', { qr: code });
   }
   function scanned(code) { scanStop(); hideSheet(); try { navigator.vibrate(80); } catch (e) {} mark('board', { qr: code }); }
@@ -978,7 +982,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   function onEventDone(ev, d) {
     if (isBoard(ev)) {
       if (d.bid) { if (ev.kind === 'board' && !d.repeat) undoT[d.bid] = Date.now(); else if (ev.kind === 'board_undo') delete undoT[d.bid]; }
-      if (S.scanBack && $('sheet').hidden) { S.scanBack = false; openScan(); }
+      if (S.scanBack && $('sheet').hidden) { S.scanBack = false; Object.keys(scanAt).forEach(function (c) { scanAt[c] = Date.now() + 20000; }); openScan(); }   // the ticket just settled is still in front of the camera
       S.infoAt = 0; loadInfo(); renderInfo();
       if (d.state === 'boarded' && scanSay(true, (d.name || '') + ' · ' + (d.seats || []).join(', '))) return;
       toast((d.state === 'boarded' ? '✓ चढ्नुभयो · Boarded: ' : d.state === 'noshow' ? '✗ आएनन् · No-show: ' : '↩ ') + (d.name || '') + ' ' + (d.seats || []).join(', '));
@@ -1184,10 +1188,10 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     if (navigator.geolocation) navigator.geolocation.getCurrentPosition(function (p) { place(p.coords.latitude, p.coords.longitude); once(); }, once, { enableHighAccuracy: true, timeout: 5000, maximumAge: 120000 });
     setTimeout(once, 5500);   // never waits longer for a place
   }
-  (function () {   // an SOS of the last 30 minutes that never got through is sent now (same `t` = the same alarm)
+  function sosResume() {   // an SOS of the last 30 minutes that never got through is sent now (same `t` = the same alarm)
     var e0 = null; try { e0 = JSON.parse(lsGet(SOSK) || 'null'); } catch (e) {}
-    if (e0 && e0.t && Date.now() - e0.t < 1800000 && S.token) sosNoTrip(e0, true); else if (e0) lsSet(SOSK, null);
-  }());
+    if (e0 && e0.t && Date.now() - e0.t < 1800000) sosNoTrip(e0, true); else lsSet(SOSK, null);
+  }
   $('aSos0').addEventListener('click', function () { askSos(); });
   $('aSos').addEventListener('click', function () { askSos(); });
   function askSos() {
@@ -1269,6 +1273,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   try { S.trip = JSON.parse(lsGet(K.trip) || 'null'); } catch (e) { S.trip = null; }
   if (!S.token) { show('vLogin'); return; }
   if (S.trip) run();       // resume at once, even with no network
+  if (lsGet(SOSK)) sosResume();
   loadMe();
 })();
 </script>

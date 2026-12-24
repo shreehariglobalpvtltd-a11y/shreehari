@@ -117,7 +117,7 @@ P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🏷 '+t('c_off')),c]))
 a=db().bookings;if(!(a&&a.length))try{a=JSON.parse(localStorage.getItem('shg:bookings')||'[]');}catch(e){a=[];}
 /* same scope as #/my (08-signin renderMyBookings): signed in = only this phone's tickets */
 var me=typeof USER!=='undefined'&&USER&&USER.phone?dg(USER.phone):'';
-a=(a instanceof Array?a:[]).filter(function(b){return b&&b.id&&(!me||dg(b.contact&&b.contact.phone)===me);}).sort(function(p,q){return(q.createdAt||0)-(p.createdAt||0);});
+a=(a instanceof Array?a:[]).filter(function(b){return b&&b.id&&(!me||b.acct===me||dg(b.contact&&b.contact.phone)===me);}).sort(function(p,q){return(q.createdAt||0)-(p.createdAt||0);});
 u=a.filter(up);a=(u.length?u:a).slice(0,2);c=h('div',{'class':'sj-card'});
 for(i=0;i<a.length;i++){u=rt(a[i].routeId)||{};c.appendChild(row(a[i].id,h('span',{'class':'sj-bus__s'},(fn('fmtDate')?w.fmtDate(a[i].date):a[i].date)+' · '+(bp(a[i].boarding)||u.from||'')+' → '+(bp(a[i].drop)||u.to||'')),h('span',{'class':'sj-todo__go','aria-hidden':'true'},'›'),'#/ticket/'+encodeURIComponent(a[i].id)));}
 P.appendChild(h('section',null,[h('h2',{'class':'sj-h'},'🎫 '+t('c_mine')),a.length?c:K.empty('🎫',t('c_none')),a.length?h('p',{'class':'sj-muted',style:'margin:6px 0'},'📶 '+t('c_offl')):null,h('a',{'class':'sj-btn',href:'#/my',style:'width:100%'},t('c_all')+' ›')]));

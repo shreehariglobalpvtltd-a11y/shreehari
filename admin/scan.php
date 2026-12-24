@@ -167,7 +167,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                         ['cash' => $chk['cash']], 'Crew ticked cash collected at the gate (' . $me . ') — settle it in Payments → Cash Due');
                     require_once INCLUDE_PATH . '/crewboard.php';
                     if (($cbk = BookingService::detail($pnr)) !== null) {   // pro1: the same office bell as the driver app
-                        CrewBoard::cashBell($pnr, (int) $cbk['id'], (string) ($cbk['contact_name'] ?? ''), [], (float) $chk['cash'], $me);
+                        CrewBoard::cashBell($pnr, (int) $cbk['id'], (string) ($cbk['passengers'][0]['full_name'] ?? ''), [], (float) $chk['cash'], $me);
                     }
                 }
                 if ($chk['needId']) {

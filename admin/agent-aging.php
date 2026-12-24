@@ -45,7 +45,7 @@ try {
         "SELECT l.agent_admin_id AS aid, l.amount, l.created_at
            FROM agent_ledger l
            JOIN admins a ON a.id = l.agent_admin_id
-          WHERE l.account = 'cash' AND l.created_at < :e" . ($all ? '' : " AND a.role = 'agent'") . '
+          WHERE l.account = 'cash' AND l.created_at < :e AND NOT (l.booking_id IS NULL AND COALESCE(l.ref, '') LIKE '%#V%')" . ($all ? '' : " AND a.role = 'agent'") . '
           ORDER BY l.agent_admin_id, l.created_at, l.id',
         ['e' => $end]
     );

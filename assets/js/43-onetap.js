@@ -242,9 +242,12 @@
       s.loading = false;
       var j = x.j;
       if (C.cust && j.ok && j.data) j.data = { plan: j.data, fields: j.data.fields || {}, prefill: j.data.prefill || {}, duplicate: null };
+      /* a link's own date with no bus on sale (closed, cancelled): the next bus once, and the date chip shows which day that is */
+      if ((!j.ok || !j.data) && land.date && s.date === land.date) { land.date = ''; s.date = ''; return ask(0); }
       if (!j.ok || !j.data) { s.data = null; s.plan = null; s.err = j.error || 'AI ले बस भेटेन · No bus found'; return paintAi(); }
       s.data = j.data; s.plan = j.data.plan || null;
       if (!s.plan) s.err = j.data.planError || 'अहिले बेच्न मिल्ने बस छैन · No bus on sale right now';
+      if (s.plan) land.date = '';
       var f = j.data.fields || {};
       if (!s.gTouched) s.gender = f.gender && f.gender.value ? f.gender.value : null;
       /* a known number brings its name (the desk; a signed-in passenger their own) */
@@ -293,8 +296,8 @@
 
     if (body0) {
       var n0 = d.getElementById('otName'), p0 = d.getElementById('otPhone'), cc0 = root.getAttribute('data-cc0');
-      if (n0.value.trim() || p0.value) { s.name = n0.value.slice(0, 80); var t0 = tel(p0.value); s.phone = t0.d.slice(0, 10); if (t0.cc && !cc0) cc0 = t0.cc; }
-      else n0.value = s.name;
+      if (n0.value.trim()) s.name = n0.value.slice(0, 80); else n0.value = s.name;
+      if (p0.value) { var t0 = tel(p0.value); s.phone = t0.d.slice(0, 10); if (t0.cc && !cc0) cc0 = t0.cc; }
       if (p0.value !== s.phone) p0.value = s.phone;
       if (cc0 === 'NP' || cc0 === 'IN') { s.cc = cc0; s.ccTouched = true; store('cc', cc0); }
     }
@@ -320,6 +323,7 @@
     }
     el.ai = body0 ? body0.querySelector('.ot-ai') : h('div', { 'class': 'ot-ai', 'aria-live': 'polite' });
     el.disc = body0 ? body0.querySelector('.ot-disc') : h('div', { 'class': 'ot-disc' });
+    if (body0) { el.other = h('div', { 'class': 'ot-other', role: 'status', hidden: true }); el.disc.parentNode.insertBefore(el.other, el.disc); }
     el.err = h('p', { 'class': 'ot-err', role: 'alert', hidden: true });
     /* adv1 (owner 19-20 Dec 2026): "pay only 100+ now, the seat is held" - the amount box (customer, India only) */
     el.adv = h('div', { 'class': 'ot-adv', hidden: true });
@@ -409,6 +413,14 @@
     }
     if (!p) {
       add(box, h('div', { 'class': 'ot-stub is-bad' }, [h('p', { text: '⚠️ ' + (s.err || 'AI ले बस भेटेन') }), chip('🔄 फेरि हेर्नुहोस् · Retry', function () { ask(0); })]));
+      /* never a dead end: another day, the next bus or the other direction */
+      add(box, h('div', { 'class': 'ot-row' }, [
+        s.date ? chip('🚌 अर्को बस · Next bus', function () { s.date = ''; s.board = ''; ask(0); }) : null,
+        chip('आज · Today', function () { s.date = ist(0); ask(0); }, s.date === ist(0) ? 'is-on' : ''),
+        chip('भोलि · Tmrw', function () { s.date = ist(1); ask(0); }, s.date === ist(1) ? 'is-on' : ''),
+        dayChip({ date: s.date || ist(0), dateLabel: s.date }, ist(0), ist(1)),
+        chip('⇄', function () { s.dir = s.dir === 'toIndia' ? 'toNepal' : 'toIndia'; s.dirAuto = false; s.date = ''; s.board = ''; ask(0); }, 'ot-chip--swap')
+      ]));
       paintGo();
       return;
     }
@@ -699,7 +711,7 @@
       prefer: p.seats || [],
       expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 }
     };
-    if (forOther()) body.forOther = true;   /* pro1: the ticket goes to the number typed, not to the account's */
+    if (forOther() && el.other && !el.other.hidden) body.forOther = true;   /* pro1: the ticket goes to the number typed, not to the account's */
     if (advOk()) body.advance = String(advNow());   /* adv1: the server keeps it only inside the owner's rules */
     if (!C.cust) {
       body.agentCode = C.own || s.agent; body.pay = payNow();

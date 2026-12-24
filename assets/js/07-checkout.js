@@ -843,7 +843,7 @@ function rebookFrom(bookingId, reverse) {
   /* pro1 (24 Dec 2026): the one-tap card is the booking door now and SmartBook under it is hidden - the button changed the
      hidden form and said "route loaded" while the card still sold the other direction. Same passenger, right direction,
      and the toast only after the card on screen has taken it. */
-  if (document.documentElement.classList.contains('ot-cust-on') && typeof window.shgOneTapLand === 'function') {
+  if (document.documentElement.classList.contains('ot-cust-on') && !document.documentElement.classList.contains('ot-full') && typeof window.shgOneTapLand === 'function') {
     const np1 = (typeof isNepalPoint === 'function') ? isNepalPoint : (() => false);
     const lead1 = (b.passengers || [])[0] || {}, cc1 = String((b.contact && b.contact.cc) || '');
     const who1 = { name: String(lead1.name || '').trim(), phone: digits((b.contact && b.contact.phone) || ''), cc: cc1 === '977' ? 'NP' : (cc1 === '91' ? 'IN' : '') };
@@ -2359,7 +2359,7 @@ function openCancelModal(id) {
   const b = DB.bookings.find(x => x.id === id); if (!b || !canCancel(b)) return;
   const r = routeById(b.routeId) || {};
   const ri = refundInfo(b);
-  const refundMsg = ri.nothingPaid ? t('rfNothing') : ri.advanceOnly ? t('rfAdvance') : ri.pct > 0 ? tf('refundLine', { a: inr(ri.amount), p: ri.pct }) : t('noRefund');
+  const refundMsg = ri.checking ? t('rfChecking') : ri.nothingPaid ? t('rfNothing') : ri.advanceOnly ? t('rfAdvance') : ri.pct > 0 ? tf('refundLine', { a: inr(ri.amount), p: ri.pct }) : t('noRefund');
   /* May THIS device cancel? A WhatsApp-code-verified session, or the ticket
      was booked in this browser (the server remembers it for the session).
      Otherwise say so up front instead of a button the server refuses. */
@@ -3332,10 +3332,10 @@ function renderStatus(id) {
     ${tkClean ? '' : '<div class="tkg-mantra" lang="sa"><span aria-hidden="true">❖</span> ' + esc(tkMantraLine()) + ' <span aria-hidden="true">❖</span></div>'}
     <div class="tk2-head premium-ticket-head">
       <div class="tk2-brand">
-        <img src="/assets/img/logo-mark-tm.webp?v=20261223a" width="439" height="228" alt="" loading="lazy" decoding="async">
+        <img src="/assets/img/logo-mark-tm.webp?v=20261224a" width="439" height="228" alt="" loading="lazy" decoding="async">
         <div>${tkBrandHtml(CONFIG.company.name)}<small>${esc(t('tkEticket'))} · ${esc(t('tkServiceLine'))}</small><em>${esc(t('premiumTrust'))}</em></div>
       </div>
-      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261223a" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261223a" width="600" height="312" alt="" decoding="async">'}
+      ${tkClean ? '<img class="tk-flag1" src="/assets/img/flag-' + (tkFromNp ? 'np' : 'in') + '.png?v=20261224a" height="56" alt="' + (tkFromNp ? 'Nepal' : 'India') + '" style="height:56px;width:auto;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-self:center">' : '<img class="premium-ticket-bus" src="/assets/img/bus-shg-sm.webp?v=20261224a" width="600" height="312" alt="" decoding="async">'}
     </div>
     <div class="premium-ticket-status">${pill2}${b.ticketNumber ? '<span>' + esc(b.ticketNumber) + '</span>' : ''}${b.agentCode ? '<span style="background:var(--orange-100,#fff2e0);color:var(--orange-800,#7a3d00);padding:2px 10px;border-radius:20px;font-size:12px;font-family:var(--f-code)">🏷️ ' + esc(b.agentCode) + '</span>' : ''}</div>
     ${secBand}

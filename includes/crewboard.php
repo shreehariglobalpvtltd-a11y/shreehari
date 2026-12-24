@@ -204,7 +204,7 @@ final class CrewBoard
         }
         try {
             return Database::fetchAll(
-                "SELECT b.pnr, b.contact_name, MAX(a.created_at) AS at, MAX(a.detail) AS detail, MAX(a.new_value) AS nv,
+                "SELECT b.pnr, (SELECT bp0.full_name FROM booking_passengers bp0 WHERE bp0.booking_id = b.id ORDER BY bp0.is_primary DESC, bp0.id LIMIT 1) AS contact_name, MAX(a.created_at) AS at, MAX(a.detail) AS detail, MAX(a.new_value) AS nv,
                         MAX(l.travel_date) AS travel_date, MAX(COALESCE(NULLIF(bs.public_code, ''), bs.bus_name, bs.bus_number)) AS bus
                    FROM audit_logs a
                    JOIN bookings b ON b.pnr = a.entity_id
@@ -216,7 +216,7 @@ final class CrewBoard
                     AND EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND p.status = 'cod_pending')
                     AND EXISTS (SELECT 1 FROM booking_passengers bp WHERE bp.booking_id = b.id AND bp.boarded_at IS NOT NULL)"
                 . ($scopeSql !== null ? ' AND ' . $scopeSql : '')
-                . ' GROUP BY b.id, b.pnr, b.contact_name ORDER BY travel_date DESC, at DESC LIMIT 200', $scopeParams);
+                . ' GROUP BY b.id, b.pnr ORDER BY travel_date DESC, at DESC LIMIT 200', $scopeParams);
         } catch (Throwable $e) {
             Logger::warning('crew cash list failed', ['error' => $e->getMessage()]);
             return [];

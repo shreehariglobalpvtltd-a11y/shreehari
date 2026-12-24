@@ -293,9 +293,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $canEdit && !isset($_FIL
             }
             /* The legacy in-app "Main-point fares" override (main_fares) would win
                over fare_to_* inside Fare::dirFares(); keep it in step when it exists. */
-            // pro1: only one of the two may have been changed - the other keeps its stored fare
-            $fN = (float) ($pairs['fare_to_nepal'] ?? Settings::getFloat('fare_to_nepal', 0.0));
-            $fI = (float) ($pairs['fare_to_india'] ?? Settings::getFloat('fare_to_india', 0.0));
+            // pro1: only one of the two may have been changed - the other keeps the fare in force
+            $fEff = Fare::dirFares();
+            $fN = (float) ($pairs['fare_to_nepal'] ?? $fEff['toNepal']);
+            $fI = (float) ($pairs['fare_to_india'] ?? $fEff['toIndia']);
             if ((isset($pairs['fare_to_nepal']) || isset($pairs['fare_to_india'])) && Settings::get('main_fares', null) !== null
                 && $fN > 0 && $fI > 0) {
                 Settings::set('main_fares', ['toNepal' => $fN, 'toIndia' => $fI], 'json', 'pricing', false);

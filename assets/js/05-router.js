@@ -1523,6 +1523,7 @@ function shgQtAdopt(d, phone) {
     var b = d && d.customer ? bookingFromServer(d.customer, phone) : null;
     if (b) {
       b.ownBrowser = true;
+      if (typeof USER !== 'undefined' && USER && USER.phone) b.acct = digits(USER.phone);   // pro1: bought by me, for whoever
       var at = -1;
       for (var i = 0; i < DB.bookings.length; i++) { if (DB.bookings[i] && DB.bookings[i].id === b.id) { at = i; break; } }
       if (at >= 0) DB.bookings[at] = Object.assign({}, DB.bookings[at], b); else DB.bookings.unshift(b);
@@ -1840,7 +1841,7 @@ function initQuickTicket() {
     var autoTag = function (k) { return (p.ladder === 'highlight' && (qt.missing || []).indexOf(k) >= 0) ? ' <i class="qt-auto">' + esc(t('qtAuto')) + '</i>' : ''; };
     var html = askHtml + sameHtml
       + '<div class="qt-plan-head"><b>' + esc(t('qtPlanT')) + '</b><span>' + esc(p.seatsLeft != null ? tf('qtLeft', { n: p.seatsLeft }) : '') + '</span></div>'
-      + (p.from && p.to ? '<div class="qt-route" aria-hidden="true"><span>' + esc(p.boardingCode || p.from) + '</span><i><b><img src="/assets/img/bus-side.svg?v=20261223a" alt="" width="640" height="200" decoding="async"></b></i><span>' + esc(p.to) + '</span></div>' : '')
+      + (p.from && p.to ? '<div class="qt-route" aria-hidden="true"><span>' + esc(p.boardingCode || p.from) + '</span><i><b><img src="/assets/img/bus-side.svg?v=20261224a" alt="" width="640" height="200" decoding="async"></b></i><span>' + esc(p.to) + '</span></div>' : '')
       + '<div class="qt-plan-facts">'
       + '<div><small>' + esc(t('qtDateLbl')) + '</small><b>' + esc(when) + autoTag('date') + '</b><em>' + esc(p.dateLabel) + '</em></div>'
       + '<div><small>' + esc(t('qtBoardLbl')) + '</small><b>' + esc(p.boardingCode) + ' · ' + esc(p.boardingName) + autoTag('boarding') + '</b><em>' + esc(p.boardingTime || p.depTime || '') + ' · ' + esc(p.from) + ' → ' + esc(p.to) + '</em></div>'
@@ -2540,13 +2541,13 @@ function renderNextTrip() {
   /* bank1 (30 Nov 2026): money still due on one of my bookings = one pay card on top (b.pay from
      my-bookings, the same box My Tickets shows); display only, the office verifies. */
   const dueBk = (DB.bookings || []).find(b => b && b.pay && (b.pay.state === 'due' || b.pay.state === 'rejected')
-                 && digits(b.contact && b.contact.phone) === phone && (b.date || '') >= today);
+                 && (digits(b.contact && b.contact.phone) === phone || b.acct === phone) && (b.date || '') >= today);
   const dueHtml = (dueBk && typeof window.myPayBox === 'function')
     ? '<div class="next-trip" style="display:block"><span class="nt-when">💳 ' + esc(dueBk.id) + '</span>' + window.myPayBox(dueBk) + '</div>'
     : '';
   const next = (DB.bookings || [])
     .filter(b => b && b.status === 'confirmed' && (typeof tripOpen === 'function' ? tripOpen(b) : (b.date || '') >= today)
-                 && digits(b.contact && b.contact.phone) === phone)
+                 && (digits(b.contact && b.contact.phone) === phone || b.acct === phone))
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
 
   if (!next) { box.innerHTML = dueHtml; box.hidden = !dueHtml; return; }

@@ -205,7 +205,7 @@ function v2_agentScanBoard(array $ctx): array
             'Crew ticked cash collected at the gate (' . $me . ') — settle it in Payments → Cash Due');
         require_once INCLUDE_PATH . '/crewboard.php';
         if (($cbk = BookingService::detail($pnr)) !== null) {   // pro1: the same office bell as the driver app
-            CrewBoard::cashBell($pnr, (int) $cbk['id'], (string) ($cbk['contact_name'] ?? ''), [], (float) $chk['cash'], (string) $me);
+            CrewBoard::cashBell($pnr, (int) $cbk['id'], (string) ($cbk['passengers'][0]['full_name'] ?? ''), [], (float) $chk['cash'], (string) $me);
         }
     }
     if ($chk['needId']) {

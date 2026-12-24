@@ -1107,6 +1107,12 @@ let MY_TAB = 'all';
    Mirrors the SQL in api/my-bookings.php. */
 /* pro1 (24 Dec 2026): the trip is still ahead or under way - India's date, and day 2 of the journey counts
    until the coach is marked arrived (it stood under "Completed" while the passenger was on the bus). */
+/* pro1 (24 Dec 2026): my own ticket = my number on it, or booked by / shown to my signed-in account for somebody else (b.acct) */
+function isMyBooking(b) {
+  const me = USER && USER.phone ? digits(USER.phone) : '';
+  return !!(b && me && (digits(b.contact && b.contact.phone) === me || b.acct === me));
+}
+window.isMyBooking = isMyBooking;
 function tripOpen(b) {
   const d = ((b && b.date) || '').slice(0, 10), now = Date.now() + 19800000;
   if (d === '') return false;
@@ -1178,6 +1184,7 @@ async function refreshMyBookingsFromServer(force) {
       const b = bookingFromServer(sb, d.phone || USER.phone);
       /* bank1 (30 Nov 2026): the server's pay box (due / being checked / paid, the Pay link, bank account) */
       if (sb.pay !== undefined) b.pay = sb.pay || null;
+      if (USER && USER.phone) b.acct = digits(USER.phone);
       const at = DB.bookings.findIndex(x => x && x.id === b.id);
       if (at < 0) { DB.bookings.push(b); changed = true; return; }
       const cur = DB.bookings[at];
@@ -1186,7 +1193,7 @@ async function refreshMyBookingsFromServer(force) {
         method: b.payment.method || (cur.payment || {}).method,
         reason: b.payment.reason
       });
-      const next = Object.assign({}, cur, { status: b.status, total: b.total, codFlag: b.codFlag,
+      const next = Object.assign({}, cur, { status: b.status, total: b.total, codFlag: b.codFlag, acct: b.acct || cur.acct || '',
         ticketNumber: b.ticketNumber || cur.ticketNumber || '', payment: pay,
         trackUrl: b.trackUrl || cur.trackUrl || null,
         paidAmount: b.paidAmount,
@@ -1334,7 +1341,7 @@ function myBookingCard(b) {
 function shgSignOutPurge() {
   try {
     const was = USER && USER.phone ? digits(USER.phone) : '';
-    DB.bookings = (DB.bookings || []).filter(b => !(b && (b.fromServer || (was && digits(b.contact && b.contact.phone) === was))));
+    DB.bookings = (DB.bookings || []).filter(b => !(b && (b.fromServer || (was && (digits(b.contact && b.contact.phone) === was || b.acct === was)))));
     persist('bookings');
     if (was && Array.isArray(DB.users)) { DB.users = DB.users.filter(u => !(u && digits(u.phone) === was)); persist('users'); }
   } catch (e) {}
@@ -1371,7 +1378,7 @@ function renderMyBookings() {
   {
     const uPhone = USER ? USER.phone : '';
     const mine = uPhone
-      ? DB.bookings.filter(b => digits(b.contact && b.contact.phone) === uPhone).sort((a, b2) => b2.createdAt - a.createdAt)
+      ? DB.bookings.filter(isMyBooking).sort((a, b2) => b2.createdAt - a.createdAt)
       : DB.bookings.slice().sort((a, b2) => b2.createdAt - a.createdAt);
     const shown = mine.filter(function (b) { return myTabMatch(b, MY_TAB); });
     const trips = uPhone ? tripsForPhone(uPhone) : DB.bookings.length;

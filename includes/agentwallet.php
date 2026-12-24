@@ -3800,6 +3800,7 @@ final class AgentWallet
                     COALESCE(SUM(CASE WHEN entry_type = 'cash_due'        THEN amount END), 0) AS collected,
                     COALESCE(SUM(CASE WHEN entry_type = 'cash_handover'   THEN -amount END), 0) AS handedOver,
                     COALESCE(SUM(CASE WHEN entry_type = 'commission'
+                                       AND NOT (booking_id IS NULL AND COALESCE(ref, '') LIKE '%#V%')   /* a voided paper ticket earned 0 */
                                        AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
                                       THEN amount END), 0)
                     /* 3 Oct 2026: NET — less the reversals of the sales made
@@ -4084,7 +4085,7 @@ final class AgentWallet
             }
             require_once __DIR__ . '/desktools.php';
             $oldest = DeskTools::agingBuckets(Database::fetchAll(
-                "SELECT amount, created_at FROM agent_ledger WHERE agent_admin_id = :a AND account = 'cash' ORDER BY id",
+                "SELECT amount, created_at FROM agent_ledger WHERE agent_admin_id = :a AND account = 'cash' AND NOT (booking_id IS NULL AND COALESCE(ref, '') LIKE '%#V%') ORDER BY id",
                 ['a' => $adminId]
             ))['oldestDays'];
             if ($oldest === null) {
@@ -4375,17 +4376,19 @@ final class AgentWallet
             $no    = (string) $t['paper_ticket_no'];
             $agent = (int) $t['agent_admin_id'];
             /* what was really written then (the wallet may have been switched off): the rows of this number, same minute */
-            foreach (Database::fetchAll(
-                "SELECT account, SUM(amount) AS amt FROM agent_ledger WHERE agent_admin_id = :a AND booking_id IS NULL AND ref = :r
-                    AND entry_type IN ('commission','cash_due') AND created_at BETWEEN :c - INTERVAL 2 MINUTE AND :c2 + INTERVAL 2 MINUTE GROUP BY account",
+            /* both halves of the pair carry "<number>#V<id>": a second entry with the same number never meets them again, and the
+               overdue clock and "earned this month" leave the pair out (it adds up to zero) */
+            $vref = mb_substr($no, 0, 48) . '#V' . $id;
+            foreach (Database::fetchForUpdate(
+                "SELECT id, account, amount FROM agent_ledger WHERE agent_admin_id = :a AND booking_id IS NULL AND ref = :r
+                    AND entry_type IN ('commission','cash_due') AND amount > 0 AND created_at BETWEEN :c - INTERVAL 2 MINUTE AND :c2 + INTERVAL 2 MINUTE",
                 ['a' => $agent, 'r' => mb_substr($no, 0, 80), 'c' => $t['created_at'], 'c2' => $t['created_at']]) as $l) {
-                if ((float) $l['amt'] > 0) {
-                    self::insertEntry(['agent_admin_id' => $agent, 'booking_id' => null, 'account' => (string) $l['account'],
-                        'entry_type' => $l['account'] === 'cash' ? 'adjustment' : 'commission_void', 'amount' => -1 * round((float) $l['amt'], 2),
-                        'note' => 'Paper ticket ' . $no . ' voided — ' . $reason, 'ref' => 'VOID ' . $no, 'created_by' => $byAdminId]);
-                }
+                self::insertEntry(['agent_admin_id' => $agent, 'booking_id' => null, 'account' => (string) $l['account'],
+                    'entry_type' => $l['account'] === 'cash' ? 'adjustment' : 'commission_void', 'amount' => -1 * round((float) $l['amount'], 2),
+                    'note' => 'Paper ticket ' . $no . ' voided — ' . $reason, 'ref' => 'VOID ' . $vref, 'created_by' => $byAdminId]);
+                Database::update('agent_ledger', ['ref' => $vref], 'id = :i', ['i' => (int) $l['id']]);
             }
-            Database::update('offline_tickets', ['status' => 'void', 'paper_ticket_no' => mb_substr($no, 0, 48) . '#V' . $id,
+            Database::update('offline_tickets', ['status' => 'void', 'paper_ticket_no' => $vref,
                 'note' => mb_substr(trim('VOID: ' . $reason . ' · ' . (string) ($t['note'] ?? '')), 0, 255)], 'id = :i', ['i' => $id]);
             Logger::audit('agent.offline_ticket_void', 'admin', (string) $agent, ['paper' => $no, 'amount' => (float) $t['amount']], ['status' => 'void'], $reason);
             return $no;

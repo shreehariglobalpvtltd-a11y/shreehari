@@ -219,7 +219,7 @@ final class AgentReport
         $ledger = ['adjust' => 0.0, 'payout' => 0.0, 'cash_in' => 0.0];
         try {
             $lrow = Database::fetch(
-                "SELECT COALESCE(SUM(CASE WHEN account = 'commission' AND entry_type IN ('adjustment','commission') AND booking_id IS NULL THEN amount ELSE 0 END), 0) AS adj,
+                "SELECT COALESCE(SUM(CASE WHEN account = 'commission' AND entry_type IN ('adjustment','commission','commission_void') AND booking_id IS NULL THEN amount ELSE 0 END), 0) AS adj,
                         COALESCE(SUM(CASE WHEN entry_type = 'payout' THEN -amount ELSE 0 END), 0) AS pay,
                         COALESCE(SUM(CASE WHEN entry_type = 'cash_handover' THEN -amount ELSE 0 END), 0) AS cin
                    FROM agent_ledger

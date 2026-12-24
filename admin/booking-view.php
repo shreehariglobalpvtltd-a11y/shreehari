@@ -2805,6 +2805,14 @@ $ticket = $b['ticket'] ?? null;
       <?php if ((int) ($ticket['is_void'] ?? 0) === 1): ?>
         <span class="pill" style="background:#f7dcdc;color:#8a1f1f;margin-left:6px">VOID</span>
       <?php endif; ?>
+      <?php if (Auth::can('bookings.edit')): /* pro1: the whole ticket, so one form under the list */ ?>
+      <details style="margin-top:6px"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700">↩ गल्तीले चढाइएको · Undo boarding</summary>
+        <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 0">
+          <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="action" value="board_undo">
+          <input type="text" name="reason" required minlength="3" maxlength="150" placeholder="कारण · Reason" aria-label="कारण · Reason" style="min-height:44px;flex:1 1 200px">
+          <button class="btn" type="submit" style="min-height:44px">चढेको होइन · Not on the bus</button>
+        </form></details>
+      <?php endif; ?>
     </div>
   <?php endif; ?>
 </div>

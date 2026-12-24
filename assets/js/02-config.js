@@ -747,7 +747,7 @@ function loadTermsData(cb) {
   if (window.__shgTermsQueue) { window.__shgTermsQueue.push(cb); return; }
   window.__shgTermsQueue = [cb];
   var el = document.createElement('script');
-  el.src = '/assets/js/terms-data.js?v=20261223a';
+  el.src = '/assets/js/terms-data.js?v=20261224a';
   el.onload = function () {
     TERMS_DATA = window.TERMS_DATA || [];
     window.__shgTermsReady = true;
@@ -1520,6 +1520,13 @@ function liveRefundSlabs() {
     .filter(x => isFinite(x.minHrs) && isFinite(x.pct) && x.minHrs >= 0)
     .sort((a, b) => b.minHrs - a.minHrs);
 }
+/* pro1: a UTR / screenshot was sent and nobody has looked at it yet - "no money was taken" would be untrue */
+function payBeingChecked(b) {
+  const p = b.payment || {};
+  if (p.status === 'rejected' || (b.pay && b.pay.state === 'rejected')) return false;
+  if ((b.pay && b.pay.state === 'checking') || p.utr || p.proof === true) return true;
+  try { return typeof PV !== 'undefined' && (PV.submissions || []).some(s => s && s.status === 'pending' && (s.bookingId === b.id || s.pnr === b.id)); } catch (e) { return false; }
+}
 function refundInfo(b) {
   const hrs = (depTimestamp(b) - Date.now()) / 3600000;
   const slab = liveRefundSlabs().find(s => hrs >= s.minHrs) || { pct: 0 };
@@ -1527,7 +1534,7 @@ function refundInfo(b) {
      (BookingService::cancel). It was the slab of the whole fare: a passenger who had paid nothing was promised 75%. */
   const known = typeof b.paidAmount === 'number', adv = Math.max(0, Number(b.advance) || 0);
   const base = known ? Math.max(0, Math.min(Number(b.total) || 0, b.paidAmount) - adv) : (b.total || 0);
-  return { hrs: hrs, pct: slab.pct, amount: Math.round(base * slab.pct / 100), nothingPaid: known && b.paidAmount <= 0, advanceOnly: known && b.paidAmount > 0 && adv > 0 && base <= 0 };
+  return { hrs: hrs, pct: slab.pct, amount: Math.round(base * slab.pct / 100), checking: known && b.paidAmount <= 0 && payBeingChecked(b), nothingPaid: known && b.paidAmount <= 0, advanceOnly: known && b.paidAmount > 0 && adv > 0 && base <= 0 };
 }
 
 /* Fare maths for one or two legs: base − group discount + fee. */

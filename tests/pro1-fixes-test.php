@@ -211,7 +211,18 @@ try {
             check('undo: a ticket that is not boarded is refused', $no);
         });
     }
-    check('crew cash list runs', is_array(CrewBoard::cashWithCrew()));
+    $crewDb(static function (): void {   // a fare the crew ticked on the bus: listed until the payment is settled
+        $x = Database::fetch("SELECT b.id, b.pnr FROM bookings b JOIN payments p ON p.booking_id = b.id JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound' WHERE b.status = 'confirmed' ORDER BY b.id DESC LIMIT 1");
+        Database::update('bookings', ['is_cod' => 1], 'id = :i', ['i' => $x['id']]);
+        Database::update('payments', ['status' => 'cod_pending'], 'booking_id = :i', ['i' => $x['id']]);
+        Database::update('booking_passengers', ['boarded_at' => date('Y-m-d H:i:s')], 'booking_id = :i', ['i' => $x['id']]);
+        Logger::audit('ticket.board_cash', 'booking', $x['pnr'], null, ['cash' => 2000], 'Crew ticked cash collected (Test) — settle it');
+        $has = static fn(): array => array_values(array_filter(CrewBoard::cashWithCrew(), static fn(array $r): bool => $r['pnr'] === $x['pnr']));
+        $a = $has();
+        check('crew cash: listed with name and amount', count($a) === 1 && (string) $a[0]['contact_name'] !== '' && (json_decode((string) $a[0]['nv'], true)['cash'] ?? 0) == 2000, json_encode($a));
+        Database::update('payments', ['status' => 'verified'], 'booking_id = :i', ['i' => $x['id']]);
+        check('crew cash: gone once settled', $has() === []);
+    });
     $crewDb(static function (): void {
         $ag = (int) Database::scalar("SELECT id FROM admins WHERE role = 'agent' ORDER BY id LIMIT 1", [], 0);
         $bal = static fn(string $acc): float => (float) Database::scalar('SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE agent_admin_id = :a AND account = :c', ['a' => $ag, 'c' => $acc], 0);
@@ -222,6 +233,10 @@ try {
         }
         AgentWallet::voidOfflineTicket($id, $ag, 'wrong amount', $ag);
         check('void: cash and commission are back to what they were', $bal('cash') === $c0 && $bal('commission') === $m0, $bal('cash') . ' / ' . $c0);
+        $id2 = Database::insert('offline_tickets', ['agent_admin_id' => $ag, 'paper_ticket_no' => 'PRO1V', 'travel_date' => date('Y-m-d'), 'passenger_name' => 'Void Test', 'amount' => 2000, 'created_by' => $ag]);
+        Database::insert('agent_ledger', ['agent_admin_id' => $ag, 'account' => 'cash', 'entry_type' => 'cash_due', 'amount' => 2000, 'ref' => 'PRO1V']);
+        AgentWallet::voidOfflineTicket($id2, $ag, 'again', $ag);
+        check('void: the same number entered and voided again takes nothing twice', $bal('cash') === $c0 && $bal('commission') === $m0, $bal('cash') . ' / ' . $c0);
         check('void: the paper number is free again', !Database::exists('SELECT 1 FROM offline_tickets WHERE agent_admin_id = :a AND paper_ticket_no = :p', ['a' => $ag, 'p' => 'PRO1V']));
         $twice = false;
         try { AgentWallet::voidOfflineTicket($id, $ag, 'wrong amount'); } catch (RuntimeException $e) { $twice = true; }
@@ -261,7 +276,7 @@ try {
     check('driver page: office messages and an SOS without a trip', str_contains($src('driver/index.php'), 'id="crewMsgs"') && str_contains($src('driver/index.php'), 'id="aSos0"'));
     $t = $src('app.template.html');
     check('app.template.html keeps CRLF on every line', substr_count($t, "\n") > 1000 && substr_count($t, "\n") === substr_count($t, "\r\n"));
-    foreach (['faqPayQ', 'faqPayA', 'faqTktQ', 'faqTktA', 'rfCheck', 'btnMoveDate', 'ntOnWay'] as $k) {
+    foreach (['faqPayQ', 'faqPayA', 'faqTktQ', 'faqTktA', 'rfCheck', 'rfChecking', 'btnMoveDate', 'ntOnWay'] as $k) {
         check("$k is in all three languages", preg_match_all('/[\s,{]' . $k . '\s*:/', $src('assets/js/04-i18n.js')) === 3);
     }
 } catch (Throwable $e) {

@@ -81,6 +81,7 @@ agent ledger and statement, occupancy and profit reports, insurance dates.
 Not copied on purpose: showing the number of women on a bus to everybody (safety), membership, name-your-price.
 
 ## 5. Notes
+* Assets `20261224a`, service worker `shg-v380`. Base: `release-20261222-tkt`.
 * No SQL is needed for this release itself. The boarding "did not come" mark uses `upgrade-2026-12-23-tkt.sql`.
 * Tests: `tests/pro1-fixes-test.php`.
 * Roll back: deploy the release before this one.
