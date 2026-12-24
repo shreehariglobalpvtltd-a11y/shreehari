@@ -51,7 +51,7 @@ const PAY1_BASE = 'c3a3977c';
 const PAY1_FROZEN = [
     'payment/bank-webhook.php'          => '6ea5d036ee4039718dca6aa49b2cff0b7d3dd96b',
     'payment/check_payment_status.php'  => '495866a1aac451699345185629dfbcaf93092b30',
-    'payment/icici_booking.php'         => '9ce766df91e3412b5e1a97add4d9b1c3117e8ad4',   // icl1 (24 Dec 2026) - see PAY1_REPINNED
+    'payment/icici_booking.php'         => 'f40af13b38f31c2fbd1eb0fb1bc61de2a930abc1',   // icl1 + icl3 (24 Dec 2026) - see PAY1_REPINNED
     'payment/initiate_payment.php'      => '8b156375c36efd9e377204dc3cabbc0268ac200e',
     'payment/payment_return.php'        => '2d2eac85bf29f547adcedc301e7111b0335c8b61',
     'payment/payment_webhook.php'       => '719fb13d99bf7caf1ac8017ca81d7614f302b840',
@@ -86,6 +86,8 @@ const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
  * only (AdvancePay::dueNow). Every other booking: total − verified, as before. Base blob e84bb4f8ca7a8c406aa0f23881f854514965ecfd.
  */
 /**
+ * icl3 (24 Dec 2026, owner: "1 rs upi check garum"): icici_http_headers() names our website on every bank request;
+ * without it the live Generate QR answers 101 "Domain validation fail".
  * icl1 (24 Dec 2026, owner: "yo api hamro app ma jordeu ... fix gardeu", live MID released): icici_verify_response_hash()
  * also accepts the bank's paid reply, which carries oth_charge outside its own signature. Without it no real payment
  * could ever be confirmed. Nothing else in the file changed. Base blob e3f1432fd06fd714bff937f58f6cd697d2d87998.

@@ -73,6 +73,9 @@ FakeBank::answer($ref, 'SUC', '1.00');
 $r = $json(['ajax' => 'status', 'ref' => $ref]);
 $check('paid answer with the unsigned service charge: success', ($r['state'] ?? '') === 'success' && ($r['signed'] ?? null) === true, (string) json_encode($r));
 $check('the page then shows a confirmed real payment', str_contains($page([]), 'last real payment confirmed'));
+$src = (string) file_get_contents($ROOT . '/payment/icici_booking.php');
+$check('every bank request names our website (live QR domain check)', str_contains($src, 'CURLOPT_HTTPHEADER     => icici_http_headers($contentType)')
+    && str_contains($src, "'Origin: ' . $" . 'site') && str_contains($src, "'Referer: ' . $" . 'site'));
 FakeBank::env('uat');
 $check('UAT: no yes needed', ($json(['ajax' => 'sale'])['ok'] ?? null) === true);
 $was = [Settings::getString('icici_prod_mid', ''), Settings::getString('icici_prod_agg', '')];
