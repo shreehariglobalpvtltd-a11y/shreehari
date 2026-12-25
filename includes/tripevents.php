@@ -812,6 +812,7 @@ final class TripEvents
             if ($trip['schedule_id'] !== null) {
                 $out['manifest'] = self::manifest((int) $trip['schedule_id'], (int) $trip['route_id'], self::collectOn());
                 /* tix2: "all on board" only while the phone also gets who still owes (they keep their own button) */
+                $out['duesHidden'] = !self::collectOn();   // then a listed passenger keeps the ✓: the server asks for the cash
                 $out['boardList'] = CrewBoard::on() && CrewBoard::listOn() && self::collectOn();
             }
         } catch (Throwable $e) {

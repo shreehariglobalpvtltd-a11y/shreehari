@@ -1715,17 +1715,30 @@ final class BookingService
     /**
      * tix1 (24 Dec 2026): the pickup / drop of a leg rewritten for ANOTHER bus line that calls at the same town at its
      * own hour - the ticket kept the old bus's time. [] = nothing to change (same line, own typed pickup, unknown town).
+     * tix2 (25 Dec 2026): also between the daily bus and an extra bus of one line - online sales write the extra bus's
+     * own hour on the label (api/search.php). A stored pickup time that is only the old timetable's own hour for that
+     * stop (agentpro-edit) follows the new bus; any other stored time was agreed with the passenger and stays.
      *
      * @return array<string, ?string>
      */
     public static function legStopsOn(int $oldScheduleId, int $newScheduleId, int $legId): array
     {
-        $route = static fn(int $s): int => (int) Database::scalar('SELECT route_id FROM schedules WHERE id = :i', ['i' => $s], 0);
-        $to    = $route($newScheduleId);
-        $leg   = Database::fetch('SELECT * FROM booking_legs WHERE id = :i', ['i' => $legId]);
-        if ($leg === null || $to <= 0 || $to === $route($oldScheduleId)) {
+        $trip = static fn(int $s): array => Database::fetch('SELECT s.route_id, s.slot, s.dep_time_override, r.dep_time FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :i', ['i' => $s])
+            ?? ['route_id' => 0, 'slot' => 1, 'dep_time_override' => null, 'dep_time' => null];
+        $src  = $trip($oldScheduleId);
+        $dst  = $trip($newScheduleId);
+        $from = (int) $src['route_id'];
+        $to   = (int) $dst['route_id'];
+        $leg  = Database::fetch('SELECT * FROM booking_legs WHERE id = :i', ['i' => $legId]);
+        $dep  = static fn(array $t): string => substr((string) (($t['dep_time_override'] ?? '') ?: $t['dep_time']), 0, 5);
+        if ($leg === null || $to <= 0 || ($to === $from && $dep($src) === $dep($dst) && (int) $src['slot'] <= 1 && (int) $dst['slot'] <= 1)) {
             return [];
         }
+        /* an extra bus carries its own hour on the label; the daily bus keeps the timetable's (Boarding::pickupTs reads both) */
+        $a = Boarding::hmToMin((string) $dst['dep_time']);
+        $z = Boarding::hmToMin((string) ($dst['dep_time_override'] ?? ''));
+        $shift = (int) $dst['slot'] > 1 && $a !== null && $z !== null ? $z - $a : 0;
+        $hour  = static fn(string $t): string => $shift !== 0 && ($m = Boarding::hmToMin($t)) !== null ? Boarding::minToHm($m + $shift) : $t;
         /* the label as api/search.php writes it: name · landmark @ HH:MM [lat,lng] - the Directions button reads the pin from it */
         $label = static function (array $row, string $hm): string {
             $s    = Database::fetch('SELECT landmark, latitude, longitude FROM route_stops WHERE id = :i', ['i' => (int) $row['id']]) ?? [];
@@ -1737,15 +1750,19 @@ final class BookingService
         };
         $upd = [];
         $b   = trim((string) ($leg['boarding_stop'] ?? ''));
-        $row = $b !== '' && trim((string) ($leg['boarding_time'] ?? '')) === '' ? Boarding::stopRow($to, $b) : null;
+        $set = trim((string) ($leg['boarding_time'] ?? ''));
+        $was = $set !== '' && $b !== '' ? Boarding::stopRow($from, $b) : null;
+        $own = $was !== null && strcasecmp($was['name'], $b) === 0 && $was['time'] !== null && substr($set, 0, 5) === substr((string) $was['time'], 0, 5);
+        $row = $b !== '' && ($set === '' || $own) ? Boarding::stopRow($to, $b) : null;
         if ($row !== null && $row['active']) {
-            $new = $label($row, (string) Boarding::timeForStop($to, $row['name']));
+            $new = $label($row, $hour((string) Boarding::timeForStop($to, $row['name'])));
             if ($new !== $b) { $upd['boarding_stop'] = $new; }
+            if ($own) { $upd['boarding_time'] = null; }
         }
         $d   = trim((string) ($leg['drop_stop'] ?? ''));
         $row = $d !== '' ? Boarding::stopRow($to, $d, 'drop') : null;
         if ($row !== null && $row['active'] && $row['time'] !== null && $row['time'] !== '') {
-            $new = $label($row, (string) $row['time']);
+            $new = $label($row, $hour((string) $row['time']));
             if ($new !== $d) { $upd['drop_stop'] = $new; }
         }
         return $upd;
@@ -2081,7 +2098,9 @@ final class BookingService
 
             // 3) Move the leg row — SAME leg id, fare untouched.
             $legStops = self::legStopsOn($oldScheduleId, $newScheduleId, $legId);
-            $oldStops = $legStops === [] ? [] : array_intersect_key((array) Database::fetch('SELECT boarding_stop, drop_stop FROM booking_legs WHERE id = :i', ['i' => $legId]), $legStops);
+            $legWas   = (array) Database::fetch('SELECT boarding_stop, drop_stop, boarding_time FROM booking_legs WHERE id = :i', ['i' => $legId]);
+            /* a stored pickup time that stays is written down too: BusMove::moved() asks for it to be agreed again */
+            $oldStops = array_intersect_key($legWas, $legStops) + (($legWas['boarding_time'] ?? null) !== null ? ['boarding_time' => $legWas['boarding_time']] : []);
             Database::update('booking_legs', $legStops + [
                 'schedule_id' => $newScheduleId,
                 'travel_date' => $newDate,

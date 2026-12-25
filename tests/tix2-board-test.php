@@ -205,11 +205,25 @@ try {
     $r = CrewBoard::mark($drv, $trip, ['kind' => 'noshow', 'bid' => $fam['id'], 't' => $T + 6]);
     check('one of a family of four is on board: "did not come" marks only the other three', $r['state'] === 'noshow' && $r['repeat'] === false
         && (int) Database::scalar('SELECT COUNT(*) FROM booking_passengers WHERE booking_id = :b AND no_show_at IS NOT NULL', ['b' => $fam['id']], 0) === 3 && $on($fam['pax'][0]), json_encode($r));
+    $lastName = static fn(int $i): string => (string) Database::scalar('SELECT full_name FROM booking_passengers WHERE id = :i', ['i' => $i], '');
+    check('...the bell names the missing three, not the one on the bus', count($r['seats']) === 3 && $r['name'] === explode(' ', $lastName($fam['pax'][1]))[0], json_encode($r));
     CrewBoard::mark($drv, $trip, ['kind' => 'noshow_undo', 'bid' => $fam['id'], 't' => $T + 7]);
     $r = CrewBoard::mark($drv, $trip, ['kind' => 'board', 'bid' => $fam['id'], 't' => $T + 8]);
     check('...and the ✓ boards all four, it is no repeat', $r['repeat'] === false && $left() === 0 && $tk($fam['id'])['scanned_at'] !== null, json_encode($r));
 
     foreach ([$fam, $agt, $non] as $x) { $clear($x); }
+    CrewBoard::listMark($who, null, $sid, $fam['pax'], false);
+    $r = CrewBoard::mark($drv, $trip, ['kind' => 'board_undo', 'bid' => $fam['id'], 'pax' => [$fam['pax'][3]], 't' => $T + 30]);
+    check('the crew takes one of a family back: the other three stay on board', $left() === 1 && !$on($fam['pax'][3]) && $on($fam['pax'][0]) && count($r['seats']) === 1, json_encode($r));
+    $r = CrewBoard::mark($drv, $trip, ['kind' => 'board_undo', 'bid' => $fam['id'], 'pax' => $agt['pax'], 't' => $T + 31]);
+    check('...somebody else\'s passenger id takes nobody off', $r['repeat'] === true && $left() === 1, json_encode($r));
+    $clear($fam);
+    $gone = static fn(int $i): ?string => Database::scalar('SELECT no_show_at FROM booking_passengers WHERE id = :i', ['i' => $i], null);
+    Database::update('booking_passengers', ['no_show_at' => '2026-12-25 05:00:00'], 'id = :i', ['i' => $non['pax'][0]]);
+    $r = CrewBoard::listMark($who, null, $sid, $non['pax'], false);
+    CrewBoard::listUndo($who, null, $sid, $non['pax'], $r['stamp'], true);
+    check('a wrong tap on "did not come", undone: "did not come" is back', !$on($non['pax'][0]) && $gone($non['pax'][0]) === '2026-12-25 05:00:00', (string) $gone($non['pax'][0]));
+    $clear($non);
     CrewBoard::listMark($who, null, $sid, $agt['pax'], false);
     $r = CrewBoard::mark($drv, $trip, ['kind' => 'board_undo', 'bid' => $agt['id'], 't' => $T + 9]);
     check('the crew takes back an office mark on their running trip', $r['state'] === 'waiting' && !$on($agt['pax'][0]) && $audits('ticket.board_list_undo', $agt['pnr']) === 1);
@@ -260,8 +274,8 @@ try {
     $e = refusal(static fn() => BookingService::rebookLeg($mv['id'], (int) $to['id'], [$free[0]], $D3, (int) $staff['id'], 'test', 'outbound', true));
     check('moved to another bus: the list mark does not travel along', $e === '' && !$on($mv['pax'][0]), $e);
     check('...the old time stays in the audit', Database::exists("SELECT 1 FROM audit_logs WHERE id > :s AND entity_id = :p AND old_value LIKE '%\"boarded_at\":\"2026-12-25 05:06:07\"%'", ['s' => $startAudit, 'p' => $mv['pnr']]));
-    $e = refusal(static fn() => BookingService::rebookLeg($mw['id'], (int) $to['id'], [$free[1]], $D3, (int) $staff['id'], 'test', 'outbound', true));
-    check('a scanned ticket is left as it was before', $e === '' ? $on($mw['pax'][0]) : true, $e);
+    $e = refusal(static fn() => BookingService::rebookLeg($mw['id'], (int) $to['id'], [$free[6]], $D3, (int) $staff['id'], 'test', 'outbound', true));
+    check('a scanned ticket is left as it was before', $e === '' && $on($mw['pax'][0]), $e);
 
     foreach ([$one, $two, $fam, $agt, $non] as $x) { $clear($x); }
     Database::update('schedules', ['dep_time_override' => '05:00:00', 'delay_minutes' => 0], 'id = :s', ['s' => $sid]);

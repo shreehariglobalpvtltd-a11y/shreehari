@@ -459,6 +459,38 @@ try {
         @unlink(sys_get_temp_dir() . '/shg_nobody_' . getmypid() . '.txt');
     }
 
+    echo "\nI  the hour of the new bus (review, 25 Dec 2026)\n";
+    $as('superadmin');
+    $lbl = static fn(array $b): array => (array) Database::fetch('SELECT boarding_stop, drop_stop, boarding_time FROM booking_legs WHERE id = :l', ['l' => $b['leg']]);
+    $hd  = static fn(int $d): string => date('Y-m-d', strtotime('+' . (500 + $d) . ' days'));
+    $i1  = $mkTrip($R1, $hd(0), ['slot' => 2, 'dep_time_override' => '16:00:00', 'status' => 'cancelled']); $i2 = $mkTrip($R1, $hd(0));
+    $e1  = $book($i1, [['L8', 'Male']], ['stop' => 'Bmbridge @ 18:00', 'drop' => 'Bmborder @ 12:00']);
+    $w   = $where(BusMove::preview($i1, $i2));
+    check('a 16:00 extra bus onto the 13:00 daily bus: the plan says 18:00 -> 15:00', $w[$e1['leg']][0] === 'same' && $w[$e1['leg']][1]['oldAt'] === '18:00' && $w[$e1['leg']][1]['newAt'] === '15:00', json_encode($w[$e1['leg']]));
+    BusMove::run($i1, $i2, [$e1['leg'] => ['L8']], (int) $staff['id'], 'test', 200);
+    $m = BusMove::moved($i1)[0] ?? [];
+    check('...the ticket and the message carry the daily bus\'s hour', $lbl($e1)['boarding_stop'] === 'Bmbridge @ 15:00' && $lbl($e1)['drop_stop'] === 'Bmborder @ 09:00'
+        && str_ends_with((string) ($m['when'] ?? ''), '15:00') && !str_contains(rawurldecode((string) ($m['links']['sms'] ?? '18:00')), '18:00'), json_encode([$lbl($e1), $m]));
+
+    $i3 = $mkTrip($R1, $hd(1)); $i4 = $mkTrip($R1, $hd(1), ['slot' => 2, 'dep_time_override' => '18:00:00']);
+    $e2 = $book($i3, [['L8', 'Male']], ['stop' => 'Bmbridge @ 15:00']);
+    $e3 = $book($i3, [['L10', 'Male']], ['stop' => 'Bmtown', 'time' => '13:00:00']);     // as agentpro-edit stores a changed pickup
+    $e4 = $book($i3, [['L12', 'Male']], ['stop' => 'Bmtown', 'time' => '12:20:00']);     // agreed with the passenger
+    $w  = $where(BusMove::preview($i3, $i4));
+    check('the daily bus onto an 18:00 extra bus: 15:00 -> 20:00', $w[$e2['leg']][0] === 'same' && $w[$e2['leg']][1]['newAt'] === '20:00', json_encode($w[$e2['leg']]));
+    check('a stored time that is only the timetable\'s follows the bus', $w[$e3['leg']][0] === 'same' && $w[$e3['leg']][1]['newAt'] === '18:00', json_encode($w[$e3['leg']]));
+    check('a time agreed with the passenger is asked first, not ticked', $w[$e4['leg']][0] === 'ask' && str_contains($w[$e4['leg']][1]['notes'][0], 'चढ्ने समय'), json_encode($w[$e4['leg']]));
+    BusMove::run($i3, $i4, [$e2['leg'] => ['L8'], $e3['leg'] => ['L10'], $e4['leg'] => ['L12']], (int) $staff['id'], 'test', 200);
+    $m = array_column(BusMove::moved($i3), null, 'pnr');
+    check('...after the move: the same day, the right hour', str_ends_with($m[$e2['pnr']]['when'], '20:00') && $m[$e3['pnr']]['when'] === date('D, j M', strtotime($hd(1))) . ' 18:00' && $lbl($e3)['boarding_time'] === null, json_encode([$m[$e2['pnr']]['when'], $m[$e3['pnr']]['when'], $lbl($e3)]));
+    check('...the agreed one has no ready message with an old hour', $m[$e4['pnr']]['links'] === null && str_contains($m[$e4['pnr']]['when'], 'समय मिलाउनुहोस्') && $lbl($e4)['boarding_time'] === '12:20:00', json_encode($m[$e4['pnr']]));
+    Database::update('booking_legs', ['boarding_time' => '17:30:00'], 'id = :l', ['l' => $e4['leg']]);
+    $m = array_column(BusMove::moved($i3), null, 'pnr');
+    check('...corrected on the ticket: the message is back with the new hour', $m[$e4['pnr']]['links'] !== null && str_ends_with($m[$e4['pnr']]['when'], '17:30'), json_encode($m[$e4['pnr']]));
+    $i5 = $mkTrip($R1, $hd(2)); $i6 = $mkTrip($R1, $hd(3));
+    $e5 = $book($i5, [['L8', 'Male']], ['stop' => 'Bmtown', 'time' => '12:20:00']);
+    check('the same line at the same hour on another day keeps an agreed time', $where(BusMove::preview($i5, $i6))[$e5['leg']][0] === 'same');
+
     echo "\nH  the unpaid-cash cron\n";
     $soon = time() + 600;                              // pickup in 10 minutes, cut 30 minutes before
     $R5 = $mkRoute('BMV5', 'Bmtown', 'Bmborder', date('H:i:00', $soon), [['boarding', 'Bmtown', date('H:i:00', $soon)], ['drop', 'Bmborder', '09:00:00']]);

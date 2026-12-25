@@ -131,6 +131,14 @@ final class CrewBoard
         if ($kind === 'board_undo') {
             $marked = array_column(array_filter($pax, static fn(array $p): bool => $p['boarded_at'] !== null), 'id');
             if (!$scanned && $marked !== []) {
+                /* the tick stands on one passenger: only that one is taken back (an older phone page sends no ids = the whole party) */
+                if (is_array($in['pax'] ?? null)) {
+                    $marked = array_values(array_intersect(array_map('intval', $marked), self::paxIds($in['pax'])));
+                    if ($marked === []) {
+                        return ['state' => 'waiting', 'repeat' => true] + $out;
+                    }
+                    $out = self::only($out, array_filter($pax, static fn(array $p): bool => in_array((int) $p['id'], $marked, true)), $b);
+                }
                 self::undoOn();
                 $r = self::listUndo($crew, null, $sid, $marked, null, false);
                 if ($r['done'] === []) {   // somebody scanned the ticket in the meantime
@@ -143,6 +151,7 @@ final class CrewBoard
         if ($kind !== 'board') {
             /* set: everybody still missing is marked already; take back: anybody is */
             $was = $kind === 'noshow' ? $left !== [] && count($gone) === count($left) : $gone !== [];
+            $out = self::only($out, $kind === 'noshow' ? $left : $gone, $b);   // the bell names who is missing, not who is on the bus
             return self::noShow($kind === 'noshow', $isOn, $was, $out, $sid, $who, $driver);
         }
         if ($scanned && $raw === '') {
@@ -292,8 +301,11 @@ final class CrewBoard
             Database::run('UPDATE booking_passengers SET boarded_at = :t' . (!$bulk && self::noShowReady() ? ', no_show_at = NULL' : '')
                 . ' WHERE id IN (' . implode(',', $out['done']) . ') AND boarded_at IS NULL', ['t' => $out['stamp']]);
             foreach ($byBooking as $bid => $mine) {
-                $ns = array_values(array_filter(array_map(static fn(int $i): string => (string) ($pax[$i]['no_show_at'] ?? ''), $mine)));
-                Logger::audit('ticket.board_list', 'booking', (string) $bk[$bid]['pnr'], $ns !== [] ? ['no_show_at' => implode(',', $ns)] : null,
+                $ns = [];
+                foreach ($mine as $i) {
+                    if ((string) ($pax[$i]['no_show_at'] ?? '') !== '') { $ns[$i] = (string) $pax[$i]['no_show_at']; }
+                }
+                Logger::audit('ticket.board_list', 'booking', (string) $bk[$bid]['pnr'], $ns !== [] ? ['no_show_at' => $ns] : null,
                     ['pax' => $mine, 'schedule' => $sid, 'bulk' => $bulk ? 1 : 0, 'stamp' => $out['stamp']],
                     'Marked on the list by ' . $who . $tap . '). Ticket not scanned, cash not touched.');
             }
@@ -339,6 +351,20 @@ final class CrewBoard
                 return $out;
             }
             Database::run('UPDATE booking_passengers SET boarded_at = NULL WHERE id IN (' . implode(',', $out['done']) . ')');
+            /* "did not come" was wiped by the wrong tap: it comes back with the undo, or the next "all on board" would board them */
+            foreach (self::noShowReady() ? $byBooking : [] as $bid => $mine) {
+                $rows = Database::fetchAll("SELECT old_value, new_value FROM audit_logs WHERE entity_type = 'booking' AND entity_id = :p AND action = 'ticket.board_list'
+                                             AND old_value IS NOT NULL ORDER BY id DESC LIMIT 20", ['p' => (string) $bk[$bid]['pnr']]);
+                foreach ($mine as $i) {
+                    foreach ($rows as $r) {
+                        $was = json_decode((string) $r['old_value'], true)['no_show_at'] ?? null;
+                        if (is_array($was) && isset($was[$i]) && (string) (json_decode((string) $r['new_value'], true)['stamp'] ?? '') === (string) $pax[$i]['boarded_at']) {
+                            Database::update('booking_passengers', ['no_show_at' => (string) $was[$i]], 'id = :i', ['i' => $i]);
+                            break;
+                        }
+                    }
+                }
+            }
             foreach ($byBooking as $bid => $mine) {
                 Logger::audit('ticket.board_list_undo', 'booking', (string) $bk[$bid]['pnr'],
                     ['boarded_at' => implode(',', array_unique(array_map(static fn(int $i): string => (string) $pax[$i]['boarded_at'], $mine)))],
@@ -439,6 +465,24 @@ final class CrewBoard
         $dev = (int) ($driver['deviceId'] ?? 0);
         $t   = is_int($in['t'] ?? null) ? $in['t'] : 0;
         return $dev > 0 && $t > 1500000000000 ? ', tap ' . $dev . '-' . $t : '';
+    }
+
+    /**
+     * The name and seats of these passengers only, not of the whole party.
+     *
+     * @param array<string, mixed> $out
+     * @param array<array<string, mixed>> $pax
+     * @param array<string, mixed> $b
+     * @return array<string, mixed>
+     */
+    private static function only(array $out, array $pax, array $b): array
+    {
+        $pax = array_values($pax);
+        if ($pax === []) {
+            return $out;
+        }
+        return ['name' => explode(' ', trim((string) $pax[0]['full_name']))[0],
+                'seats' => array_map(static fn(array $p): string => Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), $pax)] + $out;
     }
 
     /**

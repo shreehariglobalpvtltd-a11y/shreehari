@@ -64,7 +64,9 @@ function bookReq(int $rid, string $date, string $seat, ?string $refCode): array 
         'bookingMode'   => 'sharing',
         'paymentMethod' => 'upi',
         'isCod'         => false,
-        'boarding'      => '',
+        /* The first pickup, by name. Left empty the server picks the first pickup still AHEAD, and since tix1
+           (24 Dec 2026) a later town of a departed bus is on sale: run by day this test bought that. */
+        'boarding'      => (string) (Boarding::stopsFor($rid)[0]['name'] ?? ''),
         'referralCode'  => $refCode ?? '',
     ];
 }

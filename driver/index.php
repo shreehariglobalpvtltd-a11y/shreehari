@@ -726,7 +726,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         var s = el('b', p.seatLabel || p.seat); s.className = 'seat';
         var n = el('span', p.name || '—'); n.className = 'nm';
         if (p.pending) { var tg = el('span', 'pending'); tg.className = 'tag'; n.appendChild(tg); }
-        var qd = p.bid && (!p.boarded || p.listed) ? brdPending(p.bid) : '';   // tapped here, not sent yet
+        var qd = p.bid && (!p.boarded || p.listed) ? brdPending(p.bid, p.pax) : '';   // tapped here, not sent yet
         var back = p.listed && p.bid && !qd;   // tix2: on the list only, not scanned - the tick itself takes it back
         var tk = el(back ? 'button' : 'span', back ? '✓ चढे ↩' : p.boarded && qd === 'board_undo' ? '↩ ⏳' : p.boarded ? '✓ चढे' : qd === 'board' ? '✓ ⏳' : (qd ? qd === 'noshow' : p.noShow) ? '✗ आएनन्' : askBid[p.bid] ? '✋ बाँकी' : 'बाँकी');
         tk.className = p.boarded || qd === 'board' ? 'tick' : 'left';
@@ -743,7 +743,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         box.appendChild(row);
         if (p.bid && !p.boarded && !p.pending && !did[p.bid] && qd !== 'board') { did[p.bid] = 1; box.appendChild(boardBtns(p, qd ? qd === 'noshow' : p.noShow, m)); }
         /* tix2: marked by the office but the fare is still to collect - only the ✓, which asks for the cash */
-        else if (back && !did[p.bid] && !bookingOf(m, p.bid).left && bookingOf(m, p.bid).due) { did[p.bid] = 1; box.appendChild(boardBtns(p, false, m)); }
+        else if (back && !did[p.bid] && !bookingOf(m, p.bid).left && (bookingOf(m, p.bid).due || (S.info && S.info.duesHidden))) { did[p.bid] = 1; box.appendChild(boardBtns(p, false, m)); }
         else if (p.bid && p.boarded && !p.listed && !did[p.bid] && mayUndo(p.bid)) {
           did[p.bid] = 1;
           var ud = el('div'), ub = el('button', '↩ गल्ती भयो, चढेका छैनन् · Undo'); ud.className = 'pax-do'; ub.type = 'button'; ub.className = 'undo';
@@ -763,10 +763,10 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     });
   }
   function undoSheet(p) {
-    sheet('↩ ' + p.name, function (b) {
+    sheet('↩ ' + p.name + ' · ' + (p.seatLabel || p.seat), function (b) {
       b.appendChild(el('p', 'नगद लिनुभएको भए फिर्ता दिनुहोस् · If you took cash, give it back.'));
       var ok = el('button', 'चढेका छैनन् · Not on the bus'); ok.type = 'button'; ok.className = 'btn';
-      ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board_undo', { bid: p.bid }); });
+      ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board_undo', p.listed && p.pax ? { bid: p.bid, pax: [p.pax] } : { bid: p.bid }); });
       b.appendChild(ok);
     });
   }
@@ -915,7 +915,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       var keep = j.status === 429 || (j.status >= 500 && j.status !== 503);
       if (!keep) evSave(evQ().filter(function (x) { return !(x.t === ev.t && x.kind === ev.kind); }));
       if (j.ok) { onEventDone(ev, j.data || {}); flushEvents(false); return; }
-      if (isBoard(ev) && !keep) renderInfo();
+      if (isBoard(ev) && !keep) { renderInfo(); S.infoAt = 0; loadInfo(); }   // refused: the office marked it meanwhile - fetch the list as it is now
       if (j.status === 409) { tripGone('This trip has ended or moved to another phone. · यात्रा अर्को फोनमा छ।'); return; }
       if (isBoard(ev) && !keep && scanSay(false, j.error || 'Not sent')) return;
       if (fromTap || !keep) toast(j.error || 'Not sent. · पठाउन सकिएन।', true);
@@ -932,10 +932,11 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   /* pro1 (24 Dec 2026): a wrong ✓ - this phone may take it back for 10 minutes (server: CrewBoard::undo) */
   var undoT = {};
   function mayUndo(bid) { return undoT[bid] && Date.now() - undoT[bid] < 570000 && brdPending(bid) !== 'board_undo'; }
-  function brdPending(bid) {
+  function brdPending(bid, pax) {
     var k = '';
     evQ().forEach(function (e) {
       if (!isBoard(e) || e.ask || !S.trip || e.tripId !== S.trip.tripId) return;
+      if (e.kind === 'board_undo' && e.pax && e.pax.indexOf(pax) < 0) return;   // one member of the party
       if (e.kind === 'board_list' ? (e.bids || []).indexOf(bid) >= 0 : e.bid === bid) k = e.kind === 'board_list' ? 'board' : e.kind;
     });
     return k;
@@ -948,9 +949,9 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   function askDrop(hit) { evSave(evQ().filter(function (x) { return !(x.ask && hit(x)); })); }
   function showAsk() { var a = asks()[0]; if (a && $('sheet').hidden) { boardAsk(a.ask); S.askT = a.t; } }
   function boardBtns(p, gone, m) {
-    var d = el('div'), n = 0, seats = [], bk = bookingOf(m, p.bid);
+    var d = el('div'), n = 0, seats = [], miss = [], bk = bookingOf(m, p.bid);
     d.className = 'pax-do';
-    m.groups.forEach(function (g) { g.pax.forEach(function (x) { if (x.bid === p.bid) { n++; seats.push(x.seatLabel || x.seat); } }); });
+    m.groups.forEach(function (g) { g.pax.forEach(function (x) { if (x.bid === p.bid) { n++; seats.push(x.seatLabel || x.seat); if (!x.boarded) miss.push(x.seatLabel || x.seat); } }); });
     function add(txt, cls, fn) { var b = el('button', txt); b.type = 'button'; b.className = cls; b.addEventListener('click', fn); d.appendChild(b); }
     if (gone) { add('↩ आउनुभयो · Take back', 'undo', function () { mark('noshow_undo', { bid: p.bid }); }); return d; }
     add('✓ चढ्नुभयो' + (n > 1 ? ' (' + seats.join(', ') + ')' : ''), 'yes', function () {
@@ -964,7 +965,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     });
     if (p.listed && !bk.left) return d;   // on board already, only the cash is open
     add('✗ आएनन् · No-show', 'no', function () {
-      sheet('✗ ' + p.name + ' · ' + seats.join(', '), function (b) {
+      sheet('✗ ' + p.name + ' · ' + miss.join(', '), function (b) {
         b.appendChild(el('p', 'अफिसलाई मात्र खबर हुन्छ; टिकट रद्द हुँदैन। · Only a note for the office: the ticket is not cancelled.'));
         var ok = el('button', 'आएनन् · Did not come'); ok.type = 'button'; ok.className = 'btn';
         ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('noshow', { bid: p.bid }); });

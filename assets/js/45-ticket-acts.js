@@ -76,7 +76,9 @@
     var c = (j && j.fields) || {}, x = c.first || {};
     if (j && j.ok) {
       keep(null);
-      if (j.data && j.data.replayed) w.alert('यो टिकट पहिल्यै बनेको हो, फेरि काटिएको छैन।\nAlready issued — no second ticket was made.\nPNR ' + (j.data.pnr || ''));
+      if (j.data && j.data.replayed) w.alert('यो टिकट पहिल्यै बनेको हो, फेरि काटिएको छैन।\nAlready issued — no second ticket was made.\nPNR ' + (j.data.pnr || '') +
+        /* tix2: a name corrected between the two taps is not on it - show what is printed */
+        ((j.data.people || []).length > 1 ? '\n' + j.data.people.map(function (p) { return p.name; }).join(', ') + '\nनाम फरक भए टिकट खोलेर सच्याउनुहोस् · Wrong name? Open the booking and correct it.' : ''));
     } else if (c.code === 'key_used') keep(null);
     else if (c.code === 'already_sold') {
       if (w.confirm((j.error || '') + '\n' + [(x.seatLabels || x.seats || []).join(', '), x.boardingName, x.totalLabel].filter(Boolean).join(' · ') +

@@ -462,7 +462,8 @@ try {
     check('the Done tab shows who closed it and the note', str_contains($done, 'id="tr-' . $idDate . '"') && str_contains($done, 'Moved to') && !str_contains($done, 'id="tr-' . $idAll . '"'));
     check('the booking is unchanged after the office closed requests', $snap($B1['id']) === $snapB1);
     $v1b = child(['what' => 'view', 'get' => ['code' => $code1], 'ip' => $ip(33)]);
-    check('with a slot free again the passenger may ask once more', str_contains($v1b, 'Request date change') && str_contains($v1b, 'Done') && !str_contains($v1b, 'Moved to'));
+    check('with a slot free again the passenger may ask once more', str_contains($v1b, 'Request date change') && str_contains($v1b, 'Done'));
+    check('the passenger reads the office\'s answer (tix1: answers written since 25 Dec 2026)', str_contains($v1b, 'Office: Moved to'));
 
     // roles
     $mkAdmin = static function (string $role) use (&$made, $tag): int {

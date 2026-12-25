@@ -18,6 +18,12 @@ Base: release-20261224-tix1 (339859c0). No SQL. Service worker shg-v382, asset s
 ## All sale cards: names of companions
 - 2 or more seats: one optional folded button for the names. Blank or odd names never stop a sale. Missing names can be added on the booking page.
 
+## Fixed after the independent review, before going live
+- Moving between an extra bus and the daily bus: the ticket and the ready message now carry the new bus's own hour. A pickup time agreed with a passenger is asked first, and gets no ready message until it is corrected.
+- Driver screen: the undo on a family member takes back that one only; "did not come" names only who is missing; a refused tap reloads the list; with cash collection switched off the tick button stays.
+- Undoing a wrong tap on "did not come" brings that mark back.
+- Repeat sale after a lost answer: the alert shows the names printed on the first ticket.
+
 ## Not changed, needs the owner's rule
 Desk ticket "pays on the bus"; refund for a bus the company cancelled; refund hours from the passenger's own pickup; women counts on the printed chalani.
 
