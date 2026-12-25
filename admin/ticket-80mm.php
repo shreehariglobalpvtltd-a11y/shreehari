@@ -92,6 +92,10 @@ if ($leg !== null) {
         $map80 = '';
     }
 }
+/* pos1 (25 Dec 2026): the printer of this device, one profile per side (IN / NP) and portal
+   (agent / office) - admin/printer-setup.php. Only paper width, letter size and auto-print. */
+require_once INCLUDE_PATH . '/posprinter.php';
+$prn80 = PosPrinter::profileFor($admin);
 ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title><?= $e($pnr) ?> · 80 mm</title>
 <style>
@@ -110,8 +114,18 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 .seat b{display:block;font-size:26px;line-height:1.1;font-weight:900;letter-spacing:.03em}
 .box{border:1px solid #000;padding:3px;text-align:center;font-weight:800;margin:4px 0}
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
+.np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
 </style></head>
-<body onload="setTimeout(function(){window.print()},250)">
+<body data-prn="<?= $e($prn80) ?>">
+<script src="/assets/js/pos-printer.js?v=20261225p"></script>
+<script>
+/* no saved printer (or the script did not load) = exactly as before: 80 mm, print at once */
+window.addEventListener('load', function () {
+  if (window.ShgPrinter) { ShgPrinter.apply(document, document.body.getAttribute('data-prn')); }
+  else { setTimeout(function () { window.print(); }, 250); }
+});
+</script>
+<a class="np" href="/admin/printer-setup.php" target="_blank" rel="noopener">🖨️ प्रिन्टर सेटिङ · Printer setup</a>
 <?php if (($co80['entity'] ?? 'IN') === 'NP'): ?>
 <h1><?= $e(strtoupper((string) $co80['name'])) ?></h1>
 <div class="c sm"><?= $e(implode(' · ', array_filter([(string) ($co80['regLine'] ?? ''), (string) $co80['phone']], 'strlen'))) ?></div>
