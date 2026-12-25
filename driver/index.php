@@ -763,7 +763,9 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     });
   }
   function undoSheet(p) {
-    sheet('↩ ' + p.name + ' · ' + (p.seatLabel || p.seat), function (b) {
+    var seats = [];   // a scanned ticket goes back as a whole: name every seat
+    if (!p.listed && S.info && S.info.manifest) S.info.manifest.groups.forEach(function (g) { g.pax.forEach(function (x) { if (x.bid === p.bid && x.boarded) seats.push(x.seatLabel || x.seat); }); });
+    sheet('↩ ' + p.name + ' · ' + (seats.length ? seats.join(', ') : p.seatLabel || p.seat), function (b) {
       b.appendChild(el('p', 'नगद लिनुभएको भए फिर्ता दिनुहोस् · If you took cash, give it back.'));
       var ok = el('button', 'चढेका छैनन् · Not on the bus'); ok.type = 'button'; ok.className = 'btn';
       ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board_undo', p.listed && p.pax ? { bid: p.bid, pax: [p.pax] } : { bid: p.bid }); });

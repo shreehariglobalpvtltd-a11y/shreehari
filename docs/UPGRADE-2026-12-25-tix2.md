@@ -24,6 +24,11 @@ Base: release-20261224-tix1 (339859c0). No SQL. Service worker shg-v382, asset s
 - Undoing a wrong tap on "did not come" brings that mark back.
 - Repeat sale after a lost answer: the alert shows the names printed on the first ticket.
 
+- A typed pickup or drop ("Mehsana, Modhera Chowk") keeps its words on a move; only the hour changes.
+- An agreed pickup time moves with the bus on the same line. On another line the move card, the reschedule page and the missed-bus page say that it must be agreed again.
+- Quick Edit: "Highway Hotel @ 07:00" under Other stores 07:00 as the agreed pickup time.
+- Undo of one family member after the ticket was scanned is refused, so the others stay on board.
+
 ## Not changed, needs the owner's rule
 Desk ticket "pays on the bus"; refund for a bus the company cancelled; refund hours from the passenger's own pickup; women counts on the printed chalani.
 

@@ -217,6 +217,9 @@ try {
     check('the crew takes one of a family back: the other three stay on board', $left() === 1 && !$on($fam['pax'][3]) && $on($fam['pax'][0]) && count($r['seats']) === 1, json_encode($r));
     $r = CrewBoard::mark($drv, $trip, ['kind' => 'board_undo', 'bid' => $fam['id'], 'pax' => $agt['pax'], 't' => $T + 31]);
     check('...somebody else\'s passenger id takes nobody off', $r['repeat'] === true && $left() === 1, json_encode($r));
+    Database::update('tickets', ['scanned_at' => date('Y-m-d H:i:s'), 'scan_count' => 1], 'booking_id = :b', ['b' => $fam['id']]);
+    $e = refusal(static fn() => CrewBoard::mark($drv, $trip, ['kind' => 'board_undo', 'bid' => $fam['id'], 'pax' => [$fam['pax'][0]], 't' => $T + 32]));
+    check('...the ticket scanned meanwhile: one alone is refused, nobody is taken off', str_contains($e, 'स्क्यान') && $left() === 1, $e);
     $clear($fam);
     $gone = static fn(int $i): ?string => Database::scalar('SELECT no_show_at FROM booking_passengers WHERE id = :i', ['i' => $i], null);
     Database::update('booking_passengers', ['no_show_at' => '2026-12-25 05:00:00'], 'id = :i', ['i' => $non['pax'][0]]);

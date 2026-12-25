@@ -315,19 +315,20 @@ final class BusMove
         return '';
     }
 
-    /** The pickup / drop labels and the stored pickup time this leg would carry on the new bus. @return array{0:string,1:string,2:string} */
+    /** The pickup / drop labels and the stored pickup time this leg would carry on the new bus; 3 = that time is still the old bus's. @return array{0:string,1:string,2:string,3:bool} */
     private static function newStops(array $it, int $fromSid, int $toSid): array
     {
         $s = BookingService::legStopsOn($fromSid, $toSid, (int) $it['leg_id']);
         return [(string) ($s['boarding_stop'] ?? $it['boarding_stop'] ?? ''), (string) ($s['drop_stop'] ?? $it['drop_stop'] ?? ''),
-                array_key_exists('boarding_time', $s) ? '' : trim((string) $it['boarding_time'])];
+                trim((string) (array_key_exists('boarding_time', $s) ? $s['boarding_time'] : $it['boarding_time'])),
+                trim((string) $it['boarding_time']) !== '' && !array_key_exists('boarding_time', $s) && BookingService::timeIsOld($fromSid, $toSid)];
     }
 
     /** Must somebody speak to the passenger before the move? The bus does not call at a stop, or an extra bus has left. */
-    private static function askFirst(array $stops, array $from, array $to, array $toRoute): string
+    private static function askFirst(array $stops, array $to, array $toRoute): string
     {
         /* a time agreed for the OLD bus says nothing about a bus with other hours */
-        if ($stops[2] !== '' && ((int) $from['route_id'] !== (int) $to['route_id'] || substr((string) $from['dep'], 0, 5) !== substr((string) $to['dep'], 0, 5))) {
+        if ($stops[3]) {
             return 'चढ्ने समय मिलाउनुहोस्, टिकटमा पुरानो बसको समय छ · Agree the pickup time: the ticket has the old bus\'s hour';
         }
         foreach (['boarding', 'drop'] as $i => $type) {
@@ -377,7 +378,7 @@ final class BusMove
                 $out['hand'][] = ['reason' => $why] + $row;
                 continue;
             }
-            $note = self::askFirst($row['stops'], $from, $to, $toRoute);
+            $note = self::askFirst($row['stops'], $to, $toRoute);
             if ($note !== '') {
                 array_unshift($row['notes'], $note);
                 $ask[] = [$it, $row];
@@ -474,7 +475,7 @@ final class BusMove
                 'status' => (string) $it['status'], 'name' => (string) ($first['full_name'] ?? ''), 'n' => (int) $it['seat_count'],
                 'tel' => self::tel($it), 'stops' => $stops, 'stop' => Boarding::stopDisplay($stops[0])['name'],
                 'oldSeats' => Seats::displayLabels($it['seats'], (string) $from['coach'], $it['booking_mode']),
-                'oldAt' => $clock($from, (string) $it['boarding_stop'], trim((string) $it['boarding_time'])), 'newAt' => $typed ? '' : $clock($to, $stops[0], ''), 'notes' => $notes];
+                'oldAt' => $clock($from, (string) $it['boarding_stop'], trim((string) $it['boarding_time'])), 'newAt' => $stops[3] ? '' : $clock($to, $stops[0], $stops[2]), 'notes' => $notes];
     }
 
     /** tel: link of a booking's contact, '' without a usable number. */
@@ -615,7 +616,7 @@ final class BusMove
             /* still the time agreed for the old bus: no ready-written message with a wrong hour, only the phone */
             $stale = $from !== null && $leg['boarding_time'] !== null
                 && (string) (json_decode((string) $r['old_value'], true)['boarding_time'] ?? '') === (string) $leg['boarding_time']
-                && ((int) $from['route_id'] !== (int) $to['route_id'] || substr((string) $from['dep'], 0, 5) !== substr((string) $to['dep'], 0, 5));
+                && BookingService::timeIsOld($fromSid, $sid);
             $when  = $stale ? formatDate((string) $leg['travel_date'], 'D, j M') . ' · ⚠️ चढ्ने समय मिलाउनुहोस् · agree the pickup time'
                 : ($ts > 0 ? date('D, j M H:i', $ts) : formatDate((string) $leg['travel_date'], 'D, j M'));
             $seats = Seats::displayLabels(array_map('strval', pluck($pax, 'seat_no')), (string) $to['coach'], (string) ($b['booking_mode'] ?: 'sharing'));

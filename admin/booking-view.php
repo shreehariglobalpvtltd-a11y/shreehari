@@ -344,7 +344,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                 return $s;
             };
             $newBoard = Security::clean($_POST['boarding_stop'] ?? '', 191);
-            if ($newBoard === '__other__') { $newBoard = $otherStop((string) ($_POST['boarding_other'] ?? '')); }
+            /* tix2: an hour typed behind the other pickup ("Highway Hotel @ 07:00") is the time agreed with the passenger */
+            $typedAt = '';
+            if ($newBoard === '__other__') {
+                if (preg_match('/@\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/', (string) ($_POST['boarding_other'] ?? ''), $hm) === 1) { $typedAt = sprintf('%02d:%02d:00', (int) $hm[1], (int) $hm[2]); }
+                $newBoard = $otherStop((string) ($_POST['boarding_other'] ?? ''));
+            }
             $newDrop  = Security::clean($_POST['drop_stop'] ?? '', 191);
             if ($newDrop === '__other__') { $newDrop = $otherStop((string) ($_POST['drop_other'] ?? '')); }
             $remark   = Security::clean($_POST['remark'] ?? '', 180);
@@ -378,7 +383,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                 $paxNames = [];   // 17 Sep 2026: who was edited, for the change notice
                 $cur = Database::fetchForUpdate('SELECT id, pnr, contact_phone, contact_country_code, contact_email, admin_note FROM bookings WHERE id = :id', ['id' => $bid])[0] ?? null;
                 if ($cur === null) { throw new RuntimeException('Booking not found.'); }
-                $curLeg = Database::fetch("SELECT boarding_stop, drop_stop, schedule_id FROM booking_legs WHERE booking_id = :b AND leg_type = 'outbound' LIMIT 1", ['b' => $bid]) ?? [];
+                $curLeg = Database::fetch("SELECT boarding_stop, drop_stop, boarding_time, schedule_id FROM booking_legs WHERE booking_id = :b AND leg_type = 'outbound' LIMIT 1", ['b' => $bid]) ?? [];
 
                 // Contact details
                 $upd = ['updated_at' => date('Y-m-d H:i:s')];
@@ -409,7 +414,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                 $legUpd = [];
                 /* tix1: a typed pickup in a town this line serves gets that town's timetable hour in its label (as a listed one
                    has), so a retimed bus and a later move to another line shift it. */
-                if ($newBoard !== '' && $newBoard !== (string) ($curLeg['boarding_stop'] ?? '') && preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) !== 1) {
+                if ($typedAt === '' && $newBoard !== '' && $newBoard !== (string) ($curLeg['boarding_stop'] ?? '') && preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) !== 1) {
                     require_once INCLUDE_PATH . '/boarding.php';
                     $stopRow = Boarding::stopRow((int) Database::scalar('SELECT route_id FROM schedules WHERE id = :i', ['i' => (int) ($curLeg['schedule_id'] ?? 0)], 0), $newBoard);
                     if ($stopRow !== null && $stopRow['active'] && (string) ($stopRow['time'] ?? '') !== '') {
@@ -423,6 +428,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                     // tix1: a time stored for the OLD pickup beat the new label's own time in every reminder. A stop without a
                     // known time leaves the stored hour alone.
                     if (preg_match('/@\s*[0-2]?\d:\d{2}/', $newBoard) === 1) { $legUpd['boarding_time'] = null; }
+                }
+                if ($typedAt !== '' && $typedAt !== (string) ($curLeg['boarding_time'] ?? '')) {
+                    if (!$mayF('pickup')) { $deny('pickup point'); }
+                    $legUpd['boarding_time'] = $typedAt; $changes[] = 'boarding time';
+                    $oldVals['boarding_time'] = $curLeg['boarding_time'] ?? null; $newVals['boarding_time'] = $typedAt;
                 }
                 if ($newDrop !== '' && $newDrop !== (string) ($curLeg['drop_stop'] ?? '')) {
                     if (!$mayF('pickup')) { $deny('drop point'); }

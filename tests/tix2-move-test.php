@@ -251,7 +251,7 @@ try {
     check('boarded on THIS trip: by hand', $w[$h1['leg']][0] === 'hand' && $w[$h1['leg']][1]['reason'] === 'boarded');
     check('passenger rows that do not match the seat count: by hand', $w[$h2['leg']][0] === 'hand');
     check('a stop the bus does not call at: asked first, not ticked', $w[$h3['leg']][0] === 'ask' && str_contains($w[$h3['leg']][1]['notes'][0], 'रोकिँदैन'), json_encode($w[$h3['leg']], JSON_UNESCAPED_UNICODE));
-    check('a typed pickup time and a waiting payment are said on the row', $w[$h4['leg']][1]['newAt'] === '' && str_contains(implode(' ', $w[$h4['leg']][1]['notes']), 'सोध्नुहोस्') && str_contains(implode(' ', $w[$h4['leg']][1]['notes']), 'पैसा बाँकी'));
+    check('a typed pickup time and a waiting payment are said on the row', $w[$h4['leg']][1]['newAt'] === '19:15' && str_contains(implode(' ', $w[$h4['leg']][1]['notes']), 'सोध्नुहोस्') && str_contains(implode(' ', $w[$h4['leg']][1]['notes']), 'पैसा बाँकी'));
     Database::update('booking_passengers', ['boarded_at' => null], 'leg_id = :l', ['l' => $rt['leg']]);
     $pv = BusMove::preview($outA, $far); $w = $where($pv);
     check('dates that would cross the other trip of the ticket: by hand', $w[$rt['leg']][0] === 'hand' && str_contains($w[$rt['leg']][1]['reason'], 'मिति'), json_encode($w, JSON_UNESCAPED_UNICODE));
@@ -479,14 +479,35 @@ try {
     $w  = $where(BusMove::preview($i3, $i4));
     check('the daily bus onto an 18:00 extra bus: 15:00 -> 20:00', $w[$e2['leg']][0] === 'same' && $w[$e2['leg']][1]['newAt'] === '20:00', json_encode($w[$e2['leg']]));
     check('a stored time that is only the timetable\'s follows the bus', $w[$e3['leg']][0] === 'same' && $w[$e3['leg']][1]['newAt'] === '18:00', json_encode($w[$e3['leg']]));
-    check('a time agreed with the passenger is asked first, not ticked', $w[$e4['leg']][0] === 'ask' && str_contains($w[$e4['leg']][1]['notes'][0], 'चढ्ने समय'), json_encode($w[$e4['leg']]));
+    check('an agreed time moves with the bus on the same line: 12:20 -> 17:20', $w[$e4['leg']][0] === 'same' && $w[$e4['leg']][1]['oldAt'] === '12:20' && $w[$e4['leg']][1]['newAt'] === '17:20', json_encode($w[$e4['leg']]));
     BusMove::run($i3, $i4, [$e2['leg'] => ['L8'], $e3['leg'] => ['L10'], $e4['leg'] => ['L12']], (int) $staff['id'], 'test', 200);
     $m = array_column(BusMove::moved($i3), null, 'pnr');
     check('...after the move: the same day, the right hour', str_ends_with($m[$e2['pnr']]['when'], '20:00') && $m[$e3['pnr']]['when'] === date('D, j M', strtotime($hd(1))) . ' 18:00' && $lbl($e3)['boarding_time'] === null, json_encode([$m[$e2['pnr']]['when'], $m[$e3['pnr']]['when'], $lbl($e3)]));
-    check('...the agreed one has no ready message with an old hour', $m[$e4['pnr']]['links'] === null && str_contains($m[$e4['pnr']]['when'], 'समय मिलाउनुहोस्') && $lbl($e4)['boarding_time'] === '12:20:00', json_encode($m[$e4['pnr']]));
+    check('...the agreed one too', str_ends_with($m[$e4['pnr']]['when'], '17:20') && $m[$e4['pnr']]['links'] !== null && $lbl($e4)['boarding_time'] === '17:20:00', json_encode($m[$e4['pnr']]));
+
+    /* another line: nobody can work an agreed time out */
+    $i7 = $mkTrip($R1, $hd(4)); $i8 = $mkTrip($R2, $hd(4));
+    $e4 = $book($i7, [['L12', 'Male']], ['stop' => 'Highway Hotel', 'time' => '12:20:00']);
+    $w  = $where(BusMove::preview($i7, $i8));
+    check('onto another line: asked first, not ticked', $w[$e4['leg']][0] === 'ask' && str_contains($w[$e4['leg']][1]['notes'][0], 'चढ्ने समय') && $w[$e4['leg']][1]['newAt'] === '', json_encode($w[$e4['leg']]));
+    BusMove::run($i7, $i8, [$e4['leg'] => ['L12']], (int) $staff['id'], 'test', 200);
+    check('...the single-move pages warn as well', str_contains(BookingService::stopWarning($e4['id']), '12:20'), BookingService::stopWarning($e4['id']));
+    $a = Database::fetch("SELECT old_value, new_value FROM audit_logs WHERE action = 'booking.reschedule' AND entity_id = :p ORDER BY id DESC LIMIT 1", ['p' => $e4['pnr']]);
+    check('...a kept time is no change in the activity log', (json_decode((string) $a['old_value'], true)['boarding_time'] ?? 1) === (json_decode((string) $a['new_value'], true)['boarding_time'] ?? 2), json_encode($a));
+    $m = array_column(BusMove::moved($i7), null, 'pnr');
+    check('...no ready message with an old hour', $m[$e4['pnr']]['links'] === null && str_contains($m[$e4['pnr']]['when'], 'समय मिलाउनुहोस्') && $lbl($e4)['boarding_time'] === '12:20:00', json_encode($m[$e4['pnr']]));
     Database::update('booking_legs', ['boarding_time' => '17:30:00'], 'id = :l', ['l' => $e4['leg']]);
-    $m = array_column(BusMove::moved($i3), null, 'pnr');
+    $m = array_column(BusMove::moved($i7), null, 'pnr');
     check('...corrected on the ticket: the message is back with the new hour', $m[$e4['pnr']]['links'] !== null && str_ends_with($m[$e4['pnr']]['when'], '17:30'), json_encode($m[$e4['pnr']]));
+    /* a place somebody typed keeps its words */
+    $i9 = $mkTrip($R1, $hd(5)); $ia = $mkTrip($R1, $hd(5), ['slot' => 2, 'dep_time_override' => '18:00:00']); $ib = $mkTrip($R1, $hd(6), ['dep_time_override' => '15:00:00']);
+    $e6 = $book($i9, [['L8', 'Male']], ['stop' => 'Bmbridge, Old Gate @ 15:00', 'drop' => 'Bmborder, Bus Park']);
+    BusMove::run($i9, $ia, [$e6['leg'] => ['L8']], (int) $staff['id'], 'test', 200);
+    check('a typed pickup and drop keep their words, only the hour changes', $lbl($e6)['boarding_stop'] === 'Bmbridge, Old Gate @ 20:00' && $lbl($e6)['drop_stop'] === 'Bmborder, Bus Park', json_encode($lbl($e6)));
+    BookingService::rebookLeg($e6['id'], $ib, ['L8'], $hd(6), (int) $staff['id'], 'test', 'outbound', true, false);
+    check('...and onto a retimed daily bus: the timetable label, two hours later in truth', $lbl($e6)['boarding_stop'] === 'Bmbridge, Old Gate @ 15:00'
+        && date('H:i', Boarding::pickupTs($hd(6), $lbl($e6)['boarding_stop'], null, '15:00:00', '13:00:00', 1, $R1)) === '17:00', json_encode($lbl($e6)));
+
     $i5 = $mkTrip($R1, $hd(2)); $i6 = $mkTrip($R1, $hd(3));
     $e5 = $book($i5, [['L8', 'Male']], ['stop' => 'Bmtown', 'time' => '12:20:00']);
     check('the same line at the same hour on another day keeps an agreed time', $where(BusMove::preview($i5, $i6))[$e5['leg']][0] === 'same');

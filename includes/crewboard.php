@@ -146,6 +146,10 @@ final class CrewBoard
                 }
                 return ['state' => 'waiting'] + $out;
             }
+            /* one member was meant, but the ticket has been scanned since: a scan is undone for the whole party only */
+            if ($scanned && is_array($in['pax'] ?? null) && array_diff(array_map('intval', $marked), self::paxIds($in['pax'])) !== []) {
+                throw new CrewBoardRefused('यो टिकट स्क्यान भइसक्यो, एक जना मात्र फिर्ता हुँदैन — अफिसलाई भन्नुहोस् · Ticket already scanned: one person cannot be taken back alone, tell the office.', 422);
+            }
             return self::undo($scanned, $out, $who, $driver);
         }
         if ($kind !== 'board') {

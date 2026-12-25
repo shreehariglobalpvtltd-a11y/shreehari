@@ -1717,7 +1717,9 @@ final class BookingService
      * own hour - the ticket kept the old bus's time. [] = nothing to change (same line, own typed pickup, unknown town).
      * tix2 (25 Dec 2026): also between the daily bus and an extra bus of one line - online sales write the extra bus's
      * own hour on the label (api/search.php). A stored pickup time that is only the old timetable's own hour for that
-     * stop (agentpro-edit) follows the new bus; any other stored time was agreed with the passenger and stays.
+     * stop (agentpro-edit) follows the new bus. A place somebody typed ("Mehsana, Modhera Chowk") keeps its words, only
+     * the hour changes. Any other stored time is moved by the same minutes on the same line - and stays, to be agreed
+     * again (keptTime), when the line is another one or the old bus had its own departure.
      *
      * @return array<string, ?string>
      */
@@ -1739,6 +1741,17 @@ final class BookingService
         $z = Boarding::hmToMin((string) ($dst['dep_time_override'] ?? ''));
         $shift = (int) $dst['slot'] > 1 && $a !== null && $z !== null ? $z - $a : 0;
         $hour  = static fn(string $t): string => $shift !== 0 && ($m = Boarding::hmToMin($t)) !== null ? Boarding::minToHm($m + $shift) : $t;
+        /* sold = the label is the listed stop's own (it has a pin, or is its name with or without the landmark) */
+        $sold = static function (string $text, string $type) use ($from, $to): bool {
+            if (preg_match('/\[[^\]]*\]\s*$/u', $text) === 1) { return true; }
+            $words = trim((string) preg_replace('/\s*@\s*\d{1,2}:\d{2}\s*$/u', '', $text));
+            foreach ([$from, $to] as $r) {
+                $s = Boarding::stopRow($r, $words, $type);
+                if ($s !== null && (strcasecmp($s['name'], $words) === 0 || strcasecmp($s['name'] . ' · ' . trim((string) $s['landmark']), $words) === 0)) { return true; }
+            }
+            return false;
+        };
+        $retime = static fn(string $text, string $hm): string => (string) preg_replace('/@\s*\d{1,2}:\d{2}\s*$/u', '@ ' . substr($hm, 0, 5), $text);
         /* the label as api/search.php writes it: name · landmark @ HH:MM [lat,lng] - the Directions button reads the pin from it */
         $label = static function (array $row, string $hm): string {
             $s    = Database::fetch('SELECT landmark, latitude, longitude FROM route_stops WHERE id = :i', ['i' => (int) $row['id']]) ?? [];
@@ -1755,17 +1768,32 @@ final class BookingService
         $own = $was !== null && strcasecmp($was['name'], $b) === 0 && $was['time'] !== null && substr($set, 0, 5) === substr((string) $was['time'], 0, 5);
         $row = $b !== '' && ($set === '' || $own) ? Boarding::stopRow($to, $b) : null;
         if ($row !== null && $row['active']) {
-            $new = $label($row, $hour((string) Boarding::timeForStop($to, $row['name'])));
+            $at  = $hour((string) Boarding::timeForStop($to, $row['name']));
+            $new = $own || $sold($b, 'boarding') ? $label($row, $at) : $retime($b, $at);
             if ($new !== $b) { $upd['boarding_stop'] = $new; }
             if ($own) { $upd['boarding_time'] = null; }
+        } elseif ($set !== '' && !$own && $to === $from && $dep($src) === substr((string) $src['dep_time'], 0, 5)) {
+            $m = Boarding::hmToMin($set); $x = Boarding::hmToMin($dep($src)); $y = Boarding::hmToMin($dep($dst));
+            if ($m !== null && $x !== null && $y !== null && $x !== $y) { $upd['boarding_time'] = Boarding::minToHm($m + $y - $x) . ':00'; }
         }
         $d   = trim((string) ($leg['drop_stop'] ?? ''));
         $row = $d !== '' ? Boarding::stopRow($to, $d, 'drop') : null;
         if ($row !== null && $row['active'] && $row['time'] !== null && $row['time'] !== '') {
-            $new = $label($row, $hour((string) $row['time']));
+            $new = $sold($d, 'drop') ? $label($row, $hour((string) $row['time'])) : $retime($d, $hour((string) $row['time']));
             if ($new !== $d) { $upd['drop_stop'] = $new; }
         }
         return $upd;
+    }
+
+    /** @var array<int, string> bookings moved in this request whose stored pickup time still belongs to the old bus */
+    private static array $keptTime = [];
+
+    /** Would this stored pickup time be wrong on the new bus? (legStopsOn did not touch it, and the bus has other hours) */
+    public static function timeIsOld(int $oldScheduleId, int $newScheduleId): bool
+    {
+        $t = static fn(int $s): array => Database::fetch('SELECT s.route_id, COALESCE(s.dep_time_override, r.dep_time) AS dep FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :i', ['i' => $s]) ?? ['route_id' => 0, 'dep' => ''];
+        [$a, $b] = [$t($oldScheduleId), $t($newScheduleId)];
+        return (int) $a['route_id'] !== (int) $b['route_id'] || substr((string) $a['dep'], 0, 5) !== substr((string) $b['dep'], 0, 5);
     }
 
     /**
@@ -1779,6 +1807,7 @@ final class BookingService
         if ($l === null) {
             return '';
         }
+        $time = isset(self::$keptTime[$bookingId]) ? ' ⚠️ टिकटमा पुरानो बसको चढ्ने समय (' . self::$keptTime[$bookingId] . ') छ — यात्रुसँग समय मिलाएर टिकटमा सच्याउनुहोस् · The ticket still has the old bus\'s pickup time: agree the new one and correct it.' : '';
         $bad = [];
         foreach (['boarding' => 'boarding_stop', 'drop' => 'drop_stop'] as $type => $col) {
             $label = trim((string) $l[$col]);
@@ -1786,7 +1815,7 @@ final class BookingService
                 $bad[] = Boarding::stopDisplay($label)['name'];
             }
         }
-        return $bad === [] ? '' : ' ⚠️ यो बस ' . implode(', ', $bad) . ' रोकिँदैन — यात्रुलाई सोधेर टिकटमा ठाउँ बदल्नुहोस् · This bus does not call there: ask the passenger and change the stop on the ticket.';
+        return $time . ($bad === [] ? '' : ' ⚠️ यो बस ' . implode(', ', $bad) . ' रोकिँदैन — यात्रुलाई सोधेर टिकटमा ठाउँ बदल्नुहोस् · This bus does not call there: ask the passenger and change the stop on the ticket.');
     }
 
     /**
@@ -2101,6 +2130,9 @@ final class BookingService
             $legWas   = (array) Database::fetch('SELECT boarding_stop, drop_stop, boarding_time FROM booking_legs WHERE id = :i', ['i' => $legId]);
             /* a stored pickup time that stays is written down too: BusMove::moved() asks for it to be agreed again */
             $oldStops = array_intersect_key($legWas, $legStops) + (($legWas['boarding_time'] ?? null) !== null ? ['boarding_time' => $legWas['boarding_time']] : []);
+            $keeps = ($legWas['boarding_time'] ?? null) !== null && !array_key_exists('boarding_time', $legStops);
+            unset(self::$keptTime[$bookingId]);
+            if ($keeps && self::timeIsOld($oldScheduleId, $newScheduleId)) { self::$keptTime[$bookingId] = substr((string) $legWas['boarding_time'], 0, 5); }
             Database::update('booking_legs', $legStops + [
                 'schedule_id' => $newScheduleId,
                 'travel_date' => $newDate,
@@ -2152,7 +2184,7 @@ final class BookingService
                 ['schedule' => $oldScheduleId, 'date' => $oldDate, 'seats' => implode(',', $oldSeats)]
                     + ($oldNoShow !== [] ? ['no_show_at' => implode(',', $oldNoShow)] : [])
                     + ($oldBoarded !== [] ? ['boarded_at' => implode(',', $oldBoarded)] : []) + $oldStops,
-                $newAudit + $legStops,
+                $newAudit + $legStops + ($keeps ? ['boarding_time' => $legWas['boarding_time']] : []),
                 $auditDetail,
                 $reason);
 
