@@ -1309,6 +1309,9 @@ final class Auth
             return false;
         }
         try {
+            if (CounterPortal::noPin((string) ($s['role'] ?? ''))) {
+                return false;   // 25 Dec 2026: no lock screen for the counter portal's roles
+            }
             require_once INCLUDE_PATH . '/quickunlock.php';
             if (!QuickUnlock::on()) {
                 return false;
@@ -1447,6 +1450,12 @@ final class Auth
             $id   = (int) ($admin['id'] ?? 0);
             $role = (string) ($admin['role'] ?? '');
             if ($id <= 0) {
+                return false;
+            }
+            /* 25 Dec 2026 (owner: "no otp for agent"): the counter portal asks an agent / counter / scanner for the
+               mobile + the password the office set, and nothing else. Only that door and only those roles - the office
+               roles and every other door still get the code. The device is NOT marked trusted. */
+            if ($via === 'portal' && CounterPortal::skipsOtp($role, $admin['permissions'] ?? null)) {
                 return false;
             }
             require_once __DIR__ . '/otpservice.php';
@@ -1710,6 +1719,9 @@ final class Auth
      */
     private static function viaOtpFor(string $how, array $admin): bool
     {
+        if ($how === 'portal') {
+            return false;   // 25 Dec 2026: the counter portal checked the password itself, so changing it asks the current one
+        }
         return !in_array($how, ['pin', 'pattern'], true) || (int) ($admin['must_change_pw'] ?? 0) !== 1;
     }
 
@@ -2867,6 +2879,10 @@ final class Auth
             return false;
         }
         try {
+            if (CounterPortal::noPinFor($adminId)) {   // 25 Dec 2026 (owner: "android wala hatdeu"): mobile + password is the whole login
+                $_SESSION[ADMIN_SESSION_KEY]['qk_ok'] = true;
+                return false;
+            }
             require_once __DIR__ . '/codelogin.php';
             if (!CodeLogin::required()) {
                 return false;

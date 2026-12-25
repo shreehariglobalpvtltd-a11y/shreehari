@@ -93,6 +93,7 @@ function p3_scan_booking(array $b, array $chk): array
         'scanned_at' => $b['ticket']['scanned_at'] ?? null, 'scan_count' => (int) ($b['ticket']['scan_count'] ?? 0),
         'security_code' => $show ? TicketLive::securityCode($pnr) : null,
         'live_code' => ($show && TicketLive::on()) ? TicketLive::code($pnr) : null, 'live_valid_for' => TicketLive::validFor(),
+        'cut_at' => (static fn(array $c): array => ['code' => $c['code'], 'place' => $c['label'], 'kind' => $c['kind']])(CutPlace::of($b)),   // 25 Dec 2026: the counter that cut it
     ];
 }
 
@@ -127,7 +128,7 @@ function v2_agentScan(array $ctx): array
     }
     Logger::audit('ticket.scan', 'booking', $pnr !== '' ? $pnr : '-', null, [
         'outcome' => $outcome, 'via' => $via, 'trip' => $tripId, 'flags' => $chk['flags'] ?? [], 'door' => 'api.v2',
-    ], 'Gate scan by ' . $me);
+    ] + ($b !== null ? ['cut_at' => CutPlace::of($b)['code']] : []), 'Gate scan by ' . $me);
     ScanGate::alert($outcome, $pnr, $me, $tripId);
 
     $words = ScanGate::WORDS[$outcome] ?? ['', ''];

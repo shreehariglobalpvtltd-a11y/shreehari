@@ -53,6 +53,12 @@ $modes = [
     'counter' => ['🎫', 'काउन्टर', 'Counter', 'कोड वा मोबाइल'],
     'driver'  => ['🚌', 'चालक / कन्डक्टर', 'Driver', 'मोबाइल वा चालक नम्बर'],
 ];
+/* 25 Dec 2026: with the counter portals open, agents and counters have their own door (/counter), so this
+   one is the office's. A seller sent here for the WhatsApp code (?once=1) still finds the old buttons. */
+if (CounterPortal::on() && !isset($_GET['once']) && !in_array((string) ($_POST['emode'] ?? ''), ['agent', 'counter'], true)) {
+    unset($modes['agent'], $modes['counter']);
+    $mode = isset($modes[$mode]) ? $mode : 'admin';
+}
 $csrf = Security::csrfField();
 ?><!doctype html>
 <html lang="ne"><head>

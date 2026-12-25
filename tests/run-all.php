@@ -338,6 +338,7 @@ const CORE_SUITES = [
     'fx1-agent-test.php'              => 'agent wallet home: own sales / commission / due only, credit banner, sub-agent approval',
     'fx1-counter-test.php'            => 'counter desk: fast entry, NPR first on a Nepal desk, gender never copied, clerk links',
     // 29 Nov 2026 (fx5): security review fixes + ticket truth pass
+    'portal1-counter-portal-test.php' => 'counter portals: mobile + password per counter, no WhatsApp code / PIN for agent-counter-scanner, office never enters, starter password / wrong counter / 5 wrong tries refused; the counter that cut a ticket inside its signed QR (portal1)',
     'fx5-roles-test.php'              => 'Bus Control: an agent sees only own passengers + money; payslip needs reports.view',
     'fx5-auth-test.php'               => 'login lock per account (not per typed text), driver PIN lock, change-password limits + 2FA-off needs password',
     'fx5-ticket-test.php'             => 'ticket: BALANCE DUE state + PDF due box, reporting time, seat wrap, extras in sale currency, BS date on web',
@@ -437,6 +438,7 @@ const HTTP_SUITES = [
     'ot1-onetap-test.php'         => 'one-tap ticket: onetap_on default ON, SmartBook card on top (Sajilo quick off), AI name -> gender (party never guessed), one sale with the AI gender + seat, customer card adopts the guess (ot1)',
     'agd1-agent-discount-test.php' => 'agent discount on api/book.php + seat map comes off their commission, Cash only (agd1)',
     'home2-book-hero-test.php'    => 'Home: one-click animated Book ticket (the n tile door + permission) + today\'s tickets table scoped like bookings.php - agent own only, viewer none (home2)',
+    'portal1-http-test.php'       => 'counter portals over HTTP: switch off = old login, five doors + own app each, form key, wrong counter, office page, verify page says where the ticket was cut (portal1; dev server at APP_URL)',
     'mg2-manage-grid-test.php'    => 'Home: one-click manage grid under Book (seats, shift seat, chalani, tickets, agent cards, card print, agents, हिसाब) - each tile only with its admin_nav() permission (mg2)',
     'mg3-p1-test.php'           => 'Agents register ID card: no made-up AGR-/STF- refs (could open another person card); no application row -> agent-cards.php?id= (mg3)',
     'mg3-p2-test.php'           => 'seat map: tap-the-new-seat move, women seat toggle in popover, Nepali-first labels, popover actions land on #smMap with a toast (mg3)',

@@ -95,12 +95,14 @@ require_once INCLUDE_PATH . '/security.php';
 require_once INCLUDE_PATH . '/settings.php';
 require_once INCLUDE_PATH . '/helpers.php';
 require_once INCLUDE_PATH . '/counterdesk.php';  // a desk as a place: country, currency, rate, company (4 Oct 2026)
+require_once INCLUDE_PATH . '/cutplace.php';   // where a ticket was cut, for its QR and the scanner (25 Dec 2026)
 require_once INCLUDE_PATH . '/bookingchannel.php';   // one source tag per booking: Online / Agent / Counter / Admin / WhatsApp / Google Ads (5 Oct 2026)
 require_once INCLUDE_PATH . '/devshape.php';   // HarfBuzz Devanagari shaping for PNG / PDF text (24 Sep 2026)
 // Before auth.php: Auth records every sign-in attempt through LoginLog.
 require_once INCLUDE_PATH . '/loginlog.php';
 require_once INCLUDE_PATH . '/adminsessions.php';   // every signed-in office browser; the office can end one (29 Oct 2026)
 require_once INCLUDE_PATH . '/auth.php';
+require_once INCLUDE_PATH . '/portal.php';   // the counter portals: mobile + password, one door per counter (25 Dec 2026)
 // Per-pickup cut-off: decides whether a boarding point on today's run is
 // still catchable. Needed by both the search endpoint and the booking
 // chokepoint, so it loads with the core rather than per-page.
@@ -356,6 +358,7 @@ if (PHP_SAPI !== 'cli') {
     $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
 
     $isExempt = str_contains($uri, '/admin')
+        || preg_match('#^/counter(/|\?|$)#', $uri) === 1   // 25 Dec 2026: the staff door, like /admin
         || str_contains($uri, '/install.php')
         || str_contains($uri, '/api/');
 

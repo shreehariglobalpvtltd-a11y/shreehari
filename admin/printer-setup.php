@@ -11,6 +11,8 @@
  * "yours" and is the one admin/ticket-80mm.php uses. The choice is saved on
  * the device (assets/js/pos-printer.js) - no database, no setting, no ticket
  * fact changes. ?test=1&p=NP:agent prints a sample slip, never a real ticket.
+ * portal1 (25 Dec 2026): straight to the printer (USB / Bluetooth / RawBT), and
+ * ?winapp=1 = the Windows counter app that prints with no window (PosPrinter::winApp).
  * Any signed-in staff member or agent may open it.
  */
 declare(strict_types=1);
@@ -21,8 +23,17 @@ $admin = admin_boot();
 $e     = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $mine  = PosPrinter::profileFor($admin);
 
+if (isset($_GET['winapp'])) {
+    $w = PosPrinter::winApp($admin, (string) $_GET['winapp'] === 'edge' ? 'msedge' : 'chrome');
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="' . $w['file'] . '"');
+    header('Cache-Control: no-store');
+    exit($w['body']);
+}
+
 if (isset($_GET['test'])) {
     $p = (string) ($_GET['p'] ?? $mine);
+    require_once INCLUDE_PATH . '/qr.php';
     if (!isset(PosPrinter::PROFILES[$p])) {
         $p = $mine;
     }
@@ -33,11 +44,11 @@ if (isset($_GET['test'])) {
 *{box-sizing:border-box}
 body{margin:0;width:74mm;font:12px/1.35 "Segoe UI",Arial,"Noto Sans Devanagari",sans-serif;color:#000}
 h1{font-size:15px;margin:0;text-align:center}
-.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.25)}
+.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.6)}
 .c{text-align:center}.sm{font-size:10px}
 .pnr{font-size:18px;font-weight:800;text-align:center;margin:4px 0}
 hr{border:0;border-top:1px dashed #000;margin:5px 0}
-.qr{display:block;margin:4px auto;width:34mm;height:34mm;border:3px solid #000;background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/6mm 6mm}
+.qr{display:block;margin:4px auto;width:34mm;height:34mm;image-rendering:pixelated}
 .seat{border:2px solid #000;border-radius:4px;padding:2px 4px;margin:4px 0;text-align:center}
 .seat b{display:block;font-size:26px;font-weight:900}
 .rule{display:flex;justify-content:space-between;font-size:9px}
@@ -49,12 +60,12 @@ hr{border:0;border-top:1px dashed #000;margin:5px 0}
 <div class="c sm"><?= $e(PosPrinter::PROFILES[$p]) ?></div>
 <hr>
 <div class="pnr">SAMPLE-0000</div>
-<div class="qr"></div>
+<img class="qr" src="<?= $e(QrCode::dataUri('SHG TEST PRINT - NOT A TICKET - S HARI GLOBAL PVT LTD', 4, 2)) ?>" alt="">
 <div class="seat"><small>सिट · SEAT</small><b>L12 · U3</b></div>
 <div class="rule"><span>|← बायाँ · left</span><span>दायाँ · right →|</span></div>
 <hr>
 <div class="c sm">दुवै किनारा र तलको लाइन पूरा देखियो भने कागज ठीक छ।<br>Both edges and this line visible = the paper fits.<br>यो टिकट होइन · This is not a ticket.</div>
-<script src="/assets/js/pos-printer.js?v=20261225q"></script>
+<script src="/assets/js/pos-printer.js?v=20261225r"></script>
 <script>window.addEventListener('load', function () { if (window.ShgPrinter) ShgPrinter.apply(document, document.body.getAttribute('data-prn')); });</script>
 </body></html><?php
     exit;
@@ -76,18 +87,41 @@ admin_header('Printer setup');
 .pp-act button{min-height:46px;padding:0 18px;border-radius:12px;border:0;font:inherit;font-weight:800;cursor:pointer}
 .pp-save{background:#1A3A6A;color:#fff}.pp-test{background:#eef2f8;color:#142033}
 .pp-ok{font-weight:800;color:#0B7A3B;align-self:center}
+.pp-row [hidden],.pp-row[hidden]{display:none}
+.pp-row input:disabled+b{opacity:.45}
+.pp-btn,.pp-dl{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid #1A3A6A;background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none}
+.pp-row select{font:inherit;min-height:36px}
+.pp-said{font-style:normal;font-weight:700;font-size:14px}
+.pp-ol{margin:8px 0 0;padding-left:20px;display:grid;gap:10px}
 .pp-note{font-size:13.5px;color:var(--mut,#5C6B80);line-height:1.5}
 </style>
 <div class="pp-wrap">
   <div class="pp-card pp-note">
     <b>🖨️ टिकट प्रिन्टर · Ticket printer</b><br>
     यो सेटिङ <b>यही कम्प्युटर / फोनमा</b> मात्र बस्छ। नेपाल र भारतको, Agent र Office को प्रिन्टर छुट्टै राख्न मिल्छ।
-    प्रिन्टर Windows / Android मा पहिले जोडिएको हुनुपर्छ (USB, Bluetooth वा LAN), र प्रिन्ट गर्दा त्यही प्रिन्टर छान्नुहोस्।<br>
-    Saved on this device only. Pair the printer with Windows / Android first, then pick it in the print window.
+    <br>Saved on this device only.
+  </div>
+  <div class="pp-card pp-note">
+    <b>⚡ POS जस्तो सीधै प्रिन्ट · Print with no window</b>
+    <ol class="pp-ol">
+      <li><b>Windows (USB, LAN, जुनसुकै प्रिन्टर):</b> Windows मा प्रिन्टर install गरेर <b>Default printer</b> बनाउनुहोस्। अनि तलको file डाउनलोड गरी Desktop मा राख्नुहोस् र त्यसैबाट काउन्टर खोल्नुहोस्। तल "Print window" नै राख्नुहोस्।
+        <span class="pp-act"><a class="pp-dl" href="?winapp=chrome">⬇️ Chrome</a><a class="pp-dl" href="?winapp=edge">⬇️ Edge</a></span></li>
+      <li><b>Bluetooth प्रिन्टर (Windows को Chrome / Edge):</b> पहिले Windows मा pair गर्नुहोस्, तल <b>Bluetooth / COM</b> छानेर "प्रिन्टर जोड्नुहोस्" थिच्नुहोस्।</li>
+      <li><b>Android फोन / ट्याब्लेट:</b> USB cable (OTG) भए <b>USB</b>; Bluetooth वा WiFi प्रिन्टर भए Play Store को <b>RawBT</b> app मा प्रिन्टर जोडेर तल <b>RawBT</b> छान्नुहोस्।</li>
+    </ol>
   </div>
 <?php foreach (PosPrinter::PROFILES as $key => $label): ?>
   <form class="pp-card<?= $key === $mine ? ' mine' : '' ?>" data-prof="<?= $e($key) ?>" onsubmit="return false">
     <h2><?= $e($label) ?><?php if ($key === $mine): ?> <span class="pp-tag">तपाईंको · yours</span><?php endif; ?></h2>
+    <div class="pp-row"><span>तरिका · Way</span>
+      <label><input type="radio" name="via" value="dialog"><b>Print window</b></label>
+      <label><input type="radio" name="via" value="usb"><b>USB</b></label>
+      <label><input type="radio" name="via" value="serial"><b>Bluetooth / COM</b></label>
+      <label><input type="radio" name="via" value="rawbt"><b>RawBT (Android)</b></label></div>
+    <div class="pp-row pp-pair" hidden><span>प्रिन्टर · Printer</span>
+      <button type="button" class="pp-btn">🔌 प्रिन्टर जोड्नुहोस् · Connect</button>
+      <label class="pp-baud">Speed <select name="baud"><option>115200</option><option>38400</option><option>19200</option><option>9600</option></select></label>
+      <em class="pp-said" role="status"></em></div>
     <div class="pp-row"><span>कागज · Paper</span>
       <label><input type="radio" name="paper" value="80"><b>80 mm</b></label>
       <label><input type="radio" name="paper" value="58"><b>58 mm</b></label></div>
@@ -95,6 +129,9 @@ admin_header('Printer setup');
       <label><input type="radio" name="size" value="s"><b>सानो · Small</b></label>
       <label><input type="radio" name="size" value="m"><b>ठीक · Normal</b></label>
       <label><input type="radio" name="size" value="l"><b>ठूलो · Large</b></label></div>
+    <div class="pp-row"><span>कालो · Darkness</span>
+      <label><input type="radio" name="dark" value="0"><b>ठीक · Normal</b></label>
+      <label><input type="radio" name="dark" value="1"><b>गाढा · Darker</b></label></div>
     <div class="pp-row"><span>प्रति · Copies</span>
       <label><input type="radio" name="copies" value="1"><b>1</b></label>
       <label><input type="radio" name="copies" value="2"><b>2</b></label>
@@ -110,7 +147,7 @@ admin_header('Printer setup');
   </form>
 <?php endforeach; ?>
 </div>
-<script src="/assets/js/pos-printer.js?v=20261225q"></script>
+<script src="/assets/js/pos-printer.js?v=20261225r"></script>
 <script>
 (function () {
   if (!window.ShgPrinter) return;
@@ -119,24 +156,41 @@ admin_header('Printer setup');
       paper: (f.querySelector('[name=paper]:checked') || {}).value,
       size: (f.querySelector('[name=size]:checked') || {}).value,
       copies: (f.querySelector('[name=copies]:checked') || {}).value,
+      via: (f.querySelector('[name=via]:checked') || {}).value,
+      dark: (f.querySelector('[name=dark]:checked') || {}).value,
+      baud: f.querySelector('[name=baud]').value,
       auto: f.querySelector('[name=auto]').checked ? 1 : 0,
       close: f.querySelector('[name=close]').checked ? 1 : 0
     };
   }
   Array.prototype.forEach.call(document.querySelectorAll('form[data-prof]'), function (f) {
     var key = f.getAttribute('data-prof'), p = ShgPrinter.get(key), ok = f.querySelector('.pp-ok');
-    ['paper', 'size', 'copies'].forEach(function (n) {
+    ['paper', 'size', 'copies', 'via', 'dark'].forEach(function (n) {
       var el = f.querySelector('[name=' + n + '][value="' + p[n] + '"]'); if (el) el.checked = true;
     });
     f.querySelector('[name=auto]').checked = !!p.auto;
     f.querySelector('[name=close]').checked = !!p.close;
+    f.querySelector('[name=baud]').value = String(p.baud);
+    var said = f.querySelector('.pp-said');
+    Array.prototype.forEach.call(f.querySelectorAll('[name=via]'), function (r) { if (!ShgPrinter.can(r.value) && !r.checked) r.disabled = true; });
+    function way() {
+      var v = read(f).via;
+      f.querySelector('.pp-pair').hidden = v !== 'usb' && v !== 'serial';
+      f.querySelector('.pp-baud').hidden = v !== 'serial';
+    }
+    way();
+    f.querySelector('.pp-btn').addEventListener('click', function () {
+      said.textContent = '';
+      ShgPrinter.pair(read(f).via).then(function (n) { save(); said.textContent = '✅ ' + n; },
+        function (e) { said.textContent = e && e.name === 'NotFoundError' ? 'प्रिन्टर छानिएन · No printer picked' : '⚠️ जोडिएन · Could not connect'; });
+    });
     function save() { var done = ShgPrinter.set(key, read(f)); ok.hidden = !done; return done; }
     f.querySelector('.pp-save').addEventListener('click', save);
     f.querySelector('.pp-test').addEventListener('click', function () {
       save();
       window.open('/admin/printer-setup.php?test=1&p=' + encodeURIComponent(key), '_blank', 'width=420,height=700');
     });
-    f.addEventListener('change', function () { ok.hidden = true; });
+    f.addEventListener('change', function () { ok.hidden = true; way(); });
   });
 })();
 </script>

@@ -523,6 +523,9 @@ $company = (string) $issuer['name'];
     <?php if ($nprSale): ?><div class="row"><span class="k">भाडा · Fare</span><span class="v"><?= htmlspecialchars(Ticket::money($booking, (float) ($booking['total_amount'] ?? 0)), ENT_QUOTES, 'UTF-8') ?></span></div><?php endif; ?>
     <?php if ($seatLine !== ''): ?><div class="row"><span class="k">सिट · Seat</span><span class="v"><?= htmlspecialchars($seatLine, ENT_QUOTES, 'UTF-8') ?></span></div><?php endif; ?>
     <div class="row"><span class="k">PNR</span><span class="v pnr"><?= htmlspecialchars($pnr, ENT_QUOTES, 'UTF-8') ?></span></div>
+    <?php /* 25 Dec 2026: where the ticket was cut - the place only, never the seller */
+      $cutV = CutPlace::of($booking); ?>
+    <div class="row"><span class="k">काटिएको ठाउँ · Issued at</span><span class="v"><?= htmlspecialchars($cutV['label'], ENT_QUOTES, 'UTF-8') ?></span></div>
     <?php if ($ticketNoLine !== ''): ?><div class="row"><span class="k">Ticket</span><span class="v pnr"><?= htmlspecialchars($ticketNoLine, ENT_QUOTES, 'UTF-8') ?></span></div><?php endif; ?>
   </div>
   <?php endif; ?>

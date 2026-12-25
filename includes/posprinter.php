@@ -56,6 +56,38 @@ final class PosPrinter
     }
 
     /**
+     * portal1 (25 Dec 2026): the Windows counter app - this person's own counter in a
+     * window of its own, printing to the Windows default printer with no print window
+     * (--kiosk-printing). Its own profile folder, because the switch is ignored while
+     * the same profile is already open. Works with every printer Windows can print to.
+     *
+     * @return array{file: string, body: string}
+     */
+    public static function winApp(array $admin, string $browser): array
+    {
+        $browser = $browser === 'msedge' ? 'msedge' : 'chrome';
+        $slug    = '';
+        try {
+            if (class_exists('CounterPortal') && CounterPortal::on()) {
+                require_once __DIR__ . '/counterdesk.php';
+                $slug = CounterPortal::slugFor((string) (CounterDesk::forAdmin((int) ($admin['id'] ?? 0))['code'] ?? ''));
+            }
+        } catch (Throwable $e) {
+            $slug = '';
+        }
+        $slug = (string) preg_replace('/[^a-z0-9-]/', '', $slug);
+        $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        $base = preg_match('/^(www\.)?shreehariglobal\.(in|network)$/', $host) === 1 ? 'https://' . $host : rtrim(APP_URL, '/');
+        $url  = $base . ($slug !== '' ? '/counter/' . $slug : '/admin/login.php?app=1');
+
+        return [
+            'file' => 'SHari-Counter' . ($slug !== '' ? '-' . $slug : '') . '.cmd',
+            'body' => "@echo off\r\nrem S Hari Global - counter app, prints to the Windows default printer\r\n"
+                . 'start "" ' . $browser . ' --kiosk-printing --no-first-run --user-data-dir="%LOCALAPPDATA%\\SHariCounter-' . $browser . '" --app="' . $url . "\"\r\n",
+        ];
+    }
+
+    /**
      * The bill's logo as a data URI, '' when there is none: the Nepal company's own
      * upload (nepal_logo) on a Nepal sale, else the S Hari Global emblem.
      * Embedded, so the print never starts before the picture has arrived.
