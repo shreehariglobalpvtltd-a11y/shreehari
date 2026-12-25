@@ -171,8 +171,8 @@ window.addEventListener('load', function () {
 <div class="box"><?= $e($st80['stamp']['text']) ?></div>
 <?php else: ?>
 <div class="box"><?= $paid ? 'PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
-<?php if ($adv80 !== null && !$paid): ?><div class="sm">अग्रिम · Advance paid: <b><?= $e($amt80($adv80['in'])) ?></b> · बाँकी · Balance: <b><?= $e($amt80($adv80['due'])) ?></b><br><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
 <?php endif; ?>
+<?php if ($adv80 !== null && !$paid): ?><div class="sm">अग्रिम · Advance paid: <b><?= $e($amt80($adv80['in'])) ?></b> · बाँकी · Balance: <b><?= $e($amt80($adv80['due'])) ?></b><br><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
 <?php if ($st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== ''): ?><div class="sm">टिकट काट्ने · Booked by: <b><?= $e($st80['bookedBy']) ?></b></div><?php endif; ?>
 <?php if ($st80 !== null && is_array($st80['payTo'] ?? null)): /* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay */ ?><div class="sm"><?= $e($st80['payTo']['label']) ?> <b><?= $e($st80['payTo']['value']) ?></b></div><?php endif; ?>
 <?php
