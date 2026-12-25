@@ -32,7 +32,9 @@ if (isset($_GET['test'])) {
 @page{size:80mm auto;margin:3mm}
 *{box-sizing:border-box}
 body{margin:0;width:74mm;font:12px/1.35 "Segoe UI",Arial,"Noto Sans Devanagari",sans-serif;color:#000}
-h1{font-size:15px;margin:0;text-align:center}.c{text-align:center}.sm{font-size:10px}
+h1{font-size:15px;margin:0;text-align:center}
+.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.25)}
+.c{text-align:center}.sm{font-size:10px}
 .pnr{font-size:18px;font-weight:800;text-align:center;margin:4px 0}
 hr{border:0;border-top:1px dashed #000;margin:5px 0}
 .qr{display:block;margin:4px auto;width:34mm;height:34mm;border:3px solid #000;background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/6mm 6mm}
@@ -42,6 +44,7 @@ hr{border:0;border-top:1px dashed #000;margin:5px 0}
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
 </style></head>
 <body data-prn="<?= $e($p) ?>">
+<?php if (($logo = PosPrinter::logoUri(['entity' => str_starts_with($p, 'NP') ? 'NP' : 'IN'])) !== ''): ?><img class="logo" src="<?= $e($logo) ?>" alt=""><?php endif; ?>
 <h1>TEST PRINT · नमुना</h1>
 <div class="c sm"><?= $e(PosPrinter::PROFILES[$p]) ?></div>
 <hr>
@@ -51,7 +54,7 @@ hr{border:0;border-top:1px dashed #000;margin:5px 0}
 <div class="rule"><span>|← बायाँ · left</span><span>दायाँ · right →|</span></div>
 <hr>
 <div class="c sm">दुवै किनारा र तलको लाइन पूरा देखियो भने कागज ठीक छ।<br>Both edges and this line visible = the paper fits.<br>यो टिकट होइन · This is not a ticket.</div>
-<script src="/assets/js/pos-printer.js?v=20261225p"></script>
+<script src="/assets/js/pos-printer.js?v=20261225q"></script>
 <script>window.addEventListener('load', function () { if (window.ShgPrinter) ShgPrinter.apply(document, document.body.getAttribute('data-prn')); });</script>
 </body></html><?php
     exit;
@@ -107,7 +110,7 @@ admin_header('Printer setup');
   </form>
 <?php endforeach; ?>
 </div>
-<script src="/assets/js/pos-printer.js?v=20261225p"></script>
+<script src="/assets/js/pos-printer.js?v=20261225q"></script>
 <script>
 (function () {
   if (!window.ShgPrinter) return;

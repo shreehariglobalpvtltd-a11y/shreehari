@@ -46,7 +46,7 @@
     var st = doc.createElement('style');
     st.textContent = '@page{size:' + g.page + ' auto;margin:' + (p.paper === 58 ? '2mm' : '3mm') + '}' +
       'body{width:' + g.body + ';zoom:' + z + '}' + '.qr{width:' + g.qr + ';height:' + g.qr + '}' +
-      (p.paper === 58 ? '.seat b{font-size:22px}.pnr{font-size:16px}' : '');
+      (p.paper === 58 ? '.seat b{font-size:22px}.pnr{font-size:16px}.logo{max-width:28mm;max-height:16mm}' : '');
     doc.head.appendChild(st);
     doc.documentElement.setAttribute('data-paper', String(p.paper));
     if (opts.print === false || !p.auto) return p;

@@ -96,6 +96,7 @@ if ($leg !== null) {
    (agent / office) - admin/printer-setup.php. Only paper width, letter size and auto-print. */
 require_once INCLUDE_PATH . '/posprinter.php';
 $prn80 = PosPrinter::profileFor($admin);
+$logo80 = PosPrinter::logoUri($co80);
 ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title><?= $e($pnr) ?> · 80 mm</title>
 <style>
@@ -103,6 +104,7 @@ $prn80 = PosPrinter::profileFor($admin);
 *{box-sizing:border-box}
 body{margin:0;width:74mm;font:12px/1.35 "Segoe UI",Arial,"Noto Sans Devanagari",sans-serif;color:#000}
 h1{font-size:15px;margin:0;text-align:center;letter-spacing:.04em}
+.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.25)}
 .c{text-align:center}.sm{font-size:10px}.b{font-weight:700}
 .pnr{font-size:18px;font-weight:800;text-align:center;letter-spacing:.05em;margin:4px 0}
 hr{border:0;border-top:1px dashed #000;margin:5px 0}
@@ -117,7 +119,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 .np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
 </style></head>
 <body data-prn="<?= $e($prn80) ?>">
-<script src="/assets/js/pos-printer.js?v=20261225p"></script>
+<script src="/assets/js/pos-printer.js?v=20261225q"></script>
 <script>
 /* no saved printer (or the script did not load) = exactly as before: 80 mm, print at once */
 window.addEventListener('load', function () {
@@ -126,6 +128,7 @@ window.addEventListener('load', function () {
 });
 </script>
 <a class="np" href="/admin/printer-setup.php" target="_blank" rel="noopener">🖨️ प्रिन्टर सेटिङ · Printer setup</a>
+<?php if ($logo80 !== ''): ?><img class="logo" src="<?= $e($logo80) ?>" alt=""><?php endif; ?>
 <?php if (($co80['entity'] ?? 'IN') === 'NP'): ?>
 <h1><?= $e(strtoupper((string) $co80['name'])) ?></h1>
 <div class="c sm"><?= $e(implode(' · ', array_filter([(string) ($co80['regLine'] ?? ''), (string) $co80['phone']], 'strlen'))) ?></div>
@@ -168,7 +171,7 @@ window.addEventListener('load', function () {
 <div class="box"><?= $e($st80['stamp']['text']) ?></div>
 <?php else: ?>
 <div class="box"><?= $paid ? 'PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
-<?php if ($adv80 !== null && !$paid): ?><div class="sm">अग्रिम · Advance paid: <b><?= $e(inr($adv80['in'])) ?></b> · बाँकी · Balance: <b><?= $e(inr($adv80['due'])) ?></b><br><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
+<?php if ($adv80 !== null && !$paid): ?><div class="sm">अग्रिम · Advance paid: <b><?= $e($amt80($adv80['in'])) ?></b> · बाँकी · Balance: <b><?= $e($amt80($adv80['due'])) ?></b><br><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
 <?php endif; ?>
 <?php if ($st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== ''): ?><div class="sm">टिकट काट्ने · Booked by: <b><?= $e($st80['bookedBy']) ?></b></div><?php endif; ?>
 <?php if ($st80 !== null && is_array($st80['payTo'] ?? null)): /* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay */ ?><div class="sm"><?= $e($st80['payTo']['label']) ?> <b><?= $e($st80['payTo']['value']) ?></b></div><?php endif; ?>

@@ -54,4 +54,29 @@ final class PosPrinter
     {
         return self::sideFor($admin) . ':' . self::portalFor();
     }
+
+    /**
+     * The bill's logo as a data URI, '' when there is none: the Nepal company's own
+     * upload (nepal_logo) on a Nepal sale, else the S Hari Global emblem.
+     * Embedded, so the print never starts before the picture has arrived.
+     *
+     * @param array<string,mixed> $company Ticket::companyOf()
+     */
+    public static function logoUri(array $company): string
+    {
+        try {
+            require_once __DIR__ . '/brand.php';
+            $own  = ($company['entity'] ?? 'IN') === 'NP' ? trim(Settings::getString('nepal_logo', '')) : '';
+            $file = Brand::markFile($own);
+            $raw  = $file !== null ? file_get_contents($file) : false;
+            if ($raw === false || $raw === '') {
+                return '';
+            }
+            $mime = strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'png' ? 'image/png' : 'image/jpeg';
+
+            return 'data:' . $mime . ';base64,' . base64_encode($raw);
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
 }
