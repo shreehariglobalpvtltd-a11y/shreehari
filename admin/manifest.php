@@ -14,6 +14,7 @@
  * Modes:
  *   (default)      on-screen, with a Print button that hides the admin chrome
  *   ?format=csv    the same rows as a spreadsheet download
+ *   ?view=board    the boarding list: mark who is on the bus (tix2, _board-list.php)
  *
  * Permission: bookings.view — the same grant the bookings list needs, since
  * this shows the same personal data. An agent reaching this page is scoped
@@ -28,6 +29,10 @@ $base  = '';   // root-relative: the panel must stay on the request host (.in or
 $date = Security::clean($_GET['date'] ?? '', 10);
 if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
     $date = todayISO();
+}
+/* tix2 (25 Dec 2026): the boarding list opens by its bus alone - after midnight that bus is yesterday's date */
+if (($_GET['view'] ?? '') === 'board' && (int) ($_GET['sid'] ?? 0) > 0) {
+    $date = (string) Database::scalar('SELECT travel_date FROM schedules WHERE id = :s', ['s' => (int) $_GET['sid']], $date);
 }
 $routeId = (int) ($_GET['route'] ?? 0);
 $format  = in_array($_GET['format'] ?? '', ['csv', 'chalani', 'chalanipdf', 'chalanipng', 'pdf', 'payqr', 'json', 'chalanishare', 'chalani80'], true) ? (string) $_GET['format'] : 'html';   // 25 Nov 2026 (release ch): + json (live poll), chalanishare (WhatsApp)   // 26 Nov 2026 (fx1): + chalani80 (80 mm thermal list)
@@ -131,6 +136,45 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($mfAct, ['paid'
     }
 }
 
+/* tix2 (25 Dec 2026): the boarding list's taps (admin/_board-list.php). Always a JSON answer. Only boarded_at of these
+   passengers changes (CrewBoard::listMark) - no ticket, money or message; an agent reaches own sales only. */
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($mfAct, ['board', 'board_undo'], true)) {
+    require_once INCLUDE_PATH . '/crewboard.php';
+    $blSay = static function (int $code, array $out): never {
+        http_response_code($code);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: private, no-store');
+        echo json_encode($out, JSON_UNESCAPED_UNICODE);
+        exit;
+    };
+    if (!Security::verifyCsrf()) {
+        $blSay(419, ['ok' => false, 'msg' => 'पेज पुरानो भयो, फेरि खोल्नुहोस् · This page expired, open it again']);
+    }
+    if (!Auth::can('tickets.scan')) {
+        $blSay(403, ['ok' => false, 'msg' => 'तपाईंलाई चिन्ह लगाउने अनुमति छैन · Your login may not mark boarding']);
+    }
+    if (!CrewBoard::listOn()) {
+        $blSay(403, ['ok' => false, 'msg' => 'यो सुविधा अफिसले बन्द गरेको छ · Switched off by the office']);
+    }
+    if (!Security::rateLimit('board_list', 'admin:' . (int) $admin['id'], 60, 60)) {
+        $blSay(429, ['ok' => false, 'msg' => 'एकछिन पर्खेर फेरि थिच्नुहोस् · Too fast, wait a moment and tap again']);
+    }
+    $blWho = (string) (($admin['full_name'] ?? '') ?: ($admin['username'] ?? 'staff')) . ' (admin #' . (int) $admin['id'] . ', boarding list';
+    $blIds = explode(',', (string) ($_POST['pax'] ?? ''));
+    $blSid = (int) ($_POST['sid'] ?? 0);
+    try {
+        $r = $mfAct === 'board'
+            ? CrewBoard::listMark($blWho, $scopeId, $blSid, $blIds, ($_POST['all'] ?? '') === '1')
+            : CrewBoard::listUndo($blWho, $scopeId, $blSid, $blIds, (string) ($_POST['stamp'] ?? ''), Auth::can('bookings.edit'));
+        $blSay(200, ['ok' => true, 'skipped' => (object) $r['skipped']] + $r);
+    } catch (CrewBoardRefused $ex) {
+        $blSay(422, ['ok' => false, 'msg' => $ex->getMessage()]);
+    } catch (Throwable $ex) {
+        Logger::error('boarding list save failed', ['sid' => $blSid, 'error' => $ex->getMessage()]);
+        $blSay(500, ['ok' => false, 'msg' => 'सेभ भएन, फेरि थिच्नुहोस् · Not saved, tap again']);
+    }
+}
+
 /* 4 Dec 2026 (chal2): the big "सच्याउनुहोस् · Edit" sheet saves the paid tick through the
    very handlers above (same CSRF check, same OpsHub::canTick gate, same audit rows) and
    asks for a short JSON answer instead of the whole page (mf_ajax=1). Nothing new is
@@ -198,6 +242,12 @@ $stillRunning = Database::fetchAll(
       LIMIT 10",
     ['d' => $date]
 );
+
+/* tix2: before the money and the seat chart - the page asks for its list again every 30 s. ?desk= would hide part of the bus. */
+if (($_GET['view'] ?? '') === 'board') {
+    require __DIR__ . '/_board-list.php';
+    exit;
+}
 
 /* ---- the manifest ----------------------------------------------------
    Every seat sold on this departure, from any source. Cancelled and
@@ -1438,6 +1488,11 @@ try {
     }
 } catch (Throwable $e) {   // the column arrives with the tkt upgrade
 }
+$mfCc = [];   // tix2: booking id => the country stamped at the sale, for the call and WhatsApp links
+foreach ($bids === [] ? [] : Database::fetchAll('SELECT id, contact_country_code FROM bookings WHERE id IN (' . implode(',', array_map('intval', $bids)) . ')') as $cr) {
+    $mfCc[(int) $cr['id']] = (string) ($cr['contact_country_code'] ?? '');
+}
+require_once INCLUDE_PATH . '/tripevents.php';
 $unpaid   = count(array_filter($rows, static fn($r) => ($r['pay_status'] ?? '') !== 'verified'));
 /* 6 Nov 2026: money on this bus by state — each passenger's share of their booking */
 $mfMoney = ['paid' => 0.0, 'agent' => 0.0, 'due' => 0.0];
@@ -1820,6 +1875,8 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
   <?php if ($trip !== null): ?>
     <?php /* mg3-p3 (5 Dec 2026): sid too, so on a 2-bus date the ticket goes onto THIS bus */ ?>
     <a class="btn" href="<?= $base ?>/admin/seatmap.php?<?= Security::e(http_build_query(['route' => $routeId, 'date' => $date, 'sid' => (int) $trip['schedule_id']])) ?>"><?= pc_icon('plus') ?> Add ticket</a>
+    <?php /* tix2 (25 Dec 2026): who is on the bus, marked pickup by pickup */ ?>
+    <a class="btn" href="<?= $base ?>/admin/manifest.php?view=board&amp;sid=<?= (int) $trip['schedule_id'] ?>">✅ चढाउने सूची · Boarding list</a>
   <?php endif; ?>
 
   <?php if ($trip !== null && $paxCount > 0): ?>
@@ -1873,7 +1930,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
       <span><b><?= $paxCount ?></b> passengers</span>
       <span><b><?= max(0, (int) $trip['total_seats'] - $bedsTaken) ?></b> seats free</span>
       <?php if ($xInfants > 0): ?><span><b>+<?= (int) $xInfants ?></b> शिशु · infants (lap)</span><?php endif; ?>
-      <span><b><?= $boarded ?></b> boarded</span>
+      <a href="<?= $base ?>/admin/manifest.php?view=board&amp;sid=<?= (int) $trip['schedule_id'] ?>" title="चढाउने सूची · Boarding list"><b><?= $boarded ?></b> boarded</a>
       <span><b><?= $unpaid ?></b> unpaid</span>
       <span><b><?= Security::e(inr($revenue)) ?></b> booked value</span>
       <?php if ($womenSingleCount > 0): ?><span class="mf-wsn"><b>♀ <?= (int) $womenSingleCount ?></b> women on single sleeper</span><?php endif; ?>
@@ -2114,16 +2171,17 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
           <td class="mono">
             <?= Security::e((string) $r['contact_phone']) ?>
             <?php
-              $waNum = preg_replace('/[\s\-\(\)]/', '', (string) $r['contact_phone']);
-              if ($waNum !== '' && $waNum[0] !== '+') $waNum = '+' . $waNum;
-              if ($waNum !== ''):
+              /* tix2: a bare 10-digit number became "+98…"; it takes the country stamped on the booking (TripEvents::callable) */
+              $telNum = TripEvents::callable((string) $r['contact_phone'], $mfCc[(int) $r['booking_id']] ?? '');
+              $waNum  = $telNum !== '' && $telNum[0] !== '+' ? (preg_replace('/\D/', '', Settings::getString('whatsapp_default_country', '91')) ?: '91') . $telNum : ltrim($telNum, '+');
+              if ($telNum !== ''):
             ?>
-              <a href="https://wa.me/<?= Security::e(ltrim($waNum, '+')) ?>" target="_blank" rel="noopener"
+              <a href="https://wa.me/<?= Security::e($waNum) ?>" target="_blank" rel="noopener"
                  class="wa-mini" title="WhatsApp">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="#25D366"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.28-.1-.48-.15-.68.15-.2.3-.77.97-.95 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.14-.14.3-.35.45-.53.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.68-1.63-.93-2.23-.24-.58-.49-.5-.68-.51h-.58c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.22 5.1 4.51.71.31 1.27.49 1.7.63.72.23 1.37.2 1.88.12.58-.08 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.28-.2-.58-.35zm-5.44 7.44h-.02a9.87 9.87 0 01-5.03-1.38l-.36-.22-3.74.98 1-3.65-.24-.37a9.86 9.86 0 01-1.51-5.26c0-5.45 4.44-9.89 9.9-9.89 2.65 0 5.14 1.03 7 2.9a9.83 9.83 0 012.9 7c0 5.45-4.44 9.89-9.9 9.89zm8.41-18.3A11.82 11.82 0 0012.04 0C5.46 0 .1 5.35.1 11.93c0 2.1.55 4.16 1.6 5.95L0 24l6.3-1.65a11.9 11.9 0 005.73 1.47h.01c6.58 0 11.94-5.35 11.94-11.93a11.86 11.86 0 00-3.54-8.47z"/></svg>
               </a>
               <?php /* 8 Oct 2026 (master prompt 2.0): one tap to call from the crew phone. */ ?>
-              <a href="tel:<?= Security::e($waNum) ?>" class="wa-mini mf-call" title="Call passenger" aria-label="Call <?= Security::e((string) $r['full_name']) ?>"><?= pc_icon('phone') ?></a>
+              <a href="tel:<?= Security::e($telNum) ?>" class="wa-mini mf-call" title="Call passenger" aria-label="Call <?= Security::e((string) $r['full_name']) ?>"><?= pc_icon('phone') ?></a>
             <?php endif; ?>
             <?php /* 26 Nov 2026 (fx1): where the ticket was cut - the booking phone's GPS (BookGeo, cp1).
                      It was only on the printed sheet, where a link cannot be tapped. */

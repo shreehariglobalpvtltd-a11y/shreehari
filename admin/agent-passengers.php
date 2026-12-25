@@ -272,6 +272,7 @@ echo LiveSync::anchor('agent:' . $viewId, 'auto');
       <?php if ($t['sid'] > 0 && $isOwn): /* 31 Oct 2026 (owner: "chalani herna, aafule kateko ticket ko seat shift garna milos") */
         $chq = '?date=' . urlencode((string) $t['date']) . '&sid=' . $t['sid']; ?>
       <div style="display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px">
+        <?php /* tix2 (25 Dec 2026) */ ?><a class="btn sm" href="<?= $base ?>/admin/manifest.php?view=board&amp;sid=<?= $t['sid'] ?>">✅ चढाउने सूची · Boarding list</a>
         <a class="btn sm" href="<?= $base ?>/admin/manifest.php<?= Security::e($chq) ?>&amp;format=chalanipdf">📄 मेरो चलानी PDF · My chalani</a>
         <a class="btn ghost sm" href="<?= $base ?>/admin/manifest.php<?= Security::e($chq) ?>&amp;format=chalani" target="_blank" rel="noopener">🖨 Print</a>
         <a class="btn ghost sm" href="<?= $base ?>/admin/seatmap.php?sid=<?= $t['sid'] ?>">🔁 सिट सार्ने · Shift seat</a>

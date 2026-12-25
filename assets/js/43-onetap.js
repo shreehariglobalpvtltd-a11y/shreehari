@@ -376,6 +376,8 @@
     el.err = h('p', { 'class': 'ot-err', role: 'alert', hidden: true });
     /* adv1 (owner 19-20 Dec 2026): "pay only 100+ now, the seat is held" - the amount box (customer, India only) */
     el.adv = h('div', { 'class': 'ot-adv', hidden: true });
+    /* tix2: the other people's names (46-pals.js), only with 2+ people. Outside .ot-ai, which is emptied on every plan */
+    el.pals = w.SHGPals ? w.SHGPals({ box: 'ot-pals', chip: 'ot-chip', input: 'ot-in' }) : null;
     /* pro1: how the passenger paid at the desk. The card booked every sale as the default (Cash) without saying so: a UPI /
        eSewa sale then stood in the agent's cash due and the counter's drawer looked short. */
     el.pay = C.cust ? null : h('div', { 'class': 'ot-row ot-pay', role: 'group', 'aria-label': 'पैसा कसरी लिनुभयो? · Paid by' });
@@ -403,6 +405,7 @@
         ]),
         el.ai
       ]),
+      el.pals ? el.pals.el : null,
       el.adv,
       el.pay,
       el.err,
@@ -696,6 +699,7 @@
   function paintGo() {
     paintOther();
     if (!el.go) return;
+    if (el.pals) el.pals.sync(s.seats);
     paintAdv();
     var r = ready(), tot = s.plan && s.plan.fare ? (+s.plan.fare.total || 0) - discNow() : 0;
     /* mg3-p4: no dead ⚡ - the button only locks while a sale is running; not ready = greyed but tappable,
@@ -788,6 +792,8 @@
       expect: { date: p.date, direction: p.direction, boardingCode: p.boardingCode, seats: p.seatCount, total: p.fare ? p.fare.total : 0 }
     };
     if (forOther() && el.other && !el.other.hidden) body.forOther = true;   /* pro1: the ticket goes to the number typed, not to the account's */
+    var pn = el.pals ? el.pals.list(body.seats) : null;
+    if (pn) body.passengers = pn;   /* tix2: by person, never by berth - a retry on other berths keeps them right */
     if (C.cust) {   /* tix1: which ad / link brought the buyer (the seat-map checkout already sent it), and "one more ticket" */
       try { if (w.ShgAds) body.ad = w.ShgAds.forBooking(); } catch (e) { /* direct visit */ }
       if (s.more) body.more = s.more;   /* the ticket they were shown: a lost answer can not make a third one */
@@ -801,7 +807,10 @@
     }
     post(body).then(function (x) {
       s.busy = false;
-      if (!C.cust && w.SHGTicketActs && w.SHGTicketActs.saleDone(x.j)) { sell(); return; }
+      if (!C.cust && w.SHGTicketActs && w.SHGTicketActs.saleDone(x.j)) {
+        if (el.pals && x.j.fields && x.j.fields.first) el.pals.drop(x.j.fields.first.people);   /* tix2: not on two tickets */
+        sell(); return;
+      }
       var j = x.j;
       if (j.ok && j.data) {
         s.res = j.data; s.more = '';
@@ -828,7 +837,7 @@
         paintGo(); track('yours', '', true);
         showErr('तपाईंको टिकट पहिल्यै बनेको छ · PNR ' + j.fields.pnr + (unpaid ? ' — पैसा तिर्न बाँकी' : ''), h('div', { 'class': 'ot-row' }, [
           h('a', { 'class': 'ot-act ot-act--main', href: '#/ticket/' + encodeURIComponent(j.fields.pnr) }, unpaid ? '💳 खोलेर पैसा तिर्नुहोस् · Pay' : '🎫 टिकट खोल्नुहोस् · Open'),
-          chip('➕ अर्को टिकट चाहियो · One more', function () { s.more = j.fields.pnr; sell(); })
+          chip('➕ अर्को टिकट चाहियो · One more', function () { s.more = j.fields.pnr; if (el.pals) el.pals.drop((j.fields.customer || {}).passengers); sell(); })
         ]));
         return;
       }
@@ -910,10 +919,29 @@
   }
   /* the same passenger, a fresh plan */
   function rehold() {
-    var nm = s.name, ph = s.phone, cc = s.cc, n = s.seats;
+    var nm = s.name, ph = s.phone, cc = s.cc, n = s.seats, pl = el.pals ? el.pals.get() : null;
     again();
     s.name = el.name.value = nm; s.phone = el.phone.value = ph; s.cc = cc; s.seats = n;
+    if (pl) el.pals.set(pl);
     paintCc(); ask(0); paintGo();
+  }
+
+  /* tix2: who the ticket names. "Ram (2)" = nobody typed that name; the desk's link opens the booking on its name box, a
+     buyer is given the office's buttons. Only on a confirmed ticket (an unpaid seat: paying comes first). Divs, never p. */
+  function peopleBox(x, held) {
+    var a = x.people || [], blank = false, rows, ask;
+    if (held || a.length < 2) return null;
+    rows = a.map(function (p, i) {
+      if (p.filler) blank = true;
+      return h('div', { text: (w.SHGPals ? w.SHGPals.ne(i + 1) : i + 1) + '. ' + p.name + (p.seat ? ' · ' + p.seat : '') });
+    });
+    if (blank && C.cust) {
+      ask = office('Namaste, ' + (x.pnr || '') + ' — साथीको नाम');
+      if (ask) ask = [h('div', { style: 'margin-top:8px', text: '✏️ साथीको नाम थप्न अफिसलाई भन्नुहोस् · Ask the office to add names' }), ask];
+    } else if (blank && x.adminUrl) {
+      ask = h('a', { 'class': 'ot-act', style: 'margin-top:8px', href: x.adminUrl + '#qe-name' }, '✏️ साथीको नाम थप्नुहोस् · Add names');
+    }
+    return h('div', { 'class': 'ot-ppl' }, [rows, ask]);
   }
 
   /* ---------------- the ticket comes out ---------------- */
@@ -979,6 +1007,7 @@
       holdBox(x),
       el.steps,
       h('div', { 'class': 'ot-slot' }, [h('div', { 'class': 'ot-slot-mouth', 'aria-hidden': 'true' }), h('div', { 'class': 'ot-slot-paper' }, tk), burst]),
+      peopleBox(x, held),
       extras(x),
       el.dl, el.real,
       h('p', { 'class': 'ot-wa' + (wa.sent ? ' is-ok' : ''), text: C.cust
@@ -1301,6 +1330,7 @@
     s.more = ''; s.cap = false;
     s.res = null; s.name = ''; s.phone = ''; s.board = ''; s.pickOpen = false; s.gender = null; s.gTouched = false; s.seats = 1; s.disc = 0; s.discOpen = false;
     s.pay = ''; s.err = '';
+    if (el.pals) el.pals.clear();
     if (!C.cust) { s.cc = C.cc || 'IN'; s.ccTouched = false; if (!C.own) { s.agent = C.company || ''; if (el.agSel) el.agSel.value = s.agent; } }   /* pro1: the next passenger starts clean */
     s.adv = 0; s.advFull = false; if (el.adv) { el.adv.textContent = ''; el.advIn = null; el.advLeft = null; }   /* adv1 review: the next ticket starts at the minimum */
     root.classList.remove('is-done');
@@ -1386,6 +1416,7 @@
         s.name = String(o.name).slice(0, 80); s.phone = t.d.slice(0, 10);
         if (o.cc === 'NP' || o.cc === 'IN') { s.cc = o.cc; paintCc(); }
         el.name.value = s.name; el.phone.value = s.phone;
+        if (el.pals) el.pals.clear();
       }
       var dt = /^\d{4}-\d{2}-\d{2}$/.test(o.date || '') && o.date >= ist(0) ? o.date : '';
       if (o.dir === 'toNepal' || o.dir === 'toIndia') { s.dir = o.dir; s.date = dt; }

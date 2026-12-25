@@ -1648,7 +1648,7 @@ final class QuickTicket
         $passengers = [];
         foreach ($plan['seats'] as $i => $seat) {
             $g       = is_array($given[$i] ?? null) ? $given[$i] : [];
-            $paxName = Security::clean((string) ($g['name'] ?? ''), 120);
+            $paxName = self::paxName($g['name'] ?? '');
             $paxGen  = in_array($g['gender'] ?? '', ['Male', 'Female', 'Other'], true) ? (string) $g['gender'] : null;
             $passengers[] = [
                 'seat'    => $seat,
@@ -1684,6 +1684,36 @@ final class QuickTicket
             'paymentMethod'   => 'cash',
             'isCod'           => false,
         ];
+    }
+
+    /** tix2: a typed passenger name, or '' when it is not one (a letter, digits only, a list): the name is optional, so junk never refuses a sale. */
+    private static function paxName(mixed $raw): string
+    {
+        if (!is_scalar($raw)) {
+            return '';
+        }
+        $n = trim((string) preg_replace('/\s+/u', ' ', Security::clean($raw, 120)));
+        return mb_strlen($n) >= 2 && preg_match('/\p{L}/u', $n) === 1 ? $n : '';
+    }
+
+    /**
+     * tix2: who the ticket names, in the order they were typed. filler = "Ram (2)", nobody gave that name.
+     * The ticket is already sold here: a failed read may never turn into a failed sale.
+     *
+     * @return list<array{name: string, seat: string, filler: bool}>
+     */
+    private static function people(int $bookingId, string $coach, string $mode): array
+    {
+        try {
+            return array_map(static fn(array $p): array => [
+                'name'   => (string) $p['full_name'],
+                'seat'   => (string) (self::seatLabels([(string) $p['seat_no']], $coach, $mode)[0] ?? ''),
+                'filler' => preg_match('/\(\d+\)$/', (string) $p['full_name']) === 1,
+            ], Database::fetchAll('SELECT full_name, seat_no FROM booking_passengers WHERE booking_id = :b ORDER BY id', ['b' => $bookingId]));
+        } catch (Throwable $e) {
+            Logger::error('QuickTicket passenger list failed', ['booking' => $bookingId, 'e' => $e->getMessage()]);
+            return [];
+        }
     }
 
     /** What the desk screen shows after the sale. */
@@ -1725,6 +1755,7 @@ final class QuickTicket
             'phone'        => $phone,
             'seats'        => $seats !== [] ? $seats : $plan['seats'],
             'seatLabels'   => self::seatLabels($seats !== [] ? $seats : $plan['seats'], (string) ($plan['coach'] ?? ''), (string) (($booking['booking_mode'] ?? '') ?: ($plan['bookingMode'] ?? ''))),
+            'people'       => self::people($bid, (string) ($plan['coach'] ?? ''), (string) (($booking['booking_mode'] ?? '') ?: ($plan['bookingMode'] ?? ''))),
             'total'        => $total,
             'totalLabel'   => inr($total),
             'date'         => (string) $plan['date'],

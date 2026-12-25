@@ -521,6 +521,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
           </div></div>
         <div class="qt-hint">Boarding, payment and agent choices are remembered on this desk.</div>
       </details>
+      <div id="qtPals"></div><?php /* tix2: the other people's names, only with 2+ seats (46-pals.js) */ ?>
 
       <div class="qt-row" id="qtDiscountBox" style="margin:10px 0;padding:12px;border:2px solid #f59e0b;border-radius:12px;background:#fffbeb">
         <span class="qt-k" style="font-weight:800">💸 छुट / Discount</span>
@@ -749,6 +750,13 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
   } catch (e) {}
   var plan = null, planReq = 0, planTimer = null, busy = false;
   var t0 = 0, clockTimer = null;
+  /* tix2: made on first use - 46-pals.js is deferred, this script runs while the page is still being read */
+  var pals = null;
+  function palsBox() {
+    if (!pals && window.SHGPals && $('#qtPals')) { pals = window.SHGPals({ chip: 'btn', input: 'qt-in' }); $('#qtPals').appendChild(pals.el); }
+    return pals;
+  }
+  function palRows() { return palsBox() ? pals.list(st.seats) : null; }
 
   /* ---- transport ---------------------------------------------------- */
   /* pro1 (24 Dec 2026): 419 = this page is older than the login's form key. Fetch the live key once and send again - the
@@ -842,6 +850,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
     return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
   }
   function summary() {
+    if (palsBox()) pals.sync(st.seats);
     var parts = [];
     if (st.direction) parts.push(st.direction === 'toNepal' ? 'Going' : 'Return');
     if (st.date) parts.push(st.date === 'custom' ? ($('#qtDateIn').value || 'date') : st.date);
@@ -1160,6 +1169,9 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
       'Base fare: ' + money(base),
       'Discount: -' + money(discount)
     ];
+    // tix2: the names typed for the others, so a name left from the last passenger is seen here
+    var withThem = (palRows() || []).map(function (p) { return p.name; }).filter(Boolean);
+    if (withThem.length) lines.splice(3, 0, 'साथी · With: ' + withThem.join(', '));
     // P8-3f / P4-4d: the desk's extras, only when typed
     if (amounts.lug > 0) lines.push('अतिरिक्त सामान · Extra luggage: ' + amounts.lug + ' × ' + money(LUG_FEE) + ' = ' + money(amounts.lug * LUG_FEE));
     if (amounts.inf > 0) lines.push('शिशु · Infant (lap, no berth): ' + amounts.inf + (INF_FARE > 0 ? ' × ' + money(INF_FARE) + ' = ' + money(amounts.inf * INF_FARE) : ' · free'));
@@ -1197,6 +1209,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
       viaWhatsapp: ($('#qtViaWa') && $('#qtViaWa').checked) ? 1 : 0,
       discountType: dv > 0 ? $('#qtDiscType').value : '', discountValue: dv, note: $('#qtNote').value.trim(),
       luggagePieces: dx.lug, infantCount: dx.inf,
+      passengers: palRows() || undefined,   // tix2: optional names, by person
       cashNote: cashNote() || undefined,   // 19 Nov 2026: "पैसा कहिले?" (Cash only; a note, never a payment)
       // 🤖 what the bot proposed for this sale (null when it proposed nothing) — scores the outcome loop
       bot: botPrefill || undefined,
@@ -1209,7 +1222,10 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
     api(sale).then(function (j) {
       var again = window.SHGTicketActs && SHGTicketActs.saleDone(j);
       setBusy(false);
-      if (again) { $('#qtGo').click(); return; }
+      if (again) {
+        if (pals && j.fields && j.fields.first) pals.drop(j.fields.first.people);   // tix2: nobody on two tickets
+        $('#qtGo').click(); return;
+      }
       if (!j.ok) { showErr(j.error || 'The ticket could not be issued.'); say('टिकट बनेन। स्क्रिनमा कारण हेर्नुहोस्।'); step(1); return; }
       var secs = stopClock();
       step(3);
@@ -1221,6 +1237,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
       if ($('#qtCashWhen')) { $('#qtCashWhen').value = ''; $('#qtCashAmt').value = ''; $('#qtCashDate').value = ''; $('#qtCashTxt').value = ''; paintCash(); }
       if ($('#qtInf')) $('#qtInf').value = '0';
       if ($('#qtViaWa')) $('#qtViaWa').checked = false;   // the next passenger starts unticked
+      if (pals) pals.clear();
       st.prefer = []; st.preferPhone = '';
       botReset();
       // The card became a ticket — drop it from the queue and re-read.
@@ -1312,6 +1329,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
       + '<a class="btn" href="' + esc(d.pdfUrl) + '">📄 Download PDF</a>'
       + '<a class="btn" href="' + esc(d.printUrl) + '" target="_blank" rel="noopener">🖨 Print</a>'
       + '<a class="btn" href="' + esc(d.adminUrl) + '">📋 Open booking</a>'
+      + ((d.people || []).some(function (p) { return p.filler; }) ? '<a class="btn" href="' + esc(d.adminUrl + '#qe-name') + '">✏️ साथीको नाम · Add names</a>' : '')
       + '<button type="button" class="btn qt-next" id="qtNext">⚡ Next ticket</button>'
       + '</div></div></div>';
     var box = $('#qtResult');
@@ -1546,6 +1564,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
     brain.draft = kind === 'draft' ? (c.id | 0) : 0;
 
     $('#qtLine').value = '';
+    if (pals) pals.clear();
     $('#qtName').value = c.passenger || '';
     // Strip a country code ONLY when doing so leaves a real 10-digit mobile.
     // A blind /^91/ strip turned the Indian number 9198765432 into 98765432
@@ -1610,6 +1629,7 @@ admin_header('🤖 QuickBot Ticket', 'quick-ticket');
 
   /* ---- boot ---------------------------------------------------------- */
   summary();
+  document.addEventListener('DOMContentLoaded', summary);   // tix2: 46-pals.js is there now
   refreshPlan();
   loadBrain();
   // Keep "departs in" honest on a desk that stays open all day.

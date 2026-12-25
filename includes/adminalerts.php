@@ -57,8 +57,8 @@ final class AdminAlerts
                              ['days' => ['No sale for more than (days)', 7]]],
         'online_booking' => ['New online customer 🎉', 'A customer booked on the website by themselves, no agent in between.', true, []],
         /* 29 Oct 2026 (management upgrade 3.4). */
-        'not_boarded'    => ['Passengers not boarded', 'A bus left this many minutes ago and confirmed passengers are still not marked boarded. Only on trips where boarding is being marked (at least one passenger scanned), so a coach nobody scans stays quiet.', true,
-                             ['minutes' => ['Minutes after departure', 20]]],
+        'not_boarded'    => ['Passengers not boarded', 'This many minutes after a pickup\'s own time (with the delay the office set), confirmed passengers of that pickup are still not marked boarded. Only for a pickup where boarding is being marked (at least one passenger there), so a stop nobody marks stays quiet. One bell a pickup.', true,
+                             ['minutes' => ['Minutes after the pickup time', 20]]],
         'trip_late'      => ['Bus running late', 'A departure today has a delay of more than this many minutes. If you also set the second number, its passengers are told on WhatsApp once the delay reaches it (once per 30 minutes of delay; 0 = never, the default).', true,
                              ['minutes' => ['Delay above (minutes)', 30], 'auto' => ['WhatsApp passengers at (minutes, 0 = never)', 0]]],
         'task_due'       => ['Office task due', 'An office task (Office work page) is due today or overdue — one bell a day per task.', true, []],
@@ -428,28 +428,51 @@ final class AdminAlerts
             if ($on('not_boarded')) {
                 $mins = max(5, $num('not_boarded', 'minutes'));
                 require_once INCLUDE_PATH . '/crewboard.php';
-                $nsAnd = CrewBoard::noShowReady() ? ' AND bp.no_show_at IS NULL' : '';   // pro1: the crew has answered about these (their own bell)
+                require_once INCLUDE_PATH . '/boarding.php';
+                require_once INCLUDE_PATH . '/tripevents.php';
+                /* tix2 (25 Dec 2026): per PICKUP. Measured from the bus's departure, Mehsana's people "were missing" while the
+                   coach had not reached them, and the overnight pickups were never looked at. */
+                $clock = $now ?? time();
+                $stops = [];
                 foreach (Database::fetchAll(
-                    "SELECT s.id, s.travel_date, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep,
-                            SUM(bp.boarded_at IS NULL" . $nsAnd . ") AS missing, SUM(bp.boarded_at IS NOT NULL) AS boarded,
-                            GROUP_CONCAT(CASE WHEN bp.boarded_at IS NULL" . $nsAnd . " THEN bp.full_name END ORDER BY bp.seat_no SEPARATOR ', ') AS names
+                    "SELECT s.id, s.travel_date, s.slot, s.route_id, s.delay_minutes, r.from_city, r.to_city, r.dep_time AS route_dep,
+                            COALESCE(s.dep_time_override, r.dep_time) AS dep, bl.boarding_stop, bl.boarding_time, bp.full_name, bp.boarded_at"
+                    . (CrewBoard::noShowReady() ? ', bp.no_show_at' : ', NULL AS no_show_at') . "
                        FROM schedules s
                        JOIN routes r ON r.id = s.route_id
                        JOIN booking_legs bl ON bl.schedule_id = s.id
                        JOIN bookings b ON b.id = bl.booking_id AND b.status = 'confirmed'
                        JOIN booking_passengers bp ON bp.booking_id = b.id AND bp.leg_id = bl.id
                       WHERE s.status <> 'cancelled' AND s.travel_date BETWEEN :d0 AND :d1
-                        AND TIMESTAMP(s.travel_date, COALESCE(s.dep_time_override, r.dep_time)) + INTERVAL :m MINUTE <= NOW()
-                        AND TIMESTAMP(s.travel_date, COALESCE(s.dep_time_override, r.dep_time)) + INTERVAL 6 HOUR >= NOW()
-                      GROUP BY s.id, s.travel_date, r.from_city, r.to_city, dep
-                     HAVING missing > 0 AND boarded > 0",
-                    ['d0' => addDaysISO($today, -1), 'd1' => $today, 'm' => $mins]
+                      ORDER BY s.id, LENGTH(bp.seat_no), bp.seat_no",
+                    ['d0' => addDaysISO($today, -1), 'd1' => $today]
                 ) as $r) {
-                    $miss  = (int) $r['missing'];
-                    $names = explode(', ', (string) $r['names']);
-                    $add('not_boarded', 'board:' . (int) $r['id'], $miss . ' passenger' . ($miss === 1 ? '' : 's') . ' not boarded · ' . $r['from_city'] . ' → ' . $r['to_city'] . ' ' . substr((string) $r['dep'], 0, 5),
-                        implode(', ', array_slice($names, 0, 6)) . (count($names) > 6 ? ' …' : '') . ' — ' . (int) $r['boarded'] . ' boarded. Call them or mark them on the manifest.',
-                        '/admin/manifest.php?sid=' . (int) $r['id'] . '&date=' . $r['travel_date'], '🧍');
+                    $label = (string) ($r['boarding_stop'] ?? '');
+                    $town  = mb_substr(Boarding::townKey($label), 0, 60);
+                    $pick  = Boarding::pickupTs((string) $r['travel_date'], $label, $r['boarding_time'] !== null ? (string) $r['boarding_time'] : null,
+                        (string) ($r['dep'] ?? ''), (string) ($r['route_dep'] ?? ''), (int) ($r['slot'] ?? 1), (int) $r['route_id']);
+                    if ($pick <= 0) {
+                        continue;
+                    }
+                    $pick += (int) ($r['delay_minutes'] ?? 0) * 60;
+                    $key = (int) $r['id'] . ':' . substr(md5($town), 0, 10);
+                    $stops[$key] ??= ['trip' => $r, 'name' => TripEvents::stopShort($label), 'ts' => $pick, 'boarded' => 0, 'missing' => []];
+                    $stops[$key]['ts'] = min($stops[$key]['ts'], $pick);
+                    if ($r['boarded_at'] !== null) {
+                        $stops[$key]['boarded']++;
+                    } elseif ($r['no_show_at'] === null) {   // pro1: a "did not come" is answered (its own bell)
+                        $stops[$key]['missing'][] = (string) $r['full_name'];
+                    }
+                }
+                foreach ($stops as $key => $st) {
+                    $miss = count($st['missing']);
+                    if ($miss === 0 || $st['boarded'] === 0 || $clock < $st['ts'] + $mins * 60 || $clock > $st['ts'] + 6 * 3600) {
+                        continue;
+                    }
+                    $r = $st['trip'];
+                    $add('not_boarded', 'board:' . $key, $miss . ' जना चढेका छैनन् · ' . $miss . ' passenger' . ($miss === 1 ? '' : 's') . ' not boarded · ' . ($st['name'] !== '' ? $st['name'] : $r['from_city']) . ' ' . date('H:i', $st['ts']) . ' · ' . $r['from_city'] . ' → ' . $r['to_city'],
+                        implode(', ', array_slice($st['missing'], 0, 6)) . ($miss > 6 ? ' …' : '') . ' — ' . $st['boarded'] . ' boarded. फोन गर्नुहोस् वा चढाउने सूचीमा चिन्ह लगाउनुहोस् · Call them or mark them on the boarding list.',
+                        '/admin/manifest.php?sid=' . (int) $r['id'] . '&date=' . $r['travel_date'] . '&view=board', '🧍');
                 }
             }
             if ($on('trip_late')) {

@@ -811,6 +811,8 @@ final class TripEvents
         try {
             if ($trip['schedule_id'] !== null) {
                 $out['manifest'] = self::manifest((int) $trip['schedule_id'], (int) $trip['route_id'], self::collectOn());
+                /* tix2: "all on board" only while the phone also gets who still owes (they keep their own button) */
+                $out['boardList'] = CrewBoard::on() && CrewBoard::listOn() && self::collectOn();
             }
         } catch (Throwable $e) {
             Logger::warning('driver manifest failed', ['trip' => (int) $trip['id'], 'error' => $e->getMessage()]);
@@ -1064,25 +1066,37 @@ final class TripEvents
      * the driver to ring after an accident. Before the migration the column
      * list is the old one and `emergency` is null.
      *
+     * tix2 (25 Dec 2026): each row also says `pax` (booking_passengers.id) and `listed` (marked on the list,
+     * the ticket not scanned). $opt for the office's boarding list only: 'seller' = one seller's bookings,
+     * 'office' = also fullName, pnr, boardedAt (HH:MM), stamp per row and `ts` (pickup time + delay) per group.
+     *
+     * @param array{seller?: int|null, office?: bool} $opt
      * @return array{groups: list<array{stop: string, pax: list<array<string,mixed>>, booked: int, boarded: int}>, totals: array{booked: int, boarded: int, left: int}}
      */
-    public static function manifest(int $scheduleId, int $routeId, bool $withPay = false): array
+    public static function manifest(int $scheduleId, int $routeId, bool $withPay = false, array $opt = []): array
     {
+        $office = !empty($opt['office']);
+        $seller = isset($opt['seller']) ? (int) $opt['seller'] : null;
         $emCols = EmergencyContact::available() ? ', b.emergency_name, b.emergency_phone, b.emergency_relation' : '';
         $payCols = $withPay ? self::payCols() : '';
         require_once INCLUDE_PATH . '/crewboard.php';
         require_once INCLUDE_PATH . '/seats.php';
         $nsCol = CrewBoard::noShowReady() ? ', bp.no_show_at' : '';   // tkt: before the migration = nobody marked
         $rows = Database::fetchAll(
-            "SELECT bp.seat_no, bp.full_name, bp.boarded_at{$nsCol}, b.contact_phone, b.contact_country_code,
+            "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.boarded_at{$nsCol}, b.contact_phone, b.contact_country_code,
+                    b.pnr, t.scanned_at, t.scan_count, bl.boarding_time,
                     b.status AS booking_status, b.booking_mode, bl.boarding_stop, b.id AS booking_id{$emCols}{$payCols}
                FROM booking_passengers bp
                JOIN bookings b      ON b.id = bp.booking_id
                JOIN booking_legs bl ON bl.id = bp.leg_id
-              WHERE bl.schedule_id = :sid AND b.status IN ('confirmed','pending','completed')
+               LEFT JOIN tickets t  ON t.booking_id = b.id
+              WHERE bl.schedule_id = :sid AND b.status IN ('confirmed','pending','completed')" . ($seller !== null ? ' AND b.sold_by_admin_id = :seller' : '') . "
               ORDER BY LENGTH(bp.seat_no), bp.seat_no",
-            ['sid' => $scheduleId]
+            ['sid' => $scheduleId] + ($seller !== null ? ['seller' => $seller] : [])
         );
+        $trip = $office ? Database::fetch(
+            'SELECT s.travel_date, s.slot, s.delay_minutes, s.route_id, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, r.dep_time AS route_dep_time
+               FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :s', ['s' => $scheduleId]) : null;
         $pickups = array_values(array_filter(self::routeStops($routeId, self::depTime($routeId, $scheduleId), false),
             static fn(array $s): bool => $s['type'] === 'boarding'));
         $groups  = [];
@@ -1096,7 +1110,17 @@ final class TripEvents
             $on = $r['boarded_at'] !== null;
             $em = EmergencyContact::fromRow($r);
             $emTel = $em !== null ? self::callable($em['tel']) : '';
+            if ($trip !== null) {
+                $pick = Boarding::pickupTs((string) $trip['travel_date'], (string) ($r['boarding_stop'] ?? ''),
+                    $r['boarding_time'] !== null ? (string) $r['boarding_time'] : null, (string) ($trip['dep_time'] ?? ''),
+                    (string) ($trip['route_dep_time'] ?? ''), (int) ($trip['slot'] ?? 1), (int) $trip['route_id']);
+                $ts = $pick > 0 ? $pick + (int) ($trip['delay_minutes'] ?? 0) * 60 : 0;
+                $was = (int) ($groups[$key]['ts'] ?? 0);
+                $groups[$key]['ts'] = $was > 0 && $ts > 0 ? min($was, $ts) : max($was, $ts);   // the earliest known, 0 = no time
+            }
             $groups[$key]['pax'][] = [
+                'pax'     => (int) $r['pax_id'],                        // tix2: the list mark is per passenger
+                'listed'  => $on && ($r['scanned_at'] ?? null) === null && (int) ($r['scan_count'] ?? 0) === 0,
                 'seat'    => (string) $r['seat_no'],
                 'seatLabel' => Seats::displayLabel((string) $r['seat_no'], 'sleeper', (string) ($r['booking_mode'] ?: 'sharing')),   // as printed on the ticket
                 'name'    => self::firstName((string) $r['full_name']),
@@ -1110,7 +1134,12 @@ final class TripEvents
                     'relation' => (string) $em['relationLabel'],
                     'phone'    => $emTel,
                 ] : null,
-            ];
+            ] + ($office ? [
+                'fullName'  => (string) $r['full_name'],
+                'pnr'       => (string) $r['pnr'],
+                'boardedAt' => $on ? date('H:i', (int) strtotime((string) $r['boarded_at'])) : '',
+                'stamp'     => (string) ($r['boarded_at'] ?? ''),
+            ] : []);
             $bid = (int) ($r['booking_id'] ?? 0);
             if ($withPay && $bid > 0 && !isset($paySeen[$bid])) {
                 $paySeen[$bid] = true;

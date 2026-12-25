@@ -530,16 +530,17 @@ final class TicketEdit
      * transactional move (rebookLeg / transferSeat) re-checks it on save.
      *
      * @param list<array<string, mixed>> $paxRows booking_passengers rows, in the order the move maps seats
+     * @param array<string, mixed>|null $av an availability of this trip and mode the caller already holds
      * @return array{ok: bool, seats: list<string>, why: string}
      */
-    public static function autoSeats(int $scheduleId, string $mode, array $paxRows, string $pref, int $count): array
+    public static function autoSeats(int $scheduleId, string $mode, array $paxRows, string $pref, int $count, ?array $av = null): array
     {
         $pref  = in_array($pref, ['lower', 'upper'], true) ? $pref : 'any';
         $count = max(1, $count);
         try {
             $coach = Seats::coachForSchedule($scheduleId);
             $mode  = $mode !== '' ? $mode : 'sharing';
-            $av    = Seats::availabilityForSchedule($scheduleId, $mode);
+            $av  ??= Seats::availabilityForSchedule($scheduleId, $mode);
             if (!Seats::isSharedBooking($coach, $mode)) {
                 $cab = self::pickCabins($av, $count, $pref);
                 return $cab === []

@@ -20,6 +20,7 @@ declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 $admin = admin_boot('schedules.view');
 require_once INCLUDE_PATH . '/tripstatus.php';
+require_once INCLUDE_PATH . '/busmove.php';
 
 $base  = '';   // root-relative: the panel must stay on the request host (.in or the .network staff door)
 $today = todayISO();
@@ -653,6 +654,7 @@ ob_start();
         <td>
           <?php if ((string) $s['status'] === 'cancelled'): ?>
             <span class="pill" style="background:#f7dcdc;color:#8a1f1f">Cancelled</span>
+            <?php if (BusMove::can()): ?><div class="tka-row"><a class="tka" href="<?= $base ?>/admin/trip-dashboard.php?sid=<?= (int) $sid ?>&amp;move=<?= (int) $sid ?>#bus-move">🚌➡ सार्ने / खबर</a></div><?php endif; ?>
           <?php else: ?>
             <div class="row-actions" style="gap:5px">
               <?= trip_milestone_btn($sid, 'departed', '🚌', 'Started', $done, $canDrive, $csrf, $k) ?>

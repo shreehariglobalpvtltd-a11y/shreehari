@@ -150,6 +150,10 @@ admin_header('📞 यात्रुलाई फोन · Pickup calls', 'pick
     </div>
     <div class="pc-left" id="pcLeft"><?= (int) $prog['left'] ?> जना बाँकी / <?= (int) $prog['live'] ?> · <?= (int) $prog['left'] ?> of <?= (int) $prog['live'] ?> left to call</div>
   </div>
+  <?php /* tix2 (25 Dec 2026): the person who was rung is the one who sees the bus come - the boarding list is one tap away */
+  if (Auth::can('tickets.scan') && Auth::can('bookings.view')): ?>
+  <a class="pc-btn pc-call" style="margin:0 0 18px;min-height:60px" href="/admin/manifest.php?view=board&amp;sid=<?= (int) $task['schedule_id'] ?>">✅ बस आयो? चढाउने सूची<small>Bus here? Boarding list</small></a>
+  <?php endif; ?>
 
   <div class="pc-done" id="pcDone"<?= $closed ? '' : ' hidden' ?>><?= $e($closedText[(string) ($task['close_reason'] ?? '')] ?? $closedText['done']) ?></div>
 

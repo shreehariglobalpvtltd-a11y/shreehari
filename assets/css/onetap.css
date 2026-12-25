@@ -409,6 +409,10 @@ html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .
 .ot-pay{margin:10px 0 2px}
 .ot-pay .ot-chip{flex:1 1 0;min-width:88px;padding:0 8px}
 .ot.is-done .ot-pay{display:none!important}
+/* tix2: the other people's names (46-pals.js); after the sale the ticket's own list */
+.ot-pals{margin:10px 16px 2px}
+.ot.is-done .ot-pals{display:none!important}
+.ot-ppl{max-width:560px;margin:10px auto;padding:10px 12px;border:1.5px solid var(--ot-line);border-radius:14px;font-size:15px;font-weight:700;line-height:1.5;overflow-wrap:anywhere}
 .ot-ok.is-wait{color:#8a5a00}
 /* pro1: whose phone gets the ticket (signed-in customer booking for somebody else) */
 .ot-other{margin:6px 0 0;padding:8px 10px;border-radius:10px;background:#eef4ff;color:#12305f;font-size:13px;line-height:1.45}

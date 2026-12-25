@@ -29,6 +29,8 @@ declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/tripstatus.php';   // TripStatus::annotate() below (5 Sep 2026: was relying on another include)
 $admin = admin_boot('schedules.manage');
+require_once INCLUDE_PATH . '/busmove.php';      // tix2 (25 Dec 2026): the passengers of a cancelled trip onto another one
+$canMove = BusMove::can();
 
 $base = '';
 $csrf = Security::e(Security::csrfToken());
@@ -379,6 +381,7 @@ admin_header('Schedule Manager', 'schedule');
             <?php else: ?>
               <span class="pill" style="background:#f7dcdc;color:#8a1f1f">Cancelled</span>
               <?php if ($booked > 0): ?><a class="sm-btn warn" href="/admin/manifest.php?sid=<?= (int) $sid ?>&amp;date=<?= Security::e((string) $r['travel_date']) ?>" title="Call and move the passengers">📞 <?= (int) $booked ?></a><?php endif; ?>
+              <?php /* also with nobody left: the list of passengers still to be told is behind it */ if ($canMove): ?><a class="sm-btn" style="width:auto;height:auto;min-height:44px;padding:0 12px;white-space:nowrap" href="<?= $base ?>/admin/trip-dashboard.php?sid=<?= (int) $sid ?>&amp;move=<?= (int) $sid ?>#bus-move" title="Move the passengers to another bus, and tell them">🚌➡ सार्ने / खबर</a><?php endif; ?>
               <?php if ($isSuperadmin): ?>
                 <button type="button" class="sm-btn ok" title="Reopen this cancelled trip"
                   onclick='openUncancelModal(<?= (int) $sid ?>, <?= json_encode($routeStr, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP) ?>, "<?= Security::e($r['travel_date']) ?>")'>↩</button>
@@ -404,6 +407,7 @@ window.SHG_SCHED = {
   today: <?= json_encode(todayISO(), JSON_UNESCAPED_UNICODE) ?>,
   currentDate: <?= json_encode($date, JSON_UNESCAPED_UNICODE) ?>,
   isSuperadmin: <?= $isSuperadmin ? 'true' : 'false' ?>,
+  canMove: <?= $canMove ? 'true' : 'false' ?>,
   routes: <?= json_encode(array_map(static function (array $r): array {
       return [
           'id'         => (int) $r['id'],
@@ -552,12 +556,17 @@ window.SHG_SCHED = {
     } catch (e) {}
   })();
 
+  function moveUrl(sid) { return '/admin/trip-dashboard.php?sid=' + sid + '&move=' + sid + '#bus-move'; }
+
   /* ── Modal 1: Cancel trip ────────────────────────────────────────── */
   window.openCancelModal = function (sid, routeStr, dateStr, bookedCount) {
     var warn = bookedCount > 0
       ? '<div class="form-warn">⚠️ This trip has <b>' + bookedCount + '</b> confirmed booking(s). ' +
         'Cancelling only marks the trip cancelled — seats are NOT auto-released and refunds are NOT auto-issued. ' +
-        'After this, the 📞 button on the row opens the passenger list: call each one, then change the date or cancel the ticket.</div>'
+        (S.canMove ? 'After this you can move all passengers on one screen.'
+          : 'After this, the 📞 button on the row opens the passenger list: call each one, then change the date or cancel the ticket.') + '</div>' +
+        /* moved first, they never get the "your trip is cancelled" message */
+        (S.canMove ? '<p style="margin:10px 0 0"><a class="btn btn-blue" style="min-height:44px;display:inline-flex;align-items:center" href="' + moveUrl(sid) + '">🚌➡ पहिले यात्रु सार्नुहोस् · Move passengers first</a></p>' : '')
       : '';
     openModal(
       'Cancel trip',
@@ -580,6 +589,11 @@ window.SHG_SCHED = {
         return;
       }
       callApi('cancel_trip', { schedule_id: sid, reason: reason }, this).then(function (j) {
+        if (j && bookedCount > 0 && S.canMove) {   /* the move card shows the message */
+          try { sessionStorage.setItem('shg_sched_flash', JSON.stringify({ type: 'ok', msg: j.message || 'Trip cancelled.' })); } catch (e) {}
+          location.href = moveUrl(sid);
+          return;
+        }
         if (j) onSuccess(j.message || 'Trip cancelled.');
       });
     });

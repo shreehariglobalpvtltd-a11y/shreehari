@@ -166,13 +166,14 @@ try {
     $mid = (int) $m['bookingId'];
     $sid = (int) Database::scalar('SELECT schedule_id FROM booking_legs WHERE booking_id = :b', ['b' => $mid], 0);
     $made[$sid] = (string) Database::scalar('SELECT status FROM schedules WHERE id = :s', ['s' => $sid], 'scheduled');
-    Database::update('booking_passengers', ['no_show_at' => date('Y-m-d H:i:s')], 'booking_id = :b', ['b' => $mid]);
+    Database::update('booking_passengers', ['no_show_at' => date('Y-m-d H:i:s'), 'boarded_at' => date('Y-m-d H:i:s')], 'booking_id = :b', ['b' => $mid]);
     Database::update('schedules', ['status' => 'cancelled'], 'id = :i', ['i' => $sid]);
     $to  = Seats::schedule($rid, $D2);
     $use = $seatsOn((int) $to['id'], 1);
     $e   = refusal(static fn() => BookingService::rebookLeg($mid, (int) $to['id'], $use, $D2, (int) $staff['id'], 'bus cancelled', 'outbound', true));
     check('a passenger of a cancelled bus can be moved to another day', $e === '' && (string) Database::scalar('SELECT travel_date FROM booking_legs WHERE booking_id = :b', ['b' => $mid], '') === $D2, $e . ' seats=' . implode(',', $use));
     check('the old no-show mark does not travel along', !Database::exists('SELECT 1 FROM booking_passengers WHERE booking_id = :b AND no_show_at IS NOT NULL', ['b' => $mid]));
+    check('...nor an "on board" mark made on the list (tix2)', !Database::exists('SELECT 1 FROM booking_passengers WHERE booking_id = :b AND boarded_at IS NOT NULL', ['b' => $mid]));
     // another line that calls at the same town at its own hour
     $copy = array_diff_key(Database::fetch('SELECT * FROM routes WHERE id = :i', ['i' => $rid]), ['id' => 1, 'created_at' => 1, 'updated_at' => 1]);
     $tmpRoute = (int) Database::insert('routes', ['route_code' => 'tixtmp', 'is_active' => 0] + $copy);

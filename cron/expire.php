@@ -59,6 +59,7 @@ if ($codCut > 0) {
            JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound'
            JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id
           WHERE b.status = 'confirmed' AND b.is_cod = 1 AND b.source = 'web' AND b.sold_by_admin_id IS NULL
+            AND s.status <> 'cancelled'   -- tix2: the company cancelled that bus; its passengers wait to be moved, they did not miss a payment
             AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND p.status = 'verified')
             AND l.travel_date BETWEEN CURDATE() - INTERVAL 1 DAY AND CURDATE() + INTERVAL 1 DAY
           ORDER BY l.travel_date, b.id LIMIT 2000"

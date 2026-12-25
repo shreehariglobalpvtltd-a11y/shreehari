@@ -215,6 +215,7 @@ final class TicketActions
             if ($to === '') {
                 return '';
             }
+            $l = null;
             if ($off) {
                 $office = Settings::officePhone();
                 $day    = (string) Database::scalar('SELECT MIN(travel_date) FROM booking_legs WHERE booking_id = :b', ['b' => (int) $b['id']], '');
@@ -224,11 +225,12 @@ final class TicketActions
                 $sms  = 'S Hari Global: Ticket ' . (string) $b['pnr'] . ($day !== '' ? ' of ' . date('j M', (int) strtotime($day)) : '') . ' is cancelled. Do not travel on it.' . ($office !== '' ? ' Office ' . $office : '');
             } else {
                 $sent = !empty($r['notified']);   // tix1: only "the provider took it" - Meta's billing refusal comes later
-                $url  = self::shareUrl($b);
-                $trip = self::trip($b);
-                $text = self::shareText($b, $url, $trip, 'तपाईंको टिकट बदलियो 🔁 Ticket changed — पुरानो नचलाउनुहोस्');
-                $sms  = self::smsText($b, $url, $trip, 'Ticket CHANGED');
+                $l    = self::changed($b);
+                if ($l === null) {
+                    return '';
+                }
             }
+            $l ??= self::tell($to, $text, $sms);
         } catch (Throwable $e) {
             Logger::warning('ticket tell strip: ' . $e->getMessage());
             return '';
@@ -236,9 +238,40 @@ final class TicketActions
         $e = static fn(string $v): string => Security::e($v);
         return '<div class="tka-tell"><b>📣 ' . ($sent ? 'WhatsApp पठाइयो। पुगेन भने यहाँबाट पठाउनुहोस् · Sent; if it did not arrive, send from here' : ($off ? 'यात्रुलाई रद्द भएको खबर गर्नुहोस् · Tell the passenger' : 'यात्रुलाई नयाँ टिकट पुगेको छैन — आफैँ पठाउनुहोस् · Send the changed ticket'))
             . '</b><div class="tka-row">'
-            . '<a class="tka tka--wa" href="' . $e('https://wa.me/' . $to . '?text=' . rawurlencode($text)) . '" target="_blank" rel="noopener">💬 WhatsApp</a>'
-            . '<a class="tka tka--sms" href="' . $e(self::smsHref($to, $sms)) . '">✉️ SMS</a>'
-            . '<a class="tka" href="tel:+' . $e($to) . '">📞 फोन · Call</a></div></div>';
+            . '<a class="tka tka--wa" href="' . $e($l['wa']) . '" target="_blank" rel="noopener">💬 WhatsApp</a>'
+            . '<a class="tka tka--sms" href="' . $e($l['sms']) . '">✉️ SMS</a>'
+            . '<a class="tka" href="' . $e($l['tel']) . '">📞 फोन · Call</a></div></div>';
+    }
+
+    /**
+     * tix2 (25 Dec 2026): the ways to tell a passenger their ticket CHANGED, words already written (tellLast, BusMove).
+     * $legNote = one extra line for a moved return leg: the text itself leads with the first leg. null = not a
+     * confirmed ticket, no usable number, or not this login's booking.
+     *
+     * @return array{wa:string,sms:string,tel:string}|null
+     */
+    public static function changed(array $booking, string $head = '', string $legNote = ''): ?array
+    {
+        if ((string) ($booking['status'] ?? '') !== 'confirmed' || !self::mayHandle($booking)
+            || Notify::usablePhone((string) ($booking['contact_phone'] ?? '')) === '') {
+            return null;
+        }
+        $to = Notify::whatsappNumberFor($booking);
+        if ($to === '') {
+            return null;
+        }
+        $url   = self::shareUrl($booking);
+        $trip  = self::trip($booking);
+        $head  = ($head !== '' ? $head : 'तपाईंको टिकट बदलियो 🔁 Ticket changed — पुरानो नचलाउनुहोस्') . ($legNote !== '' ? "\n" . $legNote : '');
+        $ascii = $legNote !== '' ? trim((string) preg_replace(['/[^\x20-\x7E]+/u', '/\s+/'], ' ', $legNote), ' :') : '';
+        return self::tell($to, self::shareText($booking, $url, $trip, $head),
+            self::smsText($booking, $url, $trip, 'Ticket CHANGED' . ($ascii !== '' ? ' (return bus ' . $ascii . ')' : '')));
+    }
+
+    /** @return array{wa:string,sms:string,tel:string} */
+    private static function tell(string $to, string $text, string $sms): array
+    {
+        return ['wa' => 'https://wa.me/' . $to . '?text=' . rawurlencode($text), 'sms' => self::smsHref($to, $sms), 'tel' => 'tel:+' . $to];
     }
 
     /** The button row (assets/css/ticket-acts.css + assets/js/45-ticket-acts.js, both in the admin shell). */

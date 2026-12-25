@@ -136,6 +136,8 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
 .pax-do button{flex:1;min-height:48px;border-radius:12px;border:0;font:700 14px/1.2 inherit;font-family:inherit;cursor:pointer}
 .pax-do .yes{background:#1E7A46;color:#fff}.pax-do .no{background:#3A2A16;color:#FFD9A8}
 .pax-do .undo{background:transparent;color:inherit;border:1px solid var(--line)}
+.pax button.tick{min-width:44px;min-height:44px;padding:4px 10px;border-radius:12px;border:1px solid var(--line);background:transparent;font-family:inherit;cursor:pointer}
+.mf-all{width:100%;min-height:52px;margin:4px 0 8px;border:0;border-radius:12px;background:#1E7A46;color:#fff;font:700 15px/1.25 inherit;font-family:inherit;cursor:pointer}
 .scan-v{width:100%;max-height:48vh;border-radius:12px;background:#000;display:block;object-fit:cover}
 .scan-r{margin:8px 0;padding:14px;border-radius:12px;font-weight:800;font-size:20px;text-align:center;border:1px solid var(--line)}
 .scan-r.ok{background:#1E7A46;color:#fff}.scan-r.no{background:#B3261E;color:#fff}
@@ -718,14 +720,20 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     var did = {};   // one pair of buttons per booking (one ticket boards all its seats)
     m.groups.forEach(function (g) {
       box.appendChild(el('h3', g.stop + ' · ' + g.boarded + '/' + g.booked));
+      allBtn(box, g, askBid);
       g.pax.forEach(function (p) {
         var row = el('div'); row.className = 'pax';
         var s = el('b', p.seatLabel || p.seat); s.className = 'seat';
         var n = el('span', p.name || '—'); n.className = 'nm';
         if (p.pending) { var tg = el('span', 'pending'); tg.className = 'tag'; n.appendChild(tg); }
-        var qd = p.bid && !p.boarded ? brdPending(p.bid) : '';   // tapped here, not sent yet
-        var tk = el('span', p.boarded ? '✓ चढे' : qd === 'board' ? '✓ ⏳' : (qd ? qd === 'noshow' : p.noShow) ? '✗ आएनन्' : askBid[p.bid] ? '✋ बाँकी' : 'बाँकी');
+        var qd = p.bid && (!p.boarded || p.listed) ? brdPending(p.bid) : '';   // tapped here, not sent yet
+        var back = p.listed && p.bid && !qd;   // tix2: on the list only, not scanned - the tick itself takes it back
+        var tk = el(back ? 'button' : 'span', back ? '✓ चढे ↩' : p.boarded && qd === 'board_undo' ? '↩ ⏳' : p.boarded ? '✓ चढे' : qd === 'board' ? '✓ ⏳' : (qd ? qd === 'noshow' : p.noShow) ? '✗ आएनन्' : askBid[p.bid] ? '✋ बाँकी' : 'बाँकी');
         tk.className = p.boarded || qd === 'board' ? 'tick' : 'left';
+        if (back) {
+          tk.type = 'button'; tk.setAttribute('aria-label', '↩ चढेका छैनन् · Undo ' + (p.name || '') + ', seat ' + (p.seatLabel || p.seat));
+          tk.addEventListener('click', function () { undoSheet(p); });
+        }
         row.appendChild(s); row.appendChild(n); row.appendChild(tk);
         if (p.phone) {
           var a = el('a', '📞'); a.className = 'call'; a.href = 'tel:' + p.phone;
@@ -734,17 +742,12 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         } else row.appendChild(el('span', ''));
         box.appendChild(row);
         if (p.bid && !p.boarded && !p.pending && !did[p.bid] && qd !== 'board') { did[p.bid] = 1; box.appendChild(boardBtns(p, qd ? qd === 'noshow' : p.noShow, m)); }
-        else if (p.bid && p.boarded && !did[p.bid] && mayUndo(p.bid)) {
+        /* tix2: marked by the office but the fare is still to collect - only the ✓, which asks for the cash */
+        else if (back && !did[p.bid] && !bookingOf(m, p.bid).left && bookingOf(m, p.bid).due) { did[p.bid] = 1; box.appendChild(boardBtns(p, false, m)); }
+        else if (p.bid && p.boarded && !p.listed && !did[p.bid] && mayUndo(p.bid)) {
           did[p.bid] = 1;
           var ud = el('div'), ub = el('button', '↩ गल्ती भयो, चढेका छैनन् · Undo'); ud.className = 'pax-do'; ub.type = 'button'; ub.className = 'undo';
-          ub.addEventListener('click', function () {
-            sheet('↩ ' + p.name, function (b) {
-              b.appendChild(el('p', 'नगद लिनुभएको भए फिर्ता दिनुहोस् · If you took cash, give it back.'));
-              var ok = el('button', 'चढेका छैनन् · Not on the bus'); ok.type = 'button'; ok.className = 'btn';
-              ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board_undo', { bid: p.bid }); });
-              b.appendChild(ok);
-            });
-          });
+          ub.addEventListener('click', function () { undoSheet(p); });
           ud.appendChild(ub); box.appendChild(ud);
         }
         /* 15 Nov 2026: the booking's emergency contact - for an accident, kept small */
@@ -758,6 +761,56 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         }
       });
     });
+  }
+  function undoSheet(p) {
+    sheet('↩ ' + p.name, function (b) {
+      b.appendChild(el('p', 'नगद लिनुभएको भए फिर्ता दिनुहोस् · If you took cash, give it back.'));
+      var ok = el('button', 'चढेका छैनन् · Not on the bus'); ok.type = 'button'; ok.className = 'btn';
+      ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board_undo', { bid: p.bid }); });
+      b.appendChild(ok);
+    });
+  }
+  /* tix2: one booking on this bus - who is still to board, and what it owes (the server says it on its first row only) */
+  function bookingOf(m, bid) {
+    var o = { left: 0, due: 0, dueLabel: '' };
+    m.groups.forEach(function (g) { g.pax.forEach(function (x) {
+      if (x.bid !== bid) return;
+      if (!x.boarded) o.left++;
+      if (x.pay && x.pay.due > 0) { o.due = x.pay.due; o.dueLabel = x.pay.dueLabel || ('₹' + x.pay.due); }
+    }); });
+    return o;
+  }
+  /* tix2: "all here are on board" - a list mark (server: CrewBoard::listMark). Who still owes keeps the own button,
+     which asks for the cash. */
+  function allBtn(box, g, askBid) {
+    if (!S.info || !S.info.boardList) return;
+    var bk = {}, ids = [], owe = 0, pax = [], names = [];
+    g.pax.forEach(function (p) {
+      if (!p.bid || !p.pax) return;
+      var o = bk[p.bid] = bk[p.bid] || { skip: false, due: false, left: [] };
+      if (p.pending || p.noShow || askBid[p.bid] || brdPending(p.bid)) o.skip = true;
+      if (p.pay && p.pay.due > 0) o.due = true;
+      if (!p.boarded) o.left.push(p);
+    });
+    Object.keys(bk).forEach(function (k) {
+      var o = bk[k];
+      if (o.skip || !o.left.length) return;
+      if (o.due) { owe += o.left.length; return; }
+      ids.push(+k);
+      o.left.forEach(function (p) { pax.push(p.pax); names.push((p.seatLabel || p.seat) + ' ' + (p.name || '')); });
+    });
+    if (ids.length < 2) return;
+    var a = el('button', '✓ बाँकी ' + pax.length + ' जना सबै चढे · All on board'); a.type = 'button'; a.className = 'mf-all';
+    a.addEventListener('click', function () {
+      sheet('✓ ' + g.stop + ' · ' + pax.length + ' जना', function (b) {
+        b.appendChild(el('p', names.join(', ')));
+        if (owe) b.appendChild(el('p', '💵 ' + owe + ' जनाको पैसा लिन बाँकी — आफ्नै बटनबाट · ' + owe + ' still owe, use their own button'));
+        var ok = el('button', 'सबै चढे · All ' + pax.length + ' on board'); ok.type = 'button'; ok.className = 'btn';
+        ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board_list', { pax: pax, bids: ids }); });
+        b.appendChild(ok);
+      });
+    });
+    box.appendChild(a);
   }
   /* Google Maps from where the phone is now, through the stops ahead */
   $('bMaps').addEventListener('click', function (e) {
@@ -875,13 +928,16 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     });
   }
   /* ---------- tkt: boarded / did not come (server: includes/crewboard.php) ---------- */
-  function isBoard(e) { return e.kind === 'board' || e.kind === 'noshow' || e.kind === 'noshow_undo' || e.kind === 'board_undo'; }
+  function isBoard(e) { return e.kind === 'board' || e.kind === 'board_list' || e.kind === 'noshow' || e.kind === 'noshow_undo' || e.kind === 'board_undo'; }
   /* pro1 (24 Dec 2026): a wrong ✓ - this phone may take it back for 10 minutes (server: CrewBoard::undo) */
   var undoT = {};
   function mayUndo(bid) { return undoT[bid] && Date.now() - undoT[bid] < 570000 && brdPending(bid) !== 'board_undo'; }
   function brdPending(bid) {
     var k = '';
-    evQ().forEach(function (e) { if (isBoard(e) && !e.ask && e.bid === bid && S.trip && e.tripId === S.trip.tripId) k = e.kind; });
+    evQ().forEach(function (e) {
+      if (!isBoard(e) || e.ask || !S.trip || e.tripId !== S.trip.tripId) return;
+      if (e.kind === 'board_list' ? (e.bids || []).indexOf(bid) >= 0 : e.bid === bid) k = e.kind === 'board_list' ? 'board' : e.kind;
+    });
     return k;
   }
   function mark(kind, extra) { if (extra.bid) askDrop(function (e) { return e.ask.bid === extra.bid; }); report(kind, extra); renderInfo(); }
@@ -892,20 +948,21 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   function askDrop(hit) { evSave(evQ().filter(function (x) { return !(x.ask && hit(x)); })); }
   function showAsk() { var a = asks()[0]; if (a && $('sheet').hidden) { boardAsk(a.ask); S.askT = a.t; } }
   function boardBtns(p, gone, m) {
-    var d = el('div'), n = 0, seats = [];
+    var d = el('div'), n = 0, seats = [], bk = bookingOf(m, p.bid);
     d.className = 'pax-do';
     m.groups.forEach(function (g) { g.pax.forEach(function (x) { if (x.bid === p.bid) { n++; seats.push(x.seatLabel || x.seat); } }); });
     function add(txt, cls, fn) { var b = el('button', txt); b.type = 'button'; b.className = cls; b.addEventListener('click', fn); d.appendChild(b); }
     if (gone) { add('↩ आउनुभयो · Take back', 'undo', function () { mark('noshow_undo', { bid: p.bid }); }); return d; }
     add('✓ चढ्नुभयो' + (n > 1 ? ' (' + seats.join(', ') + ')' : ''), 'yes', function () {
-      var due = p.pay && p.pay.due > 0;
+      var due = bk.due > 0;
       sheet('✓ ' + p.name + ' · ' + seats.join(', '), function (b) {
-        if (due) b.appendChild(el('p', '💵 पहिला ' + (p.pay.dueLabel || ('₹' + p.pay.due)) + ' लिनुहोस् · Collect this first'));
+        if (due) b.appendChild(el('p', '💵 पहिला ' + bk.dueLabel + ' लिनुहोस् · Collect this first'));
         var ok = el('button', due ? 'पैसा लिएँ, चढाउनुहोस् · Collected, board' : 'चढाउनुहोस् · Board'); ok.type = 'button'; ok.className = 'btn';
         ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); mark('board', { bid: p.bid, cash: due ? 1 : 0, idok: 1 }); });
         b.appendChild(ok);
       });
     });
+    if (p.listed && !bk.left) return d;   // on board already, only the cash is open
     add('✗ आएनन् · No-show', 'no', function () {
       sheet('✗ ' + p.name + ' · ' + seats.join(', '), function (b) {
         b.appendChild(el('p', 'अफिसलाई मात्र खबर हुन्छ; टिकट रद्द हुँदैन। · Only a note for the office: the ticket is not cancelled.'));
@@ -984,6 +1041,11 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       if (d.bid) { if (ev.kind === 'board' && !d.repeat) undoT[d.bid] = Date.now(); else if (ev.kind === 'board_undo') delete undoT[d.bid]; }
       if (S.scanBack && $('sheet').hidden) { S.scanBack = false; Object.keys(scanAt).forEach(function (c) { scanAt[c] = Date.now() + 20000; }); openScan(); }   // the ticket just settled is still in front of the camera
       S.infoAt = 0; loadInfo(); renderInfo();
+      if (d.list) {
+        var sk = Object.keys(d.skipped || {}).length;
+        toast('✓ चढे · On board: ' + (d.name || '') + (sk ? ' — ' + sk + ' जना छुट्यो, सूची हेर्नुहोस् · ' + sk + ' left out, check the list' : ''), sk > 0);
+        return;
+      }
       if (d.state === 'boarded' && scanSay(true, (d.name || '') + ' · ' + (d.seats || []).join(', '))) return;
       toast((d.state === 'boarded' ? '✓ चढ्नुभयो · Boarded: ' : d.state === 'noshow' ? '✗ आएनन् · No-show: ' : '↩ ') + (d.name || '') + ' ' + (d.seats || []).join(', '));
       return;

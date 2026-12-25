@@ -407,7 +407,8 @@ try {
     $trip   = $ownTrip();
     $tripId = (int) $trip['id'];
 
-    /* tkt (22 Dec 2026): boarded / did not come, from a scan or the list; queued on the phone when offline */
+    /* tkt (22 Dec 2026): boarded / did not come, from a scan or the list; queued on the phone when offline.
+       tix2 (25 Dec 2026): also kind board_list = "all at this pickup are on board" (pax = passenger ids) */
     if ($action === 'board') {
         Security::requireRateLimit('driver_board', 'dev' . $driver['deviceId'], 120, 600);
         require_once INCLUDE_PATH . '/crewboard.php';

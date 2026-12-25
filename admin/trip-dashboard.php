@@ -16,6 +16,8 @@ $admin = admin_boot('schedules.view');
 $base  = '';   // root-relative
 $flash = null;
 require_once INCLUDE_PATH . '/busswap.php';   // 25 Nov 2026 (op5): one-click swap + passenger notice
+require_once INCLUDE_PATH . '/busmove.php';   // tix2 (25 Dec 2026): a whole trip's passengers onto another trip
+$mvFlash    = BusMove::handlePost($admin);    // ajax answers end the request here
 $swapResult = null;
 
 /* ---- Per-date manual bus-assignment (POST) --------------------------
@@ -133,6 +135,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     }
 }
+$flash = $mvFlash ?? $flash;
 
 /* ---- Selection ------------------------------------------------------ */
 $routes = Database::fetchAll(
@@ -543,6 +546,231 @@ if ($canEdit && BusSwap::on() && $swapSid > 0 && ($swapTrip = BusSwap::trip($swa
 </div>
 <?php endif; ?>
 
+<?php
+/* ── tix2 (25 Dec 2026): "यात्रु अर्को बसमा सार्नुहोस् · Move passengers" ──
+   ?sid=<old>&move=<old>[&to=<new>] - the whole trip onto another existing trip.
+   The buttons post move_pax / move_told → BusMove::handlePost() at the top. */
+$mvSid = (int) ($_GET['move'] ?? 0);
+if ($mvSid > 0 && BusMove::can() && ($mvTrip = BusMove::trip($mvSid)) !== null):
+    $mvTo    = (int) ($_GET['to'] ?? 0);
+    $mvUrl   = $base . '/admin/trip-dashboard.php?sid=' . $mvSid . '&move=' . $mvSid;
+    $mvState = BusMove::sourceState($mvSid);
+    [$mvN, $mvPax] = BusMove::left(BusMove::items($mvSid));
+    $mvMoved = BusMove::moved($mvSid);
+    $mvTell  = array_values(array_filter($mvMoved, static fn(array $m): bool => !$m['told']));
+    $mvTold  = array_values(array_filter($mvMoved, static fn(array $m): bool => $m['told']));
+    $mvOff   = (string) $mvTrip['status'] === 'cancelled';
+    $mvOpen  = $mvState === 'ok' && $mvN > 0;
+    $mvPv    = $mvOpen && $mvTo > 0 ? BusMove::preview($mvSid, $mvTo) : null;
+    $mvDay   = static fn(array $t): string => BusMove::day((string) $t['travel_date']) . ' ' . substr((string) $t['dep'], 0, 5);
+    $mvSwap  = $base . '/admin/trip-dashboard.php?date=' . urlencode((string) $mvTrip['travel_date']) . '&swap=' . $mvSid . '#bus-swap';
+    /* one booking of the plan; $tick null = no box (moved by hand) */
+    $mvRow = static function (array $r, ?bool $tick) use ($base): void {
+        $boarded = ($r['reason'] ?? '') === 'boarded'; ?>
+      <div class="mv-row">
+        <?php if ($tick !== null): ?><label class="mv-tick"><input type="checkbox" name="plan[<?= $r['legId'] ?>]" value="<?= Security::e(implode(',', $r['seats'])) ?>" <?= $tick ? 'checked' : '' ?>><?php else: ?><div class="mv-tick"><?php endif; ?>
+          <span class="mv-who">
+            <b><?= Security::e($r['name'] !== '' ? $r['name'] : '—') ?></b><?= $r['n'] > 1 ? ' · ' . $r['n'] . ' जना' : '' ?> <span class="mono"><?= Security::e($r['pnr']) ?></span><?= $r['leg'] === 'return' ? ' · ↩️ फर्किने' : '' ?><br>
+            <span class="muted">💺 <?= Security::e($r['oldSeats']) ?><?= isset($r['newSeats']) && $r['newSeats'] !== $r['oldSeats'] ? ' → <b>' . Security::e($r['newSeats']) . '</b>' : '' ?>
+              · 📍 <?= Security::e($r['stop']) ?> <?= Security::e($r['oldAt']) ?><?= $r['newAt'] !== '' && $r['newAt'] !== $r['oldAt'] ? ' → <b>' . Security::e($r['newAt']) . '</b>' : '' ?></span>
+            <?php if (isset($r['reason'])): ?><br><span class="mv-why"><?= Security::e($boarded ? 'चढिसकेका: अफिसले हातैले मिलाउने · On board: the office arranges it' : $r['reason']) ?></span><?php endif; ?>
+            <?php foreach ($r['notes'] as $mvNote): ?><br><span class="mv-note"><?= Security::e($mvNote) ?></span><?php endforeach; ?>
+          </span>
+        <?= $tick !== null ? '</label>' : '</div>' ?>
+        <?php if (isset($r['reason']) || $tick === false): ?><span class="tka-row">
+          <?php if ($r['tel'] !== ''): ?><a class="tka" href="<?= Security::e($r['tel']) ?>">📞 फोन · Call</a><?php endif; ?>
+          <?php if (isset($r['reason']) && !$boarded): ?><a class="tka" href="<?= $base ?>/admin/reschedule.php?pnr=<?= urlencode($r['pnr']) ?>&amp;leg=<?= urlencode($r['leg']) ?>">📅 एउटा मात्र सार्नुहोस् · Move this one</a><?php endif; ?>
+        </span><?php endif; ?>
+      </div>
+    <?php };
+?>
+<style>
+.mv{margin-bottom:18px;border-left:4px solid var(--orange)}
+.mv-in{padding:12px 14px 16px}
+.mv-box{margin:10px 0;padding:10px 12px;border:1.5px solid var(--orange);border-radius:10px;background:var(--head);color:var(--ink);font-weight:600}
+.mv h2,.mv p{overflow-wrap:anywhere}
+.mv h3{font-size:15px;margin:16px 0 6px}
+.mv .tka:not(.tka--main):not(.tka--wa){background:var(--card);color:var(--ink);border-color:var(--line)}
+.mv .tka-row{margin:6px 0 0}
+.mv-to{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.mv-to .tka{min-height:52px}
+.mv .mv-to .tka.on{border-color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}
+.mv-go{width:100%;min-height:56px!important;font-size:17px!important}
+.mv-go[disabled]{opacity:.6;cursor:default}
+.mv-row{padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.mv-tick{display:flex;gap:10px;align-items:flex-start;min-height:44px}
+.mv-tick input{flex:0 0 24px;width:24px;height:24px;margin:2px 0 0}
+.mv-who{min-width:0;line-height:1.5}
+.mv-why{color:#a32121;font-weight:700}
+.mv-note{color:#8a5a00;font-weight:700}
+:root[data-theme="dark"] .mv-why{color:#ffb3b3}
+:root[data-theme="dark"] .mv-note{color:#ffcf86}
+.mv summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+</style>
+<div class="panel mv" id="bus-move">
+  <h2 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">🚌 यात्रु अर्को बसमा सार्नुहोस् · Move passengers
+    <a href="<?= $base ?>/admin/trip-dashboard.php?sid=<?= $mvSid ?>" class="tka" style="margin-left:auto">✕ बन्द</a></h2>
+  <div class="mv-in">
+  <p style="margin:0 0 8px">
+    <b><?= Security::e($mvTrip['from_city'] . ' → ' . $mvTrip['to_city']) ?></b>
+    · <?= Security::e(formatDate((string) $mvTrip['travel_date'], 'D, j M Y')) ?> · <?= Security::e(substr((string) $mvTrip['dep'], 0, 5)) ?>
+    · <span class="mono"><?= Security::e(BusSwap::label(BusSwap::bus((int) $mvTrip['eff_bus_id']))) ?></span> <?= admin_pill((string) $mvTrip['status']) ?><br>
+    बाँकी · Left: <b><?= $mvN ?> टिकट, <?= $mvPax ?> जना</b>
+  </p>
+
+  <?php if ($mvTell !== []): ?>
+    <h3>📣 खबर गर्न बाँकी · Still to tell: <?= count($mvTell) ?></h3>
+    <p class="muted" style="margin:0;font-size:13px">बस बदलिएको खबर आफैँ जाँदैन — एक-एक गरी पठाउनुहोस् · The change message does not go by itself.</p>
+    <?php foreach ($mvTell as $m): ?>
+      <div class="mv-row">
+        <b><?= Security::e($m['name'] !== '' ? $m['name'] : '—') ?></b><?= $m['n'] > 1 ? ' · ' . $m['n'] . ' जना' : '' ?> <span class="mono"><?= Security::e($m['pnr']) ?></span><br>
+        🚌 <b><?= Security::e($m['when']) ?></b> · 📍 <?= Security::e($m['stop']) ?> · 💺 <?= Security::e($m['seats']) ?>
+        <form method="post" action="<?= Security::e($mvUrl) ?>#bus-move" class="tka-row">
+          <?php if ($m['links'] !== null): ?>
+            <a class="tka tka--wa" href="<?= Security::e($m['links']['wa']) ?>" target="_blank" rel="noopener">💬 WhatsApp</a>
+            <a class="tka tka--sms" href="<?= Security::e($m['links']['sms']) ?>">✉️ SMS</a>
+          <?php endif; ?>
+          <?php if ($m['tel'] !== ''): ?><a class="tka" href="<?= Security::e($m['tel']) ?>">📞 फोन · Call</a><?php endif; ?>
+          <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="action" value="move_told">
+          <input type="hidden" name="from" value="<?= $mvSid ?>"><input type="hidden" name="booking_id" value="<?= $m['bookingId'] ?>">
+          <button type="submit" class="tka">✓ खबर भयो · Told</button>
+        </form>
+      </div>
+    <?php endforeach; ?>
+  <?php endif; ?>
+  <?php if ($mvTold !== []): ?>
+    <details><summary>✓ खबर भएका · Told (<?= count($mvTold) ?>)</summary>
+      <?php foreach ($mvTold as $m): ?><div class="mv-row"><b><?= Security::e($m['name']) ?></b> <span class="mono"><?= Security::e($m['pnr']) ?></span> · <?= Security::e($m['when']) ?> · 💺 <?= Security::e($m['seats']) ?></div><?php endforeach; ?>
+    </details>
+  <?php endif; ?>
+
+  <?php if ($mvState !== 'ok'): ?>
+    <div class="mv-box"><?= Security::e(BusMove::srcText($mvState)) ?></div>
+    <?php if ($mvState === 'on_road' && BusSwap::on()): ?><div class="tka-row"><a class="tka" href="<?= Security::e($mvSwap) ?>">🔁 बस साट्नुहोस् · Swap bus</a></div><?php endif; ?>
+  <?php elseif ($mvN === 0): ?>
+    <div class="flash ok" style="margin:10px 0">यो ट्रिपमा सार्नुपर्ने कोही बाँकी छैन · Nobody is left on this trip.</div>
+  <?php else: ?>
+    <?php if (!$mvOff && (int) $mvTrip['is_blocked'] === 0): ?>
+      <div class="mv-box">यो ट्रिप अझै बिक्रीमा छ — पहिले ब्लक गर्नुहोस् · Still on sale, block it first.
+        <div class="tka-row"><a class="tka" href="<?= $base ?>/admin/schedule.php?date=<?= urlencode((string) $mvTrip['travel_date']) ?>">🚫 ब्लक गर्न जानुहोस् · Open Schedule</a></div></div>
+    <?php endif; ?>
+    <?php if (!$mvOff && BusSwap::on()): ?>
+      <p style="font-size:13px;margin:0 0 4px">गाडी मात्र फेरिने हो? · Only the coach changes?</p>
+      <div class="tka-row"><a class="tka" href="<?= Security::e($mvSwap) ?>">🔁 बस साट्नुहोस् · Swap bus</a></div>
+    <?php endif; ?>
+
+    <h3>१. कुन बसमा? · Which bus?</h3>
+    <?php $mvTargets = BusMove::targets($mvSid); ?>
+    <?php if ($mvTargets === []): ?><p class="muted" style="margin:0 0 6px">त्यही बाटो जाने अर्को बस छैन · No other bus goes the same way.</p><?php endif; ?>
+    <div class="mv-to">
+      <?php foreach ($mvTargets as $t): ?>
+        <a class="tka<?= $t['id'] === $mvTo ? ' on' : '' ?>" href="<?= Security::e($mvUrl . '&to=' . $t['id']) ?>#bus-move"><?= $t['id'] === $mvTo ? '✓ ' : '' ?><?= Security::e($t['day'] . ' ' . $t['hm'] . ' · Bus ' . $t['bus'] . ' · ' . $t['free'] . ' खाली') ?></a>
+      <?php endforeach; ?>
+      <?php if ($mvTargets === []): ?><a class="tka" href="<?= $base ?>/admin/schedule.php?date=<?= urlencode((string) $mvTrip['travel_date']) ?>">➕ थप बस राख्नुहोस् · Add a bus</a><?php endif; ?>
+    </div>
+
+    <?php if ($mvPv !== null && $mvPv['shut'] !== ''): ?>
+      <div class="flash bad" style="margin:10px 0"><?= Security::e($mvPv['shut']) ?></div>
+    <?php elseif ($mvPv !== null):
+        $mvGo = count($mvPv['same']) + count($mvPv['other']);
+        $mvAt = $mvDay($mvPv['to']); ?>
+      <form method="post" action="<?= Security::e($mvUrl . '&to=' . $mvTo) ?>#bus-move" id="mvForm" autocomplete="off" data-when="<?= Security::e($mvAt) ?>">
+        <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="action" value="move_pax">
+        <input type="hidden" name="from" value="<?= $mvSid ?>"><input type="hidden" name="to" value="<?= $mvTo ?>">
+        <h3>२. सार्नुहोस् · Move → <?= Security::e($mvAt . ' · ' . BusSwap::label(BusSwap::bus((int) $mvPv['to']['eff_bus_id']))) ?></h3>
+        <?php if ($mvGo + count($mvPv['ask']) > 0): ?>
+          <button type="submit" class="tka tka--main mv-go" id="mvGo">✅ <?= $mvGo ?> टिकट सार्नुहोस् · Move <?= $mvGo ?></button>
+        <?php endif; ?>
+        <div id="mvSay" role="status" aria-live="polite" style="margin:8px 0;font-weight:700"></div>
+        <?php foreach (['same' => '✅ उही सिट · Same seat', 'other' => '🔁 अर्को सिट · Other seat'] as $mvKey => $mvHead): if ($mvPv[$mvKey] !== []): ?>
+          <details><summary><?= $mvHead ?> (<?= count($mvPv[$mvKey]) ?>)</summary><?php foreach ($mvPv[$mvKey] as $r) { $mvRow($r, true); } ?></details>
+        <?php endif; endforeach; ?>
+        <?php if ($mvPv['ask'] !== []): ?>
+          <h3>⚠️ पहिले सोध्नुहोस् · Ask first (<?= count($mvPv['ask']) ?>)</h3>
+          <p class="muted" style="margin:0;font-size:13px">यात्रुले हुन्छ भनेपछि मात्र चिन्ह लगाउनुहोस् · Tick only after the passenger agrees.</p>
+          <?php foreach ($mvPv['ask'] as $r) { $mvRow($r, false); } ?>
+        <?php endif; ?>
+      </form>
+      <?php if ($mvPv['hand'] !== []): ?>
+        <h3>❌ हातैले मिलाउनुहोस् · By hand (<?= count($mvPv['hand']) ?>)</h3>
+        <?php foreach ($mvPv['hand'] as $r) { $mvRow($r, null); } ?>
+      <?php endif; ?>
+    <?php endif; ?>
+  <?php endif; ?>
+  </div>
+</div>
+<script>
+/* tix2: one ticket per request, in list order - the server checks each one again. Without this script the form posts the whole plan. */
+(function () {
+  var KEY = 'shg_sched_flash';
+  try {   /* the result of a cancel on schedule.php, or of the run below, said again after the reload */
+    var old = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+    sessionStorage.removeItem(KEY);
+    if (old && old.msg) {
+      var el = document.createElement('div');
+      el.className = 'flash ' + (old.type === 'ok' ? 'ok' : 'bad');
+      el.textContent = old.msg;
+      var card = document.querySelector('#bus-move .mv-in');
+      card.insertBefore(el, card.firstChild);
+    }
+  } catch (e) {}
+
+  var form = document.getElementById('mvForm'), btn = document.getElementById('mvGo'), say = document.getElementById('mvSay');
+  if (!form || !btn || !window.fetch || !window.FormData) { return; }
+  function ticked() {
+    var all = form.querySelectorAll('input[type="checkbox"]'), out = [], i;
+    for (i = 0; i < all.length; i++) { if (all[i].checked) { out.push(all[i]); } }
+    return out;
+  }
+  function label() {
+    var n = ticked().length;
+    btn.textContent = '✅ ' + n + ' टिकट सार्नुहोस् · Move ' + n;
+    btn.disabled = n === 0;
+  }
+  form.addEventListener('change', label);
+  label();
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (btn.disabled) { return; }
+    var list = ticked(), total = list.length, done = 0, bad = [];
+    if (!total || !confirm(total + ' टिकट ' + form.getAttribute('data-when') + ' को बसमा सार्ने? बस बदलिएको खबर आफैँ जाँदैन, तपाईंले पठाउनुपर्छ।\n\nMove ' + total + ' ticket(s)? No message goes out by itself.')) { return; }
+    btn.disabled = true;
+
+    function halt(msg) {
+      say.textContent = done + ' / ' + total + ' सारियो · ' + msg;
+      btn.disabled = false;
+      btn.textContent = '🔁 फेरि थिच्नुहोस् · Try again';
+    }
+    function finish(extra) {
+      var msg = done + ' / ' + total + ' टिकट सारियो · moved' + (bad.length ? ' — सरेन: ' + bad.join('; ') : '') + (extra ? ' — ' + extra : '');
+      try { sessionStorage.setItem(KEY, JSON.stringify({ type: bad.length || extra ? 'bad' : 'ok', msg: msg })); } catch (e) {}
+      location.reload();
+    }
+    function next(i) {
+      if (i >= total) { finish(''); return; }
+      say.textContent = done + ' / ' + total + ' सारियो…';
+      var fd = new FormData(), hid = form.querySelectorAll('input[type="hidden"]'), j;
+      for (j = 0; j < hid.length; j++) { fd.append(hid[j].name, hid[j].value); }
+      fd.append('ajax', '1');
+      fd.append(list[i].name, list[i].value);
+      fetch(location.pathname + location.search, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          var j = null;
+          try { j = JSON.parse(t); } catch (e) {}
+          if (!j || typeof j.message !== 'string') { halt('फेरि लगइन गर्नुहोस् · Sign in again'); return; }   /* a login page is not a moved ticket */
+          if (j.moved) { done++; } else if (!j.stop) { bad.push(j.message); }
+          if (j.stop) { finish(j.message); return; }
+          next(i + 1);
+        }, function () { halt('नेट गयो। फेरि थिच्नुहोस् — सारिसकेका दोहोरिँदैनन् · Network lost: press again, nothing is moved twice'); });
+    }
+    next(0);
+  });
+})();
+</script>
+<?php endif; ?>
+
 <div class="panel" style="margin-bottom:18px">
   <h2 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     📅 All Buses — <?= Security::e(formatDate($date)) ?>
@@ -732,7 +960,7 @@ $occColor   = $occPercent >= 80 ? '#0a6b3b' : ($occPercent >= 50 ? '#c99200' : '
 
 <?php
 /* Boarding progress (29 Oct 2026, management upgrade 3.4): confirmed
-   passengers marked boarded (ticket scan / manifest tick) out of all.
+   passengers marked boarded (ticket scan / boarding list) out of all.
    Refreshes with the page; the alert for the missing ones comes from
    cron/alerts.php (rule "Passengers not boarded"). */
 $tdBoard = ['n' => 0, 'boarded' => 0];
@@ -755,7 +983,7 @@ $tdBp  = $tdBn > 0 ? (int) round($tdBb * 100 / $tdBn) : 0;
   <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:4px">
     <span>Boarding · चढेका</span>
     <span><strong><?= $tdBb ?> of <?= $tdBn ?></strong> passengers boarded<?= $tdBb < $tdBn ? ' · ' . ($tdBn - $tdBb) . ' to go' : ' ✓' ?>
-      · <a href="<?= $base ?>/admin/manifest.php?sid=<?= (int) $scheduleId ?>&amp;date=<?= urlencode($date) ?>">manifest</a></span>
+      · <a href="<?= $base ?>/admin/manifest.php?view=board&amp;sid=<?= (int) $scheduleId ?>" style="display:inline-block;padding:14px 0">✅ चढाउने सूची · Boarding list</a></span>
   </div>
   <div class="occ-bar">
     <div class="occ-fill" style="width:<?= $tdBp ?>%;background:<?= $tdBp >= 100 ? '#0a6b3b' : '#2E5FA8' ?>"></div>

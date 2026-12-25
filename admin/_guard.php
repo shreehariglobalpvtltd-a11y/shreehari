@@ -962,7 +962,8 @@ function admin_header(string $title, string $active = ''): void
     }
     /* tkt (22 Dec 2026): the ticket buttons (print / 80 mm / PDF / PNG / share / copy) of every staff page */
     echo '<link rel="stylesheet" href="' . Security::e(admin_asset_url('assets/css/ticket-acts.css')) . '">'
-       . '<script defer src="' . Security::e(admin_asset_url('assets/js/45-ticket-acts.js')) . '"></script>';
+       . '<script defer src="' . Security::e(admin_asset_url('assets/js/45-ticket-acts.js')) . '"></script>'
+       . '<script defer src="' . Security::e(admin_asset_url('assets/js/46-pals.js')) . '"></script>';   // tix2: the other people's names on one ticket
     // Apply saved/system theme before <body> paints (no flash), + the toggle.
     echo '<script>(function(){try{var t=localStorage.getItem("shg_admin_theme");'
        . 'if(t!=="dark"&&t!=="light")t=(window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").matches)?"dark":"light";'

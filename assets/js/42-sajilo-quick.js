@@ -9,7 +9,7 @@ en:'Route & date|Pick seats|Confirm|← Back|Continue|From|To|Swap|Boarding|Name
 K.register('quick',function(root,dt){var q=dt.quick||{},R=A(q.routes),ds=A(q.dates),p=D('page'),CS={'X-CSRF-Token':dt.csrf||''},AG=A(q.agents),
 own=q.agent_code||(dt.role==='agent'?dt.code:''),td=ds[0]||U.ist(),tm=ds[1]||U.ist(1),s={n:1,r:0,date:td,dm:'today',pk:[],cnt:1,nm:'',ph:'',cc:'IN',ag:'',bd:'',dt:'flat',dv:0},
 /* 4 Dec 2026 (ux2, owner: "ticket katda discount ni"): a big discount box on the confirm step, only where SmartBook allows one (#sjDiscCfg); the server (QuickTicket::sell) caps it and takes an agent's from commission */
-DC=d.getElementById('sjDiscCfg'),DCAP=DC?+DC.getAttribute('data-cap')||0:0;
+PL=w.SHGPals?w.SHGPals({box:'sj-field',chip:'sj-btn'}):Z,DC=d.getElementById('sjDiscCfg'),DCAP=DC?+DC.getAttribute('data-cap')||0:0;
 if(!R.length){R=[{direction:'toNepal',from:'Gujarat',to:'Rupaidiha'},{direction:'toIndia',from:'Rupaidiha',to:'Gujarat'}];
 F(dt.buses,function(b){var r=R[/rupaidiha|nepal/i.test(b.to)?0:1];r.from=b.from;r.to=b.to;});}
 function rt(){return R[s.r]||{};}
@@ -81,11 +81,12 @@ P(p,h('div',{'class':'card',style:'border:2px solid #F07C1F'},[h('label',{'for':
 if(!own){if(AG.length){e=h('select',{id:'sjA'},h('option',{value:''},'—'));F(AG,function(o){P(e,h('option',{value:o.code,selected:o.code===s.ag},o.name||o.code));});}
 else e=h('input',{id:'sjA',value:s.ag,autocomplete:'off',placeholder:t('agh'),style:'text-transform:uppercase'});
 e.onchange=e.oninput=function(){s.ag=e.value.trim().toUpperCase();e.removeAttribute(AI);};P(p,fld(t(AG.length?'ag':'agc'),e,'sjA'));}
+if(PL){PL.sync(n);P(p,PL.el);}
 bt=K.cta(t('sell')+(v?' · '+M(v):''),function(){if(dt.mock)return TO(t('demo'));if(e&&!s.ag)return bad(e,'ag');if(bt.disabled)return;bt.disabled=true;bt.classList.add('is-busy');
 function un(){bt.disabled=false;bt.classList.remove('is-busy');}
 var sb={action:'sell',name:s.nm.trim(),phone:s.ph,country:s.cc,seats:n,prefer:s.pk,seatNos:s.pk,direction:r.direction,date:s.date,boarding:s.bd,agentCode:own||s.ag,pay:q.pay,discountType:s.dv>0?s.dt:'',discountValue:s.dv>0?s.dv:0,
-expect:{date:f.date,direction:f.direction,boardingCode:f.boardingCode,seats:f.seatCount||n,total:v}},TA=w.SHGTicketActs;if(TA)sb.idem=TA.saleKey(sb);
-post(QA,sb,CS).then(function(x){if(TA&&TA.saleDone(x.j)){un();return bt.click();}
+expect:{date:f.date,direction:f.direction,boardingCode:f.boardingCode,seats:f.seatCount||n,total:v}},TA=w.SHGTicketActs,pn=PL&&PL.list(n);if(pn)sb.passengers=pn;if(TA)sb.idem=TA.saleKey(sb);
+post(QA,sb,CS).then(function(x){if(TA&&TA.saleDone(x.j)){if(PL&&x.j.fields&&x.j.fields.first)PL.drop(x.j.fields.first.people);un();return bt.click();}
 var j=x.j,c=j.fields&&j.fields.code==='plan_changed';if(j.ok){s.res=j.data||{};return draw();}un();
 if(c){s.cf=j.fields.plan;if(!s.cf)s.ck=0;draw();}TO(c?t('chg'):msg(j));},function(){un();TO(t('net'));});});P(p,bt);if(dl)dup();}
 /* hi2 (12 Dec 2026): ticket did not go on WhatsApp (Meta billing) -> the customer scans, sends "hi", the ticket comes free (includes/waqueue.php) */
@@ -94,8 +95,8 @@ return h('div',{'class':'card',style:'display:flex;gap:12px;align-items:center'}
 h('div',{style:'font-size:13px;line-height:1.45'},[h('b',Z,'📲 यात्रुको फोनले स्क्यान → "hi" → टिकट'),h('div',Z,'यात्रुले QR स्क्यान गरेर "hi" पठाए टिकट WhatsApp मा आफैं आउँछ (निःशुल्क)।'),h('a',{href:l,target:'_blank',rel:'noopener',style:'font-weight:700'},'wa.me/'+q)])]);}
 function done(){var x=s.res,wa=x.whatsapp||{},n=[];F(A(x.seats).length?x.seats:s.pk,function(z){n.push(z.no||z);});var nl=x.seatLabels||n;
 P(p,D('card',[S('muted','PNR'),h('b',{style:'display:block;font-size:28px'},x.pnr),S('bus__s',J([x.route,x.dateLabel,nl.join(', '),x.totalLabel])),h('p',Z,(wa.sent?'✅ ':'⚠️ ')+t(wa.sent?'sent':'nos'))]),hiQr(x,wa),
-w.SHGTicketActs&&w.SHGTicketActs.row(x.acts)||(x.viewUrl||x.adminUrl)&&E('a','btn','🎫 '+t('view'),{href:x.viewUrl||x.adminUrl}),K.cta(t('again'),function(){
-F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';s.dv=0;if(!own)s.ag='';go(1);}));}
+w.SHGTicketActs&&w.SHGTicketActs.row(x.acts)||(x.viewUrl||x.adminUrl)&&E('a','btn','🎫 '+t('view'),{href:x.viewUrl||x.adminUrl}),x.adminUrl&&A(x.people).some(function(z){return z.filler;})&&E('a','btn','✏️ साथीको नाम · Add names',{href:x.adminUrl+'#qe-name'}),K.cta(t('again'),function(){
+F(s.se,function(a){if(a&&n.indexOf(a.no)>=0)a.state='booked';});s.res=s.ck=0;if(!dt.mock)s.key=0;s.pk=[];s.nm=s.ph='';s.dv=0;if(PL)PL.clear();if(!own)s.ag='';go(1);}));}
 P(root,p);draw();
 /* sj2: the old SmartBook book bar (#sbBar, a different seat) hides while this card is on screen (phones: there it is a fixed bar; on desktop it is a plain row and stays); scroll to the old form and it is back */
 var sb=d.getElementById('sbBar');if(sb&&w.IntersectionObserver)new IntersectionObserver(function(es){sb.style.display=es[0].isIntersecting&&getComputedStyle(sb).position==='fixed'?'none':'';},{rootMargin:'-90px 0px 0px 0px'}).observe(root);});
