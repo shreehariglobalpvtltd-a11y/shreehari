@@ -28,6 +28,7 @@ require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/boarding.php';
 require_once INCLUDE_PATH . '/sitefacts.php';
 require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/payintents.php';
 require_once INCLUDE_PATH . '/paysheet.php';
 

@@ -29,6 +29,7 @@ require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/notify.php';
 require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/payqr.php';
 require_once INCLUDE_PATH . '/paypage.php';
 require_once __DIR__ . '/p2_booking.php';
