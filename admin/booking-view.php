@@ -375,7 +375,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
                the ticket is re-synced after the commit. */
             $done = Database::transaction(static function () use (
                 $bid, $pnr, $admin, $reason, $isSuper, $mayF, $deny,
-                $newPhone, $newEmail, $newBoard, $newDrop, $remark, $paxIn, $staffWho, $emIn
+                $newPhone, $newEmail, $newBoard, $typedAt, $newDrop, $remark, $paxIn, $staffWho, $emIn
             ): array {
                 $changes  = [];
                 $oldVals  = [];   // 5 Sep 2026: every edit records what it was → what it is now

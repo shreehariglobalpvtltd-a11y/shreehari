@@ -283,6 +283,7 @@ check('"one more" names the ticket that was shown', str_contains($js, 'body.more
 check('a sale that died half way can be made again after a person looked', str_contains($acts, "c.code === 'sale_busy'") && str_contains((string) file_get_contents($root . '/api/quick-ticket.php'), 'catch (SaleBusy $e)'));
 $bv = (string) file_get_contents($root . '/admin/booking-view.php');
 check('a typed pickup: the town\'s hour goes into the label, an unknown stop leaves the stored hour alone', str_contains($bv, "\$newBoard .= ' @ ' . substr((string) \$stopRow['time'], 0, 5);") && substr_count($bv, "\$legUpd['boarding_time'] = null") === 1 && substr_count($bv, "\$legUpd['boarding_time'] = \$typedAt") === 1);
+check('...and the save itself is handed the agreed time (a missing one stopped every Quick Edit)', preg_match('/transaction\(static function \(\) use \(([^)]*\$newBoard[^)]*)\)/', $bv, $useList) === 1 && str_contains($useList[1], '$typedAt'));
 $ex = (string) file_get_contents($root . '/cron/expire.php');
 check('pay-on-bus auto-cancel counts from the own pickup', str_contains($ex, 'Boarding::pickupTs(') && !str_contains($ex, 'TIMESTAMP(l.travel_date, COALESCE(l.boarding_time'));
 $digits = preg_match('/^\s*function digits\(.*$/m', $js, $dg) ? $dg[0] : '';
