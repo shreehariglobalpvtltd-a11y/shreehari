@@ -588,6 +588,38 @@ final class CounterPortal
     }
 
     /**
+     * Everybody whose only gap is the password gets one of their own (25 Dec 2026, portal2): the
+     * office presses once instead of opening 22 forms. Someone who already has their own password is
+     * never touched, so pressing it again changes nobody. The caller shows the passwords once.
+     *
+     * @return array{done: array<int, string>, failed: array<int, string>} admin id => password / reason
+     */
+    public static function fillPasswords(int $by): array
+    {
+        $out = ['done' => [], 'failed' => []];
+        foreach (Database::fetchAll(
+            "SELECT a.id, a.phone, a.role, a.pw_is_default, a.password_hash, COALESCE(p.counter_code, '') AS counter_code
+               FROM admins a LEFT JOIN admin_profiles p ON p.admin_id = a.id
+              WHERE a.is_active = 1 AND a.role IN ('agent', 'counter', 'scanner') ORDER BY a.id"
+        ) as $a) {
+            if (self::missing($a) !== 'password') {
+                continue;
+            }
+            $pw = self::makePassword();
+            try {
+                self::setLogin((int) $a['id'], ['password' => $pw], $by);
+                $out['done'][(int) $a['id']] = $pw;
+            } catch (RuntimeException $e) {
+                $out['failed'][(int) $a['id']] = $e->getMessage();   // the others still get theirs
+            } catch (Throwable $e) {
+                Logger::error('portal fillPasswords', ['id' => (int) $a['id'], 'e' => $e->getMessage()]);
+                $out['failed'][(int) $a['id']] = 'सेभ भएन · Not saved.';
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Is this account ready for the door? '' = ready, else what is missing.
      *
      * @param array<string, mixed> $a admins row with pw_is_default / desk

@@ -24,6 +24,7 @@ $isSa  = Auth::isSuperadmin();
 $e     = static fn($v): string => Security::e((string) ($v ?? ''));
 $flash = null;
 $sent  = null;   // a login just set: ['id', 'pw']
+$bulk  = null;   // passwords made for everybody at once: ['done' => id => pw, 'failed' => id => why]
 $open  = 0;      // the row whose form stays open after an error
 $old   = [];     // what was typed, after an error
 
@@ -56,6 +57,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $sent = ['id' => $id, 'pw' => $pw];
             } else {
                 $flash = ['ok', $done === [] ? 'केही फेरिएन · Nothing changed.' : 'सेभ भयो · Saved.'];
+            }
+        } elseif ($act === 'fill') {
+            @set_time_limit(180);
+            $bulk = CounterPortal::fillPasswords($me);
+            Logger::audit('admin.portal_fill', 'admin', '', null, ['made' => count($bulk['done']), 'failed' => count($bulk['failed'])], 'counter portal: passwords made for everybody without one');
+            if ($bulk['done'] === [] && $bulk['failed'] === []) {
+                $flash = ['ok', 'सबैको पासवर्ड पहिले नै छ · Everybody already has their own password.'];
+            } elseif ($bulk['failed'] !== []) {
+                $flash = ['bad', count($bulk['failed']) . ' जनाको बनेन, तल एक-एक गरी राख्नुहोस् · ' . count($bulk['failed']) . ' could not be set: do them one by one below.'];
             }
         } elseif ($act === 'new') {
             $open = -1;
@@ -104,8 +114,11 @@ $csrf     = Security::csrfField();
 $link     = static fn(string $slug): string => OpsHub::staffUrl(ltrim(CounterPortal::url($slug), '/'));
 
 /* ---- the login just set, to copy or send -------------------------------------------- */
-$card = null;
-if ($sent !== null && ($r = Database::fetch('SELECT id, full_name, username, phone, role FROM admins WHERE id = :i', ['i' => (int) $sent['id']])) !== null) {
+$cardOf = static function (int $id, string $pw) use ($link): ?array {
+    $r = Database::fetch('SELECT id, full_name, username, phone, role FROM admins WHERE id = :i', ['i' => $id]);
+    if ($r === null) {
+        return null;
+    }
     $dk   = (string) CounterDesk::forAdmin((int) $r['id'])['code'];
     $slug = $dk !== '' ? CounterPortal::slugFor($dk) : '';
     $url  = $link($slug !== '' ? $slug : ((string) $r['role'] === 'counter' && $dk === '' ? '' : CounterPortal::AGENT));
@@ -117,10 +130,18 @@ if ($sent !== null && ($r = Database::fetch('SELECT id, full_name, username, pho
         $to = '';
     }
     $txt = Settings::getString('company_name', APP_NAME) . "\n" . $r['full_name'] . ($dk !== '' ? "\nकाउन्टर · Counter: " . CounterDesk::label($dk) : '')
-         . "\nलगइन · Sign in: " . $url . "\nमोबाइल · Mobile: " . $p10 . "\nपासवर्ड · Password: " . $sent['pw'];
-    $card = ['name' => (string) $r['full_name'], 'url' => $url, 'phone' => $p10, 'pw' => (string) $sent['pw'], 'desk' => $dk !== '' ? CounterDesk::label($dk) : '', 'txt' => $txt,
+         . "\nलगइन · Sign in: " . $url . "\nमोबाइल · Mobile: " . $p10 . "\nपासवर्ड · Password: " . $pw;
+    return ['name' => (string) $r['full_name'], 'url' => $url, 'phone' => $p10, 'pw' => $pw, 'desk' => $dk !== '' ? CounterDesk::label($dk) : '', 'txt' => $txt,
              'wa' => 'https://wa.me/' . (strlen($to) >= 11 ? $to : '') . '?text=' . rawurlencode($txt)];   // no country we can trust = WhatsApp opens the contact picker
+};
+$card  = $sent !== null ? $cardOf((int) $sent['id'], (string) $sent['pw']) : null;
+$cards = [];
+foreach ($bulk['done'] ?? [] as $bid => $bpw) {
+    if (($bc = $cardOf((int) $bid, (string) $bpw)) !== null) {
+        $cards[] = $bc;
+    }
 }
+$noPw = count(array_filter($people, static fn(array $p): bool => CounterPortal::missing($p) === 'password'));
 
 $deskSelect = static function (string $sel, string $role) use ($all, $desks, $e): string {
     $o = '<option value="">' . ($role === 'counter' ? '— छान्नुहोस् · Choose —' : 'काउन्टर छैन · No counter') . '</option>';
@@ -189,6 +210,9 @@ admin_header('काउन्टर लगइन · Counter logins', 'portal-log
 .pl-pw{display:flex;gap:8px}.pl-pw input{flex:1;min-width:0;font-family:var(--f-mono,monospace)}.pl-pw button{min-height:48px;padding:0 12px;border-radius:8px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font:600 14px/1.2 inherit;font-family:inherit;cursor:pointer}
 .pl-none{padding:14px;margin:0;color:var(--bad);font-weight:600}
 .pl-new{margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.pl-new>summary{padding:14px 16px;font-weight:700;font-size:16px;cursor:pointer;min-height:24px}
+.pl-all ul{list-style:none;margin:14px 0 0;padding:0}.pl-all li{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line);break-inside:avoid}
+.pl-all li div{flex:1 1 200px;min-width:0}.pl-all li small{display:block;font-size:14px;color:var(--mut);overflow-wrap:anywhere}.pl-all code{font:800 18px/1.3 var(--f-mono,monospace);user-select:all}.pl-all .sent{opacity:.6}
+@media print{body *{visibility:hidden}#plAll,#plAll *{visibility:visible}#plAll{position:absolute;left:0;top:0;width:100%;border:0;color:#000}#plAll .btn,#plAll .pl-m{display:none}}
 @media(max-width:480px){.pl-c>header{flex-wrap:wrap}.pl-c>header button{width:100%}}
 @media(min-width:700px){.pl-new .pl-f{grid-template-columns:repeat(2,1fr)}.pl-new .pl-go{grid-column:1/-1;justify-self:start}}
 </style>
@@ -208,6 +232,20 @@ admin_header('काउन्टर लगइन · Counter logins', 'portal-log
   </section>
   <?php endif; ?>
 
+  <?php if ($cards !== []): ?>
+  <section class="pl-done pl-all" id="plAll" aria-live="polite">
+    <h2><?= count($cards) ?> जनाको पासवर्ड बन्यो · <?= count($cards) ?> passwords made</h2>
+    <p class="pl-m bad">यो सूची एकपटक मात्र देखिन्छ। पेज बन्द गर्नुअघि पठाउनुहोस् वा प्रिन्ट गर्नुहोस् · This list is shown once: send or print it before you leave.</p>
+    <div class="pl-a"><button type="button" class="btn" onclick="window.print()">🖨️ सबै प्रिन्ट · Print all</button><button type="button" class="btn ghost" data-copy="<?= $e(implode("\n\n", array_column($cards, 'txt'))) ?>">सबै कपी · Copy all</button></div>
+    <ul>
+    <?php foreach ($cards as $c): ?>
+      <li><div><b><?= $e($c['name']) ?></b><small><?= $e(($c['desk'] !== '' ? $c['desk'] . ' · ' : '') . $c['phone']) ?></small><small class="u"><?= $e($c['url']) ?></small></div><code><?= $e($c['pw']) ?></code>
+        <a class="btn ghost" target="_blank" rel="noopener" data-sent href="<?= $e($c['wa']) ?>">WhatsApp</a></li>
+    <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
+
   <section class="pl-sw">
     <div><b><?= $on ? 'पोर्टल खुला छ · Portals are open' : 'पोर्टल बन्द छ · Portals are closed' ?></b>
       <p><?= $on ? 'एजेन्ट, काउन्टर र स्क्यानर मोबाइल + पासवर्डले मात्र खोल्छन्; OTP र PIN लाग्दैन · Agents, counters and scanners use mobile + password only: no OTP, no PIN.'
@@ -216,6 +254,14 @@ admin_header('काउन्टर लगइन · Counter logins', 'portal-log
     <?php if ($isSa): ?><form method="post" onsubmit="return confirm(<?= $e(json_encode($on ? 'पोर्टल बन्द गर्ने? पुरानो OTP / PIN लगइन फर्किन्छ। · Close the portals? The old OTP / PIN login comes back.'
         : 'पोर्टल खोल्ने? एजेन्ट, काउन्टर र स्क्यानरलाई OTP र PIN लाग्दैन; मोबाइल + पासवर्ड थाहा पाउने जोसुकैले खोल्न सक्छ। · Open the portals? Agents, counters and scanners will need no OTP or PIN: anyone who knows the mobile and password can sign in.', JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG)) ?>)"><?= $csrf ?><input type="hidden" name="act" value="switch"><input type="hidden" name="to" value="<?= $on ? '0' : '1' ?>"><button class="btn<?= $on ? ' ghost' : '' ?>" type="submit"><?= $on ? 'बन्द गर्नुहोस् · Close' : 'पोर्टल खोल्नुहोस् · Open the portals' ?></button></form><?php endif; ?>
   </section>
+
+  <?php if ($may && $noPw > 0): ?>
+  <section class="pl-sw">
+    <div><b><?= $noPw ?> जनाको पासवर्ड बाँकी · <?= $noPw ?> need a password</b>
+      <p>एक थिचाइमा सबैको छुट्टाछुट्टै पासवर्ड बन्छ, अनि WhatsApp मा पठाउनुहोस्। आफ्नै पासवर्ड भएकाको फेरिँदैन · One press makes a different password for each; those who have their own keep it.</p></div>
+    <form method="post" onsubmit="if(!confirm(<?= $e(json_encode($noPw . ' जनाको नयाँ पासवर्ड बनाउने? पुरानो पासवर्ड चल्दैन र उनीहरू sign out हुन्छन्। · Make ' . $noPw . ' new passwords? The old ones stop working and these people are signed out.', JSON_UNESCAPED_UNICODE)) ?>))return false;this.querySelector('button').disabled=true;return true"><?= $csrf ?><input type="hidden" name="act" value="fill"><button class="btn" type="submit">सबैको बनाउनुहोस् · Make them all</button></form>
+  </section>
+  <?php endif; ?>
 
   <?php if ($may): ?>
   <details class="pl-new"<?= $open === -1 ? ' open' : '' ?>><summary>नयाँ मान्छे थप्नुहोस् · Add a person</summary>
@@ -247,6 +293,9 @@ admin_header('काउन्टर लगइन · Counter logins', 'portal-log
   var L='abcdefghjkmnpqrstuvwxyz',D='23456789';
   function pick(s,n){var o='',a=new Uint32Array(1),m=Math.floor(4294967296/s.length)*s.length;while(o.length<n){crypto.getRandomValues(a);if(a[0]<m)o+=s[a[0]%s.length];}return o;}
   document.querySelectorAll('[data-gen]').forEach(function(b){b.addEventListener('click',function(){var i=b.parentNode.querySelector('input');i.value=pick(L,3)+'-'+pick(D,3)+'-'+pick(L,3);i.focus();});});
+  var left=document.querySelectorAll('[data-sent]').length;
+  document.querySelectorAll('[data-sent]').forEach(function(a){a.addEventListener('click',function(){if(!a.classList.contains('sent')){a.classList.add('sent');a.textContent='✓ WhatsApp';left--;}});});
+  if(left)window.addEventListener('beforeunload',function(ev){if(left>0){ev.preventDefault();ev.returnValue='';}});
   document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var t=b.getAttribute('data-copy'),w=b.textContent,ok=function(){b.textContent='कपी भयो · Copied';setTimeout(function(){b.textContent=w;},1800);};
     if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,function(){window.prompt('Copy',t);});else window.prompt('Copy',t);});});
 })();

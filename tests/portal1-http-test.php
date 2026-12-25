@@ -108,6 +108,15 @@ try {
         [$s, , $b] = http($o, '/admin/portal-logins.php');
         check('  and never again', !str_contains($b, 'lamp-593-reed'));
         [$s, , $b] = http($o, '/admin/portal-logins.php', ['act' => 'set', 'id' => $npj, 'phone' => '9812366001', 'desk' => 'NPJ', 'password' => 'lamp-593-reed']);
+        Database::run('UPDATE admins SET pw_is_default = 1 WHERE id = :i', ['i' => $npj]);
+        [$s, , $b] = http($o, '/admin/portal-logins.php');
+        check('the button for everybody without a password', $s === 200 && str_contains($b, 'value="fill"'));
+        [$s, , $b] = http($o, '/admin/portal-logins.php', ['shg_csrf' => $csrf($b), 'act' => 'fill']);
+        if (getenv('P1_SAVE')) { file_put_contents((string) getenv('P1_SAVE'), $b); }
+        check('  one press: the list with a password and a WhatsApp link each', $s === 200 && str_contains($b, 'id="plAll"') && substr_count($b, 'data-sent href="https://wa.me/') >= 1 && !str_contains($b, 'value="fill"'), (string) $s);
+        [$s, , $b] = http($o, '/admin/portal-logins.php');
+        check('  shown once', !str_contains($b, 'id="plAll"'));
+        CounterPortal::setLogin($npj, ['password' => PW], $by);
         check('no form key = nothing changes', Security::verifyPassword(PW, (string) Database::scalar('SELECT password_hash FROM admins WHERE id = :i', ['i' => $npj])));
     } else {
         check('the owner opens the office page', false, "status $s (does the office sign-in ask for a PIN here?)");

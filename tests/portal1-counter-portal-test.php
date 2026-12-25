@@ -190,6 +190,20 @@ try {
     check('a relock is not a choice of the office door', !CounterPortal::takesLogin(['relock' => '1']) && ($_COOKIE[CounterPortal::COOKIE] ?? '') !== 'office');
     fresh(true);
 
+    section('passwords for everybody at once');
+    $hash = static fn(int $i): string => (string) Database::scalar('SELECT password_hash FROM admins WHERE id = :i', ['i' => $i]);
+    $was  = $hash($npj);
+    Database::run('UPDATE admins SET pw_is_default = 1 WHERE id = :i', ['i' => $sc]);
+    $offWas = $hash($off);
+    $f = CounterPortal::fillPasswords($by);
+    check('the one without a password of their own gets one', isset($f['done'][$sc]) && Security::verifyPassword($f['done'][$sc], $hash($sc)) && $f['failed'] === [], json_encode($f['failed']));
+    check('  it opens their counter at once', why('ahmedabad', PH['scan'], $f['done'][$sc] ?? '') === 'in');
+    check('somebody with their own password keeps it; an office account is never touched', !isset($f['done'][$npj]) && $hash($npj) === $was && !isset($f['done'][$off]) && $hash($off) === $offWas);
+    check('every password is different', count(array_unique($f['done'])) === count($f['done']));
+    $f = CounterPortal::fillPasswords($by);
+    check('pressing it again changes nobody', $f === ['done' => [], 'failed' => []], json_encode(array_keys($f['done'])));
+    fresh(true);
+
     section('the printer');
     require_once INCLUDE_PATH . '/posprinter.php';
     $w = PosPrinter::winApp(['id' => $npj], 'msedge');
