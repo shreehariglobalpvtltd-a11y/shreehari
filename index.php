@@ -78,6 +78,13 @@ if (preg_match('#^/(?:(?:hi|ne)/)?(?:india-nepal|offices|explore|tours|business)
     ContentPages::dispatch($legalPath);
 }
 
+/* 25 Dec 2026: the counter portals (/counter, /counter/rajkot, ...) - mobile + password for
+   agents and counters, on both hosts. includes/portalpage.php; no app bundle. */
+if ($legalPath === '/counter' || str_starts_with($legalPath, '/counter/')) {
+    require_once INCLUDE_PATH . '/portalpage.php';
+    CounterPortalPage::dispatch($legalPath);
+}
+
 $user = Auth::user();
 
 /* The country the signed-in customer chose at sign-in (users.country_code),

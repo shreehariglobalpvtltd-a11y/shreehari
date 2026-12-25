@@ -106,6 +106,7 @@ function admin_nav(): array
         ['href' => 'sessions.php',     'icon' => 'shield',     'label' => 'Sessions & Login Security', 'perm' => 'staff.manage',  'section' => $S1],
         ['href' => 'otp.php',          'icon' => 'shield',     'label' => '🔐 OTP र AiSensy · Login codes & devices', 'perm' => 'staff.manage', 'section' => $S1],   // 30 Nov 2026 (otp1): one OTP system + registered devices
         ...(!Auth::can('staff.manage') && is_file(__DIR__ . '/otp.php') ? [['href' => 'otp.php?tab=devices', 'icon' => 'shield', 'label' => '📱 मेरा यन्त्र · My devices', 'perm' => '', 'section' => $agentView ? 'Agents' : $S1]] : []),   // 30 Nov 2026 (otp1): own registered devices
+        ['href' => 'portal-logins.php', 'icon' => 'shield',    'label' => '📍 काउन्टर लगइन · Counter logins', 'perm' => 'staff.manage', 'section' => $S1],   // 25 Dec 2026: mobile + password + counter per person, one door per counter
         ['href' => 'login-reset.php',  'icon' => 'shield',     'label' => '🔑 सजिलो लगइन · Easy login & reset', 'perm' => 'staff.manage', 'section' => $S1],   // 25 Nov 2026: easy door, FirstName@2026 reset
         ['href' => 'login-requests.php', 'icon' => 'shield',   'label' => '🆔 लगइन तयार · Login setup & PIN', 'perm' => 'staff.manage', 'section' => $S1],   // 15 Nov 2026: code-first login
         // 29 Oct 2026 audit: Staff Applications left the menu — one approval
@@ -180,6 +181,7 @@ function admin_nav(): array
         // 25 Nov 2026 (op5): small register per bus. 26 Nov 2026 (fx1, owner: "parcel hatdeu"): the link shows only while parcel_book_on = 1
         ...(admin_parcels_on() ? [['href' => 'parcels.php', 'icon' => 'clipboard', 'label' => '📦 पार्सल · Parcels', 'perm' => 'bookings.edit', 'section' => $S3]] : []),
         ['href' => 'scan.php',         'icon' => 'camera',    'label' => 'Scan Boarding QR',       'perm' => 'tickets.scan',     'section' => $S3],
+        ['href' => 'printer-setup.php', 'icon' => 'clipboard', 'label' => '🖨️ टिकट प्रिन्टर · Ticket printer', 'perm' => 'bookings.view', 'section' => $S3],   // 25 Dec 2026: 80 / 58 mm, straight to the printer
         ['href' => 'offers.php',       'icon' => 'star',      'label' => 'Offers & Discounts',     'perm' => 'payments.view',    'section' => $S3],
         ['href' => 'customers.php',    'icon' => 'users',     'label' => 'Customer CRM',           'perm' => 'customers.view',   'section' => $S3],
         ['href' => 'enquiries.php',    'icon' => 'mail',      'label' => 'Customer Enquiries',     'perm' => 'customers.view',   'section' => $S3],
@@ -1044,13 +1046,22 @@ function admin_header(string $title, string $active = ''): void
     $viaOtp = !empty($admin['via_otp']) && empty($admin['must_change_pw']);
     $pwLink = $viaOtp ? ''
         : ' · <a href="' . $base . '/admin/change-password.php" title="Change your password" aria-label="Change password"><svg class="a-ic"><use href="#a-key"/></svg></a>';
+    /* 25 Dec 2026: the counter this seller is signed in at, always in sight (it is what their tickets carry);
+       and no PIN / pattern key for a role that signs in with mobile + password only (CounterPortal). */
+    $cpRole = (string) ($admin['role'] ?? '');
+    $cpDesk = '';
+    if (CounterPortal::on() && in_array($cpRole, CounterPortal::ROLES, true)) {
+        $cpCode = (string) CounterDesk::forAdmin((int) ($admin['id'] ?? 0))['code'];
+        $cpDesk = $cpCode === '' ? '' : ' <span class="who-desk" title="' . Security::e(CounterDesk::label($cpCode)) . '" style="font-weight:700;white-space:nowrap">📍 ' . Security::e($cpCode) . '</span>';
+    }
+    $pinKey = !CounterPortal::noPin($cpRole);
     $whoHead = $av !== null
         ? '<a class="who-me" href="' . Security::e($av['href']) . '" title="' . Security::e($av['title']) . '">' . $av['sm'] . $name . '</a>' . $av['badge']
         : $name . ' <em>' . $role . '</em>';
-    echo '<div class="who">' . $whoHead . ' · '
+    echo '<div class="who">' . $whoHead . $cpDesk . ' · '
        . '<button type="button" class="theme-tog" onclick="shgTheme()" aria-label="Toggle dark mode" title="Dark / light mode"><svg class="a-ic"><use href="#a-theme"/></svg></button>'
        . $pwLink
-       . ' · <a href="' . $base . '/admin/quick-unlock.php" title="PIN / Pattern" aria-label="PIN / Pattern">🔐</a>'
+       . ($pinKey ? ' · <a href="' . $base . '/admin/quick-unlock.php" title="PIN / Pattern" aria-label="PIN / Pattern">🔐</a>' : '')
        . ' · <a href="' . $base . '/admin/logout.php">Sign out</a></div>';
     // px1 (19 Nov 2026): on a phone the bar is one row - menu, search, lock; name / theme / PIN / sign-out sit in the drawer
     if ($av !== null && $av['phone']) {   // mp1-lg: the avatar in the one 52px phone bar, between search and lock
@@ -1067,12 +1078,12 @@ function admin_header(string $title, string $active = ''): void
     /* px1: the phone drawer starts with who is signed in and their four own buttons (the top bar's
        "who" strip is not drawn on a phone any more). Hidden on wide screens - admin_phone_css(). */
     $sideHead = $av !== null
-        ? '<a class="side-me-h" href="' . Security::e($av['href']) . '" style="text-decoration:none;color:inherit">' . $av['lg'] . '<div><b>' . $name . '</b><em>' . $role . '</em> ' . $av['badge'] . '</div></a>'
+        ? '<a class="side-me-h" href="' . Security::e($av['href']) . '" style="text-decoration:none;color:inherit">' . $av['lg'] . '<div><b>' . $name . '</b><em>' . $role . '</em> ' . $av['badge'] . $cpDesk . '</div></a>'
         : '<b>' . $name . '</b><em>' . $role . '</em>';
     echo '<div class="side-me">' . $sideHead . '<div class="side-me-b">'
        . '<button type="button" onclick="shgTheme()" aria-label="Dark / light">🌙<small>Dark</small></button>'
        . '<button type="button" id="sideSnd" onclick="try{var o=localStorage.getItem(\'shg_admin_sound\')===\'0\';localStorage.setItem(\'shg_admin_sound\',o?\'1\':\'0\');this.firstChild.nodeValue=o?\'🔔\':\'🔕\';}catch(e){}" aria-label="Sound on / off">🔔<small>Sound</small></button>'
-       . '<a href="' . $base . '/admin/quick-unlock.php" aria-label="PIN / Pattern">🔐<small>PIN</small></a>'
+       . ($pinKey ? '<a href="' . $base . '/admin/quick-unlock.php" aria-label="PIN / Pattern">🔐<small>PIN</small></a>' : '')
        . ($viaOtp ? '' : '<a href="' . $base . '/admin/change-password.php" aria-label="Change password">🔑<small>Password</small></a>')
        . '<a href="' . $base . '/admin/logout.php" aria-label="Sign out">🚪<small>Sign out</small></a>'
        . '</div></div>';
@@ -1402,7 +1413,8 @@ function admin_footer(): void
             $idleGo = '/admin/login.php?relock=1'
                 . (preg_match('/^[A-Za-z0-9_\-]+\.php(\?[A-Za-z0-9_=&%.\-]*)?$/', $nx) === 1 ? '&next=' . rawurlencode($nx) : '');
         }
-        if ($idleMin > 0 && $idleMe > 0 && class_exists('QuickUnlock') && QuickUnlock::on()) {
+        if ($idleMin > 0 && $idleMe > 0 && class_exists('QuickUnlock') && QuickUnlock::on()
+            && !CounterPortal::noPin((string) (Auth::admin()['role'] ?? ''))) {   // 25 Dec 2026: the counter portal's roles have no lock screen
             $st = QuickUnlock::status($idleMe);
             if ($st['pin'] || $st['pattern']) {
                 echo '<script>(function(){var K="shg_last_act",L=' . ($idleMin * 60000) . ',t=0;'

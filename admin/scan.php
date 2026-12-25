@@ -287,9 +287,15 @@ if ($audit && $outcome !== null) {
     Logger::audit('ticket.scan', 'booking', $pnr !== '' ? $pnr : '-', null, [
         'outcome' => $outcome, 'via' => $via, 'trip' => $tripId,
         'flags'   => $chk['flags'] ?? [],
-    ], 'Gate scan by ' . $me);
+    ] + ($b !== null ? ['cut_at' => CutPlace::of($b)['code']] : []), 'Gate scan by ' . $me);
     scan_alert($outcome, $pnr, $me, $tripId);
 }
+
+/* 25 Dec 2026 (owner: "scanner le jun bata kateko dekhaos"): where this ticket was cut and by whom.
+   An agent looking at somebody else's ticket sees the place, never the seller's name. */
+$cutAt  = $b !== null ? CutPlace::of($b) : null;
+$cutWho = $cutAt !== null && (!$agentOnly || (int) ($b['sold_by_admin_id'] ?? 0) === (int) $admin['id'])
+    ? trim($cutAt['by'] . ($cutAt['seller'] !== '' ? ' → ' . $cutAt['seller'] : '') . ($cutAt['kind'] === 'desk' && $cutAt['sellerCode'] !== '' ? ' (' . $cutAt['sellerCode'] . ')' : '')) : '';
 
 $secCode  = $b !== null ? TicketLive::securityCode((string) $b['pnr']) : null;
 $liveCode = ($b !== null && TicketLive::on()) ? TicketLive::code((string) $b['pnr']) : null;
@@ -346,6 +352,8 @@ admin_header('Scan Ticket', 'scan');
 .sc-res h2{margin:0;font:900 clamp(28px,8.5vw,46px)/1.08 var(--f-ui);letter-spacing:.01em;text-shadow:0 2px 10px rgba(0,0,0,.3);max-width:16ch}
 .sc-res p{margin:0;font:700 17px/1.4 var(--f-ui);max-width:32ch;opacity:.95}
 .sc-res .pnr{font:800 18px/1 var(--f-mono);letter-spacing:.06em;background:rgba(0,0,0,.22);padding:8px 14px;border-radius:12px}
+.sc-res .cut{background:rgba(255,255,255,.94);color:#14213D;border-radius:12px;padding:10px 18px;max-width:92vw}
+.sc-res .cut small{display:block;font:600 13px/1.3 var(--f-ui)}.sc-res .cut b{display:block;font:800 21px/1.25 var(--f-ui)}.sc-res .cut span{display:block;font:600 14px/1.35 var(--f-ui)}
 .sc-res .codes{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:6px}
 .sc-res .codes div{background:rgba(0,0,0,.24);border-radius:14px;padding:8px 14px;min-width:120px}
 .sc-res .codes small{display:block;font:700 11px/1.2 var(--f-ui);letter-spacing:.08em;text-transform:uppercase;opacity:.85}
@@ -423,6 +431,7 @@ html[data-motion="reduced"] .sc-res{animation:none}
     <h2 id="scResH"><?= Security::e($flash !== null && $boarded === null && ($_POST['action'] ?? '') === 'board' ? 'NOT BOARDED · चढाइएन' : $headline) ?></h2>
     <p><?= Security::e($flash !== null && ($_POST['action'] ?? '') !== '' ? $flash[1] : $subline) ?></p>
     <?php if ($pnr !== ''): ?><div class="pnr"><?= Security::e($pnr) ?></div><?php endif; ?>
+    <?php if ($cutAt !== null): ?><div class="cut"><small>यहाँबाट काटिएको · Cut at</small><b><?= Security::e(trim($cutAt['flag'] . ' ' . $cutAt['label'])) ?></b><?php if ($cutWho !== ''): ?><span><?= Security::e($cutWho) ?></span><?php endif; ?></div><?php endif; ?>
     <?php if ($b !== null && ($secCode !== null || $liveCode !== null) && $tone !== 'red'): ?>
       <div class="codes">
         <?php if ($secCode !== null): ?><div><small>Security code · सुरक्षा कोड</small><b><?= Security::e(substr($secCode, 0, 3) . ' ' . substr($secCode, 3)) ?></b></div><?php endif; ?>
@@ -451,6 +460,7 @@ html[data-motion="reduced"] .sc-res{animation:none}
       <span class="pnr"><?= Security::e((string) $b['pnr']) ?></span> <?= admin_pill((string) $b['status']) ?>
     </div>
     <p class="sc-sub"><?= Security::e($flash !== null ? $flash[1] : $subline) ?></p>
+    <?php if ($cutAt !== null): ?><p class="sc-sub sc-at">काटिएको · Cut at <b><?= Security::e($cutAt['label']) ?></b></p><?php endif; ?>
     <?php if ($outcome === 'already' && $tk !== null && !empty($tk['scanned_at'])): ?>
       <p class="sc-sub">First boarded <?= Security::e(formatDate((string) $tk['scanned_at'], 'j M Y, g:i A')) ?><?= !empty($tk['scanned_by_name']) ? ' by ' . Security::e((string) $tk['scanned_by_name']) : '' ?> · scanned <?= (int) $tk['scan_count'] ?> time<?= (int) $tk['scan_count'] === 1 ? '' : 's' ?>.</p>
     <?php endif; ?>
@@ -497,6 +507,7 @@ html[data-motion="reduced"] .sc-res{animation:none}
       <tr><th>Boarding</th><td><?= Security::e((string) ($leg['boarding_stop'] ?? '—')) ?></td></tr>
       <tr><th>Seats</th><td class="mono"><?= Security::e(implode(', ', array_map(static fn($s) => Seats::displayLabel((string) $s), $b['seats'] ?? []))) ?></td></tr>
       <tr><th>Contact</th><td class="mono"><?= Security::e(maskPhone((string) $b['contact_phone'])) ?></td></tr>
+      <?php if ($cutAt !== null): ?><tr id="scCut"><th>काटिएको ठाउँ · Cut at</th><td><b><?= Security::e(trim($cutAt['flag'] . ' ' . $cutAt['label'])) ?></b><?= $cutWho !== '' ? '<br>' . Security::e($cutWho) : '' ?><?= $cutAt['at'] !== '' ? '<br>' . Security::e(formatDate($cutAt['at'], 'j M Y, g:i A')) : '' ?><?php if ($cutAt['kind'] === 'desk' && !$agentOnly && Auth::can('bookings.view')): ?><br><a href="/admin/bookings.php?counter=<?= Security::e(rawurlencode($cutAt['code'])) ?>">यो काउन्टरका सबै टिकट · All tickets of this counter →</a><?php endif; ?></td></tr><?php endif; ?>
     </table>
   </div>
   <div class="panel">

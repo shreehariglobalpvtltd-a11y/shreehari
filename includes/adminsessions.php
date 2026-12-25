@@ -473,7 +473,7 @@ final class AdminSessions
     {
         try {
             $min = (int) Settings::getString('staff_idle_lock_min', '30');
-            if ($adminId <= 0 || $min <= 0) {
+            if ($adminId <= 0 || $min <= 0 || CounterPortal::noPinFor($adminId)) {   // 25 Dec 2026: no relock for the counter portal's roles
                 return false;
             }
             $ts = strtotime($lastSeen);

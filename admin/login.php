@@ -163,6 +163,17 @@ $devPanel = static function (array $hold, string $btnCls, string $altCls): strin
 };
 
 /* =====================================================================
+   25 Dec 2026 — THE COUNTER PORTAL (owner: "euta simple portal, mobile number ra admin le rakheko
+   password, no otp for agent"). While portal_login_on is on, a plain visit here goes to /counter
+   (includes/portal.php). The office door stays on this page: ?office=1, and every code / device
+   step. Off (the default) = nothing changes.
+   ===================================================================== */
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && CounterPortal::takesLogin($_GET)) {
+    $cpQ = array_filter(['next' => $safeNext !== 'index.php' ? $safeNext : '', 'back' => (string) ($_GET['back'] ?? '')], 'strlen');
+    Response::redirect(ltrim(CounterPortal::url(), '/') . ($cpQ !== [] ? '?' . http_build_query($cpQ) : ''));
+}
+
+/* =====================================================================
    25 Nov 2026 — THE EASY DOOR (owner: "login saroi jhau bhayo - only code ra admin le
    rakheko password, no more extra"). Mode -> code or mobile -> password (FirstName@2026 by
    default), nothing else: admin/_easy-door.php + includes/easylogin.php. It is the page a
@@ -1776,7 +1787,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
 })();
 </script>
 <?php endif; ?>
-<?php if (in_array($step, ['start', 'c_code', 'c_unlock'], true) && Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261225a" data-next="<?= $h($odUrl()) ?>"></script><?php endif; ?>
+<?php if (in_array($step, ['start', 'c_code', 'c_unlock'], true) && Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261225c" data-next="<?= $h($odUrl()) ?>"></script><?php endif; ?>
 <?php $cPad = in_array($step, ['c_unlock', 'c_create', 'c_confirm'], true); ?>
 <?php if ($ltPixel && !(($remembered ?? null) !== null || $cPad) && !$cLock): /* pixel look: the clock on the code / mobile steps (the PIN steps already run their own) */ ?><script>(function(){var c=document.getElementById('lkClock'),d=document.getElementById('lkDate');if(!c)return;function t(){var n=new Date();c.textContent=('0'+n.getHours()).slice(-2)+':'+('0'+n.getMinutes()).slice(-2);if(d)d.textContent=n.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});}t();setInterval(t,15000);})();</script><?php endif; ?>
 <?php if (($remembered ?? null) !== null || $cPad): ?><script>
@@ -2339,6 +2350,6 @@ $doors = static function (string $title) use ($next): string {
   </div>
 </form>
 <?php if ($step === 'start' && !$agentFlow): $meUrl = Security::e('/admin/login.php' . ($next !== '' ? '?next=' . rawurlencode($next) : '')); ?>
-<?php if (Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261225a" data-next="<?= $meUrl ?>"></script><?php endif; ?>
+<?php if (Passkeys::ready()): ?><script src="/assets/js/team-passkey.js?v=20261225c" data-next="<?= $meUrl ?>"></script><?php endif; ?>
 <?php endif; ?>
 </body></html>

@@ -793,7 +793,8 @@ final class OpsHub
         if ($path === '/admin' || str_starts_with($path, '/admin/')) {
             return !str_starts_with($path, '/admin/api/');
         }
-        if ($path === '/team' || str_starts_with($path, '/team/') || $path === '/me' || str_starts_with($path, '/me/')) {
+        if ($path === '/team' || str_starts_with($path, '/team/') || $path === '/me' || str_starts_with($path, '/me/')
+            || $path === '/counter' || str_starts_with($path, '/counter/')) {   // 25 Dec 2026: the counter portals
             return true;
         }
         return in_array($path, ['/join.php', '/join-form.php', '/agent-signup.php'], true);

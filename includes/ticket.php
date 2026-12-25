@@ -55,7 +55,7 @@ final class Ticket
            The extra fields are what makes the QR readable on its own at a
            checkpoint with no signal — the scanner sees seat, date, route,
            departure and bus without querying anything. */
-        $core = implode('|', [
+        $v2 = [
             'SHG-TICKET',
             $booking['pnr'],
             $booking['travel_date'] ?? ($booking['date'] ?? ''),
@@ -72,7 +72,15 @@ final class Ticket
             (string) count($seats),
             substr((string) ($booking['dep_time'] ?? ''), 0, 5),
             (string) ($booking['bus_number'] ?? ''),
-        ]);
+        ];
+        /* ---- v3 (25 Dec 2026, owner: "ticket ko QR ma ni tei thau aaos") ---- the counter that cut it,
+           "NPJ Nepalgunj" (an agent with no counter: the agent code). Inside the signature like the rest,
+           so it cannot be edited; every older ticket still verifies. */
+        $place = CutPlace::qrField($booking);
+        if ($place !== '' && strlen(implode('|', $v2)) + strlen($place) + 18 <= 213) {   // QrCode's limit: a very full ticket goes without it
+            $v2[] = $place;
+        }
+        $core = implode('|', $v2);
 
         $signature = substr(Security::sign($core), 0, 16);
 
@@ -2672,7 +2680,7 @@ final class Ticket
                already reads it. */
             if (Settings::getBool('ticket_verify_qr', true)) {
                 $vx1 = $capX2 + 18; $vx2 = $W - 60; $vy1 = 296; $vy2 = 520;
-                $vUrl = appUrl('verify-ticket.php') . '?pnr=' . urlencode($pnr) . '&k=' . self::downloadToken($pnr);
+                $vUrl = appUrl('verify-ticket.php') . '?pnr=' . urlencode($pnr) . '&k=' . self::downloadToken($pnr) . CutPlace::urlTag($booking);   // 25 Dec 2026: + the counter that cut it
                 DocArt::softShadow($im, $vx1, $vy1, $vx2, $vy2, 20, 10, 6, [10, 42, 143], 14);
                 self::gdRounded($im, $vx1, $vy1, $vx2, $vy2, 20, $royal);
                 self::gdRounded($im, $vx1 + 3, $vy1 + 3, $vx2 - 3, $vy2 - 3, 17, $white);
@@ -2992,7 +3000,7 @@ final class Ticket
 
         /* Separate, labelled QR cards. Integer modules + four-module quiet
            zones stay crisp in the original PNG and WhatsApp's image copy. */
-        $qrData = appUrl('verify-ticket.php') . '?pnr=' . urlencode($pnr) . '&k=' . self::downloadToken($pnr);
+        $qrData = appUrl('verify-ticket.php') . '?pnr=' . urlencode($pnr) . '&k=' . self::downloadToken($pnr) . CutPlace::urlTag($booking);
         if (!class_exists('QrCode')) { require_once __DIR__ . '/qr.php'; }
         $qrFit = static function (string $payload, int $maxSize): int {
             $modules = count(QrCode::matrix($payload, QrCode::ECC_M)) + 8;
@@ -4924,7 +4932,7 @@ final class Ticket
         // payload — the checkpoint scanner is untouched.
         $statusUrl = appUrl('verify-ticket.php')
             . '?pnr=' . urlencode((string) ($booking['pnr'] ?? ''))
-            . '&k=' . self::downloadToken((string) ($booking['pnr'] ?? ''));
+            . '&k=' . self::downloadToken((string) ($booking['pnr'] ?? '')) . CutPlace::urlTag($booking);
         /* 6 Nov 2026: removed ("QR only for payment"). 19 Nov 2026 (TK-6, owner ask -
            reverses the 6 Nov rule): back in the footer behind ticket_verify_qr
            (default on); the stub barcode stays for the USB guns. */

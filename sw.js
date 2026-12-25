@@ -19,7 +19,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v382';   // tix2: boarding list, bulk move of a cancelled bus, companion names
+var VERSION = 'shg-v384';   // portal1: counter logins, the counter in the ticket QR, straight thermal printing
 // var VERSION = 'shg-v362';   // cb1: SHG Sahayak number menu (web widget + WhatsApp "0") + admin/chatbot.php
 // var VERSION = 'shg-v360';   // tc1: one-tap ticket in the logo's colours (navy/blue + orange/yellow/red), ticket shows at once, counter closing time per town
 // var VERSION = 'shg-v359';   // voice1: every spoken line prefers a female voice (voice-pick.js), softer pitch 1.1
@@ -121,7 +121,7 @@ var MAX_TICKETS = 10;
    never go stale: a new build changes the URL and the old cache is dropped
    with the old VERSION. This is what makes a re-open feel instant — the
    ~1 MB of app code is read from disk instead of the network. */
-var ASSET_VER = '20261225a';
+var ASSET_VER = '20261225c';
 var PRECACHE = [
   /* 16 Oct 2026 (owner, the logo): the full lockup WITH the ™ sign is now
      logo-tm.png (tools/make-logo-tm.php cuts it from logo.png). Neither is
@@ -605,6 +605,15 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  /* 25 Dec 2026: the counter portals (/counter, /counter/<town>) are a staff page on BOTH hosts - the same
+     "no internet" card, and never the customer app's saved shell. */
+  var COUNTER_DOOR = url.origin === self.location.origin && /^\/counter(\/|$)/.test(url.pathname);
+  if (COUNTER_DOOR && req.mode === 'navigate') {
+    event.respondWith(netFetch(req).catch(function () {
+      return new Response(OFFLINE_STAFF_HTML, { status: 503, statusText: 'offline', headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    }));
+    return;
+  }
   /* mg3-p5: a staff-door /admin PAGE (a navigation, nothing else) with no network at all gets the
      Nepali "no internet" card instead of the browser's own error page. Online the network answer is
      returned untouched and nothing is stored; fetches, scripts and the customer door are unchanged. */
@@ -619,6 +628,7 @@ self.addEventListener('fetch', function (event) {
   if (url.origin === self.location.origin &&
       (url.pathname.indexOf('/api/') === 0 ||
        url.pathname.indexOf('/admin') === 0 ||
+       COUNTER_DOOR ||
        url.pathname.indexOf('/download-ticket') === 0 ||
        url.pathname.indexOf('/invoice') === 0 ||
        url.pathname.indexOf('/uploads') === 0)) {

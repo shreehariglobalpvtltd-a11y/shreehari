@@ -121,7 +121,8 @@ final class CrewBoard
             throw self::refuse('wrong_bus');
         }
         $out = ['state' => 'boarded', 'bid' => $bid, 'pnr' => $pnr, 'name' => explode(' ', trim((string) $pax[0]['full_name']))[0],
-                'seats' => array_map(static fn(array $p): string => Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), $pax), 'repeat' => false];
+                'seats' => array_map(static fn(array $p): string => Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing')), $pax), 'repeat' => false,
+                'cut' => CutPlace::of($b)['code']];   // 25 Dec 2026: the counter that cut it
         /* tix2: one member of a party may be marked on the list, so no passenger speaks for the others any more */
         $scanned = !empty($b['ticket']['scanned_at']) || (int) ($b['ticket']['scan_count'] ?? 0) > 0;
         $left    = array_filter($pax, static fn(array $p): bool => $p['boarded_at'] === null);

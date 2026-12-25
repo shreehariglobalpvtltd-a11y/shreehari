@@ -104,8 +104,8 @@ $logo80 = PosPrinter::logoUri($co80);
 *{box-sizing:border-box}
 body{margin:0;width:74mm;font:12px/1.35 "Segoe UI",Arial,"Noto Sans Devanagari",sans-serif;color:#000}
 h1{font-size:15px;margin:0;text-align:center;letter-spacing:.04em}
-.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.25)}
-.c{text-align:center}.sm{font-size:10px}.b{font-weight:700}
+.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.6)}
+.c{text-align:center}.sm{font-size:11px;font-weight:500}.b{font-weight:700}
 .pnr{font-size:18px;font-weight:800;text-align:center;letter-spacing:.05em;margin:4px 0}
 hr{border:0;border-top:1px dashed #000;margin:5px 0}
 table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td:last-child{text-align:right}
@@ -119,7 +119,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td
 .np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
 </style></head>
 <body data-prn="<?= $e($prn80) ?>">
-<script src="/assets/js/pos-printer.js?v=20261225q"></script>
+<script src="/assets/js/pos-printer.js?v=20261225s"></script>
 <script>
 /* no saved printer (or the script did not load) = exactly as before: 80 mm, print at once */
 window.addEventListener('load', function () {

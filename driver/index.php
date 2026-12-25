@@ -1049,8 +1049,8 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         toast('✓ चढे · On board: ' + (d.name || '') + (sk ? ' — ' + sk + ' जना छुट्यो, सूची हेर्नुहोस् · ' + sk + ' left out, check the list' : ''), sk > 0);
         return;
       }
-      if (d.state === 'boarded' && scanSay(true, (d.name || '') + ' · ' + (d.seats || []).join(', '))) return;
-      toast((d.state === 'boarded' ? '✓ चढ्नुभयो · Boarded: ' : d.state === 'noshow' ? '✗ आएनन् · No-show: ' : '↩ ') + (d.name || '') + ' ' + (d.seats || []).join(', '));
+      if (d.state === 'boarded' && scanSay(true, (d.name || '') + ' · ' + (d.seats || []).join(', ') + (d.cut ? ' · 📍 ' + d.cut : ''))) return;
+      toast((d.state === 'boarded' ? '✓ चढ्नुभयो · Boarded: ' : d.state === 'noshow' ? '✗ आएनन् · No-show: ' : '↩ ') + (d.name || '') + ' ' + (d.seats || []).join(', ') + (d.cut ? ' · 📍 ' + d.cut : ''));
       return;
     }
     if (d.nav && S.info) { S.info.nav = d.nav; renderInfo(); }
