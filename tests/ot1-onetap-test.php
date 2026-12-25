@@ -121,6 +121,9 @@ check('D5 the plan: seat + fare + boarding',is_array($plan) && count((array) $pl
 echo "E one sale\n";
 if (is_array($plan)) {
     $agentCode = Settings::getString('company_agent_code', 'SHG-0001');
+    // the desk is signed in, as on the real page: without it create() keeps the passenger's 30-minute cut-off (failed 12:30-13:00 IST every day)
+    $hadAdmin = $_SESSION[ADMIN_SESSION_KEY] ?? null;
+    $_SESSION[ADMIN_SESSION_KEY] = ['id' => (int) $staff['id'], 'username' => (string) ($staff['username'] ?? ''), 'role' => 'superadmin', 'permissions' => [], 'last_seen' => time(), 'logged_in_at' => time()];
     try {
         $res = QuickTicket::sell([
             'name' => 'Sita Kumari', 'phone' => '9811100' . random_int(100, 999), 'country' => 'NP', 'gender' => 'Female',
@@ -136,6 +139,7 @@ if (is_array($plan)) {
     } catch (Throwable $e) {
         check('E1 confirmed sale', false, $e->getMessage());
     }
+    if ($hadAdmin === null) { unset($_SESSION[ADMIN_SESSION_KEY]); } else { $_SESSION[ADMIN_SESSION_KEY] = $hadAdmin; }
 } else {
     check('E0 a plan to sell on', false, 'no plan');
 }
