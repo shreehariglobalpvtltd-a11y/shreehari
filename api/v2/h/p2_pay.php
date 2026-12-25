@@ -50,7 +50,7 @@ function v2_p2_payState(array $b): array
     $methods = [];
     if (in_array($state, ['pay', 'rejected'], true) && $due > 0) {
         $methods[] = $nepal ? 'fonepay_qr' : 'upi_utr';
-        if (!$nepal && v2_p2_iciciOn() && abs($due - (float) $b['total_amount']) < 0.01 && (string) $b['status'] === 'pending') {
+        if (!$nepal && v2_p2_iciciOn() && abs($due - AdvancePay::askNow($b)) < 0.01 && (string) $b['status'] === 'pending') {
             $methods[] = 'icici';
         }
     } elseif ($state === 'board') {

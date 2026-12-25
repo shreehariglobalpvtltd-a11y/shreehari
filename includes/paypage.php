@@ -180,7 +180,7 @@ final class PayPage
     public static function methods(array $b, float $due, bool $own, bool $staff): array
     {
         $gwOk = $own && !$staff && !self::nepal($b) && (int) ($b['is_cod'] ?? 0) === 0 && $due > 0
-            && abs($due - (float) ($b['total_amount'] ?? 0)) < 0.01 && (string) ($b['status'] ?? '') === 'pending';
+            && abs($due - AdvancePay::askNow($b)) < 0.01 && (string) ($b['status'] ?? '') === 'pending';
         try {
             $all = PaymentAdapters::all();
         } catch (Throwable $e) {

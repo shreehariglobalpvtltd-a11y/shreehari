@@ -16,6 +16,8 @@
  *   F UAT (test money)                                → proof recorded, stays pending
  *   G the same bank txn sent for a second booking     → second booking stays pending
  *   H screenshot / UTR path (WaPayProof)              → never confirms (no PayAuto call)
+ *   J an advance booking (₹500 of the fare)           → the bank charges the advance, confirmed once,
+ *     the rest is due at boarding; the bank's repeat and a full-fare payment never confuse it
  *
  *    php -c .claude/php-dev.ini tests/payauto-test.php
  * =====================================================================
@@ -151,11 +153,11 @@ for ($i = 100; $i >= 60; $i--) {
 $route = Database::fetch("SELECT * FROM routes WHERE coach_type='sleeper' AND is_active=1 ORDER BY id LIMIT 1");
 Seats::schedule((int) $route['id'], $TD);
 $seat = 20;
-$mk = static function () use ($route, $TD, &$seat): array {
-    $seat += 2;
+$mk = static function (?int $advance = null) use ($route, $TD, &$seat): array {
+    $seat = $seat >= 36 ? 21 : $seat + 2;   // L22..L36, then L21, L23 ..
     $res = BookingService::create(['routeId' => (int) $route['id'], 'travelDate' => $TD, 'seats' => ['L' . $seat],
         'passengers' => [['name' => 'ZZTEST payauto', 'age' => 30, 'gender' => 'Male']],
-        'contact' => ['phone' => PA_PHONE], 'bookingMode' => 'sharing', 'paymentMethod' => 'upi', 'isCod' => false, 'boarding' => '']);
+        'contact' => ['phone' => PA_PHONE], 'bookingMode' => 'sharing', 'paymentMethod' => 'upi', 'isCod' => false, 'boarding' => ''] + ($advance !== null ? ['advance' => $advance] : []));
     return Database::fetch('SELECT * FROM bookings WHERE pnr = :p', ['p' => $res['pnr']]);
 };
 $ini = php_ini_loaded_file();
@@ -223,6 +225,38 @@ check('I WhatsApp screenshot / UTR code never calls PayAuto or approve', !str_co
 $i = $mk();
 BookingService::submitPaymentProof((string) $i['pnr'], ['utr' => '6' . date('z') . '1234567', 'method' => 'upi', 'claimedAmount' => (float) $i['total_amount']]);
 check('I a typed UTR leaves the booking pending', $status($i) === 'pending');
+
+// J the advance: ₹500 now, the rest at boarding
+require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/paypage.php';
+setKeep('advance_pay_on', '1', 'bool');
+setKeep('advance_pay_min', '500');
+$rows = static fn(array $b): array => Database::fetchAll('SELECT method, status, amount, utr_number FROM payments WHERE booking_id = :b ORDER BY id', ['b' => (int) $b['id']]);
+$alerts = static fn(array $b): int => (int) Database::scalar("SELECT COUNT(*) FROM notifications WHERE booking_id = :b AND audience = 'admin' AND (title LIKE 'ICICI amount%' OR title LIKE 'ICICI second%' OR title LIKE 'ICICI paid but%')", ['b' => (int) $b['id']], 0);
+$j = $mk(500);
+$fare = round((float) $j['total_amount'], 2);
+check('J the sale keeps the advance, the fare is more than it', abs((float) $j['advance_amount'] - 500) < 0.01 && $fare > 500, (string) $fare);
+check('J the bank is asked for the advance, not the fare', abs(AdvancePay::askNow($j) - 500) < 0.01 && abs(PaymentAdapters::due($j) - 500) < 0.01);
+$n = $mk();
+check('J a sale with no advance still asks for the whole fare', abs(AdvancePay::askNow($n) - (float) $n['total_amount']) < 0.01);
+$pj = $payload($j, 'BANK' . random_int(100000000, 999999999), '500.00');
+$r = $cb('production', $pj, ['source' => 'RETURN']);
+$rj = $rows($j);
+check('J signed ₹500 → confirmed at once', $r['state'] === 'success' && $status($j) === 'confirmed', json_encode($r) . ' ' . $status($j));
+check('J advance verified, the rest waits for boarding', count($rj) === 2 && $rj[0]['status'] === 'verified' && abs((float) $rj[0]['amount'] - 500) < 0.01
+    && $rj[1]['status'] === 'cod_pending' && abs((float) $rj[1]['amount'] - ($fare - 500)) < 0.01, json_encode($rj));
+$r = $cb('production', $pj, ['source' => 'WEBHOOK']);
+check("J the bank's repeat → answered, no false alarm, nothing new", $r['state'] === 'success' && $alerts($j) === 0 && $rows($j) == $rj && $count('booking.confirm', $j) === 1, json_encode($r) . ' alerts ' . $alerts($j));
+$k = $mk(500);
+$r = $cb('production', $payload($k, 'BANK' . random_int(100000000, 999999999), number_format((float) $k['total_amount'], 2, '.', '')));
+check('J the whole fare on an advance sale → held for the office, not confirmed', $r['state'] === 'held' && $status($k) === 'pending' && $alerts($k) === 1, json_encode($r));
+$l = $mk(500);
+$r = $cb('production', $payload($l, 'BANK' . random_int(100000000, 999999999), '1.00'));
+check('J ₹1 on an advance sale → held, not confirmed', $r['state'] === 'held' && $status($l) === 'pending', json_encode($r));
+$m = $mk(500);
+$r = $cb('uat', $payload($m, 'BANK' . random_int(100000000, 999999999), '500.00'));
+check('J bank TEST money on an advance sale → stays pending', $status($m) === 'pending', json_encode($r));
+check('J split-pay stays off for an advance sale', !PayPage::splitOk($m, PaymentAdapters::due($m)));
 
 echo "\n" . ($fail === 0 ? "  $pass passed, 0 failed\n" : "  $pass passed, $fail failed\n");
 exit($fail === 0 ? 0 : 1);

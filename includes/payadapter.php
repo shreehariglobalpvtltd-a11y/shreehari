@@ -29,6 +29,7 @@ if (!defined('SHG_APP')) {
 }
 
 require_once __DIR__ . '/qr.php';
+require_once __DIR__ . '/advancepay.php';
 
 interface PaymentAdapter
 {

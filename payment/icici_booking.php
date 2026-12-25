@@ -485,7 +485,9 @@ function icici_load_booking(?string $pnr = null, ?int $id = null): ?array
 /** Amount the bank must charge, as ICICI's 2-decimal string. */
 function icici_amount_for(array $booking): string
 {
-    return number_format((float) ($booking['total_amount'] ?? 0), 2, '.', '');
+    require_once INCLUDE_PATH . '/advancepay.php';
+
+    return number_format(AdvancePay::askNow($booking), 2, '.', '');   // the advance, when one was chosen
 }
 
 /** Why this booking cannot be paid online right now ('' = it can). */
@@ -509,7 +511,7 @@ function icici_cannot_pay_reason(array $booking): string
     if (str_starts_with((string) ($p['utr_number'] ?? ''), 'ICICI-')) {
         return 'यो बुकिङको अनलाइन भुक्तानी प्राप्त भइसक्यो, जाँच हुँदैछ। / Online payment already received — awaiting verification.';
     }
-    if ((float) ($booking['total_amount'] ?? 0) < 1) {
+    if ((float) icici_amount_for($booking) < 1) {
         return 'Amount not set.';
     }
     return '';
@@ -727,7 +729,10 @@ function icici_apply_verified(array $data, string $source, bool $statusConfirmed
 
     // ---- success from here: the bank's own Status Check says money was taken ----
     $utr      = 'ICICI-' . ($txnId !== '' ? $txnId : $txnNo);
-    $p        = $booking['_payment'] ?? null;
+    /* a confirmed advance booking has two rows (advance, balance at boarding): the bank's repeat of
+       the same payment must find the advance's row, not the newest one */
+    $p        = Database::fetch('SELECT * FROM payments WHERE booking_id = :b AND utr_number IN (:u, :t) ORDER BY id LIMIT 1',
+        ['b' => $booking['id'], 'u' => $utr, 't' => 'ICICI-' . $txnNo]) ?? ($booking['_payment'] ?? null);
     $expected = icici_amount_for($booking);
     if ($amount === '' && $it !== null) {
         /* the amount WE sent the bank for this attempt - only to see that the booking still costs
