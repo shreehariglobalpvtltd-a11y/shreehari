@@ -67,6 +67,8 @@ check('rows exist locally (migration applied)', $saved['onboard_on'] !== null &&
 section('switch reads');
 check('settings.php reads both with getBool(k, false)',
     str_contains($set, "['onboard_on', 'lang_gu_pick_on']") && str_contains($set, 'self::getBool($k, false)'));
+check('the sheet never covers a visitor who has started to use the page', str_contains($js, '!eligible() || inUse())') && str_contains($js, "['pointerdown', 'keydown', 'input']")
+    && !str_contains((string) preg_replace('~/\*.*?\*/~s', '', substr($js, (int) strpos($js, 'function inUse'), 420)), 'activeElement'));   // the page focuses the name box itself
 check('25-onboard.js returns at once unless onboard_on', preg_match('/var onv = S\.onboard_on;\s*if \(!\(onv === true/', $js) === 1);
 check('19-premium.js gates Gujarati on lang_gu_pick_on', str_contains($prem, 's.lang_gu_pick_on') && str_contains($prem, "GU_PICK ? ['en', 'hi', 'ne', 'gu'] : ['en', 'hi', 'ne']"));
 
