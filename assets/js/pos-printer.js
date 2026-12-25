@@ -13,7 +13,8 @@
   'use strict';
   var KEY = 'shg:printer:v1';
   var DEF = { paper: 80, size: 'm', auto: 1, close: 0, copies: 1 };
-  var PAPER = { 80: { page: '80mm', body: '74mm', qr: '34mm' }, 58: { page: '58mm', body: '50mm', qr: '28mm' } };
+  /* body = what the print head really covers, in mm: about 72 of an 80 mm roll, 48 of a 58 mm roll */
+  var PAPER = { 80: { page: '80mm', body: 72, qr: '34mm' }, 58: { page: '58mm', body: 48, qr: '28mm' } };
   var SIZE = { s: 0.9, m: 1, l: 1.12 };
 
   function all() {
@@ -44,8 +45,8 @@
     opts = opts || {};
     var p = get(profile), g = PAPER[p.paper], z = SIZE[p.size];
     var st = doc.createElement('style');
-    st.textContent = '@page{size:' + g.page + ' auto;margin:' + (p.paper === 58 ? '2mm' : '3mm') + '}' +
-      'body{width:' + g.body + ';zoom:' + z + '}' + '.qr{width:' + g.qr + ';height:' + g.qr + '}' +
+    st.textContent = '@page{size:' + g.page + ' auto;margin:' + (p.paper === 58 ? '0 2mm 3mm' : '3mm') + '}' +
+      'body{width:' + (g.body / z).toFixed(2) + 'mm;zoom:' + z + '}' + '.qr{width:' + g.qr + ';height:' + g.qr + '}' +
       (p.paper === 58 ? '.seat b{font-size:22px}.pnr{font-size:16px}' : '');
     doc.head.appendChild(st);
     doc.documentElement.setAttribute('data-paper', String(p.paper));
