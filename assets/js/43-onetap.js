@@ -1418,6 +1418,10 @@
       d.documentElement.classList.toggle('ot-full', on);
       if (d.documentElement.classList.contains('ot-on')) d.documentElement.classList.toggle('ot-sfull', on);   /* ot7: the staff desk's page fold (onetap.css) - kept off ot-full so a customer's tap restyles only the card and the form */
       more.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on && C.cust) [['otName', 'sbName'], ['otPhone', 'sbPhone']].forEach(function (p) {   /* app1226: what was typed goes along, it was asked for twice */
+        var a = d.getElementById(p[0]), b = d.getElementById(p[1]);
+        if (a && b && a.value && !b.value) { b.value = a.value; ['input', 'change'].forEach(function (k) { var ev = d.createEvent('Event'); ev.initEvent(k, true, true); b.dispatchEvent(ev); }); }
+      });
       more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : (C.cust ? '🪑 सिट आफैँ छान्नुहोस् · Choose my own seat ' : '⚙️ पूरा फारम · Full form ');
       if (on && more.nextElementSibling) {
         /* tk4: at once, in the same frame as the form - the card above it is gone, a slow glide only showed the jump */

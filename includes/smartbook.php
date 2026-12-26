@@ -1501,6 +1501,9 @@ final class SmartBook
         if ($em !== null) {
             $parts[] = 'em:' . $em['phone'] . ':' . mb_strtolower((string) $em['name']) . ':' . (string) $em['relation'];
         }
+        if ($mode === 'customer' && $pay === 'online' && is_scalar($in['advance'] ?? null) && (string) $in['advance'] !== '') {
+            $parts[] = 'adv:' . Security::clean((string) $in['advance'], 10);   // app1226: another part of the fare = another request
+        }
         return hash('sha256', implode('|', $parts));
     }
 
@@ -1651,6 +1654,15 @@ final class SmartBook
                customer_currency_choice_on (default on). */
             'payCurrency'     => self::payCurrency($in, $mode, $seller),
         ];
+        /* app1226: the passenger's Online sale may ask for the advance only - the one-tap card's rule, refused when it is not possible */
+        $adv = $seller === null && $mode === 'customer' && !$cod && is_scalar($in['advance'] ?? null) ? Security::clean((string) $in['advance'], 10) : '';
+        if ($adv !== '') {
+            require_once __DIR__ . '/quickticket.php';
+            if ($country === 'NP' || $request['payCurrency'] === 'NPR' || (string) $req['direction'] !== 'toNepal') {
+                throw new RuntimeException(QuickTicket::ADV_ONLY);
+            }
+            $request['advance'] = $adv;
+        }
         if ($seller !== null) {
             $seller['paymentMethod'] = $cod ? 'cash' : (string) ($seller['paymentMethod'] ?? 'upi');
             $request['paymentMethod'] = $seller['paymentMethod'];

@@ -840,7 +840,33 @@
   /* The book buttons never go dead: a tap with something missing says what and
      jumps to it (book() → showErrs). .sb-wait only dims them until the berths
      are priced and the details are complete; .sb-ready = one tap books. */
+  /* app1226: "₹500 now, the seat is yours" on this card too - choosing one's own seat asked for the whole fare. The
+     passenger's Online sale only, India / ₹ / to Nepal; the server keeps the rule (SmartBook::bookNow, AdvancePay). */
+  function advMin() { var s = (window.SHG_BOOT && SHG_BOOT.settings) || {}; return s.advance_pay_on ? Math.max(1, Number(s.advance_pay_min) || 100) : 0; }
+  function advOk() { return !STAFF && advMin() > 0 && !!(S.q && S.q.ok && S.q.price) && S.dir === 'toNepal' && S.cc !== 'NP' && !inNpr() && S.q.price.total > advMin(); }
+  function advAsk() { return advOk() && !S.advFull ? advMin() : 0; }
+  function advPaint() {
+    var on = advOk(), box = $('sbAdv');
+    if (!box) {
+      if (!on) return;
+      var tot = $('sbCur'); if (!tot || !tot.parentNode) return;   /* the journey summary is not drawn on a phone */
+      box = document.createElement('div'); box.id = 'sbAdv'; box.className = 'co-adv';
+      box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Online: अहिले कति तिर्ने? · Pay now');
+      tot.parentNode.insertBefore(box, tot.nextSibling);
+      box.addEventListener('click', function (e) { var b = e.target.closest('[data-adv]'); if (b) { S.advFull = b.getAttribute('data-adv') === 'full'; advPaint(); } });
+    }
+    box.hidden = !on;
+    var a = advAsk(), r = function (n) { return '₹' + Number(n).toLocaleString('en-IN'); };
+    if (on) {
+      var full = S.q.price.total, opt = function (k, sel, big, small) { return '<button type="button" role="radio" data-adv="' + k + '" aria-checked="' + sel + '"><b>' + big + '</b><small>' + small + '</small></button>'; };
+      box.innerHTML = opt('min', a > 0, r(advMin()) + ' अग्रिम · Advance', 'Online · सिट पक्का, बाँकी ' + r(full - advMin()) + ' बस चढ्दा')
+        + opt('full', !a, r(full) + ' पूरा · Full', 'Online · बस चढ्दा केही तिर्नु पर्दैन') + (a ? '<p>अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable</p>' : '');
+    }
+    var sm = root.querySelector('#sbOnline small');
+    if (sm && !STAFF) { sm.textContent = a ? r(a) + ' अहिले · now' : tr('onlineSub'); }
+  }
   function syncButtons() {
+    advPaint();
     var ready = canBook(), priced = !!(S.q && S.q.ok) && !S.busy;
     ['sbCash', 'sbOnline'].forEach(function (id) {
       var b = $(id); b.disabled = false;
@@ -1894,6 +1920,7 @@
     body.expect = { total: S.q.price ? S.q.price.total : null, date: S.q.date };
     if (STAFF && $('sbAgent')) body.agentCode = S.agent;   // the desk's pick (the server validates; an agent login never sends one)
     if (verify) body.verify = verify;
+    if (pay === 'online' && advAsk()) body.advance = String(advAsk());   // app1226
     if (inNpr()) body.cur = 'NPR';   // 25 Nov 2026 (wx1): the server freezes the NPR total on the ticket
     if (STAFF && ticketNote()) body.ticketNote = ticketNote();
     var dx = deskExtras(pay);   // P8-3f / P4-4d: luggage / lap infant (desk seller only; 0 = not sent)
