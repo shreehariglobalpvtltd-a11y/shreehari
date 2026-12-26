@@ -457,7 +457,11 @@
   $('sf').addEventListener('submit', async e => {
     e.preventDefault(); const c = $('sCode').value;
     cfg.code = c; cfg.pc = $('sPc').value; cfg.op = $('sOp').value.trim();
-    cfg.desks[c] = { title: $('sTitle').value.trim(), name: $('sName').value.trim(), addr: $('sAddr').value.trim(), phone: $('sPhone').value.trim(), reg: $('sReg').value.trim(), foot: $('sFoot').value.trim(), cur: st.sCur };
+    /* only what was really changed is kept: the rest follows the office (a head saved before sign-in must not stay on a Nepal bill) */
+    delete cfg.desks[c];
+    const o = desk(c), own = { title: $('sTitle').value.trim(), name: $('sName').value.trim(), addr: $('sAddr').value.trim(), phone: $('sPhone').value.trim(), reg: $('sReg').value.trim(), foot: $('sFoot').value.trim(), cur: st.sCur };
+    Object.keys(own).forEach(k => { if (own[k] === o[k]) delete own[k]; });
+    cfg.desks[c] = own;
     await DB.put(cfg); st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; fillStops(); touched = { total: false, taken: false }; segs(); money('fare'); state(); say('✅ सेभ भयो · Saved', 'ok');
   });
   [['oDark', 'dark'], ['oAuto', 'auto'], ['oPortal', 'portal']].forEach(([i, k]) => $(i).addEventListener('change', () => { cfg[k] = $(i).checked ? 1 : 0; DB.put(cfg); tell(); }));

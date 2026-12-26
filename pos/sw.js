@@ -1,7 +1,7 @@
 /* /pos/sw.js - keeps the ticket POS (/pos/) on this phone so it opens with no internet. Only these files, only
    GET; tickets, money and sign-in always go to the server. Raise V with every change under /pos/. */
-var V = 'pos-1';
-var FILES = ['/pos/index.html', '/pos/pos.css?v=1', '/pos/pos.js?v=1', '/assets/js/pos-printer.js?v=20261226p', '/pos/logo-bw.png', '/pos/icon-192.png', '/pos/icon-512.png', '/pos/manifest.webmanifest'];
+var V = 'pos-2';
+var FILES = ['/pos/index.html', '/pos/pos.css?v=2', '/pos/pos.js?v=2', '/assets/js/pos-printer.js?v=20261226p', '/pos/logo-bw.png', '/pos/icon-192.png', '/pos/icon-512.png', '/pos/manifest.webmanifest'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
