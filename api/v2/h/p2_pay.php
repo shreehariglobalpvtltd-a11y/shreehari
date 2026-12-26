@@ -29,6 +29,7 @@ require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/ticket.php';
 require_once INCLUDE_PATH . '/notify.php';
 require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/payqr.php';
 require_once INCLUDE_PATH . '/paypage.php';
 require_once __DIR__ . '/p2_booking.php';
@@ -50,7 +51,7 @@ function v2_p2_payState(array $b): array
     $methods = [];
     if (in_array($state, ['pay', 'rejected'], true) && $due > 0) {
         $methods[] = $nepal ? 'fonepay_qr' : 'upi_utr';
-        if (!$nepal && v2_p2_iciciOn() && abs($due - (float) $b['total_amount']) < 0.01 && (string) $b['status'] === 'pending') {
+        if (!$nepal && v2_p2_iciciOn() && abs($due - AdvancePay::askNow($b)) < 0.01 && (string) $b['status'] === 'pending') {
             $methods[] = 'icici';
         }
     } elseif ($state === 'board') {

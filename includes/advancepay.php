@@ -122,6 +122,19 @@ final class AdvancePay
     }
 
     /**
+     * The one sum a pending sale asks for in one go: its advance when one was chosen,
+     * else the whole fare. The bank (ICICI) charges exactly this, and a gateway is offered
+     * only while dueNow() still equals it (nothing part-paid).
+     */
+    public static function askNow(array $booking): float
+    {
+        $adv = self::of($booking);
+
+        return $adv > 0 && in_array((string) ($booking['status'] ?? ''), ['pending', 'rejected'], true)
+            ? $adv : round((float) ($booking['total_amount'] ?? 0), 2);
+    }
+
+    /**
      * Inside BookingService::confirm()'s transaction, right after the advance
      * row was verified: the rest becomes pay-at-boarding. Idempotent — a
      * second call (or a booking already settled in full) adds nothing.

@@ -78,6 +78,7 @@ final class TicketActions
             'wa'    => 'https://wa.me/' . $to . '?text=' . rawurlencode($text),
             // tix1: a passenger without WhatsApp - the seller's own phone sends it ('' = no usable number)
             'sms'   => $to !== '' ? self::smsHref($to, self::smsText($booking, $share, $trip)) : '',
+            'tel'   => $to !== '' ? 'tel:+' . $to : '',
             'find'  => '/admin/ticket-find.php?pnr=' . rawurlencode($pnr),
         ];
     }
@@ -294,6 +295,7 @@ final class TicketActions
             . '<button type="button" class="tka" data-tka="share" data-url="' . $e($l['share']) . '" data-text="' . $e($l['text']) . '">📤 सेयर · Share</button>'
             . $a(' tka--wa', $l['wa'], '💬 WhatsApp', $new)
             . ($l['sms'] !== '' ? $a(' tka--sms', $l['sms'], '✉️ SMS') : '')
+            . ($l['tel'] !== '' ? $a('', $l['tel'], '📞 फोन · Call') : '')
             . '<button type="button" class="tka" data-tka="copy" data-url="' . $e($l['share']) . '">🔗 लिङ्क कपी · Copy link</button>'
             . $a('', $l['view'], '👁 हेर्नुहोस् · View', $new)
             . '</div>';

@@ -28,6 +28,7 @@ require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/boarding.php';
 require_once INCLUDE_PATH . '/sitefacts.php';
 require_once INCLUDE_PATH . '/payadapter.php';
+require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/payintents.php';
 require_once INCLUDE_PATH . '/paysheet.php';
 
@@ -244,7 +245,7 @@ if ($one) {
 $instant = $state === 'pay' && !$npFirst && $booking !== null && $owns && $holdOk && $money === ''
     && in_array('icici', PaymentAdapters::enabledKeys(), true) && Settings::getBool('icici_upi_qr_on', true)
     && PayIntents::ready() && is_file(ROOT_PATH . '/payment/icici_config.php')
-    && (int) ($booking['is_cod'] ?? 0) === 0 && $due > 0 && abs($due - (float) $booking['total_amount']) < 0.01
+    && (int) ($booking['is_cod'] ?? 0) === 0 && $due > 0 && abs($due - AdvancePay::askNow($booking)) < 0.01
     && (!$one || ($owns && !$staff && (string) $booking['status'] === 'pending'));   // pay1: never public / staff mode (this also stops pg2's prefetch)
 $brand = (string) $F['brand']['name'];
 /* pg2: the trust line names the company the money goes to (its legal name from settings) */

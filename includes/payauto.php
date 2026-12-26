@@ -61,8 +61,9 @@ final class PayAuto
         if (strtoupper($currency) !== 'INR') {
             return $no('currency');
         }
-        $total = round((float) ($b['total_amount'] ?? 0), 2);
-        if ($total <= 0 || abs(round($amount, 2) - $total) > 0.009) {
+        require_once INCLUDE_PATH . '/advancepay.php';
+        $ask = AdvancePay::askNow($b);   // the advance when one was chosen, else the fare
+        if ($ask <= 0 || abs(round($amount, 2) - $ask) > 0.009) {
             return $no('amount mismatch');
         }
         $mine = Database::fetch('SELECT id FROM payments WHERE booking_id = :b AND utr_number = :u ORDER BY id DESC LIMIT 1',
