@@ -92,7 +92,7 @@ $ok(str_contains($pwa, "function invite()") && str_contains($pwa, "T('pwaContinu
 $ok((bool) preg_match('~function invite\(\) \{\s*if \(isStaff\(\) \|\| onStaffDoor\(\) \|\| quiet\(\)~', $pwa), 'never for staff, the staff door, an installed app or after a dismissal');
 $inv = substr($pwa, (int) strpos($pwa, 'function invite()'), 4200);
 $ok(!str_contains($inv, 'aria-modal') && !str_contains($inv, 'pwa-backdrop'), 'the strip is not a dialog and has no backdrop');
-$ok(str_contains($inv, "sb.addEventListener('focusin', inviteGone") && str_contains($inv, "'hashchange'"), 'it leaves when a booking starts or another screen opens');
+$ok(str_contains($inv, "sb.addEventListener('input', inviteGone") && str_contains($inv, "sb.addEventListener('pointerdown', inviteGone") && str_contains($inv, "q('#quick-ticket')") && str_contains($inv, "'hashchange'"), 'it leaves when a booking starts or another screen opens');
 $ok(str_contains($inv, 'min-height:44px'), 'buttons are 44px touch targets');
 $ok(str_contains($inv, 'p.prompt()') && (bool) preg_match('~showIOS\((true)?\)~', $inv), "Android: the browser's own prompt from the tap; iOS: the real steps");   // 16 Nov 2026: showIOS(true) = asked for (U2a, P2-1h)
 $i18n = $read('assets/js/04-i18n.js');

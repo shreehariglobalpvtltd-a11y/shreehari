@@ -177,7 +177,7 @@ try {
     $sell = $page('quick-ticket.php', 'Quick Ticket', 'quick-ticket');
     check('the selling screen keeps its whole screen: no tab strip, no bottom bar', !str_contains($sell, 'class="hm-tabs"') && !str_contains($sell, 'class="hm-bar"'));
     $sb = $page('smartbook.php', 'SmartBook', 'smartbook');
-    check('SmartBook (where quick-ticket.php lands): no bottom bar under its Pay bar, Book ticket row lit', !str_contains($sb, 'class="hm-bar"') && (bool) preg_match('/class="hm-row on hot"[^>]*href="\/admin\/quick-ticket\.php"/', $sb));
+    check('SmartBook (where quick-ticket.php lands): no bottom bar under its Pay bar, Book ticket row lit', !str_contains($sb, 'class="hm-bar"') && (bool) preg_match('/class="hm-row on hot"[^>]*href="\/admin\/smartbook\.php"/', $sb));   // app1226: straight to the page, no redirect
 
     if (getenv('FX1_RENDER')) {
         $dir = dirname(__DIR__) . '/_audit/render';
