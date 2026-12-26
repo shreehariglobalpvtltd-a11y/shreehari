@@ -1116,7 +1116,7 @@
     [['div', 'ot-tk', [['div', 'ot-tk-band', [['b', '', 'S'], ['span', '', '🎫']]], ['div', 'ot-tk-main', [['div', 'ot-tk-pnr', [['small', '', 'P'], ['b', '', '0']]], ['div', 'ot-tk-seat', [['small', '', '💺'], ['b', '', '0']]]]]]]],
     [['div', 'ot-tk', [['div', 'ot-tk-main', [['div', 'ot-tk-name', [['b', '', 'A'], ['span', 'is-f', '♀'], ['span', 'is-m', '♂'], ['small', '', '·']]], ['div', 'ot-tk-route', '→']]]]]],
     [['div', 'ot-tk', [['div', 'ot-tk-main', [['div', 'ot-tk-meta', [['span', '', '📅'], ['span', '', '🕐'], ['span', '', '📍']]]]], ['div', 'ot-tk-foot', [['span', 'ot-stamp', '✓⏳'], ['b', '', '₹']]]]]],
-    [['div', 'ot-x', [['div', 'ot-xc', [['div', 'ot-xh', '📍💳'], ['b', 'ot-xn', '·']]]]]],
+    [['div', 'ot-x', [['div', 'ot-xc', [['div', 'ot-xh', '📍💳⚡💵'], ['b', 'ot-xn', '·']]]]]],
     [['div', 'ot-x', [['div', 'ot-xc', [['a', 'ot-xa', '🧭📲'], ['small', 'ot-xs', '📱']]]]]],
     [['p', 'ot-wa', '✅⚠️🎫🖨️'], ['p', 'ot-why', '↩️'], ['p', 'ot-dl', '⏳⬇️✅⚠️⌛🔁🔄']],
     [['div', 'ot-hi', [['div', '', [['b', '', '📲→']], 'font-size:13px;line-height:1.45']]]],
