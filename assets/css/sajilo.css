@@ -49,6 +49,7 @@
 .sj-cta:active,.sj-btn:active,.sj-tile:active,.sj-seat:active{transform:scale(.96)}
 .sj-cta:disabled,.sj-cta.is-busy{opacity:.6;pointer-events:none}
 .sj-nav{position:fixed;left:0;right:0;bottom:0;z-index:60;display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--sj-line);background:var(--sj-surface)}
+@media (min-width:1024px){.sj-nav{display:none}}   /* app1226: a computer has the menu on the left */
 .sj-nav__item{gap:2px;min-width:0;min-height:60px;padding:4px 2px;border:0;background:none;font-size:14px}
 .sj-nav__l{max-width:100%;text-overflow:ellipsis}
 .sj-nav__ic,.sj-tile__ic{font-size:24px;line-height:1}

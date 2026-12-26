@@ -231,7 +231,7 @@ if ($sids !== []) {
         "SELECT bs.schedule_id, bs.seat_no, b.id AS booking_id, b.pnr, b.booking_mode, b.total_amount, b.status,
                 b.contact_phone, b.contact_country_code,
                 bp.full_name, bp.gender,
-                p.status AS pay_status, p.method AS pay_method,
+                p.status AS pay_status, p.method AS pay_method, " . AdvancePay::holderSql('p') . " AS cod_holder,
                 a.role AS agent_role, a.full_name AS agent_name, b.sold_by_admin_id,
                 (SELECT COUNT(*) FROM booking_seats x WHERE x.booking_id = b.id AND x.released_at IS NULL) AS seats_in_booking
            FROM booking_seats bs

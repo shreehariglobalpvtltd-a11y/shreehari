@@ -87,6 +87,7 @@ admin_header('🏦 अफिस UPI बक्स · Office money', 'office-box')
 .ob-note a{font-weight:700}
 .ob-h3{margin:22px 0 10px;font-size:18px;font-weight:800}
 @media (max-width:820px){
+  .ob-top{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.ob-top>*,.ob-top form>*{flex:none}.ob-top form{flex-wrap:nowrap}
   .ob-sum{grid-template-columns:1fr;gap:12px;padding:16px}
   .ob-big{font-size:32px}
   .ob-tb,.ob-tb tbody,.ob-tb tfoot,.ob-tb tr,.ob-tb td{display:block;width:100%}

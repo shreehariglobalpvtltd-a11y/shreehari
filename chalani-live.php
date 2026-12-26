@@ -179,7 +179,7 @@ foreach ($deps as $dep) {
         "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.gender, b.id AS booking_id, b.pnr, b.booking_mode, b.contact_phone, b.contact_country_code,
                 b.is_cod, b.total_amount" . $xCols . ",
                 bl.boarding_stop, bl.drop_stop,
-                p.status AS pay_status, p.method AS pay_method, p.utr_number AS pay_utr, p.admin_note AS pay_note,
+                p.status AS pay_status, p.method AS pay_method, " . AdvancePay::holderSql('p') . " AS cod_holder, p.utr_number AS pay_utr, p.admin_note AS pay_note,
                 ad.full_name AS agent_name, ad.phone AS agent_phone, ad.role AS agent_role, b.sold_by_admin_id, b.source
            FROM booking_passengers bp
            JOIN bookings b      ON b.id = bp.booking_id

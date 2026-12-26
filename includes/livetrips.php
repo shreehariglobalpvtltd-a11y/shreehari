@@ -429,6 +429,9 @@ final class LiveTrips
             return null;
         }
         $sid = (int) $run['scheduleId'];
+        if (Database::exists("SELECT 1 FROM kv_store WHERE kscope = 'driver_release' AND kkey = :k", ['k' => $deviceId . ':' . $sid])) {
+            return null;   // app1226: this phone said "wrong bus" - only a tap on START brings it back
+        }
         $row = Database::fetch('SELECT * FROM live_trips WHERE trip_ref = :ref', ['ref' => self::tripRef($sid)]);
         if ($row !== null) {
             if (in_array((string) $row['status'], ['completed', 'cancelled'], true)) {
@@ -550,6 +553,41 @@ final class LiveTrips
             ];
         }
         return $out;
+    }
+
+    /**
+     * app1226: "wrong bus" - the phone leaves a departure WITHOUT ending it. The row goes back to not started, its wrong
+     * place is wiped, and this phone does not start it by itself again; the right crew starts it as usual.
+     */
+    public static function release(array $trip, int $deviceId): void
+    {
+        Database::update('live_trips', ['status' => 'pending', 'driver_id' => null, 'device_id' => null, 'started_at' => null, 'ended_at' => null,
+            'current_stop' => null, 'last_lat' => null, 'last_lng' => null, 'last_bearing' => null, 'last_speed' => null, 'last_acc_m' => null, 'last_ping_at' => null],
+            "id = :id AND device_id = :dev AND status IN ('running','paused')", ['id' => (int) $trip['id'], 'dev' => $deviceId]);
+        Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('driver_release', :k, '1', 'driver')
+                       ON DUPLICATE KEY UPDATE kvalue = '1'", ['k' => $deviceId . ':' . (int) $trip['schedule_id']]);
+    }
+
+    /**
+     * app1226: who runs this departure on ANOTHER live phone now (heard from inside takeoverSeconds), or null.
+     *
+     * @return array{name:string, ago:int}|null
+     */
+    public static function liveHolder(int $scheduleId, int $deviceId, int $driverId, ?int $now = null): ?array
+    {
+        $now = $now ?? time();
+        $r = Database::fetch(
+            "SELECT lt.driver_id, lt.last_ping_at, dd.last_seen, d.full_name FROM live_trips lt
+               JOIN driver_devices dd ON dd.id = lt.device_id AND dd.revoked_at IS NULL
+               LEFT JOIN drivers d ON d.id = lt.driver_id
+              WHERE lt.trip_ref = :ref AND lt.status = 'running' AND lt.device_id <> :dev",
+            ['ref' => self::tripRef($scheduleId), 'dev' => $deviceId]);
+        if ($r === null || (int) $r['driver_id'] === $driverId) {
+            return null;   // the same person's other phone: nothing to ask
+        }
+        $last = max($r['last_ping_at'] !== null ? (int) strtotime((string) $r['last_ping_at']) : 0,
+            $r['last_seen'] !== null ? (int) strtotime((string) $r['last_seen']) : 0);
+        return $last > 0 && $now - $last < self::takeoverSeconds() ? ['name' => (string) $r['full_name'], 'ago' => max(0, $now - $last)] : null;
     }
 
     public static function end(int $tripId, ?int $now = null): void

@@ -37,6 +37,16 @@ try {
     check('totals: 6 tickets, 7 passengers', $book['totals']['tickets'] === 6 && $book['totals']['pax'] === 7, json_encode([$book['totals']['tickets'], $book['totals']['pax']]));
     check('order: desks, then sellers, then online', array_key_last($rows) === '' && array_search($ag, array_keys($rows), true) > array_search('NPJ', array_keys($rows), true));
     check('line(): an unknown day is zeros', (int) CounterBook::line('2001-01-01', 'MSA')['tickets'] === 0 && CounterBook::line('2001-01-01', 'NPJ')['currency'] === 'NPR');
+    /* app1226 (26 Dec 2026): the offices' UPI box is the same money, only split finer */
+    $box = CounterBook::box(U10_FD, U10_FD);
+    check('box: its totals are the day book\'s totals', $box['ok'] && abs($box['totals']['total'] - $pay) < 0.01, json_encode($box['totals']));
+    check('box: the five offices are always there, even at zero', array_diff(CounterBook::boxDesks(), array_keys($box['rows'])) === [] && ($box['rows']['SRT']['total'] ?? -1) === 0.0);
+    check('box: MSA cash = M1, UPI = M2', abs($box['rows']['MSA']['cash'] - $amt('M1')) < 0.01 && abs($box['rows']['MSA']['upi'] - $amt('M2')) < 0.01);
+    $sum = 0.0; foreach (CounterBook::boxLines(U10_FD, U10_FD, 'MSA') as $l) { $sum += (float) $l['amount']; }
+    check('box: the list behind an office adds up to its line', abs($sum - $box['rows']['MSA']['total']) < 0.01, $sum . ' vs ' . $box['rows']['MSA']['total']);
+    $own = CounterBook::box(U10_FD, U10_FD, (int) $s['agent']);
+    check('box: an agent sees only their own sales', array_keys($own['rows']) === [$ag] && abs($own['totals']['total'] - $amt('G1')) < 0.01, json_encode(array_keys($own['rows'])));
+    check('box: an agent cannot list another office', CounterBook::boxLines(U10_FD, U10_FD, 'MSA', (int) $s['agent']) === []);
     check('range() swaps a reversed window', CounterBook::range(addDaysISO(U10_FD, 1), U10_FD)['from'] === U10_FD);
 } catch (Throwable $e) {
     $GLOBALS['FAIL']++;

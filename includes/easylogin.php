@@ -50,7 +50,7 @@ final class EasyLogin
     public static function defaultFor(string $fullName): string
     {
         $first = (string) (preg_split('/\s+/u', trim($fullName))[0] ?? '');
-        $first = (string) preg_replace('/[^\p{L}]/u', '', $first);
+        $first = (string) preg_replace('/[^\p{L}\p{M}]/u', '', $first)   /* app1226: दिलीप lost its vowel signs and became दलप */;
         if ($first === '') {
             return '';
         }

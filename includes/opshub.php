@@ -209,6 +209,10 @@ final class OpsHub
         $ps = (string) ($r['pay_status'] ?? '');
         $pm = (string) ($r['pay_method'] ?? '');
         if ($ps === 'verified') {
+            /* app1226: a pay-at-boarding fare the OFFICE took, or that came in online, was still shown as with the agent */
+            if (in_array((string) ($r['cod_holder'] ?? ''), ['office', 'online'], true)) {
+                return 'paid';
+            }
             if (in_array($pm, ['upi', 'bank', 'esewa', 'wallet'], true)) {
                 return 'paid';
             }

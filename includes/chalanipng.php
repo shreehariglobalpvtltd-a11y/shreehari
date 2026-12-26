@@ -414,7 +414,7 @@ final class ChalaniPng
         }
         $b = Database::fetch(
             'SELECT b.id, b.pnr, b.is_cod, b.status, b.sold_by_admin_id, a.role AS agent_role,
-                    p.status AS pay_status, p.method AS pay_method
+                    p.status AS pay_status, p.method AS pay_method, ' . AdvancePay::holderSql('p') . ' AS cod_holder
                FROM bookings b
                LEFT JOIN admins a   ON a.id = b.sold_by_admin_id
                LEFT JOIN payments p ON p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id)
@@ -581,7 +581,7 @@ final class ChalaniPng
                         b.id AS booking_id, b.pnr, b.contact_phone, b.status AS booking_status,
                         b.source, b.is_cod, b.total_amount, b.base_total, b.sold_by_admin_id, b.created_at,
                         bl.boarding_stop, bl.drop_stop,
-                        p.status AS pay_status, p.method AS pay_method, p.utr_number AS pay_utr, p.admin_note AS pay_note,
+                        p.status AS pay_status, p.method AS pay_method, " . AdvancePay::holderSql('p') . " AS cod_holder, p.utr_number AS pay_utr, p.admin_note AS pay_note,
                         t.ticket_number, t.scanned_at, t.is_void,
                         ad.full_name AS agent_name, ad.username AS agent_user, ad.role AS agent_role
                    FROM booking_passengers bp

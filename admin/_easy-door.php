@@ -99,6 +99,7 @@ h1{font-size:17px;margin:4px 0 10px}
 </style>
 </head>
 <body>
+<?php require_once dirname(__DIR__) . '/includes/bootflags.php'; echo BootFlags::html('S Hari Manage'); /* app1226: Nepal + India flags when the app opens */ ?>
 <main class="card">
   <div class="brand"><img src="/assets/img/logo-mark-tm.webp" alt="" width="62" height="32"><div><b>S HARI GLOBAL</b><small>कर्मचारी लगइन · Staff sign in</small></div></div>
   <h1>को हुनुहुन्छ? · Who are you?</h1>

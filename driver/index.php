@@ -161,6 +161,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
 </style>
 </head>
 <body>
+<?php require_once dirname(__DIR__) . '/includes/bootflags.php'; echo BootFlags::html('S Hari Driver', true, 'shgDrv:trip'); /* app1226: Nepal + India flags when the app opens */ ?>
 <header>
   <img src="/assets/img/icon-192.png" alt="">
   <div><b>SHG Driver</b><small>S Hari Global · बस लोकेशन</small></div>
@@ -179,6 +180,9 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     <button class="btn" type="submit" id="bLogin">Sign in · लॉग इन</button>
     <div class="err" id="eLogin" role="alert"></div>
   </form>
+  <!-- app1226: the app keeps the GPS on with the screen off; the page cannot -->
+  <p class="mut" style="margin-top:14px">📱 स्क्रिन बन्द हुँदा पनि लोकेसन पठाउन app राख्नुहोस् · With the screen off, use the app:</p>
+  <a class="btn ghost" href="/downloads/S-Hari-Driver.apk" download style="text-align:center;text-decoration:none">🚌 S Hari Driver app</a>
 </section>
 
 <!-- pro1 (24 Dec 2026): the office's messages to this crew (crew_alerts) - only the Android app showed them -->
@@ -231,6 +235,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   <?= $crewRules ?>
   <div class="note" id="rNote">Keep this screen open and the phone on the charger. · यह स्क्रीन खुली रखें और फोन चार्जर पर लगाएं।</div>
   <div class="err" id="eRun" role="alert"></div>
+  <button type="button" class="btn ghost" id="bWrong">↩ गलत बस परेछ · Wrong bus — go back</button>
   <button class="btn end" type="button" id="bEnd"><i id="endFill"></i><span>Hold to END TRIP · दबाकर रखें: यात्रा समाप्त</span></button>
 </section>
 
@@ -393,14 +398,17 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   (function () {
     var m = /[?&]pair=([a-f0-9]{32})/.exec(location.search);
     if (!m) return;
+    S.pairing = true;   /* app1226: an old sign-in on this phone must not answer "sign in again" over the new link */
     try { history.replaceState(null, '', location.pathname); } catch (e) {}   // the code never stays in the address bar
     $('eLogin').textContent = 'जोड्दैछ… · Connecting…';
     api('POST', { action: 'pair', code: m[1] }).then(function (j) {
-      if (!j.ok) { $('eLogin').textContent = j.error || 'Link not valid.'; return; }
+      S.pairing = false;
+      if (!j.ok) { if (S.token) loadMe(); else show('vLogin'); $('eLogin').textContent = j.error || 'Link not valid.'; toast(j.error || 'Link not valid.', true); return; }
+      if (S.trip) { stopGps(); S.trip = null; lsSet(K.trip, null); clearTripData(); }
       S.token = j.data.token; lsSet(K.token, S.token); lsSet(K.name, j.data.driver.name); lsSet(K.role, j.data.driver.role || 'driver');
       $('eLogin').textContent = '';
       loadMe();
-    }).catch(function () { $('eLogin').textContent = 'No internet. Open the link again. · इन्टरनेट छैन, लिंक फेरि खोल्नुहोस्।'; });
+    }).catch(function () { S.pairing = false; show('vLogin'); $('eLogin').textContent = 'No internet. Open the link again. · इन्टरनेट छैन, लिंक फेरि खोल्नुहोस्।'; });
   })();
 
   /* ---------- sign in ---------- */
@@ -502,9 +510,20 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     var pick = S.pick;   // the list may be drawn again (and S.pick emptied) while START is on its way
     $('bStart').disabled = true; $('ePick').textContent = '';
     askGps().then(function () {
-      return api('POST', { action: 'start', scheduleId: pick.scheduleId });
+      var b = { action: 'start', scheduleId: pick.scheduleId };
+      if (!pick.takeOk) b.askTakeover = 1;
+      return api('POST', b);
     }).then(function (j) {
       $('bStart').disabled = false;
+      /* app1226: another phone runs this bus - the trip used to move here without a word */
+      if (j.status === 409 && j.fields && j.fields.need === 'takeover') {
+        sheet('📡 ' + (j.fields.name || 'अर्को फोन') + ' ले पठाइरहेको छ', function (b) {
+          b.appendChild(el('p', 'यो बसको लोकेसन अर्को फोनबाट आइरहेको छ। तपाईंले लिनुभयो भने त्यो फोनको बन्द हुन्छ। · Another phone is sending this bus. If you take it, that phone stops.'));
+          var ok = el('button', 'म चलाउँछु, मेरो फोनबाट पठाउने · Use my phone'); ok.type = 'button'; ok.className = 'btn go'; ok.style.fontSize = '18px'; b.appendChild(ok);
+          ok.addEventListener('click', function () { if (!armed()) return; hideSheet(); pick.takeOk = 1; S.pick = pick; $('bStart').disabled = false; $('bStart').click(); });
+        });
+        return;
+      }
       if (j.status === 401) { signedOut(); return; }
       if (!j.ok) { $('ePick').textContent = j.error || 'Could not start.'; return; }
       S.pingSec = j.data.pingSec || S.pingSec;
@@ -550,7 +569,12 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     if (S.watchId != null || !navigator.geolocation) return;
     S.watchId = navigator.geolocation.watchPosition(onFix, function (e) {
       setState(e && e.code === 1 ? 'bad' : 'warn', e && e.code === 1 ? 'Location blocked' : 'Searching GPS…');
-      if (e && e.code === 1) $('eRun').textContent = 'Allow location for this site in Chrome settings. · लोकेशन की अनुमति दें।';
+      if (e && e.code === 1) {
+        $('eRun').textContent = 'फोनको Settings → Location → Allow गरेर यहाँ फर्कनुहोस् · Allow location for this site in Chrome settings, then come back here.';
+        /* app1226: a refused watch is dead for good - drop it, so that coming back here (or 20 s) asks again */
+        if (S.watchId != null) { navigator.geolocation.clearWatch(S.watchId); S.watchId = null; }
+        clearTimeout(S.gpsT); S.gpsT = setTimeout(function () { if (S.trip) startGps(); }, 20000);
+      }
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
   function stopGps() {
@@ -661,6 +685,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     pickAt = Date.now(); loadMe();
   }, 5000);
   document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && S.trip && S.watchId == null) startGps();
     if (!S.trip) { if (document.visibilityState === 'visible') pickAt = 0; return; }
     if (document.visibilityState === 'hidden') { S.hiddenAt = Date.now(); return; }
     keepAwake(); flush(); flushEvents(false);
@@ -1319,6 +1344,23 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     })();
   }
 
+  /* app1226: leaving a wrong bus used to END that bus's trip for its real crew */
+  $('bWrong').addEventListener('click', function () {
+    if (!S.trip) return;
+    var trip = S.trip;
+    sheet('↩ यो बस होइन? · Wrong bus?', function (b) {
+      b.appendChild(el('p', (trip.bus || trip.route || '') + ' — यो बसको यात्रा समाप्त हुँदैन, यो फोनले मात्र छोड्छ। · The trip is not ended, only this phone leaves it.'));
+      var ok = el('button', 'हो, अर्को बस छान्छु · Yes, pick another'); ok.type = 'button'; ok.className = 'btn warnb'; b.appendChild(ok);
+      ok.addEventListener('click', function () {
+        if (!armed()) return; hideSheet();
+        api('POST', { action: 'release', tripId: trip.tripId }).then(function (j) {
+          if (!j.ok && j.status !== 409) { toast(j.error || 'भएन · Not done', true); return; }
+          stopGps(); S.trip = null; lsSet(K.trip, null); qDrop(-1, 0); clearTripData(); loadMe();
+        }).catch(function () { toast('सिग्नल छैन — फेरि थिच्नुहोस् · No signal, tap again', true); });
+      });
+    });
+  });
+
   /* ---------- boot ---------- */
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/driver/sw.php', { scope: '/driver/' }).catch(function () {});
@@ -1336,7 +1378,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   try { var nc = JSON.parse(lsGet(K.net) || 'null'); if (nc) netCfg({ netTimeoutSec: nc.t, clockFix: nc.c }); } catch (e) {}
   roleText();
   try { S.trip = JSON.parse(lsGet(K.trip) || 'null'); } catch (e) { S.trip = null; }
-  if (!S.token) { show('vLogin'); return; }
+  if (S.pairing || !S.token) { show('vLogin'); return; }
   if (S.trip) run();       // resume at once, even with no network
   if (lsGet(SOSK)) sosResume();
   loadMe();

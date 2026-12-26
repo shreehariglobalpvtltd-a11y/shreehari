@@ -228,7 +228,7 @@ try {
     check('  the tick records the cash it took = fare - the advance (not the whole fare)', abs($colAmt - ($fare - 110)) < 0.01, (string) $colAmt);
     $ms = MoneySummary::window($D, $D);
     check('cash and online split: the settled ticket counts the advance online, only the rest as cash', str_contains($src('includes/moneysummary.php'), "\$out['collectedCash'] += \$amt - \$onIn;")
-        && str_contains($src('admin/accounting.php'), '$collectByMethod[$key][\'amount\'] += $amt - $onIn;') && str_contains($src('includes/chalanipng.php'), "av.method <> 'cod'"));
+        && str_contains($src('admin/accounting.php'), '$collectByMethod[$key][\'amount\'] += $amt - $onIn - $csIn;') && str_contains($src('includes/chalanipng.php'), "av.method <> 'cod'"));
 
     $r2 = $book('010', ['advance' => '100', 'seats' => 2]);
     $b2s = $row((string) $r2['pnr']);

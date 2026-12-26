@@ -1,11 +1,10 @@
 /* =====================================================================
  *  assets/js/admin-ring.js - call-style ring for the staff panel (fx1, 26 Nov 2026).
- *  Server half: includes/alertbus.php (its header lists every rule). Here: the
- *  15 s poll (SHGRing.tick), the ring card / slim bar until Seen, one sounding
+ *  Server half: includes/alertbus.php (every rule). Here: the 15 s poll (SHGRing.tick), the ring card / slim bar until Seen, one sounding
  *  tab, "Ring on this phone", ops2 phone setup (setupCheck). app1 W3: r.nonstop
  *  rings past max until Seen (a non-stop SOS even with sound off here);
  *  d.tones = tone files (admin-ring-tones.js), else the oscillator voices
- *  (recipes: assets/sound/README.md). Plain ES5, no library.
+ *  (assets/sound/README.md). Plain ES5.
  * ===================================================================== */
 (function () {
   'use strict';
@@ -16,16 +15,16 @@
   var cfg = { seconds: 60, repeat: 120, max: 3, sound: true, volume: 80, quiet: false, push: { on: false }, tones: null };
   var rings = [];            // open rings from the server, newest first
   var ringCount = 0;
-  var skew = 0;              // server clock minus this device's clock, seconds
+  var skew = 0;              // server minus device clock, s
   var hidden = {};           // ring id -> true once Seen was tapped here (until the server agrees)
-  var mini = {};             // ring id -> ring number that was minimised
-  var ticked = {};           // ring id -> ring number already ticked on a selling screen
-  var prevFocus = null;      // what had the keyboard before the card opened
+  var mini = {};             // ring id -> number minimised
+  var ticked = {};           // ring id -> number already ticked (selling)
+  var prevFocus = null;      // focus before the card opened
   var uiTimer = null, lastFetch = 0, loopTimer = null, looping = '', wake = null;
   var peers = {}, bc = null, softSeen = -1, softTimer = null;
-  var pushHave = null;       // does THIS handset ring for me? null = not known yet
-  var lastGood = 0;          // Date.now() of the last feed answer that worked
-  var gestured = false;      // has this page had a tap / key yet (the browser's sound lock)
+  var pushHave = null;       // THIS handset rings for me? null = unknown
+  var lastGood = 0;          // the last good feed answer
+  var gestured = false;      // a tap / key yet? (sound lock)
   var chip = null;           // the small "tap to enable ring sound" button
   /* active  = the ring feature is on for this person (the server said on + ring)
      ringing = an alert is on the card / slim bar right now (unseen here) */
@@ -76,7 +75,7 @@
     var ua = navigator.userActivation;
     return !!(ua && !ua.hasBeenActive && !gestured && !ss('shg_ring_tap'));
   }
-  /* a button while the ring could not sound (fx5: top, off action bars) */
+  /* a button while the ring could not sound */
   function sndChip() {
     var want = needTap() && !(el && api.ringing);
     if (!want) { if (chip) { chip.style.display = 'none'; } return; }
@@ -85,12 +84,9 @@
       chip = document.createElement('button');
       chip.type = 'button'; chip.id = 'shgRingSnd';
       chip.textContent = '🔊 घण्टीको आवाज खोल्न ट्याप गर्नुहोस् · Tap to enable ring sound';
-      chip.setAttribute('style', 'position:fixed;left:8px;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:2147482970;max-width:calc(100% - 16px);min-height:44px;'
+      chip.setAttribute('style', 'position:fixed;' + (window.innerWidth > 1023 ? 'right:92px;bottom:20px' : 'left:8px;top:calc(env(safe-area-inset-top,0px) + 62px)') + ';z-index:2147482970;max-width:calc(100% - 16px);min-height:44px;'
         + 'padding:8px 14px;border-radius:14px;border:1px solid #e0c46c;background:#FFF3CD;color:#5c4400;font:inherit;font-size:14px;'
         + 'font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:left');
-      if (window.matchMedia && matchMedia('(min-width:1024px)').matches) {   // app1226: on a PC it covered the page title
-        chip.style.top = 'auto'; chip.style.bottom = '20px'; chip.style.left = 'auto'; chip.style.right = '92px';
-      }
       chip.addEventListener('click', function () { unlock(); play('pop'); setTimeout(function () { sndChip(); paint(); }, 150); });
       document.body.appendChild(chip);
     }
@@ -671,7 +667,7 @@
     return Notification.permission;      // default | granted | denied
   }
 
-  /* ops2 (owner 30 Nov): opens once per sign-in (setup.need, untouched page); else one line */
+  /* ops2: opens once per sign-in (untouched page); else one line */
   var PS = '/admin/phone-setup.php', psAsked = 0;
   function setupCheck(me) {
     if (psAsked || !me || !cfg.push.on || location.pathname.indexOf(PS) === 0) { return; }
@@ -679,10 +675,7 @@
     fetch(PUSH + '?setup=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       var s = j && j.data && j.data.setup, go = PS + '?next=' + encodeURIComponent(location.pathname + location.search);
       if (!s || !s.on) { return; }
-      /* 26 Dec 2026: never on a desktop PC - it is a page about a phone and stood in front of the ticket screen there;
-         the PC keeps the one line below, a tap opens the page */
-      var pc = !!(window.matchMedia && matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)').matches);
-      if (pc) { return; }   // app1226: two yellow / white boxes stood on every PC page; the page stays in the menu
+      if (window.innerWidth > 1023 && window.matchMedia && matchMedia('(hover:hover)').matches) { return; }   // never on a PC
       if (s.need && !gestured) { location.href = go; return; }
       if ((s.need || pushHave === false) && ss('shg_ps') !== me) {
         ssSet('shg_ps', me); sayLine(s.say); if (el) { el.soft.href = go; }

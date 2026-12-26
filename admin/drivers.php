@@ -70,10 +70,11 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $licence = Security::clean((string) ($_POST['licence_no'] ?? ''), 60);
                 $licExp  = Security::clean((string) ($_POST['licence_exp'] ?? ''), 10);
                 if ($name === '') { throw new RuntimeException('Enter the driver name.'); }
+                if ($phone === '') { throw new RuntimeException('मोबाइल नम्बर लेख्नुहोस् · Enter the mobile number - the crew signs in with it.'); }
 
                 $id = Database::insert('drivers', [
                     'full_name'   => $name,
-                    'phone'       => $phone !== '' ? $phone : null,
+                    'phone'       => $phone,
                     'role'        => $role,
                     'licence_no'  => $licence !== '' ? $licence : null,
                     'licence_exp' => $licExp !== '' && Security::isValidDate($licExp) ? $licExp : null,
@@ -91,7 +92,7 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                 $upd = [
                     'full_name'   => Security::clean((string) ($_POST['full_name'] ?? ''), 120),
-                    'phone'       => normalisePhone((string) ($_POST['phone'] ?? '')) ?: null,
+                    'phone'       => normalisePhone((string) ($_POST['phone'] ?? '')) ?: (string) ($before['phone'] ?? ''),
                     'role'        => in_array($_POST['role'] ?? 'driver', $roleWhitelist, true) ? (string) $_POST['role'] : 'driver',
                     'licence_no'  => Security::clean((string) ($_POST['licence_no'] ?? ''), 60) ?: null,
                     'licence_exp' => Security::isValidDate((string) ($_POST['licence_exp'] ?? '')) ? (string) $_POST['licence_exp'] : null,
@@ -129,6 +130,16 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $flash = ['ok', $clear
                     ? 'App PIN removed. That driver is signed out of the driver app.'
                     : 'App PIN saved. The driver opens ' . appUrl('driver/') . ' and signs in with their mobile number and this PIN.'];
+
+            } elseif ($action === 'pair') {
+                /* app1226: the one-tap connect link (DriverAuth::pairCode: one phone, 24 h) on the crew list itself - it was only on
+                   the owner's setup page. No PIN to type: the crew opens it and the bus location starts. */
+                require_once INCLUDE_PATH . '/driverauth.php';
+                require_once INCLUDE_PATH . '/qr.php';
+                $id   = (int) ($_POST['id'] ?? 0);
+                $row  = Database::fetch('SELECT full_name, phone FROM drivers WHERE id = :i', ['i' => $id]);
+                $url  = appUrl('driver/?pair=' . DriverAuth::pairCode($id, (int) $admin['id']));
+                $pair = ['name' => (string) ($row['full_name'] ?? ''), 'phone' => (string) ($row['phone'] ?? ''), 'url' => $url, 'qr' => QrCode::dataUri($url, 6, 3)];
 
             } elseif ($action === 'delete') {
                 $id = (int) ($_POST['id'] ?? 0);
@@ -215,6 +226,21 @@ admin_header('Drivers & Crew', 'drivers');
   <p class="muted" style="margin:0 0 12px;font-size:13px">📡 No driver sign-in needed: a phone app or a GPS box can track a bus by its number - <a href="<?= $base ?>/admin/gps-trackers.php">GPS trackers</a>.</p>
 <?php endif; ?>
 
+<?php if (!empty($pair)):
+    $pairMsg = '🚌 ' . $pair['name'] . " जी, यो लिंक आफ्नो फोनमा थिच्नुहोस्। बसको लोकेसन आफैं सुरु हुन्छ (२४ घण्टा, एक फोन मात्र)।\n" . $pair['url'];
+    $pairWa  = 'https://wa.me/' . preg_replace('/\D/', '', strlen($pair['phone']) === 10 ? (str_starts_with($pair['phone'], '98') || str_starts_with($pair['phone'], '97') ? '977' : '91') . $pair['phone'] : $pair['phone']) . '?text=' . rawurlencode($pairMsg); ?>
+<section class="panel" id="drvPair" style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center" role="status">
+  <img src="<?= Security::e($pair['qr']) ?>" alt="QR" width="170" height="170" style="border-radius:10px;background:#fff">
+  <div style="flex:1;min-width:240px">
+    <h2 style="margin:0 0 6px;padding:0;border:0"><?= Security::e($pair['name']) ?> को फोन जोड्नुहोस् · Connect this phone</h2>
+    <p class="muted" style="margin:0 0 10px">QR स्क्यान गर्न दिनुहोस्, वा WhatsApp मा लिंक पठाउनुहोस्। PIN चाहिँदैन। २४ घण्टा, एक फोन मात्र · Scan or send the link. No PIN. Works 24 hours, for one phone.</p>
+    <input type="text" readonly value="<?= Security::e($pair['url']) ?>" onclick="this.select()" style="width:100%;margin-bottom:10px" aria-label="Link">
+    <a class="btn ok" href="<?= Security::e($pairWa) ?>" target="_blank" rel="noopener">WhatsApp मा पठाउने</a>
+    <button class="btn ghost" type="button" onclick="navigator.clipboard&amp;&amp;navigator.clipboard.writeText('<?= Security::e($pair['url']) ?>').then(()=>{this.textContent='✓ Copied'})">Copy</button>
+  </div>
+</section>
+<?php endif; ?>
+
 <div class="drv-cards">
   <div class="card"><div class="k">Active</div><div class="v"><?= $totalActive ?></div></div>
   <div class="card"><div class="k">Inactive</div><div class="v"><?= $totalInactive ?></div></div>
@@ -230,7 +256,7 @@ admin_header('Drivers & Crew', 'drivers');
     <?php if ($editing): ?><input type="hidden" name="id" value="<?= (int) $editing['id'] ?>"><?php endif; ?>
     <div class="row">
       <label>Full name <input type="text" name="full_name" maxlength="120" required value="<?= Security::e((string) ($editing['full_name'] ?? '')) ?>"></label>
-      <label>Phone <input type="tel" name="phone" maxlength="15" placeholder="10-digit mobile" value="<?= Security::e((string) ($editing['phone'] ?? '')) ?>"></label>
+      <label>Phone <input type="tel" name="phone" maxlength="15" required placeholder="10-digit mobile" value="<?= Security::e((string) ($editing['phone'] ?? '')) ?>"></label>
       <label>Role
         <select name="role">
           <?php foreach (['driver' => 'Driver', 'co-driver' => 'Co-driver', 'conductor' => 'Conductor', 'host' => 'Host'] as $val => $lbl): ?>
@@ -305,6 +331,12 @@ admin_header('Drivers & Crew', 'drivers');
         <td>
           <?= (int) $d['has_pin'] === 1 ? '<span class="pill" style="background:#d7f4e3;color:#0a6b3b">PIN set</span>' : '<span class="muted" style="font-size:12px">no PIN</span>' ?>
           <?php if ($canEdit && (int) $d['is_active'] === 1): ?>
+            <form method="post" style="margin-top:4px">
+              <?= Security::csrfField() ?>
+              <input type="hidden" name="action" value="pair">
+              <input type="hidden" name="id" value="<?= (int) $d['id'] ?>">
+              <button class="btn ok" type="submit" style="padding:7px 10px;font-size:12.5px">📲 फोन जोड्ने लिंक</button>
+            </form>
             <form method="post" style="display:flex;gap:4px;margin-top:4px;align-items:center">
               <?= Security::csrfField() ?>
               <input type="hidden" name="action" value="pin">

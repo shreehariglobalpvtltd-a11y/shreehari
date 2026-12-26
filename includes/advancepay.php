@@ -166,6 +166,13 @@ final class AdvancePay
         return "CASE WHEN {$p}.method = 'cod' AND COALESCE({$p}.gateway_payload, '') LIKE '%\"cod_holder\":\"online\"%' THEN 'upi' ELSE {$p}.method END";
     }
 
+    /** SQL: who took a boarding balance ('office' | 'online' | 'agent' | '') - BookingEngine::settleCod writes it on the row. */
+    public static function holderSql(string $p = 'p'): string
+    {
+        $like = static fn(string $h): string => "COALESCE({$p}.gateway_payload, '') LIKE '%\"cod_holder\":\"{$h}\"%'";
+        return "CASE WHEN {$like('office')} THEN 'office' WHEN {$like('online')} THEN 'online' WHEN {$like('agent')} THEN 'agent' ELSE '' END";
+    }
+
     /** The advance recorded on a booking row (0 = none). */
     public static function of(array $booking): float
     {

@@ -755,7 +755,8 @@ html,body{margin:0;background:#F4F6FB}
       || /low/.test(sessionStorage.getItem('shg:tier') || '') || D.getAttribute('data-motion') === 'reduced'; } catch (e) {}
     if (!scene || lo) m = 'q';
     if (rm) m = 'r';
-    var bi2 = s.querySelector('.as-bus img'), bus2 = m === 'f' && !off('app_boot_bus_on') && !!bi2;
+    var bi2 = s.querySelector('.as-bus img'), slow2 = /(^|-)[23]g$/.test((navigator.connection && navigator.connection.effectiveType) || ''),
+        bus2 = m === 'f' && !off('app_boot_bus_on') && !!bi2 && !slow2;   /* app1226: on a slow line the picture never came in time and held the page's own files back */
     var T = m === 'f' ? [920, 1200] : m === 'q' ? [180, 400] : [200, 350];   /* [fade starts, scene ends] ms */
     s.className = 'av2 av2-' + m + (m === 'f' && !bus2 ? ' av2-nob' : '');
     lit();

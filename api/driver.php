@@ -50,6 +50,10 @@
  *            JourneyNotify::announce on THIS phone's running trip (10 per 10 min per phone;
  *            switch trip_announce_on). `me`.crew += {announce, announceKinds[{key,ne,en,hi,icon,minutes[]}]}.
  *
+ *  26 Dec 2026 (app1226): start with askTakeover:1 (the web page) answers 409 + fields.need = 'takeover' while another live phone
+ *    runs that departure; the same call without it takes the trip over, as the native app always did.
+ *    POST {action:'release', tripId} -> "wrong bus": the phone leaves the departure without ending it.
+ *
  *  Every action but login / pair needs the device token (X-Driver-Token). No
  *  session cookie is read or written, so no CSRF token is needed: a page on
  *  another site cannot read the token out of the driver's phone.
@@ -346,6 +350,12 @@ try {
     if ($action === 'start') {
         Security::requireRateLimit('driver_start', 'dev' . $driver['deviceId'], 20, 600);
         $sid = (int) Response::field('scheduleId', 0);
+        if ((int) Response::field('askTakeover', 0) === 1) {
+            $held = LiveTrips::liveHolder($sid, (int) $driver['deviceId'], (int) $driver['driverId']);
+            if ($held !== null) {
+                Response::error('यो बसको लोकेसन अर्को फोनले पठाइरहेको छ · Another phone is sending this bus now.', 409, ['need' => 'takeover', 'name' => $held['name']]);
+            }
+        }
         try {
             $row = LiveTrips::start($driver['driverId'], $driver['deviceId'], $sid);
         } catch (RuntimeException $e) {
@@ -406,6 +416,16 @@ try {
     /* ---------------- GPS points / End Trip / buttons: only on this phone's trip ---------------- */
     $trip   = $ownTrip();
     $tripId = (int) $trip['id'];
+
+    if ($action === 'release') {
+        if (!in_array((string) $trip['status'], ['running', 'paused'], true)) {
+            Response::error('This trip has ended.', 409);
+        }
+        LiveTrips::release($trip, (int) $driver['deviceId']);
+        Logger::audit('trip.live_release', 'schedule', (string) $trip['schedule_id'], null,
+            ['trip' => $tripId, 'driver' => $driver['driverId'], 'device' => $driver['deviceId']], 'driver app: wrong bus, left without ending');
+        Response::success(['released' => true]);
+    }
 
     /* tkt (22 Dec 2026): boarded / did not come, from a scan or the list; queued on the phone when offline.
        tix2 (25 Dec 2026): also kind board_list = "all at this pickup are on board" (pax = passenger ids) */

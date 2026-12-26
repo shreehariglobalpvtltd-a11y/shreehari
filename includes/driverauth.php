@@ -62,6 +62,17 @@ final class DriverAuth
             'id = :id', ['id' => $driverId]);
         Database::update('driver_devices', ['revoked_at' => date('Y-m-d H:i:s')],
             'driver_id = :d AND revoked_at IS NULL', ['d' => $driverId]);
+        /* app1226: the office's own PIN closes the default FirstName@2026 (it stayed open beside the PIN; "reset" opens it
+           again), and a new PIN ends the 15-minute wait - the locked message tells the driver to ask for exactly this */
+        require_once __DIR__ . '/easylogin.php';
+        if ($pin !== '') {
+            try {
+                Database::run('UPDATE drivers SET pw_is_default = 0 WHERE id = :i', ['i' => $driverId]);
+            } catch (Throwable $e) { /* a database without the column has no default to close */ }
+        }
+        try {
+            Database::run('DELETE FROM rate_limits WHERE bucket = :b AND identifier = :i', ['b' => EasyLogin::LOCK_BUCKET, 'i' => 'd:' . $driverId]);
+        } catch (Throwable $e) { /* the wait then ends by itself */ }
     }
 
     /**
