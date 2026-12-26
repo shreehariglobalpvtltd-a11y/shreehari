@@ -2185,6 +2185,7 @@ a{color:var(--blue);text-decoration:none}
 .side a.hot.on{background:var(--orange);border-color:var(--orange);color:#fff}
 .navbadge{margin-left:auto;background:var(--orange);color:#fff;border-radius:999px;font-size:11px;font-weight:800;padding:1px 7px;line-height:1.5}
 .side a.on .navbadge{background:var(--card);color:var(--navy)}
+.side a:not(.on) .navbadge{width:auto;min-width:22px;text-align:center;background:#B4480B;color:#fff}/* app1226: the count was grey on orange */
 
 /* Phase 3: sidebar section headers — small uppercase labels that
    break up the 20-item strip into Operations / Sales / People /

@@ -601,6 +601,7 @@ admin_header('Dashboard', 'index');
 
 /* High-Density KPI Grid */
 .exec-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:22px}
+@media(min-width:1200px){.exec-kpi-grid{grid-template-columns:repeat(3,1fr)}}@media(min-width:1560px){.exec-kpi-grid{grid-template-columns:repeat(6,1fr)}}/* app1226: six cards, never one left alone */
 .ek-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;position:relative;overflow:hidden}
 .ek-card .ek-label{font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;font-weight:800;color:var(--mut)}
 .ek-card .ek-val{font-size:24px;font-weight:900;color:var(--ink);line-height:1.15}
