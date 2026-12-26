@@ -1224,7 +1224,7 @@ function switchCategory(cat) {
     <div class="hk">Active buses</div>
     <div class="hv"><?= $activeBuses ?></div>
     <div class="hsub">in the fleet</div>
-    <a class="hlink" href="<?= $base ?>/admin/trips.php">Manage fleet →</a>
+    <a class="hlink" href="<?= $base ?>/admin/buses.php">Manage fleet →</a>
   </div>
   <div class="hcard hc-blue">
     <span class="hicon">👥</span>

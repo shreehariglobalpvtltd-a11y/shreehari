@@ -126,6 +126,7 @@ final class SellerDay
             $out['pax']     = (int) ($r['pax'] ?? 0);
             $out['inr']     = round((float) ($r['inr'] ?? 0), 2);
 
+            require_once __DIR__ . '/advancepay.php';   // app1226: online balances are not cash, an advance is not still due
             /* the drawer, as CounterBook::range reads it */
             $hasLocal = CounterDesk::hasColumn('payments', 'local_amount');
             $hasPFx   = $hasLocal && CounterDesk::hasColumn('payments', 'fx_rate');
@@ -140,13 +141,13 @@ final class SellerDay
             $known = 0.0;
             $bare  = 0.0;
             foreach (Database::fetchAll(
-                "SELECT p.method, COALESCE(SUM(p.amount), 0) AS inr $drawer
+                'SELECT ' . AdvancePay::methodSql('p') . " AS method, COALESCE(SUM(p.amount), 0) AS inr $drawer
                    FROM payments p
                    JOIN bookings b ON b.id = p.booking_id
                   WHERE p.status = 'verified'
                     AND p.verified_at >= :f AND p.verified_at < :t1
                     AND $mine
-                  GROUP BY p.method", $w) as $p) {
+                  GROUP BY method", $w) as $p) {
                 $m = strtolower((string) $p['method']);
                 if ($m === 'cash' || $m === 'cod') {
                     $out['cash'] += (float) $p['inr'];
@@ -161,7 +162,7 @@ final class SellerDay
             $out['cashLocal'] = $cur === 'INR' ? $out['cash'] : (float) round($known + $bare * $rate, 2);
 
             $r = Database::fetch(
-                "SELECT COUNT(*) AS n, COALESCE(SUM(b.total_amount), 0) AS amt
+                'SELECT COUNT(*) AS n, COALESCE(SUM(' . AdvancePay::dueSql('b') . "), 0) AS amt
                    FROM bookings b
                   WHERE b.status IN ('confirmed','completed')
                     AND b.confirmed_at >= :f AND b.confirmed_at < :t1

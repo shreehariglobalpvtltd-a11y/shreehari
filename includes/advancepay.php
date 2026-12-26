@@ -92,6 +92,80 @@ final class AdvancePay
         return floor($a);   // whole rupees: a UPI app and a cashier both count in rupees
     }
 
+    /**
+     * app1226 (owner 26 Dec 2026: "staff haru agent harule ticket katna milos easily advance"): the DESK may take a
+     * part of the fare now (cash / UPI / eSewa, already in hand) and leave the rest for boarding. Own switch, own
+     * minimum: advance_desk_on (default OFF), advance_desk_min (default ₹100). The customer's rules above do not apply.
+     */
+    public static function deskOn(): bool
+    {
+        return self::ready() && Settings::getBool('advance_desk_on', false);
+    }
+
+    /** Smallest sum a desk may take as an advance, in rupees. */
+    public static function deskMin(): int
+    {
+        return max(1, Settings::getInt('advance_desk_min', 100));
+    }
+
+    /**
+     * The advance (INR) of a desk sale, or null for an ordinary fully paid sale. $asked = the card's own box;
+     * $cashNote = the older "आंशिक · Part paid" choice of the full forms, which until now was a note on a ticket
+     * recorded as fully paid (the crew never collected the rest). At or above the fare = fully paid.
+     *
+     * @param array<string,mixed>|null $cashNote BookingService::cashNoteClean()
+     */
+    public static function acceptDesk(mixed $asked, ?array $cashNote, float $total): ?float
+    {
+        $typed = is_scalar($asked) && trim((string) $asked) !== '';
+        $a = $typed ? round((float) preg_replace('/[^0-9.]/', '', (string) $asked), 2) : 0.0;
+        if (!$typed && ($cashNote['when'] ?? '') === 'partial' && self::deskOn()) {
+            $a = round((float) ($cashNote['amount'] ?? 0), 2);
+            $typed = $a > 0;
+        }
+        if (!$typed || $a >= round($total, 2)) {
+            return null;
+        }
+        if (!self::deskOn()) {
+            throw new RuntimeException('अग्रिम मात्र लिने सुविधा बन्द छ — पूरा पैसा लिनुहोस् · Part payment at the desk is switched off - take the full fare.');
+        }
+        if ($a < self::deskMin()) {
+            throw new RuntimeException('कम्तीमा ₹' . self::deskMin() . ' अग्रिम लिनुहोस् · Take at least ₹' . self::deskMin() . ' as the advance.');
+        }
+        return $a;
+    }
+
+    /** The desk's cash part of the advance: verified cash that is not the boarding balance (0 for UPI / eSewa / online). */
+    public static function deskCash(int $bookingId): float
+    {
+        return round((float) Database::scalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cash'",
+            ['b' => $bookingId]
+        ), 2);
+    }
+
+    /**
+     * SQL: verified money of an advance booking that came in ONLINE (0 without an advance). A desk may take the advance
+     * in cash, so "everything that is not 'cod'" is no longer online money.
+     */
+    public static function onlineInSql(string $b = 'b'): string
+    {
+        return self::ready() ? "IF({$b}.advance_amount > 0, (SELECT COALESCE(SUM(po.amount), 0) FROM payments po WHERE po.booking_id = {$b}.id
+                AND po.status = 'verified' AND " . self::onlineSql('po') . "), 0)" : '0';
+    }
+
+    /** SQL: this payment is money in the bank, not in a drawer - also a boarding balance settled as 'online' (settleCod). */
+    public static function onlineSql(string $p = 'p'): string
+    {
+        return "NOT ({$p}.method = 'cash' OR ({$p}.method = 'cod' AND COALESCE({$p}.gateway_payload, '') NOT LIKE '%\"cod_holder\":\"online\"%'))";
+    }
+
+    /** SQL: the payment's method, with a boarding balance that came in online read as 'upi' (it is stored as 'cod'). */
+    public static function methodSql(string $p = 'p'): string
+    {
+        return "CASE WHEN {$p}.method = 'cod' AND COALESCE({$p}.gateway_payload, '') LIKE '%\"cod_holder\":\"online\"%' THEN 'upi' ELSE {$p}.method END";
+    }
+
     /** The advance recorded on a booking row (0 = none). */
     public static function of(array $booking): float
     {

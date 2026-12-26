@@ -420,3 +420,17 @@ html.ot-cust-on #sjCust .sj-page > .sj-todo,html.ot-cust-on #sjCust .sj-page > .
 #quick-ticket .ot .ot-in{background:var(--ot-soft)!important;color:var(--ot-ink)!important}
 #quick-ticket .ot .ot-in:focus{background:#fff!important}
 #quick-ticket .ot .ot-in::placeholder{color:#64748b!important}
+
+/* app1226: the desk takes the full fare or a part */
+.ot-adv--desk{padding:8px;border:1px solid var(--ot-line);background:transparent}
+.ot-dk-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ot-dk-seg button{min-height:52px;padding:6px 8px;border-radius:12px;border:2px solid var(--ot-line);background:var(--ot-card);color:var(--ot-ink);font:inherit;font-weight:800;line-height:1.25;cursor:pointer}
+.ot-dk-seg button small{display:block;font-size:12px;font-weight:600;opacity:.8}
+.ot-dk-seg button[aria-pressed="true"]{border-color:var(--ot-b);background:var(--ot-b);color:#fff}
+.ot-dk-seg button:focus-visible{outline:3px solid var(--ot-o);outline-offset:2px}
+.ot-dk-box{margin-top:10px}
+.ot-dk-box[hidden]{display:none}
+.ot-dk-q{display:flex;gap:6px}
+.ot-dk-due{margin:10px 0;padding:12px 14px;border-radius:12px;background:#fff7e6;border:1px solid #f0b45a;color:#5c3a00;font-weight:700;text-align:center}
+.ot-dk-due b{display:block;font-size:20px;line-height:1.35}
+.ot-dk-due small{font-weight:600}

@@ -1574,6 +1574,17 @@ a,button,.btn,.nav a,.tab-btn,.pm-tab,.bt-pill,.tier-pill,.proof-tab,.trip-pill{
 :root[data-theme="dark"] .pm-tab .pm-sub{color:#8794AB}
 :root[data-theme="dark"] .pm-tab.on .pm-sub{color:#FFB25E}
 
+/* ---------- [CSS] app1226: advance or full, under Online (coAdvPaint) ---------- */
+.co-adv{display:grid;gap:8px;margin-top:14px}
+.co-adv[hidden]{display:none}
+.co-adv button{display:block;width:100%;min-height:60px;padding:10px 14px 10px 44px;position:relative;text-align:left;font:inherit;color:var(--ink);background:var(--card,#fff);border:2px solid var(--line,#d0d7e2);border-radius:14px;cursor:pointer;touch-action:manipulation}
+.co-adv button::before{content:'';position:absolute;left:14px;top:50%;width:18px;height:18px;margin-top:-9px;box-sizing:border-box;border:2px solid var(--muted,#667);border-radius:50%}
+.co-adv button[aria-checked="true"]{border-color:#15803d;background:rgba(21,128,61,.08)}
+.co-adv button[aria-checked="true"]::before{border:6px solid #15803d}
+.co-adv b{display:block;font-size:16px;font-weight:800;line-height:1.3}
+.co-adv small{display:block;font-size:13px;color:var(--muted);line-height:1.4}
+.co-adv p{margin:0;font-size:12.5px;color:var(--muted);text-align:center}
+
 /* ---------- [CSS] TICKET ESSENTIALS — QR + boarding + seat at top ---------- */
 
 /* ---------- [CSS] TOUCH TARGETS — booking flow minimum 44px ---------- */

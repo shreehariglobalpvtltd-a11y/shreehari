@@ -53,6 +53,7 @@ if (OneTapCard::on()):
             $otAgents[] = ['code' => (string) $ag['code'], 'name' => (string) ($ag['name'] ?? ''), 'city' => (string) ($ag['city'] ?? '')];
         }
     }
+    require_once INCLUDE_PATH . '/advancepay.php';
     $otDesk = isset($sbDesk) && is_string($sbDesk) ? $sbDesk : '';
     $otCc   = 'IN';
     $otDir  = '';
@@ -80,6 +81,8 @@ if (OneTapCard::on()):
         'disc'     => !empty($discOn) ? (float) max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)) : 0.0,
         'discAgent'=> !empty($discAgent),
         'pay'      => Settings::getString('quick_ticket_default_pay', 'cash'),
+        'pays'     => $otDesk !== '' && class_exists('CounterDesk') ? CounterDesk::allowedMethods($otDesk) : null,   // app1226: only the money this desk may take
+        'deskAdv'  => AdvancePay::deskOn() ? ['min' => AdvancePay::deskMin()] : null,   // app1226: take a part now, the rest at boarding
         'days'     => max(1, Settings::getInt('booking_horizon_days', 30)),   // pro1: how far the card's calendar goes
         'dir'      => $otDir,
         'cur'      => $otCur,

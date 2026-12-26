@@ -88,6 +88,9 @@
       chip.setAttribute('style', 'position:fixed;left:8px;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:2147482970;max-width:calc(100% - 16px);min-height:44px;'
         + 'padding:8px 14px;border-radius:14px;border:1px solid #e0c46c;background:#FFF3CD;color:#5c4400;font:inherit;font-size:14px;'
         + 'font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:left');
+      if (window.matchMedia && matchMedia('(min-width:1024px)').matches) {   // app1226: on a PC it covered the page title
+        chip.style.top = 'auto'; chip.style.bottom = '20px'; chip.style.left = 'auto'; chip.style.right = '92px';
+      }
       chip.addEventListener('click', function () { unlock(); play('pop'); setTimeout(function () { sndChip(); paint(); }, 150); });
       document.body.appendChild(chip);
     }
@@ -676,6 +679,10 @@
     fetch(PUSH + '?setup=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       var s = j && j.data && j.data.setup, go = PS + '?next=' + encodeURIComponent(location.pathname + location.search);
       if (!s || !s.on) { return; }
+      /* 26 Dec 2026: never on a desktop PC - it is a page about a phone and stood in front of the ticket screen there;
+         the PC keeps the one line below, a tap opens the page */
+      var pc = !!(window.matchMedia && matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)').matches);
+      if (pc) { return; }   // app1226: two yellow / white boxes stood on every PC page; the page stays in the menu
       if (s.need && !gestured) { location.href = go; return; }
       if ((s.need || pushHave === false) && ss('shg_ps') !== me) {
         ssSet('shg_ps', me); sayLine(s.say); if (el) { el.soft.href = go; }

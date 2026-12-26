@@ -953,6 +953,15 @@ final class BookingService
                 $advance = AdvancePay::accept($request['advance'], (float) $pricing['total']);
             }
 
+            /* app1226: the desk took only a part of the fare. The sale is confirmed as always; the part is the verified row
+               and the rest a cod_pending one, exactly what an online advance becomes when the office verifies it. */
+            $deskAdv = null;
+            if ($seller !== null) {
+                require_once __DIR__ . '/advancepay.php';
+                $deskAdv = AdvancePay::acceptDesk($seller['advance'] ?? null, self::cashNoteClean($seller['cashNote'] ?? null), (float) $pricing['total']);
+                $advance = $deskAdv;
+            }
+
             $bookingId = Database::insert('bookings', BookGeo::stamp() + $altStamp + self::deskStamp($seller !== null ? $sellerId : null, (float) $pricing['total'])
                 + self::customerFxStamp($request, $seller, (float) $pricing['total']) + ($advance !== null ? ['advance_amount' => $advance] : []) + [
                 'pnr'             => $pnr,
@@ -990,7 +999,7 @@ final class BookingService
                 'sold_by_admin_id'=> $soldByAdminId,
                 'status'          => ($isCod || $seller !== null) ? 'confirmed' : 'pending',
                 'confirmed_at'    => ($isCod || $seller !== null) ? date('Y-m-d H:i:s') : null,
-                'is_cod'          => $isCod ? 1 : 0,
+                'is_cod'          => $isCod || $deskAdv !== null ? 1 : 0,
                 'source'          => $sellerSource,
                 'ip_address'      => Security::clientIp(),
                 'user_agent'      => Security::userAgent(),
@@ -1078,12 +1087,12 @@ final class BookingService
             $paymentMethod = self::normaliseMethod($request['paymentMethod'] ?? 'upi');
 
             Database::insert('payments', $seller !== null
-                ? self::tenderStamp($sellerId, (float) $pricing['total']) + [ // counter sale: the money is already in hand -> verified now, by the seller
+                ? self::tenderStamp($sellerId, $deskAdv ?? (float) $pricing['total']) + [ // counter sale: the money is already in hand -> verified now, by the seller
                     'booking_id'  => $bookingId,
                     'payment_ref' => generatePaymentRef(),
                     'method'      => $counterMethod,
                     'mode'        => 'offline',
-                    'amount'      => $pricing['total'],
+                    'amount'      => $deskAdv ?? $pricing['total'],
                     'currency'    => 'INR',
                     'payer_name'  => Security::clean((string) ($passengers[0]['name'] ?? ''), 120),
                     'payer_phone' => $phone,
@@ -1103,6 +1112,11 @@ final class BookingService
                     'status'      => $isCod ? 'cod_pending' : 'pending',
                 ]);
 
+            if ($deskAdv !== null) {   // app1226: the balance row comes second - the newest row is what the whole system reads as "still to collect"
+                AdvancePay::openBalance(['id' => $bookingId, 'pnr' => $pnr, 'advance_amount' => $deskAdv, 'total_amount' => $pricing['total'],
+                    'contact_phone' => $phone, 'is_cod' => 1], (int) $sellerId);
+            }
+
             /* ---- Release this visitor's holds --------------------- */
             Seats::releaseAll($token);
 
@@ -1115,13 +1129,14 @@ final class BookingService
             self::notifyAdmin(
                 '🎫',
                 'New booking ' . $pnr,
-                ($seller !== null ? 'Counter sale · CONFIRMED' : ($isCod ? 'Pay-at-counter · CONFIRMED' : 'Awaiting payment')) . ' · ' . count($seats) . ' seat(s) · ' . inr($pricing['total']),
+                ($seller !== null ? 'Counter sale · CONFIRMED' . ($deskAdv !== null ? ' · advance ' . inr($deskAdv) . ', balance ' . inr((float) $pricing['total'] - $deskAdv) : '') : ($isCod ? 'Pay-at-counter · CONFIRMED' : 'Awaiting payment')) . ' · ' . count($seats) . ' seat(s) · ' . inr($pricing['total']),
                 $bookingId
             );
 
             if ($seller !== null) {
                 Logger::audit('booking.counter', 'booking', $pnr, null,
                     ['seats' => implode(',', $seats), 'amount' => $pricing['total'], 'source' => $sellerSource, 'method' => $counterMethod]
+                    + ($deskAdv !== null ? ['advance' => $deskAdv] : [])
                     + array_filter($extras, static fn($v): bool => $v > 0),   // P8-3f / P4-4d: luggage / infant extras, when any
                     'counter sale (app) by admin #' . $sellerId . ($counterNote !== '' ? ' · ' . $counterNote : ''));
             } else {
@@ -1154,7 +1169,11 @@ final class BookingService
             if ($isCounter) {
                 try { Ticket::issue((int) $booking['id']); }
                 catch (Throwable $e) { Logger::error('Ticket::issue (counter) failed', ['e' => $e->getMessage()]); }
-                AgentWallet::accrue($booking);
+                if ((float) ($booking['advance_amount'] ?? 0) > 0) {
+                    AgentWallet::holdAdvance($booking, (int) $sellerId);   // app1226: only the cash in hand; commission comes with the balance
+                } else {
+                    AgentWallet::accrue($booking);
+                }
                 // Before the WhatsApp fan-out, so the ticket sent already names the agent.
                 if ($sellerSource !== 'agent' && !AgentWallet::isAgentRow((int) $sellerId)) {
                     $booking = self::attributeDeskSale($booking, $deskAgentCode, (int) $sellerId);
@@ -3063,6 +3082,10 @@ final class BookingService
             $gp = self::codHolderPayload((string) ($payment['gateway_payload'] ?? ''), $holder);
             if ($gp !== null) {
                 $payUpd['gateway_payload'] = $gp;
+            }
+            /* app1226: a Nepal desk that collects the balance counts रू - stamped as at the sale (it was 0 NPR, India company) */
+            if ($holder === 'office') {
+                $payUpd += self::tenderStamp($adminId, (float) $payment['amount']);
             }
             Database::update('payments', $payUpd, 'id = :id', ['id' => $payment['id']]);
 

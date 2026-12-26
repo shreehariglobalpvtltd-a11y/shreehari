@@ -139,7 +139,10 @@ function u10_seed(): array
         Database::run('DELETE FROM agent_ledger WHERE booking_id = :b', ['b' => (int) $row['id']]);
         return $row;
     };
-    $set = static function (array $b, array $bk, array $pay) use ($at): void {
+    /* app1226: a line without a desk belongs to the person who CUT the ticket (booked_by), as in SellerDay - the seed says so too */
+    $by = CounterDesk::hasColumn('bookings', 'booked_by_admin_id');
+    $set = static function (array $b, array $bk, array $pay) use ($at, $by): void {
+        if ($by && array_key_exists('sold_by_admin_id', $bk)) { $bk['booked_by_admin_id'] = $bk['sold_by_admin_id']; }
         Database::update('bookings', $bk + ['confirmed_at' => $at], 'id = :i', ['i' => (int) $b['id']]);
         if ($pay !== []) { Database::update('payments', $pay, 'booking_id = :b', ['b' => (int) $b['id']]); }
     };

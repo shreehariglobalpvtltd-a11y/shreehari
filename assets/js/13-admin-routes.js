@@ -1958,6 +1958,13 @@ function shgToastLooksBad(msg) {
         }
         var qtl = document.getElementById('qtLine');
         if (qtl && String(qtl.value || '').trim()) return false;
+        /* app1226: the one-tap card is the booking form now - never reload over a name being typed, a sale running or its pay panel */
+        var otc = document.getElementById('otCard');
+        if (otc && otc.offsetParent) {
+          if (otc.classList.contains('is-done') || otc.querySelector('.ot-go.is-busy')) return false;
+          var on = document.getElementById('otName'), op = document.getElementById('otPhone');
+          if ((on && document.activeElement === on && on.value) || (op && document.activeElement === op && op.value) || window.SHG_IN_USE) return false;
+        }
       } catch (e) {}
       if (h.indexOf('#/checkout') === 0) {
         /* A COUNTER/STAFF sale is cheap to re-key (walk-in, seconds) and the

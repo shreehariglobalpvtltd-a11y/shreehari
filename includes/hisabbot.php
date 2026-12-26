@@ -328,13 +328,15 @@ final class HisabBot
         $where = "b.status IN ('confirmed','completed')
                   AND (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending'
                   AND (l.travel_date IS NULL OR l.travel_date >= :s)" . $mine;
+        require_once __DIR__ . '/advancepay.php';
+        $due = AdvancePay::dueSql('b');   // app1226: less an advance already in
         $tot = Database::fetch(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(b.total_amount), 0) AS amt
+            "SELECT COUNT(*) AS n, COALESCE(SUM($due), 0) AS amt
                FROM bookings b
                LEFT JOIN booking_legs l ON l.booking_id = b.id AND l.leg_type = 'outbound'
               WHERE $where", $params) ?? [];
         $rows = Database::fetchAll(
-            "SELECT b.pnr, b.total_amount, l.travel_date,
+            "SELECT b.pnr, $due AS total_amount, l.travel_date,
                     (SELECT bp.full_name FROM booking_passengers bp WHERE bp.booking_id = b.id ORDER BY bp.id LIMIT 1) AS pax,
                     (SELECT COUNT(*) FROM booking_passengers bp WHERE bp.booking_id = b.id) AS pax_n,
                     a.full_name AS seller

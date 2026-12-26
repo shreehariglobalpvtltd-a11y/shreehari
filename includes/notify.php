@@ -3326,6 +3326,10 @@ final class Notify
         $pnr     = (string) ($booking['pnr'] ?? '');
         $total   = (float) ($booking['total_amount'] ?? 0);
         $amount  = inr($total);
+        /* app1226: an advance booking asks for its advance only - the text said the whole fare, its picture and button ₹500 */
+        require_once __DIR__ . '/advancepay.php';
+        $ask     = AdvancePay::askNow($booking);
+        $askTxt  = $ask + 0.009 < $total ? inr($ask) : $amount;
         $phone   = self::usablePhone($booking['contact_phone'] ?? '');
 
         if (Settings::getBool('whatsapp_notify_customer', true) && $phone !== '') {
@@ -3361,7 +3365,8 @@ final class Notify
 
             $text = "🚌 " . $company . "\n"
                   . "तपाईंको बुकिङ प्राप्त भयो! बुकिङ नं.: " . $pnr . "\n"
-                  . "जम्मा: " . ($npPay !== null ? 'रू ' . indianNumber((float) $npPay['npr']) . ' (' . $amount . ')' : $amount) . "\n";
+                  . "जम्मा: " . ($npPay !== null ? 'रू ' . indianNumber((float) $npPay['npr']) . ' (' . $amount . ')' : $amount) . "\n"
+                  . ($askTxt !== $amount ? "अहिले तिर्ने अग्रिम: " . $askTxt . " (फिर्ता हुँदैन)\nबाँकी " . inr($total - $ask) . " बस चढ्दा वा online\n" : '');
 
             if ($npPay !== null) {
                 /* "eSewa: 98… · रू 4,500" when the id can be typed into a wallet, else "Fonepay QR: रू 3,520" */
@@ -3429,7 +3434,7 @@ final class Notify
                 try {
                     require_once __DIR__ . '/watplmeta.php';
                     $pt = WaTplMeta::forPurpose('pay', [
-                        'amount' => $amount,
+                        'amount' => $askTxt,
                         'seat'   => $facts['seats'],
                         'date'   => $facts['date'] !== '' ? formatDate($facts['date'], 'j M Y') : '',
                         'pnr'    => $pnr,
@@ -3443,7 +3448,7 @@ final class Notify
                     '1' => $pnr,
                     '2' => $facts['route'] !== '' ? $facts['route'] : '-',
                     '3' => $facts['date']  !== '' ? $facts['date']  : '-',
-                    '4' => $amount,
+                    '4' => $askTxt,
                 ], $bidP ?: null, $meta);
             }
         }
@@ -3454,6 +3459,7 @@ final class Notify
                 '<p>Namaste,</p>'
                 . '<p>Your booking <strong>' . e($pnr) . '</strong> is registered.</p>'
                 . '<p>Amount: <strong>' . e($amount) . '</strong></p>'
+                . ($askTxt !== $amount ? '<p>Pay now (advance, non-refundable): <strong>' . e($askTxt) . '</strong> - the rest at boarding or online.</p>' : '')
                 . '<p>Please upload your payment proof on the website to confirm your seat. '
                 . 'Your seats are held for a limited time.</p>'
                 . '<p>' . e($company) . '</p>'

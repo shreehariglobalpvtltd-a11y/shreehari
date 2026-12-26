@@ -90,7 +90,7 @@ final class RoleMenu
             ]],
             'money' => ['icon' => 'card', 'ne' => 'पैसा', 'en' => 'Money', 'tabs' => [
                 'verify'   => ['भुक्तानी जाँच', 'Verify payments', ['payments.php', 'payment-center.php']],
-                'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['day-close.php', 'counter-form.php', 'branch-cash.php', 'counter-ho-report.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
+                'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['office-box.php', 'day-close.php', 'counter-form.php', 'branch-cash.php', 'counter-ho-report.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
                 // mg3-p6: agent-home.php (an agent's own account: sales, commission, due, credit - fx4) leads the tab, so पैसा opens it
                 'agents'   => ['एजेन्टको पैसा', "Agents' money", ['agent-home.php', 'settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
                 'accounts' => ['लेखा', 'Accounts', ['accounting.php', 'ledger-check.php', 'reconcile.php', 'payroll.php']],
@@ -151,6 +151,7 @@ final class RoleMenu
             'login-reset.php' => ['सजिलो लगइन', 'Easy login & reset'], 'login-requests.php' => ['लगइन तयार', 'Login setup & PIN'],
             'office-ops.php' => ['कार्यालयको काम', 'Office tasks'], 'company.php' => ['कम्पनी र शाखा', 'Company & branches'], '/me/' => ['मेरो ID र वालेट', 'My ID & wallet'],
             'payments.php' => ['भुक्तानी जाँच', 'Verify payments'], 'payment-center.php' => ['भुक्तानी व्यवस्थापन', 'Payment management'],
+            'office-box.php' => ['अफिस UPI बक्स', 'Office money'],
             'cash-book.php' => ['नगद खाता', 'Cash book'], 'shift.php' => ['सिफ्ट र नगद बुझाउने', 'Shift & handover'], 'day-memo.php' => ['दैनिक हिसाब मेमो', 'Day memo'],
             'desk-day.php' => ['काउन्टर दिन सूची', 'Counter day list'], 'counters.php' => ['काउन्टर र सङ्कलन', 'Counters & collection'],
             'settlements.php' => ['कमिसन र सेटलमेन्ट', 'Settlements'], 'agent-statement.php' => ['मासिक स्टेटमेन्ट', 'Monthly statements'], 'agent-360.php' => ['एजेन्ट ३६०', 'Agent 360'],
@@ -531,6 +532,7 @@ final class RoleMenu
     /** "/admin/x.php" for a menu href ("x.php" or a root-relative "/me/"). */
     public static function url(string $href): string
     {
+        if ($href === 'quick-ticket.php') { return '/admin/smartbook.php'; }   // app1226: it only redirected there - one page start less on every sale
         return str_starts_with($href, '/') ? $href : '/admin/' . $href;
     }
 }

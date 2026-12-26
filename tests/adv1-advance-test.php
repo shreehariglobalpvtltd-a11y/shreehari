@@ -280,8 +280,9 @@ try {
     $iQt = strpos($tpl, 'id="quick-ticket"'); $iHero = strpos($tpl, 'id="hero3d"');
     check('  the card\'s markup comes first in #view-home, before the top card\'s drawing script and the 3D hero (it paints in the first frame - LCP)', $iQt !== false && $iHero !== false && $iQt < $iSj && $iSj < $iHero);
     check('  first-frame rules ride in the page (the copied first-paint styles are taken with scripts off): flex order, top card hidden (visibility - 41-sajilo sets display inline) until the card is parsed',
-        str_contains($tpl, 'html.ot-pre #view-home.active{display:flex!important;flex-direction:column}') && str_contains($tpl, 'html.ot-pre:not(.ot-in) #view-home>.sj{visibility:hidden!important}')
-        && str_contains($tpl, "d.documentElement.classList.add('ot-in');"));
+        str_contains($tpl, 'html.ot-pre #view-home.active{display:flex!important;flex-direction:column}') && str_contains($tpl, 'html.ot-pre:not(.ot-shown) #view-home>.sj{visibility:hidden!important}')
+        && str_contains($tpl, "d.documentElement.classList.add('ot-shown');"));
+    check('  <html> never carries an input\'s class: .ot-in there squeezed the whole page by 16px a side (20-25 Dec 2026)', !str_contains($tpl, "documentElement.classList.add('ot-in')"));
     check('  the page knows the advance switch from the first frame (public setting)', str_contains($src('includes/settings.php'), "\$out['advance_pay_on']  = self::getBool('advance_pay_on', false);"));
     check('the switch ships OFF in the migration and on the easy settings page', str_contains($src('database/upgrade-2026-12-20-adv1.sql'), "('advance_pay_on', '0')")
         && str_contains($src('admin/easy-settings.php'), "'advance_pay_on'          => ["));

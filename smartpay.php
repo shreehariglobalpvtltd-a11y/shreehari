@@ -616,6 +616,10 @@ if ($booking !== null && PayJourney::on()) {
      status) - the animated sheet shows it the moment the server knows. pg2: a decline of the QR
      on screen shows at once (fail + a fresh QR); paid at the bank but not takeable = held. */
   var sheetRef = '', retry = null, onIntent = null;
+  /* app1226: the money is in and the ticket is confirmed -> the ticket itself. A reload stays on this page when a
+     balance is left (an advance: ₹500 paid, ₹1,700 at boarding) and asked the passenger to pay again. */
+  var TICKET = <?= json_encode($one && $owns && !$staff && $booking !== null ? PayPage::ticketDest($pnr) : '') ?>;
+  function toTicket() { if (TICKET) { location.href = TICKET; } else { location.reload(); } }
   function held(d) { PaySheet.held({ amount: cA, cur: cC, tel: TEL ? '+' + TEL : '', uat: !!(d && d.uat) || PGUAT }); }
   function watch(fast) {
     if (!window.PaySheet) return;
@@ -633,10 +637,10 @@ if ($booking !== null && PayJourney::on()) {
         else if (it.state === 'held') { PaySheet.stop(); held(d); }
       },
       onPaid: function (d) {
-        if (d.status === 'confirmed') { PaySheet.success({ amount: cA, cur: cC, href: location.href.split('#')[0] }); return; }
+        if (d.status === 'confirmed') { PaySheet.success({ amount: cA, cur: cC, href: TICKET || location.href.split('#')[0] }); return; }
         /* the bank says paid, the ticket is still being confirmed (UAT test, or a person checks it) */
         PaySheet.success({ amount: cA, cur: cC, bankOnly: true, uat: !!d.uat, stay: true, trust: sheetRef ? MERCHANT : '' });
-        if (!d.uat) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: false, confirmedOnly: true, onPaid: function () { location.reload(); } }); }
+        if (!d.uat) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: false, confirmedOnly: true, onPaid: toTicket }); }
       },
       onHeld: held,
       onOver: function () { location.reload(); } });
@@ -646,7 +650,7 @@ if ($booking !== null && PayJourney::on()) {
   } else if (PG === 'ok' && window.PaySheet) {
     /* back from the bank: money received (the server checked), the ticket is being confirmed (or a UAT test) */
     PaySheet.success({ amount: SHOWN, cur: CUR, bankOnly: true, uat: PGUAT, stay: true, trust: MERCHANT });
-    if (!PGUAT) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: true, confirmedOnly: true, onPaid: function () { location.reload(); } }); }
+    if (!PGUAT) { PaySheet.poll({ pnr: PNR, k: KEY, csrf: CSRF, fast: true, confirmedOnly: true, onPaid: toTicket }); }
   } else if (PG === 'held' && window.PaySheet) {
     held(null);
   } else if (PG === 'wait' && window.PaySheet) {

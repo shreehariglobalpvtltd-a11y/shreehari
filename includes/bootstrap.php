@@ -229,8 +229,19 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE && !$shgStateles
     // Rotate the session id periodically to blunt fixation attacks.
     if (!isset($_SESSION['_created'])) {
         $_SESSION['_created'] = time();
+    } elseif (isset($_SESSION['_old_until'])) {
+        /* app1226: this id was replaced a moment ago - a request already on its way with the old cookie still works,
+           after that minute it does not */
+        if (time() > (int) $_SESSION['_old_until']) {
+            $_SESSION = [];
+            session_regenerate_id(true);
+            $_SESSION['_created'] = time();
+        }
     } elseif (time() - (int) $_SESSION['_created'] > 1800) {
-        session_regenerate_id(true);
+        /* app1226: deleting the old session at once signed staff out when two requests came together (every page polls) */
+        $_SESSION['_old_until'] = time() + 60;
+        session_regenerate_id(false);
+        unset($_SESSION['_old_until']);
         $_SESSION['_created'] = time();
     }
 

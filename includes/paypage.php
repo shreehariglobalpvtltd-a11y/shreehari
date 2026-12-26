@@ -249,6 +249,26 @@ final class PayPage
         }
     }
 
+    /**
+     * app1226: will this unpaid sale's pay page show Instant UPI (ICICI makes the QR, the bank confirms, the ticket
+     * opens by itself)? The same conditions as smartpay.php's $instant, for a page that wants to send the passenger there.
+     */
+    public static function instantReady(array $b): bool
+    {
+        try {
+            if ((string) ($b['status'] ?? '') !== 'pending' || (int) ($b['is_cod'] ?? 0) === 1
+                || !Settings::getBool('pay_one_page_on', false) || !Settings::getBool('icici_upi_qr_on', true)
+                || !is_file(dirname(__DIR__) . '/payment/icici_config.php') || self::nepal($b)) {
+                return false;
+            }
+            require_once __DIR__ . '/payadapter.php';
+            require_once __DIR__ . '/payintents.php';
+            return in_array('icici', PaymentAdapters::enabledKeys(), true) && PayIntents::ready();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     /** The company bank account of the sale's country (helpers.php shg_customer_pay_state's call). Owner level only. */
     public static function bankRows(array $b): array
     {

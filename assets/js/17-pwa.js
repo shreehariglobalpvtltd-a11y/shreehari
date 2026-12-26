@@ -287,6 +287,9 @@
     var laterHome = function () {
       if (quiet() || shown) return;
       var h = location.hash || '#/';
+      /* app1226: '#/' is the booking form - the sheet never opens over a form in use or a ticket just made (afterBooking has its own turn) */
+      var otc = q('#otCard');
+      if (window.SHG_IN_USE || (otc && otc.classList.contains('is-done')) || q('#shgOb') || q('#shgPerm')) { setTimeout(laterHome, 20000); return; }
       if (h === '#/' || h === '#/my') showAny(); else setTimeout(laterHome, 15000);
     };
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -350,8 +353,10 @@
         } catch (e) {}
       });
       // Out of the way the moment a booking starts or another screen opens.
-      var sb = q('#smartBook');
-      if (sb) { sb.addEventListener('focusin', inviteGone, { once: true }); sb.addEventListener('pointerdown', inviteGone, { once: true }); }
+      [q('#smartBook'), q('#quick-ticket')].forEach(function (sb) {   // app1226: the one-tap card lives in #quick-ticket
+        if (!sb) return;
+        sb.addEventListener('input', inviteGone, { once: true }); sb.addEventListener('pointerdown', inviteGone, { once: true });
+      });
       window.addEventListener('hashchange', function () { var x = location.hash || '#/'; if (x !== '#/' && x !== '#') inviteGone(); });
     }
     window.addEventListener('appinstalled', function () {

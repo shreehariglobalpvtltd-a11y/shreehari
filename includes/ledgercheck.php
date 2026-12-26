@@ -138,8 +138,9 @@ final class LedgerCheck
                 return $out;
 
             case 'cash_mismatch':
+                require_once __DIR__ . '/advancepay.php';
                 $rows = Database::fetchAll(
-                    "SELECT b.id, b.pnr, b.status, b.total_amount, b.sold_by_admin_id, b.is_cod,
+                    "SELECT b.id, b.pnr, b.status, b.total_amount, b.sold_by_admin_id, b.is_cod" . (AdvancePay::ready() ? ', b.advance_amount' : '') . ",
                             (SELECT p.method FROM payments p WHERE p.booking_id = b.id ORDER BY p.id DESC LIMIT 1) AS method,
                             c.amount AS cash_due, c.agent_admin_id AS holder
                        FROM bookings b
@@ -165,11 +166,12 @@ final class LedgerCheck
                         $out[] = ['booking_id' => $bid, 'pnr' => (string) $r['pnr'], 'status' => (string) $r['status'],
                                   'seller' => self::sellerName((int) $r['holder']), 'stored' => 'cash held ' . inr((float) $r['cash_due']),
                                   'expected' => 'none — ' . $paidBy, 'amount' => (float) $r['cash_due'], 'note' => 'not a cash sale'];
-                    } elseif (!$has && $cash && in_array((string) $r['status'], self::LIVE, true) && AgentWallet::moneyInHand($bid, $r)) {
+                    } elseif (!$has && $cash && in_array((string) $r['status'], self::LIVE, true)
+                        && ((float) ($r['advance_amount'] ?? 0) > 0 || AgentWallet::moneyInHand($bid, $r))) {
                         if ($agentOnly && !AgentWallet::isAgentRow((int) $r['sold_by_admin_id'])) { continue; }
                         $out[] = ['booking_id' => $bid, 'pnr' => (string) $r['pnr'], 'status' => (string) $r['status'],
                                   'seller' => self::sellerName((int) $r['sold_by_admin_id']), 'stored' => 'no cash held',
-                                  'expected' => 'cash held ' . inr((float) $r['total_amount']), 'amount' => (float) $r['total_amount'], 'note' => 'paid in cash'];
+                                  'expected' => 'cash held ' . inr((float) (($r['advance_amount'] ?? 0) > 0 ? $r['advance_amount'] : $r['total_amount'])), 'amount' => (float) (($r['advance_amount'] ?? 0) > 0 ? $r['advance_amount'] : $r['total_amount']), 'note' => 'paid in cash'];
                     }
                 }
                 return $out;

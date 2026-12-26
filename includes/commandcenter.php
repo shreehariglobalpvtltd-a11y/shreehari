@@ -284,7 +284,7 @@ final class CommandCenter
             }
         };
         $out = [];
-        [$n, $a] = $q("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amt FROM payments WHERE status = 'pending'");
+        [$n, $a] = $q("SELECT COUNT(*) AS n, COALESCE(SUM(p.amount), 0) AS amt FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.status = 'pending' AND b.status = 'pending'");   // app1226: as payments.php - an expired booking is nothing to verify
         $out[] = ['label' => 'Payments to verify', 'n' => $n, 'amount' => $a, 'href' => '/admin/payments.php'];
         [$n, $a] = $q("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amt FROM agent_payout_requests WHERE status = 'open'");
         $out[] = ['label' => 'Agent payout requests', 'n' => $n, 'amount' => $a, 'href' => '/admin/settlements.php'];
@@ -359,7 +359,7 @@ final class CommandCenter
 
         // Payments waiting more than an hour for verification.
         try {
-            $n = (int) Database::scalar("SELECT COUNT(*) FROM payments WHERE status = 'pending' AND created_at < (NOW() - INTERVAL 1 HOUR)", [], 0);
+            $n = (int) Database::scalar("SELECT COUNT(*) FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.status = 'pending' AND b.status = 'pending' AND p.created_at < (NOW() - INTERVAL 1 HOUR)", [], 0);
             if ($n > 0) {
                 $add('red', '⏳', $n . ' payment' . ($n === 1 ? '' : 's') . ' waiting more than 1 hour for verification', '/admin/payments.php');
             }

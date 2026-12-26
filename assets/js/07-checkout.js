@@ -465,6 +465,48 @@ function coBookFirstUi(m) {
   }
   note.classList.toggle('hide', m === 'cod');
 }
+/* app1226: "₹500 now, the seat is yours" on this checkout too (it was only on the one-tap card). Two choices under
+   Online; the server keeps the rules (AdvancePay::accept, api/book.php). India, ₹, Gujarat -> Nepal, one way. */
+function coAdvMin() { const s = (window.SHG_BOOT && SHG_BOOT.settings) || {}; return s.advance_pay_on ? Math.max(1, Number(s.advance_pay_min) || 100) : 0; }
+function coAdvOk() {
+  try {
+    const min = coAdvMin(), ls = Flow.legs || [], r = ls[0] ? (routeById(ls[0].routeId) || {}) : {};
+    const x = Flow.checkoutTotals ? Flow.checkoutTotals() : null;
+    return !!(min && coBookFirst() && PAY_METHOD !== 'cod' && ls.length === 1 && coCur() === 'INR' && contactCountry() !== 'NP'
+      && (isNepalPoint(r.to) || /rupaidiha|nepalgunj|nepalganj|kohalpur|nepal/i.test(String(r.to || '')))
+      && x && !x.fareBad && x.total > min);
+  } catch (e) { return false; }
+}
+function coAdvAsk() { return coAdvOk() && Flow.advFull !== Flow.draftId ? coAdvMin() : 0; }   // 0 = the whole fare
+function coAdvPaint() {
+  let box = $('#coAdv');
+  const on = coAdvOk(), btn = $('#submitBookingBtn');
+  if (!box && on) {
+    const note = $('#coOnlineNote'); if (!note || !note.parentNode) return;
+    box = document.createElement('div'); box.id = 'coAdv'; box.className = 'co-adv';
+    box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'अहिले कति तिर्ने? · Pay now');
+    note.parentNode.insertBefore(box, note);
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-adv]'); if (!b) return;
+      Flow.advFull = b.getAttribute('data-adv') === 'full' ? Flow.draftId : '';
+      coAdvPaint();
+    });
+    const cc = $('#cCountry'); if (cc) cc.addEventListener('change', coAdvPaint);
+  }
+  if (box) box.hidden = !on;
+  if (on) {
+    const min = coAdvMin(), tot = Flow.checkoutTotals().total, adv = coAdvAsk() > 0;
+    const opt = (k, sel, big, small) => '<button type="button" role="radio" data-adv="' + k + '" aria-checked="' + sel + '"><b>' + big + '</b><small>' + small + '</small></button>';
+    box.innerHTML = opt('min', adv, inr(min) + ' अग्रिम · Advance', 'सिट पक्का · बाँकी ' + inr(tot - min) + ' बस चढ्दा वा online')
+      + opt('full', !adv, inr(tot) + ' पूरा · Full', 'बस चढ्दा केही तिर्नु पर्दैन · Nothing at boarding')
+      + (adv ? '<p>अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable</p>' : '');
+  }
+  if (btn && !btn.disabled) {
+    const a = coAdvAsk();
+    if (a) { btn.dataset.adv = '1'; btn.textContent = '⚡ ' + inr(a) + ' तिरेर सिट राख्नुहोस् · Hold seat'; }
+    else if (btn.dataset.adv) { delete btn.dataset.adv; btn.textContent = t('paySubmit'); }
+  }
+}
 function setPayMethod(m) {
   if (coBookFirst() && m !== 'cod') m = 'upi';   // pay1 E1-b: Online (the next page) or Cash
   PAY_METHOD = m;
@@ -499,6 +541,7 @@ function setPayMethod(m) {
     /* fx2 #25: the cash panel follows the chosen money, as the headline does (the sale is frozen in it) */
     const el = $('#codAmount'); if (el) el.textContent = ct && !ct.fareBad ? (coCur() === 'NPR' ? coNpr(Math.round(ct.total * CONFIG.nprPerInr)) : inr(ct.total)) : '—';
   }
+  coAdvPaint();
 }
 
 /* 25 Nov 2026 (wx1-a): the ₹ INR | रू NPR choice on the CLASSIC checkout, as SmartBook's
@@ -1380,6 +1423,7 @@ function renderCheckout() {
     $('#payAmountNpr').textContent = x.fareBad ? '' : (coNp ? '≈ ' + inr(x.total) : nprEst(x.total));
     const codEl = $('#codAmount'); if (codEl) codEl.textContent = x.fareBad ? '—' : (coNp ? coNpr(Math.round(x.total * CONFIG.nprPerInr)) : inr(x.total));   // fx2 #25
     if (typeof updateCoSummary === 'function') updateCoSummary();
+    coAdvPaint();   // app1226: the balance follows the fare
 
     /* — UPI panel — */
     $('#upiIdText').textContent = st.upiId;
@@ -1813,8 +1857,10 @@ async function submitBooking() {
   if (Flow.patient && passengers[0]) passengers[0].special = 'patient';
   const apiPassengers = passengers.map(p => ({ seat: p.seat, name: p.name, age: p.age, gender: p.gender, special: p.special || undefined }));
   let apiResult;
+  const advAsk = coAdvAsk();   // app1226: what the button said
   try {
     apiResult = await shgApi.post('/book.php', {
+      advance: advAsk ? String(advAsk) : undefined,
       routeId: realRouteId, travelDate: out.date, seats: out.seats.slice(),
       scheduleId: out.sid || 0,   // extra bus on the same date (Bus Calendar, 5 Sep 2026); 0 = daily bus
       passengers: apiPassengers,
@@ -1917,6 +1963,7 @@ async function submitBooking() {
     referralCode: refCode,
     payment: { method: PAY_METHOD, mode: payMode, utr: payUtr, shotThumb: payShot, status: isCod ? 'cod_pending' : 'pending' },
     status: apiResult.status || 'pending',
+    advance: Number(apiResult.advance) || 0,
     codFlag: isCod
   };
   /* 19 Nov 2026 (u3 TK-5): the NPR a Nepal window froze on the sale (book.php), for fbMoney() / tkGoldPay() */
@@ -2814,6 +2861,12 @@ function shgPayGo(id) {
   location.href = u;
 }
 window.shgPayGo = shgPayGo;
+/* app1226: what this ticket asks for NOW. A pending advance booking owes only its advance (₹500), not the whole
+   fare - the ticket said ₹2,200 and the next page ₹500 (server: AdvancePay::dueNow, the same rule). */
+function coDueNow(b) {
+  const paid = Math.max(0, Number(b.paidAmount || 0)), adv = Math.max(0, Number(b.advance) || 0), total = Math.max(0, Number(b.total || 0));
+  return Math.max(0, (b.status === 'pending' && adv > 0 && !b.codFlag ? Math.min(adv, total) : total) - paid);
+}
 function tkGoldPay(b) {
   const st = (typeof S === 'function') ? S() : {};
   const enc = encodeURIComponent;
@@ -2822,8 +2875,8 @@ function tkGoldPay(b) {
   const isCod = !!(b.codFlag || (b.payment && b.payment.method === 'cod'));
   const total = Math.max(0, Number(b.total || 0));
   const open = b.status === 'confirmed' || b.status === 'pending';
-  let due = known ? Math.max(0, total - Math.max(0, Number(b.paidAmount || 0)))
-    : ((b.status === 'confirmed' && !isCod) ? 0 : total);
+  let due = known ? coDueNow(b)
+    : ((b.status === 'confirmed' && !isCod) ? 0 : coDueNow(b));
   if (!open) due = 0;                         // cancelled / expired / rejected: nothing to collect here
   /* 25 Nov 2026 (wx1, owner): a pay-at-boarding (cash) ticket carries NO pay QR -
      the crew takes the cash on the bus (Ticket::paymentQr mode 'cod'). Switch
@@ -3293,7 +3346,8 @@ function renderStatus(id) {
   const money2 = amount => (typeof fbMoney === 'function') ? fbMoney(b, amount) : inr(amount);
   const paymentKnown2 = typeof b.paidAmount === 'number';
   const paid2 = Math.max(0, Number(b.paidAmount || 0));
-  const due2 = Math.max(0, Number(b.total || 0) - paid2);
+  const due2 = coDueNow(b);
+  const advLeft2 = b.status === 'pending' ? Math.max(0, Number(b.total || 0) - paid2 - due2) : 0;   // app1226: stays for boarding
   const merchant2 = S();
   /* Gold ticket (9 Oct 2026): the payment QR is on EVERY ticket, beside the
      verify QR (confirmed only) - see tkGoldPay() for the rule. */
@@ -3308,7 +3362,7 @@ function renderStatus(id) {
      boarding — instead of "verification pending" + SCAN & PAY + the cash note
      side by side. Paying now by UPI stays possible, folded away. */
   const codDue2 = isCod2 && due2 > 0 && (conf || b.status === 'pending');
-  let paymentCard2 = payUrl2 ? '<section class="premium-pay-card"><div><h3>' + esc(t('premiumPay')) + '</h3><b>' + esc(inr(due2)) + '</b><p>' + esc(merchant2.upiName || '') + '<br>' + esc(merchant2.upiId) + '</p><a class="btn btn-orange" href="' + esc(payUrl2) + '">' + esc(t('premiumPay')) + '</a></div><div id="premiumPayQr"><small>' + esc(codDue2 ? t('payScanUpi') : t('premiumPending')) + '</small></div></section>' : '';
+  let paymentCard2 = payUrl2 ? '<section class="premium-pay-card"><div><h3>' + esc(t('premiumPay')) + '</h3><b>' + esc(inr(due2)) + '</b>' + (advLeft2 > 0 ? '<p>' + esc('अग्रिम · Advance — बाँकी ' + inr(advLeft2) + ' बस चढ्दा वा online') + '</p>' : '') + '<p>' + esc(merchant2.upiName || '') + '<br>' + esc(merchant2.upiId) + '</p><a class="btn btn-orange" href="' + esc(payUrl2) + '">' + esc(t('premiumPay')) + '</a></div><div id="premiumPayQr"><small>' + esc(codDue2 ? t('payScanUpi') : t('premiumPending')) + '</small></div></section>' : '';
   if (paymentCard2 && codDue2) paymentCard2 = '<details class="premium-pay-opt"><summary>' + esc(t('payNowUpiQ')) + '</summary>' + paymentCard2 + '</details>';
   const payStateLbl2 = codDue2 ? tf('codDueLbl', { a: money2(due2) }) : t(due2 <= 0 ? 'premiumPaid' : 'premiumPending');
   /* Live security band (9 Oct 2026) - confirmed tickets only, never on a

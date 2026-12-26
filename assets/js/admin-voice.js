@@ -115,6 +115,8 @@
     var V = window.SHGVoice, v = lsGet(LS);
     if (!V || v === '1' || v === '0') return;
     try { if (sessionStorage.getItem('shg:vr:staff:later') === '1') return; } catch (e) {}
+    /* 26 Dec 2026: the card sat on top of the ticket button of the one-tap card and SmartBook - ask on the other pages */
+    if (document.getElementById('otCard') || document.getElementById('smartBook')) return;
     var el = V.card({
       title: '🔊 बोल्ने सहायक',
       text: 'नयाँ टिकट, यात्रुलाई फोन, SOS — यो फोनमा बोलेर सुनाउने?',

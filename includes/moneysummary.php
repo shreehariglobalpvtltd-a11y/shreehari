@@ -70,9 +70,9 @@ final class MoneySummary
             $rows = Database::fetchAll(
                 "SELECT b.total_amount, b.currency,
                         (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status,
-                        (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_method,
+                        (SELECT " . AdvancePay::methodSql('p2') . " FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_method,
                         (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in,
-                        " . (AdvancePay::ready() ? "IF(b.advance_amount > 0, (SELECT COALESCE(SUM(po.amount), 0) FROM payments po WHERE po.booking_id = b.id AND po.status = 'verified' AND po.method <> 'cod'), 0)" : '0') . " AS online_in
+                        " . AdvancePay::onlineInSql('b') . " AS online_in" . (AdvancePay::ready() ? ', b.advance_amount AS adv_amt' : ', 0 AS adv_amt') . "
                    FROM bookings b
                   WHERE b.status IN ('confirmed','completed')
                     AND b.confirmed_at >= :f AND b.confirmed_at < :t1",
@@ -88,8 +88,11 @@ final class MoneySummary
                     $out['codCount']++;
                     $out['codPending'] += $amt - $paidIn;
                     if ($paidIn > 0) {
+                        /* app1226: a desk may have taken the advance in cash */
+                        $onIn = min($paidIn, strtoupper((string) $r['currency']) === 'NPR' ? (float) ($r['online_in'] ?? 0) / $peg : (float) ($r['online_in'] ?? 0));
                         $out['collected'] += $paidIn;
-                        $out['collectedOnline'] += $paidIn;
+                        $out['collectedOnline'] += $onIn;
+                        $out['collectedCash'] += $paidIn - $onIn;
                     }
                     continue;
                 }
@@ -103,8 +106,12 @@ final class MoneySummary
                     $out['collectedCash'] += $amt - $onIn;
                     $out['collectedOnline'] += $onIn;
                 } else {
+                    /* app1226: the balance came in online, the desk's advance may have been cash */
+                    $cashIn = (float) ($r['online_in'] ?? 0) > 0 || (float) ($r['adv_amt'] ?? 0) > 0
+                        ? max(0.0, $amt - min($amt, strtoupper((string) $r['currency']) === 'NPR' ? (float) $r['online_in'] / $peg : (float) $r['online_in'])) : 0.0;
                     $out['collectedOnlineCount']++;
-                    $out['collectedOnline'] += $amt;
+                    $out['collectedOnline'] += $amt - $cashIn;
+                    $out['collectedCash'] += $cashIn;
                 }
             }
         } catch (Throwable $e) {

@@ -43,6 +43,172 @@ if (!defined('SHG_APP')) {
 
 final class CounterBook
 {
+    /**
+     * app1226 (owner 26 Dec 2026: "5 ota office ko UPI box"): the one rule for WHOSE money it is.
+     *   - a sale belongs to the desk frozen on it, else the desk of the person who CUT it (never the desk of an agent it was
+     *     only credited to); the line without a desk is that person's own.
+     *   - CASH belongs to the drawer it went into: the desk of the person who took it, else the selling desk. The person who
+     *     sold it took it at the desk frozen on the ticket - moving a clerk to another office does not move old cash.
+     *   - UPI / bank / eSewa never enters a drawer: it is the selling desk's, whoever in the office pressed Verify.
+     *   - a boarding balance settled as "online" is stored as 'cod' but is bank money (cod_holder), so it reads as UPI.
+     *
+     * @return array{code:string,taken:string,seller:string,join:string,cash:string,method:string}
+     */
+    private static function exprs(): array
+    {
+        require_once __DIR__ . '/advancepay.php';
+        $by     = CounterDesk::hasColumn('bookings', 'booked_by_admin_id');
+        $seller = $by ? 'COALESCE(NULLIF(b.booked_by_admin_id, 0), b.sold_by_admin_id, 0)' : 'COALESCE(b.sold_by_admin_id, 0)';
+        $stamp  = CounterDesk::stampColumn() ? "NULLIF(b.counter_code,''), " : '';
+        $code   = 'COALESCE(' . $stamp . "NULLIF(ap.counter_code,''), '')";
+        $cash   = 'NOT ' . AdvancePay::onlineSql('p');
+        $taken  = "CASE WHEN $cash" . ($stamp !== '' ? " AND NOT (COALESCE(b.counter_code,'') <> '' AND p.verified_by <=> NULLIF($seller, 0))" : '')
+                . " THEN COALESCE(NULLIF(apv.counter_code,''), $code) ELSE $code END";
+        return ['code' => $code, 'taken' => $taken, 'seller' => $seller,
+            'join' => "LEFT JOIN admin_profiles ap ON ap.admin_id = $seller", 'cash' => $cash, 'method' => AdvancePay::methodSql('p')];
+    }
+
+    /** The offices the box always shows, even at zero (setting office_box_desks). @return list<string> */
+    public static function boxDesks(): array
+    {
+        $out = [];
+        foreach (explode(',', Settings::getString('office_box_desks', 'MSA,AMD,SRT,RJT,NPJ')) as $c) {
+            $c = strtoupper(trim($c));
+            if ($c !== '' && CounterDesk::get($c) !== null) { $out[] = $c; }
+        }
+        return $out;
+    }
+
+    /** SQL: which part of an office's box one verified payment is. */
+    private static function bucketSql(string $cash): string
+    {
+        $icici = "(p.utr_number LIKE 'ICICI-%' OR p.match_hint = 'icici_paid')";
+        $card  = CounterDesk::hasColumn('pay_intents', 'kind')
+            ? "WHEN $icici AND EXISTS (SELECT 1 FROM pay_intents pi WHERE pi.booking_id = p.booking_id AND pi.kind = 'sale' AND pi.state = 'paid') THEN 'card' " : '';
+        return "CASE WHEN $cash THEN 'cash' $card WHEN $icici THEN 'icici' WHEN p.method = 'esewa' THEN 'esewa'
+                     WHEN COALESCE(p.utr_number, '') <> '' THEN 'direct' ELSE 'noref' END";
+    }
+
+    /**
+     * Every office's box for [$from, $to]: what came in by the company UPI (ICICI), card, UPI with / without a reference,
+     * eSewa and cash. Same rows and same totals as range() - the parts of 'online' and 'cash', never another count.
+     * $onlySeller = one person's own sales (an agent sees no colleague).
+     *
+     * @return array{from:string,to:string,rows:array<string,array<string,mixed>>,totals:array<string,float|int>,ok:bool}
+     */
+    public static function box(string $from, string $to, ?int $onlySeller = null): array
+    {
+        $book = self::range($from, $to);
+        $from = $book['from'];
+        $to   = $book['to'];
+        $w    = ['f' => $from, 't1' => addDaysISO($to, 1)];
+        $x    = self::exprs();
+        $mine = '';
+        if ($onlySeller !== null) { $mine = " AND {$x['seller']} = :me"; $w['me'] = $onlySeller; }
+        $parts = ['icici', 'card', 'direct', 'esewa', 'noref', 'cash'];
+        $zero  = array_fill_keys($parts, 0.0) + ['n' => 0, 'advance' => 0.0, 'local' => 0.0, 'total' => 0.0, 'upi' => 0.0, 'wait' => 0.0, 'waitN' => 0, 'pending' => 0.0, 'pendingN' => 0, 'tickets' => 0];
+        $local = CounterDesk::hasColumn('payments', 'local_amount')
+            ? "SUM(CASE WHEN p.local_currency = 'NPR' AND COALESCE(p.local_amount, 0) > 0 THEN p.local_amount ELSE 0 END) AS loc,
+               SUM(CASE WHEN p.local_currency = 'NPR' AND COALESCE(p.local_amount, 0) > 0 THEN 0 ELSE p.amount END) AS bare" : '0 AS loc, SUM(p.amount) AS bare';
+        $adv   = AdvancePay::ready() ? "SUM(CASE WHEN b.advance_amount > 0 AND p.method <> 'cod' THEN p.amount ELSE 0 END)" : '0';
+        $rows  = [];
+        $keyOf = static fn(array $r): string => (string) $r['code'] !== '' ? (string) $r['code'] : ((int) $r['seller'] > 0 ? 'AG:' . (int) $r['seller'] : '');
+        $meta  = static function (string $k) use ($book): array {
+            if (isset($book['rows'][$k])) { return array_intersect_key($book['rows'][$k], ['label' => 1, 'kind' => 1, 'currency' => 1, 'rate' => 1, 'adminId' => 1, 'role' => 1]); }
+            if ($k === '') { return ['label' => 'अनलाइन · Online', 'kind' => 'online', 'currency' => 'INR', 'rate' => 1.0]; }
+            if (str_starts_with($k, 'AG:')) {
+                $id = (int) substr($k, 3);
+                return ['label' => (string) Database::scalar("SELECT COALESCE(NULLIF(full_name,''), username) FROM admins WHERE id = :i", ['i' => $id], $k), 'kind' => 'seller', 'currency' => 'INR', 'rate' => 1.0, 'adminId' => $id];
+            }
+            return ['label' => (string) (CounterDesk::get($k)['name'] ?? $k), 'kind' => 'desk', 'currency' => CounterDesk::currency($k), 'rate' => CounterDesk::rate($k)];
+        };
+        $row = static function (string $k) use (&$rows, $zero, $meta): void { if (!isset($rows[$k])) { $rows[$k] = ['key' => $k] + $zero + $meta($k); } };
+        if ($onlySeller === null) { foreach (self::boxDesks() as $c) { $row($c); } }
+
+        foreach (Database::fetchAll(
+            "SELECT {$x['taken']} AS code, {$x['seller']} AS seller, " . self::bucketSql($x['cash']) . " AS part,
+                    COUNT(*) AS n, SUM(p.amount) AS amt, $adv AS adv, $local
+               FROM payments p JOIN bookings b ON b.id = p.booking_id
+               {$x['join']}
+               LEFT JOIN admin_profiles apv ON apv.admin_id = p.verified_by
+              WHERE p.status = 'verified' AND p.verified_at >= :f AND p.verified_at < :t1" . $mine . '
+              GROUP BY code, seller, part', $w) as $r) {
+            $k = $keyOf($r);
+            $row($k);
+            $rows[$k][(string) $r['part']] += (float) $r['amt'];
+            $rows[$k]['n']       += (int) $r['n'];
+            $rows[$k]['advance'] += (float) $r['adv'];
+            $rows[$k]['local']   += (float) $r['loc'] + (float) $r['bare'] * (float) $rows[$k]['rate'];
+        }
+        /* told us they paid, the office has not checked yet: whenever it was sent, not only today's */
+        $wm = $onlySeller !== null ? ['me' => $onlySeller] : [];
+        foreach (Database::fetchAll(
+            "SELECT {$x['code']} AS code, {$x['seller']} AS seller, COUNT(*) AS n, SUM(p.amount) AS amt
+               FROM payments p JOIN bookings b ON b.id = p.booking_id {$x['join']}
+              WHERE p.status = 'pending' AND b.status = 'pending' AND COALESCE(p.utr_number, '') <> ''" . $mine . '
+              GROUP BY code, seller', $wm) as $r) {
+            $k = $keyOf($r);
+            $row($k);
+            $rows[$k]['wait']  += (float) $r['amt'];
+            $rows[$k]['waitN'] += (int) $r['n'];
+        }
+        foreach (Database::fetchAll(
+            "SELECT {$x['code']} AS code, {$x['seller']} AS seller, COUNT(*) AS n,
+                    SUM(CASE WHEN (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending' THEN 1 ELSE 0 END) AS dn,
+                    SUM(CASE WHEN (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending' THEN " . AdvancePay::dueSql('b') . " ELSE 0 END) AS due
+               FROM bookings b {$x['join']}
+              WHERE b.status IN ('confirmed','completed') AND b.confirmed_at >= :f AND b.confirmed_at < :t1" . $mine . '
+              GROUP BY code, seller', $w) as $r) {
+            $k = $keyOf($r);
+            $row($k);
+            $rows[$k]['tickets']  += (int) $r['n'];
+            $rows[$k]['pending']  += (float) $r['due'];
+            $rows[$k]['pendingN'] += (int) $r['dn'];
+        }
+
+        $order = array_flip(array_merge(self::boxDesks(), array_diff(array_keys(CounterDesk::all()), self::boxDesks())));
+        uksort($rows, static function ($a, $b) use ($order): int {
+            $g = static fn(string $k): int => $k === '' ? 2 : (str_starts_with($k, 'AG:') ? 1 : 0);
+            return $g((string) $a) <=> $g((string) $b) ?: ($order[$a] ?? 999) <=> ($order[$b] ?? 999) ?: strcmp((string) $a, (string) $b);
+        });
+        $tot = $zero;
+        foreach ($rows as &$r) {
+            $r['upi']   = round($r['icici'] + $r['card'] + $r['direct'] + $r['esewa'] + $r['noref'], 2);
+            $r['total'] = round($r['upi'] + $r['cash'], 2);
+            foreach ($zero as $f => $_) { $r[$f] = is_int($zero[$f]) ? $r[$f] : round($r[$f], 2); $tot[$f] += $r[$f]; }
+        }
+        unset($r);
+        $ok = $onlySeller !== null || (abs($tot['cash'] - $book['totals']['cash']) < 0.01 && abs($tot['upi'] - $book['totals']['online']) < 0.01);
+        return ['from' => $from, 'to' => $to, 'rows' => $rows, 'totals' => $tot, 'ok' => $ok];
+    }
+
+    /**
+     * The payments behind one line of box(), newest first.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function boxLines(string $from, string $to, string $key, ?int $onlySeller = null, int $limit = 200): array
+    {
+        if (!Security::isValidDate($from) || !Security::isValidDate($to)) { return []; }
+        $x = self::exprs();
+        $w = ['f' => $from, 't1' => addDaysISO($to, 1)];
+        if (str_starts_with($key, 'AG:')) { $where = "{$x['taken']} = '' AND {$x['seller']} = :k"; $w['k'] = (int) substr($key, 3); }
+        elseif ($key === '') { $where = "{$x['taken']} = '' AND {$x['seller']} = 0"; }
+        else { $where = "{$x['taken']} = :k"; $w['k'] = $key; }
+        if ($onlySeller !== null) { $where .= " AND {$x['seller']} = :me"; $w['me'] = $onlySeller; }
+        return Database::fetchAll(
+            'SELECT p.id, p.amount, p.utr_number, p.verified_at, ' . (CounterDesk::hasColumn('payments', 'local_amount') ? 'p.local_currency, p.local_amount' : "'' AS local_currency, 0 AS local_amount") . ",
+                    b.id AS booking_id, b.pnr, " . (AdvancePay::ready() ? 'b.advance_amount' : '0 AS advance_amount') . ", p.method, " . self::bucketSql($x['cash']) . " AS part,
+                    COALESCE(NULLIF(s.full_name,''), s.username, '') AS seller,
+                    (SELECT bp.full_name FROM booking_passengers bp WHERE bp.booking_id = b.id ORDER BY bp.is_primary DESC, bp.id LIMIT 1) AS pax
+               FROM payments p JOIN bookings b ON b.id = p.booking_id
+               {$x['join']}
+               LEFT JOIN admin_profiles apv ON apv.admin_id = p.verified_by
+               LEFT JOIN admins s ON s.id = {$x['seller']}
+              WHERE p.status = 'verified' AND p.verified_at >= :f AND p.verified_at < :t1 AND $where
+              ORDER BY p.verified_at DESC, p.id DESC LIMIT " . max(1, min(500, $limit)), $w);
+    }
+
     /** @return array{from:string,to:string,rows:array<string,array<string,mixed>>,totals:array<string,float|int>} */
     public static function day(string $day): array
     {
@@ -75,8 +241,7 @@ final class CounterBook
         $discExpr = $discParts !== [] ? 'COALESCE(SUM(' . implode(' + ', $discParts) . '), 0)' : '0';
 
         /* the same expressions as admin/counters.php:143-153 */
-        $codeExpr  = $hasStamp ? "COALESCE(NULLIF(b.counter_code,''), ap.counter_code, '')" : "COALESCE(ap.counter_code, '')";
-        $takenExpr = "COALESCE(NULLIF(apv.counter_code,''), " . ($hasStamp ? "NULLIF(b.counter_code,''), " : '') . "ap.counter_code, '')";
+        ['code' => $codeExpr, 'taken' => $takenExpr, 'seller' => $sellerExpr, 'join' => $sellJoin, 'cash' => $cashSql, 'method' => $methodSql] = self::exprs();
         /* no desk: the seller's own line, never mixed into "online" */
         $keyOf = static fn(string $code, int $seller): string => $code !== '' ? $code : ($seller > 0 ? 'AG:' . $seller : '');
 
@@ -92,7 +257,7 @@ final class CounterBook
         };
 
         foreach (Database::fetchAll(
-            "SELECT $codeExpr AS code, COALESCE(b.sold_by_admin_id, 0) AS seller,
+            "SELECT $codeExpr AS code, $sellerExpr AS seller,
                     COUNT(*) AS tickets,
                     COALESCE(SUM((SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.id)), 0) AS seats,
                     COALESCE(SUM((SELECT COUNT(*) FROM booking_passengers bp WHERE bp.booking_id = b.id)), 0) AS pax,
@@ -100,7 +265,7 @@ final class CounterBook
                     ($hasFx ? ", COALESCE(SUM(CASE WHEN b.fx_currency = 'NPR' THEN b.fx_total ELSE 0 END), 0) AS npr" : ', 0 AS npr') .
                     ($hasStamp ? ", SUM(CASE WHEN COALESCE(b.counter_code,'') <> '' THEN 1 ELSE 0 END) AS stamped" : ', 0 AS stamped') . "
                FROM bookings b
-               LEFT JOIN admin_profiles ap ON ap.admin_id = b.sold_by_admin_id
+               $sellJoin
               WHERE b.status IN ('confirmed','completed')
                 AND b.confirmed_at >= :f AND b.confirmed_at < :t1
               GROUP BY code, seller", $w) as $r) {
@@ -131,16 +296,16 @@ final class CounterBook
                   : ", 0 AS cash_npr_fx, COALESCE(SUM(CASE WHEN NOT $stampedNpr THEN p.amount ELSE 0 END), 0) AS cash_inr_bare")
             : ', 0 AS cash_npr_known, 0 AS cash_npr_fx, COALESCE(SUM(p.amount), 0) AS cash_inr_bare';
         foreach (Database::fetchAll(
-            "SELECT $takenExpr AS code, COALESCE(b.sold_by_admin_id, 0) AS seller, p.method,
+            "SELECT $takenExpr AS code, $sellerExpr AS seller, $methodSql AS method,
                     COALESCE(SUM(p.amount), 0) AS inr" . $drawerCols .
                     ($hasLocal ? ", COALESCE(SUM(CASE WHEN p.local_currency = 'NPR' THEN p.local_amount ELSE 0 END), 0) AS npr" : ', 0 AS npr') . "
                FROM payments p
                JOIN bookings b ON b.id = p.booking_id
-               LEFT JOIN admin_profiles ap  ON ap.admin_id  = b.sold_by_admin_id
+               $sellJoin
                LEFT JOIN admin_profiles apv ON apv.admin_id = p.verified_by
               WHERE p.status = 'verified'
                 AND p.verified_at >= :f AND p.verified_at < :t1
-              GROUP BY code, seller, p.method", $w) as $r) {
+              GROUP BY code, seller, method", $w) as $r) {
             $k = $keyOf((string) $r['code'], (int) $r['seller']);
             $row($k);
             $m = strtolower((string) $r['method']);
@@ -158,9 +323,9 @@ final class CounterBook
         }
 
         foreach (Database::fetchAll(
-            "SELECT $codeExpr AS code, COALESCE(b.sold_by_admin_id, 0) AS seller, COALESCE(SUM(b.refund_amount), 0) AS amt
+            "SELECT $codeExpr AS code, $sellerExpr AS seller, COALESCE(SUM(b.refund_amount), 0) AS amt
                FROM bookings b
-               LEFT JOIN admin_profiles ap ON ap.admin_id = b.sold_by_admin_id
+               $sellJoin
               WHERE b.refund_status = 'processed'
                 AND b.cancelled_at >= :f AND b.cancelled_at < :t1
               GROUP BY code, seller", $w) as $r) {
@@ -170,9 +335,9 @@ final class CounterBook
         }
 
         foreach (Database::fetchAll(
-            "SELECT $codeExpr AS code, COALESCE(b.sold_by_admin_id, 0) AS seller, COUNT(*) AS n, COALESCE(SUM(b.total_amount), 0) AS amt
+            "SELECT $codeExpr AS code, $sellerExpr AS seller, COUNT(*) AS n, COALESCE(SUM(" . AdvancePay::dueSql('b') . "), 0) AS amt
                FROM bookings b
-               LEFT JOIN admin_profiles ap ON ap.admin_id = b.sold_by_admin_id
+               $sellJoin
               WHERE b.status IN ('confirmed','completed')
                 AND b.confirmed_at >= :f AND b.confirmed_at < :t1
                 AND (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) = 'cod_pending'

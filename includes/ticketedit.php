@@ -394,7 +394,8 @@ final class TicketEdit
 
             // Cash the seller holds for this ticket moves by the same difference.
             $cash = Database::fetch("SELECT id, amount, note FROM agent_ledger WHERE booking_id = :b AND entry_type = 'cash_due' LIMIT 1", ['b' => $bookingId]);
-            if ($cash !== null && !$collected && abs($delta) >= 0.005) {
+            /* app1226: an advance ticket's row is the advance in hand - a new fare moves the balance only */
+            if ($cash !== null && !$collected && abs($delta) >= 0.005 && (float) ($b['advance_amount'] ?? 0) <= 0) {
                 $kNew = max(0.0, round((float) $cash['amount'] + $delta, 2));
                 Database::update('agent_ledger', [
                     'amount' => $kNew,

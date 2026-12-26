@@ -126,10 +126,10 @@ try {
     require_once INCLUDE_PATH . '/advancepay.php';
     $rows = Database::fetchAll(
         "SELECT b.total_amount, b.currency, b.is_cod, DATE(b.confirmed_at) AS d,
-                (SELECT p2.method FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS method,
+                (SELECT " . AdvancePay::methodSql('p2') . " FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS method,
                 (SELECT p2.status FROM payments p2 WHERE p2.booking_id = b.id ORDER BY p2.id DESC LIMIT 1) AS pay_status,
                 (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.status = 'verified') AS paid_in,
-                " . (AdvancePay::ready() ? "IF(b.advance_amount > 0, (SELECT COALESCE(SUM(po.amount), 0) FROM payments po WHERE po.booking_id = b.id AND po.status = 'verified' AND po.method <> 'cod'), 0)" : '0') . " AS online_in
+                " . AdvancePay::onlineInSql('b') . " AS online_in" . (AdvancePay::ready() ? ', b.advance_amount AS adv_amt' : ', 0 AS adv_amt') . "
            FROM bookings b
           WHERE b.status IN ($paidStatuses)
             AND b.confirmed_at >= :f AND b.confirmed_at < :t1",
@@ -148,8 +148,13 @@ try {
             $codPending['amount'] += $amt - $paidIn;
             if ($paidIn > 0) {
                 $incomeByDay[(string) $r['d']] = ($incomeByDay[(string) $r['d']] ?? 0.0) + $paidIn;
-                if (!isset($collectByMethod['upi'])) { $collectByMethod['upi'] = ['count' => 0, 'amount' => 0.0]; }
-                $collectByMethod['upi']['amount'] += $paidIn;
+                /* app1226: a desk may have taken the advance in cash */
+                $onIn = min($paidIn, $inrOf((float) ($r['online_in'] ?? 0), $r['currency']));
+                foreach (['upi' => $onIn, 'cash' => $paidIn - $onIn] as $k => $v) {
+                    if ($v <= 0) { continue; }
+                    if (!isset($collectByMethod[$k])) { $collectByMethod[$k] = ['count' => 0, 'amount' => 0.0]; }
+                    $collectByMethod[$k]['amount'] += $v;
+                }
                 $grossCollected += $paidIn;
             }
             continue;
@@ -161,7 +166,13 @@ try {
         $collectByMethod[$key]['count']++;
         /* adv1 review: a settled advance booking's advance came in online - only the rest is cash in the drawer */
         $onIn = $key === 'cash' ? min($amt, $inrOf((float) ($r['online_in'] ?? 0), $r['currency'])) : 0.0;
-        $collectByMethod[$key]['amount'] += $amt - $onIn;
+        /* app1226: balance paid online after a cash advance at a desk - that advance is in the drawer */
+        $csIn = $key !== 'cash' && (float) ($r['adv_amt'] ?? 0) > 0 ? max(0.0, $amt - min($amt, $inrOf((float) ($r['online_in'] ?? 0), $r['currency']))) : 0.0;
+        if ($csIn > 0) {
+            if (!isset($collectByMethod['cash'])) { $collectByMethod['cash'] = ['count' => 0, 'amount' => 0.0]; }
+            $collectByMethod['cash']['amount'] += $csIn;
+        }
+        $collectByMethod[$key]['amount'] += $amt - $onIn - $csIn;
         if ($onIn > 0) {
             if (!isset($collectByMethod['upi'])) { $collectByMethod['upi'] = ['count' => 0, 'amount' => 0.0]; }
             $collectByMethod['upi']['amount'] += $onIn;

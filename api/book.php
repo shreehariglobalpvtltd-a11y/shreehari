@@ -217,6 +217,20 @@ try {
         && strtoupper(trim(is_scalar($input['cur'] ?? null) ? (string) $input['cur'] : '')) === 'NPR'
         && Settings::getBool('customer_currency_choice_on', true) ? 'NPR' : '';
 
+    /* app1226 (owner: "advance 500 jati haker seat book"): the seat-map checkout may ask for the advance too. A
+       customer only, and by the one-tap card's own rule (QuickTicket::ADV_ONLY): refused when it is not possible,
+       never quietly charged in full. The switch and the smallest sum are AdvancePay::accept()'s, inside create(). */
+    $advAsk = $seller === null && is_scalar($input['advance'] ?? null) ? Security::clean((string) $input['advance'], 10) : '';
+    if ($advAsk !== '') {
+        require_once INCLUDE_PATH . '/quickticket.php';
+        $advRoute = Database::fetch('SELECT from_city, to_city FROM routes WHERE id = :i', ['i' => (int) $request['routeId']]);
+        if (!empty($request['isCod']) || $request['payCurrency'] === 'NPR' || $request['contact']['country'] === 'NP'
+            || $advRoute === null || QuickTicket::directionOf($advRoute) !== 'toNepal') {
+            Response::error(QuickTicket::ADV_ONLY, 409);
+        }
+        $request['advance'] = $advAsk;
+    }
+
     /* AG-4 (19 Nov 2026): an AGENT session sells on its own code only. A blank
        code becomes the agent's own; a different agent's code is refused (403)
        by BookingService::create - staff, counter and office keep choosing. */
@@ -311,7 +325,7 @@ try {
         'upiLink'  => upiLink(
             Settings::getString('upi_id', ''),
             Settings::getString('upi_name', ''),
-            (float) $booking['total_amount'],
+            (float) ($booking['advance_amount'] ?? 0) > 0 ? (float) $booking['advance_amount'] : (float) $booking['total_amount'],
             $booking['pnr']
         ),
     ];
@@ -342,6 +356,7 @@ try {
     Response::success([
         'pnr'        => $booking['pnr'],
         'total'      => (float) $booking['total_amount'],
+        'advance'    => (float) ($booking['advance_amount'] ?? 0),   // app1226: this part now, the rest at boarding
         'fxCurrency' => strtoupper(trim((string) ($bkFx['fx_currency'] ?? ''))),
         'fxTotal'    => (float) ($bkFx['fx_total'] ?? 0),
         'fxRate'     => (float) ($bkFx['fx_rate'] ?? 0),

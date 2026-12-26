@@ -3944,7 +3944,9 @@ final class Ticket
         /* adv1 (owner 19 Dec 2026): an advance booking says what was paid ahead, and that it is not refunded */
         $adv = (float) ($booking['advance_amount'] ?? 0);
         if ($adv > 0) {
-            $n = 'अग्रिम INR ' . indianNumber($adv) . ' · फिर्ता हुँदैन · Non-refundable' . ($n !== '' ? ' · ' . $n : '');
+            /* app1226: an NPR sale's advance in the money the window took */
+            $np = strtoupper((string) ($booking['fx_currency'] ?? '')) === 'NPR' && (float) ($booking['fx_rate'] ?? 0) > 0;
+            $n = 'अग्रिम ' . ($np ? 'NPR ' . indianNumber(round($adv * (float) $booking['fx_rate'])) : 'INR ' . indianNumber($adv)) . ' · फिर्ता हुँदैन · Non-refundable' . ($n !== '' ? ' · ' . $n : '');
         }
         return mb_substr($n, 0, 80);
     }

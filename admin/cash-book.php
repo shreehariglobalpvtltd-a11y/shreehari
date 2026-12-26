@@ -103,7 +103,7 @@ if ($q !== '') {
 
 /* adv1 (20 Dec 2026): the cash book holds CASH - an advance booking's online advance is not in the drawer */
 $advCash = CounterDesk::hasColumn('bookings', 'advance_amount')
-    ? "(b.total_amount - IF(b.advance_amount > 0, (SELECT COALESCE(SUM(pa.amount), 0) FROM payments pa WHERE pa.booking_id = b.id AND pa.status = 'verified' AND pa.method <> 'cod'), 0))"
+    ? "(b.total_amount - IF(b.advance_amount > 0, (SELECT COALESCE(SUM(pa.amount), 0) FROM payments pa WHERE pa.booking_id = b.id AND pa.status = 'verified' AND pa.method NOT IN ('cod','cash')), 0))"
     : 'b.total_amount';
 $rows = Database::fetchAll(
     "SELECT b.id, b.pnr, b.status, $advCash AS total_amount, b.contact_phone, b.counter_code, b.source, b.created_at, b.sold_by_admin_id, $fxCols,

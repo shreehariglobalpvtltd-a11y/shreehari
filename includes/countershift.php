@@ -160,11 +160,14 @@ final class CounterShift
         $cashExpr = $local
             ? 'COALESCE(p.local_amount, p.amount * COALESCE(p.fx_rate, :fx))'
             : 'p.amount';
+        /* app1226: a boarding balance that came in online is stored as 'cod' - it was never in this drawer */
+        require_once __DIR__ . '/advancepay.php';
+        $online = AdvancePay::onlineSql('p');
         $row = Database::fetch(
             "SELECT
-                COALESCE(SUM(CASE WHEN p.method IN ('cash','cod') THEN {$cashExpr} END), 0)  AS cash,
-                COALESCE(SUM(CASE WHEN p.method IN ('cash','cod') THEN p.amount END), 0)     AS cash_inr,
-                COALESCE(SUM(CASE WHEN p.method NOT IN ('cash','cod') THEN p.amount END), 0) AS upi,
+                COALESCE(SUM(CASE WHEN NOT {$online} THEN {$cashExpr} END), 0)  AS cash,
+                COALESCE(SUM(CASE WHEN NOT {$online} THEN p.amount END), 0)     AS cash_inr,
+                COALESCE(SUM(CASE WHEN {$online} THEN p.amount END), 0) AS upi,
                 COUNT(DISTINCT p.booking_id)                                                 AS tickets,
                 COUNT(DISTINCT CASE WHEN b.status IN ('cancelled','rejected') THEN b.id END) AS cancelled
                FROM payments p

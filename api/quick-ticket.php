@@ -412,6 +412,7 @@ try {
                a note on a Cash sale only; BookingService::cashNoteClean() keeps what is real
                and it never confirms or changes a payment. */
             'cashNote'      => is_array($in['cashNote'] ?? null) ? $in['cashNote'] : null,
+            'advance'       => is_scalar($in['advance'] ?? null) ? Security::clean((string) $in['advance'], 12) : '',   // app1226
             /* pro1 (24 Dec 2026): the one-tap card already sent what it showed (day, way, pickup, seats, fare); the desk door
                dropped it, so a fare changed while the card was open was sold silently at the new price. */
             'expect'        => is_array($in['expect'] ?? null) ? $in['expect'] : null,
@@ -437,7 +438,7 @@ try {
                 'disc' => $input['discountValue'] > 0 ? $input['discountType'] . ':' . $input['discountValue'] : '',
                 'agent' => mb_strtoupper(trim((string) $input['agentCode'])), 'country' => strtoupper((string) $input['country']),
                 'lug' => $input['luggagePieces'], 'inf' => $input['infantCount'],
-            ]
+            ] + ($input['advance'] !== '' ? ['adv' => $input['advance']] : [])
         );
         if (!empty($result['replayed'])) {
             Response::success($result, 'Ticket already issued. / टिकट पहिल्यै जारी भइसक्यो।');

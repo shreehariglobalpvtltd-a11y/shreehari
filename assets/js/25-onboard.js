@@ -56,6 +56,24 @@
   }
   function onHome() { var h = location.hash || ''; return h === '' || h === '#' || h === '#/' || h === '#/home'; }
 
+  /* web1 (25 Dec 2026): the one-tap form can be used from the first second, this sheet comes seconds
+     later. A visitor who has already touched the page or typed is not covered over: the sheet stays
+     away for this visit and asks next time. (Taps on the boot scene itself do not count.) */
+  var busy = false;
+  function onUse(e) {
+    var n = e.target;
+    if (e.isTrusted === false) return;                     /* a script filled a box, not the visitor */
+    if (n && n.closest && n.closest('#appSplash')) return;
+    busy = true; stopUse();
+  }
+  function stopUse() { ['pointerdown', 'keydown', 'input'].forEach(function (k) { document.removeEventListener(k, onUse, true); }); }
+  ['pointerdown', 'keydown', 'input'].forEach(function (k) { document.addEventListener(k, onUse, true); });
+  function inUse() {
+    if (busy || window.SHG_IN_USE) return true;
+    /* not document.activeElement: the page itself puts the cursor in the name box */
+    return ['otName', 'otPhone'].some(function (id) { var f = document.getElementById(id); return !!(f && f.value); });
+  }
+
   /* ---------- wait for the boot scene ---------- */
   function afterBoot(fn) {
     var fired = false, poll = 0, timer = 0;
@@ -418,7 +436,8 @@
 
   function open(force) {
     if (root) return;
-    if (!force && (!onHome() || !eligible())) return;
+    if (!force && (!onHome() || !eligible() || inUse())) return;
+    stopUse();
     lastFocus = document.activeElement;
     build();
     document.body.appendChild(root);

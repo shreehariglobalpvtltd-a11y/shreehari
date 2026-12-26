@@ -278,6 +278,12 @@ $waBtn = static function (string $text, string $label, string $en = 'WhatsApp th
   </details>
   <?php endif; ?>
 <?php elseif ($state === 'board'): ?>
+  <?php if ($owns && !$staff && (float) ($booking['advance_amount'] ?? 0) > 0):   /* app1226: say what WAS paid before asking for the rest */ ?>
+  <div class="card state" id="pp1Adv"><div class="big">✅</div>
+    <p><b>अग्रिम ₹<?= $e(number_format((float) $booking['total_amount'] - $due)) ?> पुग्यो — सिट पक्का भयो</b><br><small>Advance received, your seat is confirmed</small></p>
+    <p class="note">बाँकी ₹<?= $e(number_format($due)) ?> बस चढ्दा तिर्नुहोस्, चाहे अहिले नै · Pay the balance at boarding, or now below</p>
+    <a class="btn ok" href="<?= $e(PayPage::ticketDest($pnr)) ?>">🎫 टिकट खोल्नुहोस् · Open ticket</a></div>
+  <?php endif; ?>
   <p class="note pp1-lead" data-t="boardNote">Pay cash when you board, or online now — UPI / Nepal QR, no fee.</p>
   <?php $ways(false, false); ?>
   <?php if (!$staff): ?>

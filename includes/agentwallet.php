@@ -2066,6 +2066,13 @@ final class AgentWallet
                 }
             }
 
+            /* app1226: an advance booking - the seller holds only what reached their hand (the advance taken in cash is on
+               the ledger since the sale), never the whole fare. */
+            if ((float) ($booking['advance_amount'] ?? 0) > 0) {
+                self::holdBalance($booking, $agentId);
+                return;
+            }
+
             /* Cash across the counter is money the agent now holds for us.
                17 Nov 2026 (S2): a pay-at-boarding fare settled with the cash
                holder 'office' (bus crew / office took it) or 'online' (UTR /
@@ -2183,6 +2190,83 @@ final class AgentWallet
         }
     }
 
+    /**
+     * app1226: a desk sale with an advance - the clerk holds the advance when it was cash (nothing for UPI / eSewa).
+     * No commission yet: like every pay-at-boarding ticket it is earned when the balance is in (settleCod -> accrue).
+     */
+    public static function holdAdvance(array $booking, int $clerkId): void
+    {
+        try {
+            $bid  = (int) ($booking['id'] ?? 0);
+            $cash = $bid > 0 ? self::advanceCash($bid) : 0.0;
+            if (!self::enabled() || $clerkId <= 0 || $cash <= 0
+                || (Settings::getBool('commission_agent_only', false) && !self::isAgentRow($clerkId))) {
+                return;
+            }
+            self::insertEntry([
+                'agent_admin_id' => $clerkId,
+                'booking_id'     => $bid,
+                'account'        => 'cash',
+                'entry_type'     => 'cash_due',
+                'amount'         => $cash,
+                'note'           => 'Advance cash taken for ' . ($booking['pnr'] ?? '') . ' · अग्रिम',
+                'ref'            => (string) ($booking['pnr'] ?? ''),
+            ]);
+        } catch (Throwable $e) {
+            Logger::error('AgentWallet::holdAdvance failed', ['booking' => $booking['pnr'] ?? '', 'err' => $e->getMessage()], 'agent');
+        }
+    }
+
+    /** The part of an advance booking that a desk took in cash. */
+    private static function advanceCash(int $bookingId): float
+    {
+        require_once __DIR__ . '/advancepay.php';
+        return AdvancePay::deskCash($bookingId);
+    }
+
+    /** The boarding balance (its 'cod' row) that is in the seller's own hand: 0 when the office, the crew or the bank has it. */
+    private static function balanceWithSeller(int $bookingId, array $booking): float
+    {
+        if (self::codCashOffSeller($bookingId, $booking) || (($booking['_cod_holder'] ?? '') ?: self::codHolder($bookingId)) === 'online') {
+            return 0.0;
+        }
+        /* a staff seller holds it only when they settled it themselves - a colleague's drawer is not theirs */
+        $seller = (int) ($booking['sold_by_admin_id'] ?? 0);
+        $mine   = (($booking['_cod_holder'] ?? '') ?: self::codHolder($bookingId)) === 'agent' ? '' : ' AND verified_by = ' . $seller;
+        return round((float) Database::scalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cod'" . $mine,
+            ['b' => $bookingId], 0
+        ), 2);
+    }
+
+    /**
+     * app1226: the balance of an advance booking was settled into the seller's hand. UNIQUE(booking_id, entry_type) allows one
+     * cash_due row per booking: the same person's row grows to advance + balance; when somebody else took the advance the
+     * balance is its own row (no booking_id, ref "BALANCE <PNR>"). Safe to run twice.
+     */
+    private static function holdBalance(array $booking, int $sellerId): void
+    {
+        $bid  = (int) $booking['id'];
+        $pnr  = (string) ($booking['pnr'] ?? '');
+        $bal  = self::balanceWithSeller($bid, $booking);
+        $row  = Database::fetch("SELECT id, agent_admin_id, amount FROM agent_ledger WHERE booking_id = :b AND entry_type = 'cash_due' LIMIT 1", ['b' => $bid]);
+        if ($bal <= 0) {
+            return;
+        }
+        $base = ['agent_admin_id' => $sellerId, 'account' => 'cash', 'entry_type' => 'cash_due'];
+        if ($row === null) {
+            self::insertEntry($base + ['booking_id' => $bid, 'amount' => $bal, 'note' => 'Balance collected for ' . $pnr . ' · बाँकी', 'ref' => $pnr]);
+        } elseif ((int) $row['agent_admin_id'] === $sellerId) {
+            $sum = round(self::advanceCash($bid) + $bal, 2);
+            if (abs($sum - (float) $row['amount']) > 0.009) {
+                Database::update('agent_ledger', ['amount' => $sum, 'note' => 'Advance + balance collected for ' . $pnr], 'id = :i', ['i' => (int) $row['id']]);
+                Logger::audit('agent.cash_due_balance', 'booking', $pnr, ['cash_due' => (float) $row['amount']], ['cash_due' => $sum, 'agent' => $sellerId], 'Balance settled into the seller\'s hand');
+            }
+        } elseif (!Database::exists("SELECT 1 FROM agent_ledger WHERE entry_type = 'cash_due' AND ref = :r", ['r' => 'BALANCE ' . $pnr])) {
+            self::insertEntry($base + ['booking_id' => null, 'amount' => $bal, 'note' => 'Balance collected for ' . $pnr . ' · बाँकी', 'ref' => 'BALANCE ' . $pnr]);
+        }
+    }
+
     /** Did the agent physically take money for this booking? */
     private static function isCashSale(int $bookingId, array $booking): bool
     {
@@ -2255,6 +2339,9 @@ final class AgentWallet
      */
     public static function sellerHoldsCash(int $bookingId, array $booking): bool
     {
+        if ((float) ($booking['advance_amount'] ?? 0) > 0) {   // app1226: any part of it in their hand
+            return self::advanceCash($bookingId) + self::balanceWithSeller($bookingId, $booking) > 0.009;
+        }
         return self::isCashSale($bookingId, $booking);
     }
 
@@ -2301,6 +2388,29 @@ final class AgentWallet
             $total = (float) ($booking['total_amount'] ?? 0);
             $cash  = self::isCashSale($bookingId, $booking);
             $pnr   = (string) ($booking['pnr'] ?? '');
+            $seller = (int) ($booking['sold_by_admin_id'] ?? 0);
+
+            /* app1226: an advance booking's row is the CLERK's advance (+ a balance they took), never the fare. It goes only
+               when no cash was taken at all; a balance settled by the office leaves the advance where it is. */
+            if ((float) ($booking['advance_amount'] ?? 0) > 0) {
+                $adv = self::advanceCash($bookingId);
+                if ($row !== null && $adv + self::balanceWithSeller($bookingId, $booking) <= 0.009) {
+                    Database::delete('agent_ledger', 'id = :i', ['i' => (int) $row['id']]);
+                    Logger::audit('agent.cash_due_removed', 'booking', $pnr, ['cash_due' => (float) $row['amount'], 'agent' => (int) $row['agent_admin_id']], null,
+                        'No cash was taken for this ticket — cash held removed' . ($why !== '' ? ' (' . $why . ')' : ''));
+                    return 'removed';
+                }
+                if ($row === null && $live && $adv <= 0 && $seller > 0) {
+                    self::holdBalance($booking, $seller);   // the advance came in online, the seller took the balance
+                    return '';
+                }
+                if ($row === null && $live && $adv > 0) {
+                    self::holdAdvance($booking, (int) Database::scalar(
+                        "SELECT verified_by FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cash' ORDER BY id LIMIT 1", ['b' => $bookingId], 0));
+                    return 'added';
+                }
+                return '';
+            }
 
             if ($row !== null && !$cash) {
                 Database::delete('agent_ledger', 'id = :i', ['i' => (int) $row['id']]);
@@ -2308,8 +2418,9 @@ final class AgentWallet
                     'Payment is not cash any more — cash held removed' . ($why !== '' ? ' (' . $why . ')' : ''));
                 return 'removed';
             }
-            $seller = (int) ($booking['sold_by_admin_id'] ?? 0);
-            if ($row === null && $cash && $live && $total > 0 && $seller > 0) {
+            /* app1226: a pay-at-boarding ticket nobody has collected yet is not cash in anyone's hand (an edit of its
+               method charged the agent the whole fare) */
+            if ($row === null && $cash && $live && $total > 0 && $seller > 0 && self::moneyInHand($bookingId, $booking)) {
                 if (Settings::getBool('commission_agent_only', false) && !self::isAgentRow($seller)) {
                     return '';
                 }

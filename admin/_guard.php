@@ -200,6 +200,7 @@ function admin_nav(): array
         ['href' => 'cash-book.php',    'icon' => 'ledger',    'label' => 'Cash Book',              'perm' => 'bookings.view',    'section' => $S4],
         ['href' => 'day-close.php',    'icon' => 'ledger',    'label' => '🧾 आजको हिसाब · Today account', 'perm' => 'bookings.view', 'section' => $S4],   // ops2 (1 Dec): counter daily cash
         ['href' => 'branch-cash.php',  'icon' => 'ledger',    'label' => '🏦 शाखा हिसाब · Branch cash', 'perm' => 'reports.view', 'section' => $S4],   // ops2 (1 Dec): head-office board
+        ['href' => 'office-box.php',   'icon' => 'card',      'label' => '🏦 अफिस UPI बक्स · Office money', 'perm' => 'bookings.view', 'section' => $S4],   // app1226: each office's UPI + cash
         ['href' => 'counter-form.php', 'icon' => 'doc',       'label' => '🧾 काउन्टर फारम · Counter form (A4)', 'perm' => 'bookings.view', 'section' => $S4],   // cc1 (1 Dec): the owner's paper form
         ['href' => 'counter-ho-report.php', 'icon' => 'doc',  'label' => '🏢 HO संकलन विवरण · HO collection report', 'perm' => 'reports.view', 'section' => $S4],   // cc1 (1 Dec): HO daily collection report
         ['href' => 'company-rules.php', 'icon' => 'shield',   'label' => '📋 नियमहरू · Company rules', 'perm' => 'bookings.view', 'section' => $S4],   // acct1 (1 Dec): crew / passenger / counter rules + crew poster
@@ -623,8 +624,9 @@ function admin_boot_scene(): string
     } catch (Throwable $e) {
         return '';
     }
-    return <<<'HTML'
-<div id="shgStaffBoot" aria-hidden="true" hidden><div class="sbt-in"><span class="sbt-logo"><img data-src="/assets/img/logo-mark-tm.webp" width="439" height="228" alt="" decoding="async"></span>
+    $flags = '<span class="sbt-duo">' . Brand::flagSvg('IN', 34, 'en', true) . '<i><u></u></i>' . Brand::flagSvg('NP', 44, 'en', true) . '</span>';
+    return str_replace('<!--flags-->', $flags, <<<'HTML'
+<div id="shgStaffBoot" aria-hidden="true" hidden><div class="sbt-in"><span class="sbt-logo"><img data-src="/assets/img/logo-mark-tm.webp" width="439" height="228" alt="" decoding="async"></span><!--flags-->
 <span class="sbt-bus"><i class="sbt-road"></i><img data-src="/assets/img/hd/bus-cutout-t.webp" width="480" height="240" alt="" decoding="async"></span><b>S Hari Manage</b></div></div>
 <style>
 /* shown ONLY by the script's sbt-on class: an author display rule would beat the hidden attribute and cover every page */
@@ -640,6 +642,17 @@ function admin_boot_scene(): string
 #shgStaffBoot .sbt-bus{display:block;position:relative;width:min(62vw,250px);margin:8px auto 4px;padding-bottom:10px;overflow:hidden}
 #shgStaffBoot .sbt-bus img{display:block;width:100%;height:auto;transform:translateX(-115%);will-change:transform}
 #shgStaffBoot.sbt-go .sbt-bus img{animation:sbtGlide .8s .25s cubic-bezier(.2,.8,.25,1) forwards}
+/* 26 Dec 2026 (owner: both flags in the opening scene): India from the left, Nepal from the right, the road between */
+#shgStaffBoot .sbt-duo{display:flex;align-items:center;justify-content:center;gap:9px;height:46px;margin:8px 0 0}
+#shgStaffBoot .sbt-duo svg{opacity:0;flex:none}
+#shgStaffBoot .sbt-duo i{display:block;width:70px;height:4px;border-radius:2px;overflow:hidden;background:rgba(19,36,74,.14)}
+#shgStaffBoot .sbt-duo u{display:block;height:100%;background:linear-gradient(90deg,#FF9933,#138808 46%,#003893 54%,#DC143C);transform:scaleX(0);transform-origin:0 50%}
+#shgStaffBoot.sbt-go .sbt-duo svg:first-child{animation:sbtFlagL .4s .1s ease-out forwards}
+#shgStaffBoot.sbt-go .sbt-duo svg:last-child{animation:sbtFlagR .4s .18s ease-out forwards}
+#shgStaffBoot.sbt-go .sbt-duo u{animation:sbtWay .45s .32s ease-out forwards}
+@keyframes sbtFlagL{from{opacity:0;transform:translateX(-36px)}to{opacity:1;transform:none}}
+@keyframes sbtFlagR{from{opacity:0;transform:translateX(36px)}to{opacity:1;transform:none}}
+@keyframes sbtWay{to{transform:none}}
 #shgStaffBoot .sbt-road{position:absolute;left:0;right:0;bottom:0;height:10px;border-radius:5px;background:linear-gradient(#3b4252,#2b303c)}
 #shgStaffBoot b{display:block;font-size:17px;letter-spacing:.5px;opacity:0}
 #shgStaffBoot.sbt-go b{animation:sbtUp .3s .6s ease-out forwards}
@@ -658,7 +671,7 @@ function go(){if(gone)return;gone=true;s.classList.add('sbt-go');setTimeout(out,
 /* the pictures first (cached after the first time); the scene starts when both are in, or after 0.5 s without them */
 Array.prototype.forEach.call(imgs,function(i){left++;i.onload=i.onerror=function(){if(--left<=0)go();};i.src=i.getAttribute('data-src');});
 s.hidden=false;s.classList.add('sbt-on');setTimeout(go,500);s.addEventListener('pointerdown',out);document.addEventListener('keydown',out,{once:true});})();</script>
-HTML;
+HTML);
 }
 
 /**
@@ -984,11 +997,11 @@ function admin_header(string $title, string $active = ''): void
         echo '<script type="speculationrules">' . json_encode(['prefetch' => [[
             'where' => ['and' => [
                 ['href_matches' => '/admin/*'],
-                ['not' => ['href_matches' => ['/admin/logout.php*', '/admin/export*', '/admin/*print*', '/admin/payslip.php*', '/admin/login.php*']]],
+                ['not' => ['href_matches' => ['/admin/logout.php*', '/admin/export*', '/admin/*print*', '/admin/payslip.php*', '/admin/login.php*', '/admin/messenger-inbox.php*']]],   // app1226: opening the inbox marks it read
                 ['not' => ['href_matches' => ['*act=*', '*del=*', '*delete=*', '*forget=*', '*download*', '*csv=*', '*pdf=*', '*export=*']]],
                 ['not' => ['selector_matches' => '[data-no-prefetch],[download],[target=_blank]']],
             ]],
-            'eagerness' => 'moderate',
+            'eagerness' => 'conservative',   // app1226: at the press, as the note above says - 'moderate' ran whole pages under a passing mouse and the click waited
         ]]], JSON_UNESCAPED_SLASHES) . '</script>';
         echo '<style>@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}'
            . '@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}</style>';
@@ -2224,6 +2237,7 @@ a{color:var(--blue);text-decoration:none}
 :root[data-theme="dark"] .row-highlight{background:#3a2f12 !important;color:#ffe9a8;animation:none}
 :root[data-theme="dark"] .row-highlight td,:root[data-theme="dark"] .row-highlight th{color:#ffe9a8}
 .wrap{margin-left:210px;padding:22px 26px;max-width:1150px}
+@media(min-width:1440px){.wrap:has(table){max-width:1560px}}
 .wrap h1{margin:2px 0 18px;font-size:22px}
 .scrim{display:none}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:22px}

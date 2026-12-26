@@ -202,11 +202,12 @@ if ($route !== null) {
 
     /* Revenue / pending / COD due */
     try {
+        require_once INCLUDE_PATH . '/advancepay.php';
         $fin = Database::fetch(
             "SELECT
                SUM(CASE WHEN b.status='confirmed' THEN b.total_amount ELSE 0 END) AS revenue,
                SUM(CASE WHEN b.status='pending' THEN b.total_amount ELSE 0 END) AS pending_amount,
-               SUM(CASE WHEN b.is_cod=1 AND p.status='cod_pending' THEN b.total_amount ELSE 0 END) AS cod_due
+               SUM(CASE WHEN b.is_cod=1 AND p.status='cod_pending' THEN " . AdvancePay::dueSql('b') . " ELSE 0 END) AS cod_due
              FROM bookings b
              LEFT JOIN payments p ON p.booking_id = b.id
                   AND p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id)

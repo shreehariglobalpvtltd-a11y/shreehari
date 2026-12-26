@@ -572,8 +572,8 @@ final class ChalaniPng
             }
             /* adv1 (20 Dec 2026): money an advance booking already paid online (its verified advance) */
             $xCols .= CounterDesk::hasColumn('bookings', 'advance_amount')
-                ? ", IF(b.advance_amount > 0, (SELECT COALESCE(SUM(av.amount), 0) FROM payments av WHERE av.booking_id = b.id AND av.status = 'verified' AND av.method <> 'cod'), 0) AS adv_paid"
-                : ', 0 AS adv_paid';
+                ? ", IF(b.advance_amount > 0, (SELECT COALESCE(SUM(av.amount), 0) FROM payments av WHERE av.booking_id = b.id AND av.status = 'verified' AND av.method <> 'cod'), 0) AS adv_paid, IF(b.advance_amount > 0, (SELECT COALESCE(SUM(ac.amount), 0) FROM payments ac WHERE ac.booking_id = b.id AND ac.status = 'verified' AND ac.method = 'cash'), 0) AS adv_cash"
+                : ', 0 AS adv_paid, 0 AS adv_cash';
             $rows = Database::fetchAll(
                 "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.age, bp.gender, bp.boarded_at,
                         bp.id_type, bp.id_number, bp.special_need,
@@ -677,8 +677,13 @@ final class ChalaniPng
             $online = $way === 'online' ? $fare + $xIn : 0.0;
             if ($way === '' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1: the advance came in online, the rest is still due
                 $online = $advPart($r);
+                if ((float) ($r['adv_cash'] ?? 0) > 0) {   // app1226: the desk took the advance in cash
+                    $cash = round($online * min(1.0, (float) $r['adv_cash'] / (float) $r['adv_paid']));
+                    $online -= $cash;
+                }
             } elseif ($way === 'cash' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1 review: settled in cash - the advance part was online
                 $adv    = min($fare, $advPart($r));
+                $adv   -= round($adv * min(1.0, (float) ($r['adv_cash'] ?? 0) / (float) $r['adv_paid']));   // app1226: cash at the desk stays cash
                 $cash   = $fare - $adv + $xIn;
                 $online = $adv;
             }

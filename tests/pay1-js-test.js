@@ -151,7 +151,7 @@ function partC() {
   };
   ctx.SHG_BOOT = ctx.window.SHG_BOOT;
   vm.createContext(ctx);
-  vm.runInContext([cut(co, 'coOnePay'), cut(co, 'coBookFirst'), cut(co, 'dlKeyFrom'), cut(co, 'coServerExtras'), cut(co, 'tkGoldPay'), cut(co, 'shgPayGo'),
+  vm.runInContext([cut(co, 'coOnePay'), cut(co, 'coBookFirst'), cut(co, 'dlKeyFrom'), cut(co, 'coServerExtras'), cut(co, 'coDueNow'), cut(co, 'tkGoldPay'), cut(co, 'shgPayGo'),
     'this.coServerExtras = coServerExtras; this.tkGoldPay = tkGoldPay; this.shgPayGo = shgPayGo;'].join('\n'), ctx);
   const pend = { id: 'SHG-2099-2', status: 'pending', total: 2200, paidAmount: 0, currency: 'INR', payment: { method: 'upi' },
     pay: { state: 'due', url: '/pay.php?pnr=SHG-2099-2&k=KEY2' } };

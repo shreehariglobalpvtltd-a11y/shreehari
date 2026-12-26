@@ -1144,6 +1144,8 @@ final class QuickTicket
         $seller = [
             // 19 Nov 2026: "पैसा कहिले?" on a cash sale (a note only; create() cleans it)
             'cashNote'      => $input['cashNote'] ?? null,
+            // app1226: only a part was taken now (INR); create() keeps it inside AdvancePay::acceptDesk's rules
+            'advance'       => is_scalar($input['advance'] ?? null) ? (string) $input['advance'] : null,
             'adminId'       => (int) ($staff['id'] ?? 0),
             /* Read the SELLER ROW first, and only then the session (20 Sep 2026).
                The row is already in hand and is the truth about who is selling;
@@ -1784,6 +1786,10 @@ final class QuickTicket
             'elapsedMs'    => (int) round((microtime(true) - $t0) * 1000),
         ];
 
+        /* app1226: the desk's card says what was taken and what the crew must still collect */
+        if (!$customer && (float) ($booking['advance_amount'] ?? 0) > 0) {
+            $out['advance'] = ['paid' => (float) $booking['advance_amount'], 'balance' => max(0.0, round($total - (float) $booking['advance_amount'], 2))];
+        }
         $advNow = null;
         if ((float) ($booking['advance_amount'] ?? 0) > 0 && !$confirmed) {
             require_once __DIR__ . '/advancepay.php';
@@ -1811,6 +1817,9 @@ final class QuickTicket
             /* adv1: what the passenger pays now (the advance), what stays for boarding, and the owner's rule */
             $out['advance'] = $advNow !== null
                 ? ['now' => $advNow, 'balance' => max(0.0, round($total - $advNow, 2)), 'note' => AdvancePay::NO_REFUND] : null;
+            /* app1226: the bank confirms this one by itself - the card sends the passenger straight to that page */
+            require_once __DIR__ . '/paypage.php';
+            $out['instant']    = !$confirmed && PayPage::instantReady($booking);
             $out['verifyTime'] = Settings::getString('verify_time_text', '1–3 minutes');
             $out['adminUrl']   = null;
             $out['acts']       = null;   // tkt: the desk's print / share links are staff only
