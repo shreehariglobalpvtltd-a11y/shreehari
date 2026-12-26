@@ -1,0 +1,78 @@
+<?php
+/**
+ * GET /api/pos-setup.php - everything the ticket POS (/pos/, and the S Hari POS
+ * Windows app) keeps on the computer so it can work with no internet
+ * (pos2, 26 Dec 2026).
+ *
+ * Read-only. Selling staff only; anyone else is told "not signed in" and gets
+ * no company, fare or desk data. No passenger, no booking, no password.
+ *
+ *   { staff: {id,name,role}|null, on, advance: {on,min},
+ *     desk: {code,name,currency,rate,phone,address,side},
+ *     desks: [ {code,name,currency,rate,phone,address,side} ],
+ *     company: {IN:{name,reg,phone,address}, NP:{...}},
+ *     fares: {toNepal,toIndia}, stops: {toNepal:[{name,time,fare}], toIndia:[...]},
+ *     maxSeats, today }
+ */
+
+declare(strict_types=1);
+require_once __DIR__ . '/_init.php';
+require_once INCLUDE_PATH . '/counterdesk.php';
+require_once INCLUDE_PATH . '/quickticket.php';
+require_once INCLUDE_PATH . '/offlinequeue.php';
+require_once INCLUDE_PATH . '/advancepay.php';
+
+try {
+    header('Cache-Control: no-store');
+    $staff = Auth::staffActive();
+    if ($staff === null || !Auth::isSellingStaff()) {
+        Response::success(['staff' => null]);
+    }
+    Security::requireRateLimit('pos_setup', 'admin:' . (int) $staff['id'], 60, 300);
+
+    $deskOut = static function (array $d): array {
+        $code = (string) $d['code'];
+        return [
+            'code' => $code, 'name' => (string) $d['name'], 'currency' => CounterDesk::currency($code), 'rate' => CounterDesk::rate($code),
+            'phone' => (string) ($d['phone'] ?? ''), 'address' => (string) ($d['address'] ?? ''), 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
+        ];
+    };
+    $mine  = CounterDesk::forAdmin((int) $staff['id']);
+    $row   = CounterDesk::get((string) $mine['code']);
+    $scope = Auth::bookingScopeAdminId() !== null;            // an agent sees its own desk only
+    $desks = $scope ? [] : array_values(array_map($deskOut, CounterDesk::all(true)));
+
+    $co = static function (string $entity): array {
+        $c = Settings::companyFor(null, $entity);
+        return ['name' => (string) $c['name'], 'reg' => (string) ($c['regLine'] ?? ''), 'phone' => (string) $c['phone'], 'address' => (string) ($c['address'] ?? '')];
+    };
+
+    /* the same fares the sale is billed with: the pickup's own fare, else the direction's */
+    $stops = ['toNepal' => [], 'toIndia' => []];
+    foreach (QuickTicket::routes() as $r) {
+        $dir = (string) $r['direction'];
+        foreach (Boarding::stopsFor((int) $r['id']) as $s) {
+            $name = trim((string) $s['name']);
+            if ($name === '' || isset($stops[$dir][$name])) {
+                continue;
+            }
+            $stops[$dir][$name] = ['name' => $name, 'time' => substr((string) ($s['time'] ?? ''), 0, 5),
+                                   'fare' => $dir === 'toNepal' ? Fare::stopFare((int) $r['id'], $name, null) : null];
+        }
+    }
+
+    Response::success([
+        'staff'    => ['id' => (int) $staff['id'], 'name' => (string) ($staff['full_name'] ?: $staff['username']), 'role' => (string) $staff['role']],
+        'on'       => OfflineQueue::enabled(),
+        'advance'  => ['on' => AdvancePay::deskOn(), 'min' => AdvancePay::deskMin()],
+        'desk'     => $row !== null ? $deskOut($row) : null,
+        'desks'    => $desks,
+        'company'  => ['IN' => $co('IN'), 'NP' => $co('NP')],
+        'fares'    => Fare::dirFares(),
+        'stops'    => array_map('array_values', $stops),
+        'maxSeats' => BookingService::maxSeatsFor(true),
+        'today'    => todayISO(),
+    ]);
+} catch (Throwable $e) {
+    Response::serverError($e);
+}

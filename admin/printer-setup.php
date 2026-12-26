@@ -101,6 +101,13 @@ admin_header('Printer setup');
     यो सेटिङ <b>यही कम्प्युटर / फोनमा</b> मात्र बस्छ। नेपाल र भारतको, Agent र Office को प्रिन्टर छुट्टै राख्न मिल्छ।
     <br>Saved on this device only.
   </div>
+  <?php /* pos2 (26 Dec 2026): the ticket POS - the Windows app is placed on the server by hand, like the APKs */
+  $posExe = 'downloads/S-Hari-POS-Setup.exe'; ?>
+  <div class="pp-card pp-note">
+    <b>🎫 S Hari POS — नेट नहुँदा पनि टिकट, बिल, हिसाब</b><br>
+    Thermal प्रिन्टरमा driver बिना, click बिना छाप्छ। नेट आएपछि बिल आफैँ जान्छ र टिकट आफैँ आउँछ।
+    <span class="pp-act"><?php if (is_file(ROOT_PATH . '/' . $posExe)): ?><a class="pp-dl" href="/<?= $e($posExe) ?>?v=<?= (int) filemtime(ROOT_PATH . '/' . $posExe) ?>">⬇️ Windows app</a><?php endif; ?><a class="pp-dl" href="/pos/index.html">📱 मोबाइलमा खोल्ने</a></span>
+  </div>
   <div class="pp-card pp-note">
     <b>⚡ POS जस्तो सीधै प्रिन्ट · Print with no window</b>
     <ol class="pp-ol">

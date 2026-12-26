@@ -194,6 +194,13 @@
     }
     return '';
   }
+  /* pos2: ready ESC/POS bytes straight to this device's printer (the /pos/ page) */
+  function send(data, p, sent) {
+    if (!can(p.via)) return Promise.reject(fail('nosupport'));
+    if (p.via === 'usb') return toUsb(data, sent);
+    if (p.via === 'serial') return toSerial(data, sent, p.baud);
+    return Promise.resolve(toRawbt(data, sent));
+  }
   async function direct(doc, p, sent) {
     if (!can(p.via)) throw fail('nosupport');
     /* RawBT gets one slip: three would be too big for Android to hand over */
@@ -263,5 +270,5 @@
     w.setTimeout(run, 250);
     return p;
   }
-  w.ShgPrinter = { get: get, set: set, has: has, can: can, pair: pair, apply: apply, raster: raster, escpos: escpos, DEF: DEF };
+  w.ShgPrinter = { get: get, set: set, has: has, can: can, pair: pair, apply: apply, raster: raster, escpos: escpos, send: send, SAY: SAY, DEF: DEF };
 })(window);

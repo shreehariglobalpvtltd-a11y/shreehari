@@ -57,7 +57,7 @@ final class OfflineQueue
     /**
      * Take one request from a phone and seat it — once.
      *
-     * @param array<string,mixed> $item  uuid, name, phone, country, gender, seats, direction, date, boarding, pay, cash, note, takenAt
+     * @param array<string,mixed> $item  uuid, name, phone, country, gender, seats, direction, date, boarding, pay, cash, note, takenAt, part (1 = cash is an advance)
      * @param array<string,mixed> $staff Auth::admin()
      * @param callable(array,array):array|null $seller test seam; default QuickTicket::sell
      * @return array{uuid:string, status:string, pnr:?string, seats:list<string>, total:?float, reason:?string, repeat:bool}
@@ -125,6 +125,10 @@ final class OfflineQueue
                 'boarding'  => (string) ($row['boarding'] ?? ''),
                 'pay'       => (string) ($row['pay'] ?? 'cash'),
                 'prefer'    => [],
+                /* pos2 (26 Dec 2026): the desk took only a part (the POS says so in `part`): the ticket must
+                   show the balance, not PAID. Same rules as every desk sale (AdvancePay::acceptDesk). */
+                'advance'   => !empty($item['part']) && (float) $row['cash_taken'] > 0 ? (string) $row['cash_taken'] : null,
+                'agentCode' => is_scalar($item['agent'] ?? null) ? Security::clean((string) $item['agent'], 20) : '',
                 'note'      => trim(self::tag($uuid) . ' · ' . (string) ($row['note'] ?? ''), " ·"),
             ];
             $res = $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff);
@@ -178,7 +182,7 @@ final class OfflineQueue
         return Database::fetch('SELECT * FROM offline_requests WHERE id = :i', ['i' => (int) $row['id']]) ?? $row;
     }
 
-    /** @return array{uuid:string, status:string, pnr:?string, seats:list<string>, total:?float, reason:?string, repeat:bool} */
+    /** @return array{labels:list<string>, uuid:string, status:string, pnr:?string, seats:list<string>, total:?float, reason:?string, repeat:bool} */
     private static function answer(array $row, bool $repeat): array
     {
         $seats = [];
@@ -188,7 +192,10 @@ final class OfflineQueue
                 'seat_no'
             ));
         }
+        /* pos2: the berth's name exactly as the ticket prints it (the stored L1..U36 is not what the bus shows) */
+        $labels = $seats !== [] ? QuickTicket::berthNames((int) $row['booking_id'], $seats) : [];
         return [
+            'labels' => $labels,
             'uuid'   => (string) $row['uuid'],
             'status' => (string) $row['status'],
             'pnr'    => $row['pnr'] !== null ? (string) $row['pnr'] : null,
@@ -210,13 +217,18 @@ final class OfflineQueue
         $limit  = max(1, min(300, $limit));
         $scope  = $scopeAdminId !== null ? ' AND r.admin_id = :a' : '';
         $params = $scopeAdminId !== null ? ['a' => $scopeAdminId] : [];
+        /* pos2 (26 Dec 2026): a part payment the ticket itself shows as an advance is not a mismatch */
+        require_once __DIR__ . '/advancepay.php';
+        $adv = AdvancePay::ready()
+            ? ' AND NOT EXISTS (SELECT 1 FROM bookings ba WHERE ba.id = r.booking_id AND ba.advance_amount > 0 AND ABS(ba.advance_amount - r.cash_taken) <= 1)'
+            : '';
         return Database::fetchAll(
             "SELECT r.*, a.full_name AS admin_name
                FROM offline_requests r LEFT JOIN admins a ON a.id = r.admin_id
               WHERE r.resolved_at IS NULL
                 AND (r.status = 'failed'
                      OR (r.status = 'ticketed' AND r.cash_taken > 0 AND r.total_amount IS NOT NULL
-                         AND ABS(r.cash_taken - r.total_amount) > 1))
+                         AND ABS(r.cash_taken - r.total_amount) > 1{$adv}))
                     {$scope}
               ORDER BY r.received_at DESC
               LIMIT {$limit}",

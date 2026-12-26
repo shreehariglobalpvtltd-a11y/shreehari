@@ -1003,6 +1003,24 @@ final class QuickTicket
     }
 
     /**
+     * pos2 (26 Dec 2026): a sold booking's berths as its ticket names them (coach and mode read from the booking).
+     * [] when they cannot be read - a blank is better than a wrong berth.
+     *
+     * @param list<string> $seats stored ids
+     * @return list<string>
+     */
+    public static function berthNames(int $bookingId, array $seats): array
+    {
+        try {
+            $leg = Database::fetch('SELECT l.schedule_id, b.booking_mode FROM booking_legs l JOIN bookings b ON b.id = l.booking_id WHERE l.booking_id = :b ORDER BY l.id LIMIT 1', ['b' => $bookingId]);
+
+            return $leg === null ? [] : self::seatLabels($seats, Seats::coachForSchedule((int) $leg['schedule_id']), (string) $leg['booking_mode'] === 'private' ? 'private' : 'sharing');
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
      * What the checkout will charge — the same inputs BookingService's
      * pricing uses: direction fare (sleeper sharing) or the route's seat
      * fare, a per-bus override, then Fare::quote() (group discount, tax, fee).

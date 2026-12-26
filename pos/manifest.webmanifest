@@ -1,0 +1,16 @@
+{
+  "id": "/pos/",
+  "name": "S Hari POS",
+  "short_name": "S Hari POS",
+  "description": "S Hari Global counter: ticket, bill, hisab. Works with no internet.",
+  "start_url": "/pos/index.html",
+  "scope": "/pos/",
+  "display": "standalone",
+  "background_color": "#F1F1F3",
+  "theme_color": "#0E0E10",
+  "lang": "ne",
+  "icons": [
+    { "src": "/pos/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/pos/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

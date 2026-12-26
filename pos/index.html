@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ne">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0E0E10">
+<title>S Hari POS</title>
+<link rel="manifest" href="/pos/manifest.webmanifest">
+<link rel="icon" href="/pos/icon-192.png">
+<link rel="apple-touch-icon" href="/pos/icon-192.png">
+<link rel="stylesheet" href="/pos/pos.css?v=1">
+</head>
+<body>
+<!-- /pos/ - the counter's ticket POS (pos2, 26 Dec 2026). One page for the Windows app and the phone.
+     Everything is saved on this device first, printed, and sent to the server when there is internet.
+     It never picks a seat by itself: with no internet the paper is an OFFLINE BILL, and the real ticket
+     with its seat prints by itself when the server has given one (api/offline-sync.php, once per uuid). -->
+<header class="top">
+  <img src="/pos/icon-192.png" alt="" width="34" height="34">
+  <div class="who"><b id="cName">S Hari POS</b><span id="opName"></span></div>
+  <button class="pill" id="net" type="button"></button>
+</header>
+<nav class="nav" id="nav">
+  <button data-go="sell" type="button"><i aria-hidden="true">🎫</i>टिकट<small>Ticket</small></button>
+  <button data-go="bills" type="button"><i aria-hidden="true">🧾</i>बिल<small>Bills</small><em id="wait" hidden></em></button>
+  <button data-go="book" type="button"><i aria-hidden="true">📒</i>हिसाब<small>Hisab</small></button>
+  <button data-go="set" type="button"><i aria-hidden="true">🖨️</i>सेटिङ<small>Setup</small></button>
+</nav>
+<main>
+  <div class="bar" id="bar" role="status" hidden></div>
+
+  <section id="p-sell" class="page">
+    <form id="f" class="card" autocomplete="off" novalidate>
+      <div class="seg big" data-k="dir"><button type="button" data-v="toNepal">→ नेपाल · Nepal</button><button type="button" data-v="toIndia">→ भारत · India</button></div>
+      <label class="fld"><span>यात्रुको नाम · Name</span><input id="name" maxlength="120" enterkeyhint="next"></label>
+      <div class="two">
+        <label class="fld"><span>मोबाइल · Mobile</span><input id="phone" inputmode="tel" maxlength="15" enterkeyhint="next"></label>
+        <div class="fld"><span>देश · Country</span><div class="seg" data-k="country"><button type="button" data-v="IN">+91</button><button type="button" data-v="NP">+977</button></div></div>
+      </div>
+      <div class="two solo">
+        <div class="fld"><span>मिति · Date</span><div class="dt"><div class="seg" id="days"><button type="button" data-d="0">आज</button><button type="button" data-d="1">भोलि</button><button type="button" data-d="2">पर्सि</button></div><input id="date" type="date" aria-label="Travel date"></div></div>
+        <label class="fld"><span>चढ्ने ठाउँ · Pickup</span><select id="stop"></select><input id="stopOther" maxlength="120" placeholder="ठाउँ लेख्नुहोस् · Type the place" hidden></label>
+      </div>
+      <div class="two solo">
+        <div class="fld"><span>सिट · Seats</span><div class="seg" data-k="seats" id="seatSeg"></div></div>
+        <div class="fld"><span>यात्रु · Passenger</span><div class="seg" data-k="gender"><button type="button" data-v="Male">पुरुष</button><button type="button" data-v="Female">महिला</button></div></div>
+      </div>
+      <div class="fld"><span>भुक्तानी · Paid by</span><div class="seg" data-k="pay"><button type="button" data-v="cash">💵 Cash</button><button type="button" data-v="upi">UPI</button><button type="button" data-v="esewa">eSewa</button><button type="button" data-v="bank">Bank</button></div></div>
+      <div class="two money">
+        <label class="fld"><span>जम्मा भाडा · Total <b class="cur"></b></span><input id="total" inputmode="decimal" maxlength="8"></label>
+        <label class="fld"><span>लिएको · Taken <b class="cur"></b></span><input id="taken" inputmode="decimal" maxlength="8"></label>
+      </div>
+      <p class="due" id="due" hidden></p>
+      <div class="two"><label class="fld"><span>टिप्पणी · Note</span><input id="note" maxlength="100"></label><label class="fld" id="agentF"><span>एजेन्ट कोड · Agent (नभए खाली)</span><input id="agent" maxlength="20"></label></div>
+      <button class="go" id="sellBtn" type="submit"><span id="sellTxt">टिकट काट्ने र प्रिन्ट</span><small>F9</small></button>
+    </form>
+    <aside class="card pv"><h2>बिल यस्तो आउँछ · Preview</h2><iframe id="pv" title="Bill preview" tabindex="-1"></iframe></aside>
+  </section>
+
+  <section id="p-bills" class="page" hidden>
+    <div class="card tools"><input id="q" type="search" placeholder="नाम, मोबाइल, बिल, PNR खोज्नुहोस् · Search" aria-label="Search bills"><button type="button" class="btn dark" id="syncBtn">⟳ पठाउने · Send</button></div>
+    <div id="list"></div>
+  </section>
+
+  <section id="p-book" class="page" hidden>
+    <div class="card tools"><label class="fld in"><span>देखि · From</span><input type="date" id="d1"></label><label class="fld in"><span>सम्म · To</span><input type="date" id="d2"></label>
+      <label class="fld in"><span>काउन्टर · Counter</span><select id="bc"></select></label>
+      <button type="button" class="btn dark" id="dayPrint">🖨️ हिसाब प्रिन्ट</button><button type="button" class="btn" id="csv">⬇️ Excel (CSV)</button></div>
+    <div id="sum"></div>
+    <form class="card" id="cf" autocomplete="off"><h2>खर्च / आम्दानी लेख्ने · Add entry</h2>
+      <div class="seg" data-k="ck"><button type="button" data-v="exp">− खर्च</button><button type="button" data-v="inc">+ आम्दानी</button><button type="button" data-v="open">सुरुको नगद</button></div>
+      <div class="two"><label class="fld"><span>रकम · Amount <b class="cur"></b></span><input id="cAmt" inputmode="decimal" maxlength="9"></label><label class="fld"><span>केको · For what</span><input id="cNote" maxlength="80"></label></div>
+      <button class="btn dark wide" type="submit">सेभ · Save</button></form>
+    <div id="clist"></div>
+  </section>
+
+  <section id="p-set" class="page" hidden>
+    <form class="card" id="sf" autocomplete="off"><h2>यो PC / फोनको काउन्टर · This counter</h2>
+      <div class="two"><label class="fld"><span>काउन्टर · Counter</span><select id="sCode"></select></label><label class="fld"><span>PC नम्बर · PC no.</span><select id="sPc"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label></div>
+      <label class="fld"><span>बिलमा छापिने नाम · Name on the bill</span><input id="sTitle" maxlength="60"></label>
+      <div class="two"><label class="fld"><span>काउन्टरको नाम · Counter name</span><input id="sName" maxlength="60"></label><label class="fld"><span>बिल काट्ने · Operator</span><input id="sOp" maxlength="40"></label></div>
+      <div class="two"><label class="fld"><span>ठेगाना · Address</span><input id="sAddr" maxlength="120"></label><label class="fld"><span>फोन · Phone</span><input id="sPhone" maxlength="60"></label></div>
+      <div class="two"><label class="fld"><span>PAN / GST / CIN</span><input id="sReg" maxlength="80"></label><label class="fld"><span>बिलको तल · Footer</span><input id="sFoot" maxlength="120"></label></div>
+      <div class="fld"><span>पैसा · Money</span><div class="seg" data-k="sCur"><button type="button" data-v="INR">₹ भारु</button><button type="button" data-v="NPR">रु नेरु</button></div></div>
+      <button class="btn dark wide" type="submit">सेभ · Save</button></form>
+    <div class="card" id="prn"><h2>प्रिन्टर · Printer</h2>
+      <div id="prnNative" hidden>
+        <p class="prn-now" id="prnNow"></p>
+        <div id="prnList"></div>
+        <button type="button" class="btn" id="scan">🔎 WiFi / LAN प्रिन्टर खोज्ने · Find</button>
+      </div>
+      <div id="prnWeb" hidden>
+        <div class="seg wrap" data-k="via"><button type="button" data-v="dialog">Print window</button><button type="button" data-v="usb">USB</button><button type="button" data-v="serial">Bluetooth / COM</button><button type="button" data-v="rawbt">RawBT (Android)</button></div>
+        <button type="button" class="btn" id="pair" hidden>🔌 प्रिन्टर जोड्ने · Connect</button>
+      </div>
+      <div class="fld"><span>कागज · Paper</span><div class="seg wrap" data-k="paper"><button type="button" data-v="80">80 mm</button><button type="button" data-v="58">58 mm</button><button type="button" data-v="letter">Letter</button><button type="button" data-v="a4">A4</button></div></div>
+      <div class="two"><div class="fld"><span>अक्षर · Letters</span><div class="seg" data-k="size"><button type="button" data-v="s">सानो</button><button type="button" data-v="m">ठीक</button><button type="button" data-v="l">ठूलो</button></div></div>
+        <div class="fld"><span>प्रति · Copies</span><div class="seg" data-k="copies"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button></div></div></div>
+      <label class="chk"><input type="checkbox" id="oDark"> गाढा कालो · Darker</label>
+      <label class="chk"><input type="checkbox" id="oAuto"> सिट आएपछि असली टिकट आफैँ प्रिन्ट · Print the ticket by itself</label>
+      <label class="chk nat"><input type="checkbox" id="oPortal"> Admin / Agent portal को टिकट पनि आफैँ प्रिन्ट</label>
+      <label class="chk nat"><input type="checkbox" id="oStart"> Windows खुल्दा app आफैँ खुल्ने</label>
+      <button type="button" class="btn dark wide" id="test">🖨️ नमुना प्रिन्ट · Test print</button></div>
+    <p class="ver" id="ver"></p>
+  </section>
+</main>
+<div id="ask" class="ask" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="askT"><h2 id="askT"></h2><div id="askB"></div><div class="acts" id="askA"></div></div></div>
+<iframe id="slip" title="" aria-hidden="true" tabindex="-1"></iframe>
+<script src="/assets/js/pos-printer.js?v=20261226p"></script>
+<script src="/pos/pos.js?v=1"></script>
+</body>
+</html>
