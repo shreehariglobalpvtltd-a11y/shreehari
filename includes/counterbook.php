@@ -296,7 +296,7 @@ final class CounterBook
                   : ", 0 AS cash_npr_fx, COALESCE(SUM(CASE WHEN NOT $stampedNpr THEN p.amount ELSE 0 END), 0) AS cash_inr_bare")
             : ', 0 AS cash_npr_known, 0 AS cash_npr_fx, COALESCE(SUM(p.amount), 0) AS cash_inr_bare';
         foreach (Database::fetchAll(
-            "SELECT $takenExpr AS code, $sellerExpr AS seller, $methodSql AS method,
+            "SELECT $takenExpr AS code, $sellerExpr AS seller, $methodSql AS pay_way,
                     COALESCE(SUM(p.amount), 0) AS inr" . $drawerCols .
                     ($hasLocal ? ", COALESCE(SUM(CASE WHEN p.local_currency = 'NPR' THEN p.local_amount ELSE 0 END), 0) AS npr" : ', 0 AS npr') . "
                FROM payments p
@@ -305,10 +305,10 @@ final class CounterBook
                LEFT JOIN admin_profiles apv ON apv.admin_id = p.verified_by
               WHERE p.status = 'verified'
                 AND p.verified_at >= :f AND p.verified_at < :t1
-              GROUP BY code, seller, method", $w) as $r) {
+              GROUP BY code, seller, pay_way", $w) as $r) {   // app1226: not "method" - GROUP BY reads the table's own column first
             $k = $keyOf((string) $r['code'], (int) $r['seller']);
             $row($k);
-            $m = strtolower((string) $r['method']);
+            $m = strtolower((string) $r['pay_way']);
             if ($m === 'cash' || $m === 'cod') {
                 $rows[$k]['cash'] += (float) $r['inr'];
                 if ($m === 'cod') {

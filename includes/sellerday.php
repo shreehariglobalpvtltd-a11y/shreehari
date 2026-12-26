@@ -141,14 +141,14 @@ final class SellerDay
             $known = 0.0;
             $bare  = 0.0;
             foreach (Database::fetchAll(
-                'SELECT ' . AdvancePay::methodSql('p') . " AS method, COALESCE(SUM(p.amount), 0) AS inr $drawer
+                'SELECT ' . AdvancePay::methodSql('p') . " AS pay_way, COALESCE(SUM(p.amount), 0) AS inr $drawer
                    FROM payments p
                    JOIN bookings b ON b.id = p.booking_id
                   WHERE p.status = 'verified'
                     AND p.verified_at >= :f AND p.verified_at < :t1
                     AND $mine
-                  GROUP BY method", $w) as $p) {
-                $m = strtolower((string) $p['method']);
+                  GROUP BY pay_way", $w) as $p) {   // app1226: not "method", see CounterBook::range
+                $m = strtolower((string) $p['pay_way']);
                 if ($m === 'cash' || $m === 'cod') {
                     $out['cash'] += (float) $p['inr'];
                     $known += (float) $p['npr_known'] + (float) $p['npr_fx'];

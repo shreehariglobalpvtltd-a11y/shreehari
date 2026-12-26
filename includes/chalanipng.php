@@ -39,6 +39,7 @@ if (!defined('SHG_APP')) {
 }
 
 require_once INCLUDE_PATH . '/ticket.php';      // Ticket::logoFile(), Ticket::roman()
+require_once INCLUDE_PATH . '/advancepay.php';  // app1226: AdvancePay::holderSql()
 require_once INCLUDE_PATH . '/goldsheet.php';   // the GOLD template + payment QR (9 Oct 2026)
 require_once INCLUDE_PATH . '/chalanistrip.php'; // 25 Nov 2026 (release ch): the Total | Cash | Online | Due strip
 
@@ -686,6 +687,9 @@ final class ChalaniPng
                 $adv   -= round($adv * min(1.0, (float) ($r['adv_cash'] ?? 0) / (float) $r['adv_paid']));   // app1226: cash at the desk stays cash
                 $cash   = $fare - $adv + $xIn;
                 $online = $adv;
+            } elseif ($way === 'online' && (float) ($r['adv_cash'] ?? 0) > 0) {   // app1226: cash advance at the desk, the balance paid online
+                $cash   = min($fare, round($advPart($r) * min(1.0, (float) $r['adv_cash'] / max(0.01, (float) $r['adv_paid']))));
+                $online = $fare - $cash + $xIn;
             }
             return ['ticket' => $fare, 'extra' => $extra, 'cash' => $cash, 'online' => $online];
         };

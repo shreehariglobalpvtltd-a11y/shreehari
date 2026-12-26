@@ -1193,6 +1193,7 @@ header('Content-Type: text/html; charset=UTF-8');
    kept. Never cache it anywhere else either. */
 if (!empty($boot['user']) || !empty($boot['staff'])) {
     header('X-SHG-Personal: 1');
+    if (!empty($boot['staff'])) { header('X-SHG-Staff: 1'); }   // app1226: sw.js keeps no plain page for a desk
     header('Cache-Control: private, no-store');
 } else {
     /* speed2: the anonymous page names a language file by cookie / Accept-Language - it says itself

@@ -150,6 +150,10 @@ try {
     check('F1 the seller holds the balance only', $near((float) ($led($id, 'cash_due')['amount'] ?? 0), (float) $b['total_amount'] - 700), (string) ($led($id, 'cash_due')['amount'] ?? 'none'));
 
     echo "\n== G. staff take the advance, the sale is credited to an agent ==\n";
+    $lent = false;
+    if (AgentWallet::agentCodeLabel($aid) === '') {   // no agent of this database has a number: one is lent for the test
+        for ($c = 971; $c < 999 && !$lent; $c++) { if (AgentWallet::adminForAgentCode($c) === null) { AgentWallet::setAgentCode($aid, $c, $bid0); $lent = true; } }
+    }
     $code = AgentWallet::agentCodeLabel($aid);
     if ($code !== '') {
         $r = $sell($boss, ['advance' => '500', 'agentCode' => $code]); $b = $row($r['pnr']); $id = (int) $b['id'];
@@ -161,7 +165,10 @@ try {
         $bal = $only ? (float) ($led($id, 'cash_due')['amount'] ?? 0) : (float) Database::scalar('SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE ref = :r AND agent_admin_id = :a', ['r' => 'BALANCE ' . $r['pnr'], 'a' => $aid]);
         check('G3 the balance is on the agent who took it', $near($bal, (float) $b['total_amount'] - 500), (string) $bal);
         check('G4 nobody holds more than the fare', $near((float) Database::scalar("SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE entry_type='cash_due' AND (booking_id = :b OR ref = :r)", ['b' => $id, 'r' => 'BALANCE ' . $r['pnr']]), (float) $b['total_amount'] - ($only ? 500 : 0)));
+        AgentWallet::purgeBookingRows($id, 'test');
+        check('G5 a deleted booking leaves no "BALANCE" row behind', !Database::exists('SELECT 1 FROM agent_ledger WHERE ref = :r', ['r' => 'BALANCE ' . $r['pnr']]));
     } else { echo "  (G skipped: this agent has no code)\n"; }
+    if ($lent) { AgentWallet::setAgentCode($aid, null, $bid0); }
 
     echo "\n== H. the fuller forms: part-paid note becomes real ==\n";
     $r = $sell($agent, ['cashNote' => ['when' => 'partial', 'amount' => 450]]); $b = $row($r['pnr']);
@@ -186,6 +193,37 @@ try {
         check('J2 the balance taken at a Nepal desk is stamped in NPR too', ($ps[1]['local_currency'] ?? '') === 'NPR' && (float) $ps[1]['local_amount'] > 0, json_encode([$ps[1]['local_currency'] ?? null, $ps[1]['local_amount'] ?? null]));
         Database::update('admin_profiles', ['counter_code' => $profile['counter_code']], 'admin_id = :a', ['a' => $aid]);
     } else { echo "  (J skipped: no NPR columns / profile here)\n"; }
+
+    echo "\n== K. the independent review ==\n";
+    require_once INCLUDE_PATH . '/sellerday.php'; require_once INCLUDE_PATH . '/counterbook.php'; require_once INCLUDE_PATH . '/chalanipng.php';
+    $f0 = SellerDay::figures($aid, todayISO());
+    $k0 = ['cash' => 0.0, 'online' => 0.0]; foreach (CounterBook::range(todayISO(), todayISO())['rows'] ?? [] as $x) { $k0['cash'] += (float) $x['cash']; $k0['online'] += (float) $x['online']; }
+    $r1 = $sell($agent, ['advance' => '500']); $b1 = $row($r1['pnr']); $i1 = (int) $b1['id']; $t1 = (float) $b1['total_amount'];
+    $r2 = $sell($agent, ['advance' => '500']); $b2 = $row($r2['pnr']); $i2 = (int) $b2['id']; $t2 = (float) $b2['total_amount'];
+    BookingService::settleCod($i1, $aid, 'test', 'agent');
+    BookingService::settleCod($i2, $aid, 'test', 'online');
+    $f1 = SellerDay::figures($aid, todayISO());
+    check('K1 one balance in cash, one online on the same day: the seller\'s day splits them', $near($f1['cash'] - $f0['cash'], 500 + $t1) && $near($f1['online'] - $f0['online'], $t2 - 500), json_encode([$f1['cash'] - $f0['cash'], $f1['online'] - $f0['online']]));
+    $k1 = ['cash' => 0.0, 'online' => 0.0]; foreach (CounterBook::range(todayISO(), todayISO())['rows'] ?? [] as $x) { $k1['cash'] += (float) $x['cash']; $k1['online'] += (float) $x['online']; }
+    check('K2 the counter book too', $near($k1['cash'] - $k0['cash'], 500 + $t1) && $near($k1['online'] - $k0['online'], $t2 - 500), json_encode([$k1['cash'] - $k0['cash'], $k1['online'] - $k0['online']]));
+    $sid = (int) Database::scalar('SELECT schedule_id FROM booking_legs WHERE booking_id = :b LIMIT 1', ['b' => $i2], 0);
+    $m1 = ChalaniPng::departureMoney($sid); $c1 = 0.0; $tot = $m1['totals'] ?? $m1;
+    check('K3 the chalani is built and its cash + online = the net', isset($tot['cash'], $tot['online']) && $near((float) $tot['cash'] + (float) $tot['online'], (float) $tot['net']), json_encode(array_intersect_key($tot, ['cash' => 1, 'online' => 1, 'net' => 1])));
+    $before = [(float) $tot['cash'], (float) $tot['online']];
+    $r3 = $sell($agent, ['advance' => '500']); $b3 = $row($r3['pnr']); $i3 = (int) $b3['id']; $t3 = (float) $b3['total_amount'];
+    BookingService::settleCod($i3, $aid, 'Chalani tick: paid (UPI)', 'online');   // as OpsHub writes it: online always comes with a tick or a UTR
+    $m2 = ChalaniPng::departureMoney($sid); $tot = $m2['totals'] ?? $m2;
+    check('K4 cash advance + online balance on the chalani: 500 cash, the rest online', $near((float) $tot['cash'] - $before[0], 500) && $near((float) $tot['online'] - $before[1], $t3 - 500), json_encode([(float) $tot['cash'] - $before[0], (float) $tot['online'] - $before[1]]));
+    check('K5 (setup) the seller holds advance + balance', $near((float) ($led($i1, 'cash_due')['amount'] ?? 0), $t1));
+    Database::run("UPDATE payments SET method = 'upi' WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['b' => $i1]);
+    AgentWallet::syncCashDue($row($r1['pnr']), 'test');
+    check('K6 the balance corrected to UPI: only the advance stays with the seller', $near((float) ($led($i1, 'cash_due')['amount'] ?? 0), 500), (string) ($led($i1, 'cash_due')['amount'] ?? 'none'));
+    $r4 = $sell($agent, ['advance' => '500']); $b4 = $row($r4['pnr']);
+    $src = (string) file_get_contents(dirname(__DIR__) . '/admin/cash-book.php');
+    preg_match('~\? "(\(b\.total_amount - IF\(.+?, 0\)\))"~', $src, $mm);
+    $ask = (float) Database::scalar('SELECT ' . ($mm[1] ?? 'NULL') . ' FROM bookings b LEFT JOIN payments p ON p.id = (SELECT MAX(p2.id) FROM payments p2 WHERE p2.booking_id = b.id) WHERE b.id = :i', ['i' => (int) $b4['id']], -1);
+    check('K7 the cash book asks for the balance only, not the fare again', $near($ask, (float) $b4['total_amount'] - 500), (string) $ask);
+    foreach (['includes/chalanipng.php', 'admin/bus-control.php'] as $f) { check("K8 $f loads what it uses", str_contains((string) file_get_contents(dirname(__DIR__) . '/' . $f), "INCLUDE_PATH . '/advancepay.php'")); }
 } catch (Throwable $e) {
     check('no exception', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {

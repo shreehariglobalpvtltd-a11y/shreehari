@@ -227,6 +227,9 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE && !$shgStateles
     session_start();
 
     // Rotate the session id periodically to blunt fixation attacks.
+    if (isset($_SESSION['_old_until']) && ($_SESSION['_old_id'] ?? '') !== session_id()) {
+        unset($_SESSION['_old_until'], $_SESSION['_old_id']);   // app1226: a sign-in made in that minute has its own new id - the mark is not its own
+    }
     if (!isset($_SESSION['_created'])) {
         $_SESSION['_created'] = time();
     } elseif (isset($_SESSION['_old_until'])) {
@@ -240,8 +243,9 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE && !$shgStateles
     } elseif (time() - (int) $_SESSION['_created'] > 1800) {
         /* app1226: deleting the old session at once signed staff out when two requests came together (every page polls) */
         $_SESSION['_old_until'] = time() + 60;
+        $_SESSION['_old_id'] = session_id();
         session_regenerate_id(false);
-        unset($_SESSION['_old_until']);
+        unset($_SESSION['_old_until'], $_SESSION['_old_id']);
         $_SESSION['_created'] = time();
     }
 

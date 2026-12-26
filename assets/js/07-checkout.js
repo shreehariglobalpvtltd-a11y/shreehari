@@ -437,6 +437,7 @@ function coGoStep(n) {
     el.classList.toggle('done', st < n);
   });
   Flow.coStep = n;
+  if (n === 2) coAdvPaint();   // app1226: the number's country may have changed on step 1
   try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { try { window.scrollTo(0, 0); } catch (e2) {} }
 }
 

@@ -22,6 +22,7 @@
  */
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
+require_once INCLUDE_PATH . '/advancepay.php';   // app1226: AdvancePay::holderSql()
 $admin = admin_boot('schedules.view');
 $e = static fn($v): string => Security::e((string) ($v ?? ''));
 

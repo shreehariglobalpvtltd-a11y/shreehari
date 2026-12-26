@@ -4513,7 +4513,7 @@ if (document.documentElement.classList.contains('go-wait')) window.shgGoDraw(loc
     /* after the boot scene; app1226: never over the welcome sheet, the install sheet or a form in use - it waits its turn */
     var go = function () { setTimeout(function again() {
       var ot = document.getElementById('otCard');
-      if (window.SHG_IN_USE && !(ot && ot.classList.contains('is-done')) || document.getElementById('shgOb') || document.querySelector('.pwa-sheet.open,.pwa-backdrop.open')) { setTimeout(again, 5000); return; }
+      if (window.SHG_IN_USE && ot && ot.offsetParent && !ot.classList.contains('is-done') || document.getElementById('shgOb') || document.querySelector('.pwa-sheet.open,.pwa-backdrop.open')) { setTimeout(again, 5000); return; }
       show();
     }, 3600); };
     if (navigator.permissions && navigator.permissions.query) {

@@ -228,7 +228,9 @@ admin_header('Drivers & Crew', 'drivers');
 
 <?php if (!empty($pair)):
     $pairMsg = '🚌 ' . $pair['name'] . " जी, यो लिंक आफ्नो फोनमा थिच्नुहोस्। बसको लोकेसन आफैं सुरु हुन्छ (२४ घण्टा, एक फोन मात्र)।\n" . $pair['url'];
-    $pairWa  = 'https://wa.me/' . preg_replace('/\D/', '', strlen($pair['phone']) === 10 ? (str_starts_with($pair['phone'], '98') || str_starts_with($pair['phone'], '97') ? '977' : '91') . $pair['phone'] : $pair['phone']) . '?text=' . rawurlencode($pairMsg); ?>
+    /* the link signs a phone in: 96/97/98 numbers exist in India AND Nepal, so WhatsApp's own contact list opens for those - never a guess */
+    $pd      = (string) preg_replace('/\D/', '', (string) $pair['phone']);
+    $pairWa  = 'https://wa.me/' . (strlen($pd) >= 11 ? $pd : (strlen($pd) === 10 && preg_match('/^9[678]/', $pd) !== 1 ? '91' . $pd : '')) . '?text=' . rawurlencode($pairMsg); ?>
 <section class="panel" id="drvPair" style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center" role="status">
   <img src="<?= Security::e($pair['qr']) ?>" alt="QR" width="170" height="170" style="border-radius:10px;background:#fff">
   <div style="flex:1;min-width:240px">

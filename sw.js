@@ -780,7 +780,7 @@ self.addEventListener('fetch', function (event) {
         if (isShell && cache && res && res.ok && res.type !== 'opaqueredirect' && !personal) {
           /* speed2: the shell is kept only together with the code it names - storeShell() below */
           try { event.waitUntil(storeShell(cache, res.clone())); } catch (e) {}
-        } else if (isShell && cache && res && res.ok && personal) {
+        } else if (isShell && cache && res && res.ok && personal && res.headers.get('X-SHG-Staff') !== '1') {
           /* app1226: a signed-in passenger had no saved page after an update (theirs is never kept), so every open waited
              for the network. Keep the plain page once, asked for without cookies - nothing personal is stored. */
           try {

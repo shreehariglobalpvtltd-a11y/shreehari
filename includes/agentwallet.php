@@ -2409,6 +2409,17 @@ final class AgentWallet
                         "SELECT verified_by FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cash' ORDER BY id LIMIT 1", ['b' => $bookingId], 0));
                     return 'added';
                 }
+                /* the balance turned out to be online money (method corrected): only the advance is still in hand */
+                if ((float) Database::scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cod'", ['b' => $bookingId], 0) <= 0.009) {
+                    if ($row !== null && $adv > 0.009 && (float) $row['amount'] - $adv > 0.009) {
+                        Database::update('agent_ledger', ['amount' => $adv, 'note' => 'Advance cash taken for ' . $pnr . ' · अग्रिम'], 'id = :i', ['i' => (int) $row['id']]);
+                        Logger::audit('agent.cash_due_balance', 'booking', $pnr, ['cash_due' => (float) $row['amount']], ['cash_due' => $adv, 'agent' => (int) $row['agent_admin_id']],
+                            'The balance is not cash any more — only the advance stays' . ($why !== '' ? ' (' . $why . ')' : ''));
+                    }
+                    if ($pnr !== '' && Database::delete('agent_ledger', "booking_id IS NULL AND entry_type = 'cash_due' AND ref = :r", ['r' => 'BALANCE ' . $pnr]) > 0) {
+                        Logger::audit('agent.cash_due_removed', 'booking', $pnr, null, null, 'The balance is not cash any more — its cash held removed');
+                    }
+                }
                 return '';
             }
 
@@ -2452,9 +2463,16 @@ final class AgentWallet
     public static function purgeBookingRows(int $bookingId, string $why = ''): int
     {
         if ($bookingId <= 0) { return 0; }
-        $rows = Database::fetchAll('SELECT id, agent_admin_id, entry_type, amount, ref, created_at FROM agent_ledger WHERE booking_id = :b', ['b' => $bookingId]);
+        /* app1226: an advance's balance may sit in its own row without a booking_id (holdBalance: ref "BALANCE <PNR>") */
+        $pnr = (string) Database::scalar('SELECT pnr FROM bookings WHERE id = :b', ['b' => $bookingId], '');
+        if ($pnr === '') {
+            $pnr = (string) Database::scalar("SELECT ref FROM agent_ledger WHERE booking_id = :b AND entry_type IN ('cash_due','commission') AND ref <> '' LIMIT 1", ['b' => $bookingId], '');
+        }
+        $own = 'booking_id = :b'; $w = ['b' => $bookingId];
+        if ($pnr !== '') { $own = "(booking_id = :b OR (booking_id IS NULL AND entry_type = 'cash_due' AND ref = :r))"; $w['r'] = 'BALANCE ' . $pnr; }
+        $rows = Database::fetchAll("SELECT id, agent_admin_id, entry_type, amount, ref, created_at FROM agent_ledger WHERE $own", $w);
         if ($rows === []) { return 0; }
-        $n = Database::delete('agent_ledger', 'booking_id = :b', ['b' => $bookingId]);
+        $n = Database::delete('agent_ledger', $own, $w);
         Logger::audit('agent.ledger_purged', 'booking', (string) ($rows[0]['ref'] ?: $bookingId), ['rows' => $rows], null,
             'Ledger rows of a deleted booking removed' . ($why !== '' ? ' — ' . $why : ''));
         return $n;

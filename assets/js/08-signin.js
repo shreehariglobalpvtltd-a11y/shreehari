@@ -1042,6 +1042,7 @@ function applyUserToCheckout() {
     nm.dispatchEvent(new Event('input', { bubbles: true }));
   }
   if (typeof coSyncContinue === 'function') coSyncContinue();
+  if (typeof coAdvPaint === 'function') coAdvPaint();   // app1226: the account's country decides the advance choice
 }
 
 /* Make sure the SERVER session belongs to this traveller before a booking

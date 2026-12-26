@@ -53,7 +53,7 @@ final class DriverAuth
     }
 
     /** Set (or clear, with '') a driver's PIN. Every signed-in phone of that driver is signed out. */
-    public static function setPin(int $driverId, string $pin): void
+    public static function setPin(int $driverId, string $pin, bool $closeDefault = true): void
     {
         if ($pin !== '' && !self::validPin($pin)) {
             throw new RuntimeException('The PIN must be 4 to 6 digits.');
@@ -65,7 +65,7 @@ final class DriverAuth
         /* app1226: the office's own PIN closes the default FirstName@2026 (it stayed open beside the PIN; "reset" opens it
            again), and a new PIN ends the 15-minute wait - the locked message tells the driver to ask for exactly this */
         require_once __DIR__ . '/easylogin.php';
-        if ($pin !== '') {
+        if ($pin !== '' && $closeDefault) {   // not for a PIN the system made by itself: nobody may have seen it yet
             try {
                 Database::run('UPDATE drivers SET pw_is_default = 0 WHERE id = :i', ['i' => $driverId]);
             } catch (Throwable $e) { /* a database without the column has no default to close */ }

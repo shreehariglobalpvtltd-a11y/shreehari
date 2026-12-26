@@ -862,7 +862,7 @@ final class AgentPro
         $pin = null;
         if ($newPin || empty($row['has_pin'])) {
             $pin = self::newDriverPin();
-            DriverAuth::setPin($driverId, $pin);
+            DriverAuth::setPin($driverId, $pin, $newPin);   // app1226: a first PIN made here leaves FirstName@2026 open
         }
         if (self::memberHas('driver_id')) {
             Database::update('ap_members', ['driver_id' => $driverId], 'admin_id = :a', ['a' => $adminId]);

@@ -403,12 +403,18 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     $('eLogin').textContent = 'जोड्दैछ… · Connecting…';
     api('POST', { action: 'pair', code: m[1] }).then(function (j) {
       S.pairing = false;
-      if (!j.ok) { if (S.token) loadMe(); else show('vLogin'); $('eLogin').textContent = j.error || 'Link not valid.'; toast(j.error || 'Link not valid.', true); return; }
+      if (!j.ok) { if (S.token) { if (S.trip) run(); if (lsGet(SOSK)) sosResume(); loadMe(); } else show('vLogin'); $('eLogin').textContent = j.error || 'Link not valid.'; toast(j.error || 'Link not valid.', true); return; }
       if (S.trip) { stopGps(); S.trip = null; lsSet(K.trip, null); clearTripData(); }
       S.token = j.data.token; lsSet(K.token, S.token); lsSet(K.name, j.data.driver.name); lsSet(K.role, j.data.driver.role || 'driver');
       $('eLogin').textContent = '';
       loadMe();
-    }).catch(function () { S.pairing = false; show('vLogin'); $('eLogin').textContent = 'No internet. Open the link again. · इन्टरनेट छैन, लिंक फेरि खोल्नुहोस्।'; });
+    }).catch(function () {
+      S.pairing = false; var no = 'No internet. Open the link again. · इन्टरनेट छैन, लिंक फेरि खोल्नुहोस्।';
+      if (!S.token) { show('vLogin'); $('eLogin').textContent = no; return; }
+      if (S.trip) run();   /* this phone was connected already: its running trip goes on */
+      if (lsGet(SOSK)) sosResume();
+      loadMe(); toast(no, true);
+    });
   })();
 
   /* ---------- sign in ---------- */
@@ -1378,6 +1384,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   try { var nc = JSON.parse(lsGet(K.net) || 'null'); if (nc) netCfg({ netTimeoutSec: nc.t, clockFix: nc.c }); } catch (e) {}
   roleText();
   try { S.trip = JSON.parse(lsGet(K.trip) || 'null'); } catch (e) { S.trip = null; }
+  if (S.pairing && S.token && S.trip) startGps();   /* the points are kept while the link is being opened */
   if (S.pairing || !S.token) { show('vLogin'); return; }
   if (S.trip) run();       // resume at once, even with no network
   if (lsGet(SOSK)) sosResume();
