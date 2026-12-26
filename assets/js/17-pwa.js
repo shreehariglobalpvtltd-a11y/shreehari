@@ -289,7 +289,8 @@
       var h = location.hash || '#/';
       /* app1226: '#/' is the booking form - the sheet never opens over a form in use or a ticket just made (afterBooking has its own turn) */
       var otc = q('#otCard');
-      if ((otc && otc.offsetParent && (window.SHG_IN_USE || otc.classList.contains('is-done'))) || q('#shgOb') || q('#shgPerm')) { setTimeout(laterHome, 20000); return; }
+      var full = document.documentElement.classList.contains('ot-full') && q('#smartBook');   // the seat form, opened from the card
+      if ((otc && otc.offsetParent && (window.SHG_IN_USE || otc.classList.contains('is-done'))) || (window.SHG_IN_USE && full && full.offsetParent) || q('#shgOb') || q('#shgPerm')) { setTimeout(laterHome, 20000); return; }
       if (h === '#/' || h === '#/my') showAny(); else setTimeout(laterHome, 15000);
     };
     window.addEventListener('beforeinstallprompt', function (e) {

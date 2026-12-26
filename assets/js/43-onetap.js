@@ -1420,7 +1420,10 @@
       more.setAttribute('aria-expanded', on ? 'true' : 'false');
       if (on && C.cust) [['otName', 'sbName'], ['otPhone', 'sbPhone']].forEach(function (p) {   /* app1226: what was typed goes along, it was asked for twice */
         var a = d.getElementById(p[0]), b = d.getElementById(p[1]);
-        if (a && b && a.value && !b.value) { b.value = a.value; ['input', 'change'].forEach(function (k) { var ev = d.createEvent('Event'); ev.initEvent(k, true, true); b.dispatchEvent(ev); }); }
+        if (a && b && a.value && !b.value) {
+          var fcc = d.getElementById('sbCc');   /* a mobile never goes without its country: the ticket would go to a stranger */
+          if (p[0] === 'otPhone' && fcc && fcc.value !== s.cc) { fcc.value = s.cc; var ce = d.createEvent('Event'); ce.initEvent('change', true, true); fcc.dispatchEvent(ce); }
+          b.value = a.value; ['input', 'change'].forEach(function (k) { var ev = d.createEvent('Event'); ev.initEvent(k, true, true); b.dispatchEvent(ev); }); }
       });
       more.firstChild.nodeValue = on ? '⚡ एक क्लिक टिकटमा फर्कनुहोस् · Back to one-tap ' : (C.cust ? '🪑 सिट आफैँ छान्नुहोस् · Choose my own seat ' : '⚙️ पूरा फारम · Full form ');
       if (on && more.nextElementSibling) {

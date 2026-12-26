@@ -440,7 +440,7 @@
       root.querySelector('#sbOnline small').textContent = MODE === 'agent' ? sw[2] : sw[3];
     }
     $('sbPointL').textContent = tr(pointType() === 'drop' ? 'drop' : 'board');
-    renderDates(); renderPax(); renderQuote();
+    renderDates(); renderPax(); renderQuote(); advPaint();
   }
 
   /* -------------------------------------------------------------- boot */
@@ -1417,7 +1417,7 @@
     }
     if ((b = e.target.closest('#sbCur [data-cur]'))) {   // 25 Nov 2026 (wx1): ₹ INR | रू NPR
       S.cur = b.getAttribute('data-cur') === 'NPR' ? 'NPR' : 'INR'; S.curTouched = true;
-      renderCur(); renderQuote(); return;
+      renderCur(); renderQuote(); syncButtons(); return;   // app1226: the advance is ₹ only - the choice and the button follow the chip
     }
     if ((b = e.target.closest('#sbDates .sb-chip'))) {
       var v = b.getAttribute('data-date');

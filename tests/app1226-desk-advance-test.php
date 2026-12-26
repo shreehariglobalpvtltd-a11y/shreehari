@@ -165,6 +165,14 @@ try {
         $bal = $only ? (float) ($led($id, 'cash_due')['amount'] ?? 0) : (float) Database::scalar('SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE ref = :r AND agent_admin_id = :a', ['r' => 'BALANCE ' . $r['pnr'], 'a' => $aid]);
         check('G3 the balance is on the agent who took it', $near($bal, (float) $b['total_amount'] - 500), (string) $bal);
         check('G4 nobody holds more than the fare', $near((float) Database::scalar("SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE entry_type='cash_due' AND (booking_id = :b OR ref = :r)", ['b' => $id, 'r' => 'BALANCE ' . $r['pnr']]), (float) $b['total_amount'] - ($only ? 500 : 0)));
+        if (!$only) {
+            $sep = static fn(): float => (float) Database::scalar('SELECT COALESCE(SUM(amount),0) FROM agent_ledger WHERE ref = :r AND agent_admin_id = :a', ['r' => 'BALANCE ' . $r['pnr'], 'a' => $aid]);
+            foreach (['cash' => 1, 'upi' => 0, 'cod' => 1] as $m => $has) {
+                Database::run("UPDATE payments SET method = :m WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['m' => $m, 'b' => $id]);
+                AgentWallet::syncCashDue($row($r['pnr']), 'test');
+                check("G4b balance corrected to $m: the agent's own row follows, the clerk keeps 500", $near($sep(), $has ? (float) $b['total_amount'] - 500 : 0.0) && $near((float) $led($id, 'cash_due')['amount'], 500), $sep() . ' / ' . $led($id, 'cash_due')['amount']);
+            }
+        }
         AgentWallet::purgeBookingRows($id, 'test');
         check('G5 a deleted booking leaves no "BALANCE" row behind', !Database::exists('SELECT 1 FROM agent_ledger WHERE ref = :r', ['r' => 'BALANCE ' . $r['pnr']]));
     } else { echo "  (G skipped: this agent has no code)\n"; }
@@ -218,6 +226,14 @@ try {
     Database::run("UPDATE payments SET method = 'upi' WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['b' => $i1]);
     AgentWallet::syncCashDue($row($r1['pnr']), 'test');
     check('K6 the balance corrected to UPI: only the advance stays with the seller', $near((float) ($led($i1, 'cash_due')['amount'] ?? 0), 500), (string) ($led($i1, 'cash_due')['amount'] ?? 'none'));
+    foreach (['cod', 'cash'] as $m) {
+        Database::run("UPDATE payments SET method = :m WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['m' => $m, 'b' => $i1]);
+        AgentWallet::syncCashDue($row($r1['pnr']), 'test');
+        check("K6b put back to $m: the seller holds the whole again", $near((float) ($led($i1, 'cash_due')['amount'] ?? 0), $t1), (string) ($led($i1, 'cash_due')['amount'] ?? 'none'));
+        Database::run("UPDATE payments SET method = 'upi' WHERE booking_id = :b ORDER BY id DESC LIMIT 1", ['b' => $i1]);
+        AgentWallet::syncCashDue($row($r1['pnr']), 'test');
+        check('K6c and UPI again: the advance only', $near((float) ($led($i1, 'cash_due')['amount'] ?? 0), 500));
+    }
     $r4 = $sell($agent, ['advance' => '500']); $b4 = $row($r4['pnr']);
     $src = (string) file_get_contents(dirname(__DIR__) . '/admin/cash-book.php');
     preg_match('~\? "(\(b\.total_amount - IF\(.+?, 0\)\))"~', $src, $mm);

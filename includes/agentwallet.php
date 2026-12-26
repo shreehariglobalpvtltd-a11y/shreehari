@@ -2224,6 +2224,9 @@ final class AgentWallet
         return AdvancePay::deskCash($bookingId);
     }
 
+    /** SQL: a settled boarding balance that is cash - 'cod', or corrected to 'cash' (settleCod's holder mark stays on the row). */
+    private const BALANCE_CASH = "status = 'verified' AND (method = 'cod' OR (method = 'cash' AND COALESCE(gateway_payload, '') LIKE '%\"cod_holder\":%'))";
+
     /** The boarding balance (its 'cod' row) that is in the seller's own hand: 0 when the office, the crew or the bank has it. */
     private static function balanceWithSeller(int $bookingId, array $booking): float
     {
@@ -2234,7 +2237,7 @@ final class AgentWallet
         $seller = (int) ($booking['sold_by_admin_id'] ?? 0);
         $mine   = (($booking['_cod_holder'] ?? '') ?: self::codHolder($bookingId)) === 'agent' ? '' : ' AND verified_by = ' . $seller;
         return round((float) Database::scalar(
-            "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cod'" . $mine,
+            'SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND ' . self::BALANCE_CASH . $mine,
             ['b' => $bookingId], 0
         ), 2);
     }
@@ -2409,16 +2412,21 @@ final class AgentWallet
                         "SELECT verified_by FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cash' ORDER BY id LIMIT 1", ['b' => $bookingId], 0));
                     return 'added';
                 }
-                /* the balance turned out to be online money (method corrected): only the advance is still in hand */
-                if ((float) Database::scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cod'", ['b' => $bookingId], 0) <= 0.009) {
-                    if ($row !== null && $adv > 0.009 && (float) $row['amount'] - $adv > 0.009) {
-                        Database::update('agent_ledger', ['amount' => $adv, 'note' => 'Advance cash taken for ' . $pnr . ' · अग्रिम'], 'id = :i', ['i' => (int) $row['id']]);
-                        Logger::audit('agent.cash_due_balance', 'booking', $pnr, ['cash_due' => (float) $row['amount']], ['cash_due' => $adv, 'agent' => (int) $row['agent_admin_id']],
-                            'The balance is not cash any more — only the advance stays' . ($why !== '' ? ' (' . $why . ')' : ''));
-                    }
-                    if ($pnr !== '' && Database::delete('agent_ledger', "booking_id IS NULL AND entry_type = 'cash_due' AND ref = :r", ['r' => 'BALANCE ' . $pnr]) > 0) {
-                        Logger::audit('agent.cash_due_removed', 'booking', $pnr, null, null, 'The balance is not cash any more — its cash held removed');
-                    }
+                /* The balance's method was corrected. Online money now: it leaves the hand it was in, and the note keeps "[was X]".
+                   Cash again: the row that carries that mark - the same person - gets it back. */
+                $balCash = round((float) Database::scalar('SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND ' . self::BALANCE_CASH, ['b' => $bookingId], 0), 2);
+                $own = Database::fetch("SELECT id, agent_admin_id, amount, note FROM agent_ledger WHERE booking_id = :b AND entry_type = 'cash_due' LIMIT 1", ['b' => $bookingId]);
+                $sep = $pnr === '' ? null : Database::fetch("SELECT id, agent_admin_id, amount, note FROM agent_ledger WHERE booking_id IS NULL AND entry_type = 'cash_due' AND ref = :r LIMIT 1", ['r' => 'BALANCE ' . $pnr]);
+                foreach ([[$own, $adv], [$sep, 0.0]] as [$l, $keep]) {
+                    if ($l === null) { continue; }
+                    $was  = (float) $l['amount'];
+                    $mark = str_contains((string) $l['note'], '[was ');
+                    if ($balCash <= 0.009 && $was - $keep > 0.009) { $to = $keep; $note = 'Balance paid online for ' . $pnr . ' [was ' . number_format($was, 2, '.', '') . ']'; }
+                    elseif ($balCash > 0.009 && $mark && $keep + $balCash - $was > 0.009) { $to = round($keep + $balCash, 2); $note = 'Balance collected for ' . $pnr . ' · बाँकी'; }
+                    else { continue; }
+                    Database::update('agent_ledger', ['amount' => $to, 'note' => $note], 'id = :i', ['i' => (int) $l['id']]);
+                    Logger::audit('agent.cash_due_balance', 'booking', $pnr, ['cash_due' => $was], ['cash_due' => $to, 'agent' => (int) $l['agent_admin_id']],
+                        ($to < $was ? 'The balance is not cash any more' : 'The balance is cash again') . ($why !== '' ? ' (' . $why . ')' : ''));
                 }
                 return '';
             }

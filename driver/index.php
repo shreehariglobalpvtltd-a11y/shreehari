@@ -411,6 +411,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     }).catch(function () {
       S.pairing = false; var no = 'No internet. Open the link again. · इन्टरनेट छैन, लिंक फेरि खोल्नुहोस्।';
       if (!S.token) { show('vLogin'); $('eLogin').textContent = no; return; }
+      $('eLogin').textContent = '';
       if (S.trip) run();   /* this phone was connected already: its running trip goes on */
       if (lsGet(SOSK)) sosResume();
       loadMe(); toast(no, true);

@@ -139,7 +139,7 @@ final class AdvancePay
     public static function deskCash(int $bookingId): float
     {
         return round((float) Database::scalar(
-            "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cash'",
+            "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = :b AND status = 'verified' AND method = 'cash' AND COALESCE(gateway_payload, '') NOT LIKE '%\"cod_holder\":%'",
             ['b' => $bookingId]
         ), 2);
     }
