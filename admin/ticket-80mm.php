@@ -87,13 +87,14 @@ try {
 }
 /* 25 Nov 2026 (wx1): the pickup map QR - the SAME link the printed ticket carries
    (Ticket::mapQrs 'board' row), under the verify QR; none when the stop has no pin. */
-$map80 = ''; $mapAt80 = '';
+$map80 = ''; $mapAt80 = ''; $link80 = '';
 if ($leg !== null) {
     try {
         foreach (Ticket::mapQrs(['boarding_stop' => (string) $leg['boarding_stop'], 'route_id_for_stop' => (int) ($leg['rid'] ?? 0),
             'from_city' => (string) $leg['from_city'], 'to_city' => (string) $leg['to_city']] + $b) as $mq80) {
             if (($mq80['kind'] ?? '') === 'board' && (string) $mq80['payload'] !== '') {
-                $map80 = QrCode::dataUri((string) $mq80['payload'], 4, 2);
+                $link80 = (string) $mq80['payload'];
+                $map80 = QrCode::dataUri($link80, 4, 2);
                 $mapAt80 = (string) ($mq80['place'] ?? '');
                 break;
             }
@@ -104,8 +105,22 @@ if ($leg !== null) {
 }
 /* mp27 (27 Dec 2026, owner: "Nepalgunj ko ticket ma admin le rakheko tyahi ko location QR"): a ticket of the Nepal company
    carries the Nepal office's own map (setting nepal_office_map) beside the pickup's, unless they are the same place. */
-$cnt80 = '';
-if (($co80['entity'] ?? 'IN') === 'NP' && stripos($mapAt80, 'nepalgunj') === false) {
+/* cs1 (27 Dec 2026, owner: "har counter ko aafnai naam, address, location QR"): the counter that sold it. Its own map QR
+   comes first; the pickup's QR stays beside it only when the passenger boards somewhere else. */
+$desk80 = null; $cnt80 = ''; $cntAt80 = 'Nepalgunj';
+try {
+    $desk80 = CounterDesk::slipFacts((string) ($b['counter_code'] ?? ''));
+    if ($desk80 !== null && $desk80['map'] !== '') {
+        $cnt80   = QrCode::dataUri($desk80['map'], 4, 2);
+        $cntAt80 = $desk80['town'];
+        if ($link80 !== '' && CounterDesk::samePlace($link80, $desk80['map'])) {
+            $map80 = '';
+        }
+    }
+} catch (Throwable $e80) {
+    $cnt80 = '';
+}
+if ($cnt80 === '' && ($co80['entity'] ?? 'IN') === 'NP' && stripos($mapAt80, 'nepalgunj') === false) {
     try {
         $cm80  = Ticket::mapLink(Settings::getString('nepal_office_map', ''));
         $cnt80 = $cm80 !== '' ? QrCode::dataUri($cm80, 4, 2) : '';
@@ -141,10 +156,12 @@ window.addEventListener('load', function () {
    The full rules and the big QR stay on the PDF / WhatsApp ticket; setting slip_rules_on = 1 prints the first four here too. */ ?>
 <div class="hd"><?php if ($logo80 !== ''): ?><img class="logo" src="<?= $e($logo80) ?>" alt=""><?php endif; ?><div>
 <?php if (($co80['entity'] ?? 'IN') === 'NP'): ?>
-<h1><?= $e(strtoupper((string) $co80['name'])) ?></h1><div class="sm b"><?= $e(implode(' · ', array_filter([(string) ($co80['regLine'] ?? ''), (string) $co80['phone']], 'strlen'))) ?></div>
+<h1><?= $e(strtoupper((string) $co80['name'])) ?></h1><div class="sm b"><?= $e($desk80 !== null ? $desk80['town'] . ' · ' . ($desk80['phone'] !== '' ? $desk80['phone'] : (string) $co80['phone']) : implode(' · ', array_filter([(string) ($co80['regLine'] ?? ''), (string) $co80['phone']], 'strlen'))) ?></div>
 <?php else: ?>
-<h1><?= $e(strtoupper((string) $F['brand']['name'])) ?></h1><div class="sm b"><?= $e($F['support']['phone']) ?></div>
+<h1><?= $e(strtoupper((string) $F['brand']['name'])) ?></h1><div class="sm b"><?= $e($desk80 !== null ? $desk80['town'] . ' · ' . ($desk80['phone'] !== '' ? $desk80['phone'] : (string) $F['support']['phone']) : $F['support']['phone']) ?></div>
 <?php endif; ?></div></div>
+<?php if ($desk80 !== null && $desk80['address'] !== ''): ?><div class="c sm b"><?= $e($desk80['address']) ?></div><?php endif; ?>
+<?php if ($desk80 !== null && ($co80['entity'] ?? 'IN') === 'NP' && (string) ($co80['regLine'] ?? '') !== ''): ?><div class="c sm"><?= $e((string) $co80['regLine']) ?></div><?php endif; ?>
 <?php if (($co80['entity'] ?? 'IN') !== 'NP'): ?><div class="c sm">CIN <?= $e($F['brand']['cin']) ?><?php if ((string) ($F['brand']['gstin'] ?? '') !== ''): ?> · GSTIN <?= $e($F['brand']['gstin']) ?><?php endif; ?></div><?php endif; ?>
 <div class="inv"><div class="pnr"><?= $e($pnr) ?></div></div><?php /* class="pnr" exactly: installed POS apps know a ticket by it */ ?>
 <?php if ($pax !== []): ?><div class="nm c"><?= $e((string) $pax[0]['full_name']) ?><?= count($pax) > 1 ? ' +' . (count($pax) - 1) : '' ?></div><?php endif; ?>
@@ -162,7 +179,7 @@ window.addEventListener('load', function () {
 </table>
 <?php endif; ?>
 <?php if (count($pax) > 1): ?><div class="sm b"><?= $e(implode(' · ', array_map(static fn(array $p): string => $p['full_name'] . (!empty($p['gender']) ? ' (' . substr((string) $p['gender'], 0, 1) . ')' : '') . ' ' . Seats::displayLabel((string) $p['seat_no'], $coach, $mode), $pax))) ?></div><?php endif; ?>
-<div class="qrs"><?php if ($map80 !== ''): ?><div><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR"><?= $e($mapAt80 !== '' ? '📍 ' . $mapAt80 : 'चढ्ने ठाउँ · PICKUP') ?></div><?php endif; ?><?php if ($cnt80 !== ''): ?><div><img class="qr" src="<?= $e($cnt80) ?>" alt="Nepal office map QR">📍 Nepalgunj</div><?php endif; ?><div><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच · VERIFY</div></div>
+<div class="qrs"><?php if ($map80 !== ''): ?><div><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?><?php if ($cnt80 !== ''): ?><div><img class="qr" src="<?= $e($cnt80) ?>" alt="Counter map QR">काउन्टर<br><?= $e($cntAt80) ?></div><?php endif; ?><div><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच<br>VERIFY</div></div>
 <table>
 <?php if ((float) ($b['coupon_discount'] ?? 0) > 0): /* 15 Nov 2026: the discount and its share of the fare */ ?>
 <tr><td>भाडा · Fare</td><td><?= $e($amt80((float) $b['base_total'])) ?></td></tr>
@@ -174,9 +191,9 @@ window.addEventListener('load', function () {
 <?php if ($adv80 !== null && !$paid): ?><tr class="tot"><td>बाँकी · Balance</td><td class="n"><?= $e($amt80($adv80['due'])) ?></td></tr><?php endif; ?>
 </table>
 <?php if ($st80 !== null && Ticket::cashNoPayQrOn()): ?>
-<div class="box"><?= $e($st80['stamp']['text']) ?></div>
+<div class="box"><?= $paid ? '✔ VERIFIED TICKET<br>' : '' ?><?= $e($st80['stamp']['text']) ?></div>
 <?php else: ?>
-<div class="box"><?= $paid ? 'PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
+<div class="box"><?= $paid ? '✔ VERIFIED TICKET · PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
 <?php endif; ?>
 <?php /* the small print runs on as one paragraph: every line saved is 4 mm of paper */
 $sp80 = []; $tn80 = Ticket::ticketNote($b);

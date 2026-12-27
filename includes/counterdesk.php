@@ -230,6 +230,62 @@ final class CounterDesk
         return array_filter(self::$cache, static fn(array $d): bool => (int) $d['is_active'] === 1);
     }
 
+    /**
+     * cs1 (27 Dec 2026, owner: "har counter ko aafnai naam, address ra location QR ticket ma"): what one counter
+     * prints on its thermal slip, null for an unknown code. Address and map are only ever this counter's own:
+     * the head office may use the company's address, and a counter with no pin may use the office's saved place of
+     * its town only when it is the first counter there (a second one in the same town stands somewhere else).
+     *
+     * @return array{code:string,town:string,name:string,address:string,phone:string,map:string}|null
+     */
+    public static function slipFacts(string $code): ?array
+    {
+        $d = self::get($code);
+        if ($d === null) {
+            return null;
+        }
+        $town = static fn(array $x): string => trim((string) (preg_split('/\s+[\x{2014}\x{2013}-]\s+/u', (string) $x['name'])[0] ?? ''));
+        $me   = $town($d);
+        $addr = trim((string) ($d['address'] ?? ''));
+        if ($addr === '' && (string) ($d['office_kind'] ?? '') === 'head') {
+            $addr = trim((string) (Settings::company()['address'] ?? ''));
+        }
+        $map = '';
+        try {
+            require_once __DIR__ . '/ticket.php';
+            $map = Ticket::mapLink((string) ($d['map_url'] ?? ''));
+            if ($map === '' && (float) ($d['lat'] ?? 0) !== 0.0 && (float) ($d['lng'] ?? 0) !== 0.0) {
+                $map = Ticket::mapLink(['lat' => (float) $d['lat'], 'lng' => (float) $d['lng']]);
+            }
+            if ($map === '') {
+                foreach (self::all(true) as $c => $x) {
+                    if ($town($x) === $me) {
+                        if ((string) $c === (string) $d['code']) {
+                            require_once __DIR__ . '/companylocations.php';
+                            $map = Ticket::mapLink(CompanyLocations::mapForTown($me));
+                        }
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            $map = '';
+        }
+
+        return ['code' => (string) $d['code'], 'town' => $me, 'name' => (string) $d['name'], 'address' => $addr,
+                'phone' => trim((string) ($d['phone'] ?? '')), 'map' => $map];
+    }
+
+    /** cs1: do two map links point at the same place (within about 150 m)? */
+    public static function samePlace(string $a, string $b): bool
+    {
+        $p = static fn(string $u): ?array => preg_match('/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/', rawurldecode($u), $m) === 1 ? [(float) $m[1], (float) $m[2]] : null;
+        $x = $p($a);
+        $y = $p($b);
+
+        return $a === $b || ($x !== null && $y !== null && abs($x[0] - $y[0]) < 0.0014 && abs($x[1] - $y[1]) < 0.0014);
+    }
+
     /** One desk, or null when the code is unknown (or blank). */
     public static function get(string $code): ?array
     {

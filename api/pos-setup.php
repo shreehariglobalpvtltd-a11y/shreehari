@@ -8,7 +8,7 @@
  * no company, fare or desk data. No passenger, no booking, no password.
  *
  *   { staff: {id,name,role}|null, on, advance: {on,min},
- *     desk: {code,name,currency,rate,phone,address,side},
+ *     desk: {code,name,town,qr,currency,rate,phone,address,side},
  *     desks: [ {code,name,currency,rate,phone,address,side} ],
  *     company: {IN:{name,reg,phone,address}, NP:{...}},
  *     fares: {toNepal,toIndia}, stops: {toNepal:[{name,time,fare}], toIndia:[...]},
@@ -21,6 +21,7 @@ require_once INCLUDE_PATH . '/counterdesk.php';
 require_once INCLUDE_PATH . '/quickticket.php';
 require_once INCLUDE_PATH . '/offlinequeue.php';
 require_once INCLUDE_PATH . '/advancepay.php';
+require_once INCLUDE_PATH . '/qr.php';
 
 try {
     header('Cache-Control: no-store');
@@ -32,9 +33,11 @@ try {
 
     $deskOut = static function (array $d): array {
         $code = (string) $d['code'];
+        $slip = CounterDesk::slipFacts($code) ?? ['town' => '', 'address' => '', 'map' => ''];
         return [
+            'town' => $slip['town'], 'qr' => $slip['map'] !== '' ? QrCode::dataUri($slip['map'], 4, 2) : '',   // cs1: the counter's own place, printed with no internet too
             'code' => $code, 'name' => (string) $d['name'], 'currency' => CounterDesk::currency($code), 'rate' => CounterDesk::rate($code),
-            'phone' => (string) ($d['phone'] ?? ''), 'address' => (string) ($d['address'] ?? ''), 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
+            'phone' => (string) ($d['phone'] ?? ''), 'address' => $slip['address'], 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
         ];
     };
     $mine  = CounterDesk::forAdmin((int) $staff['id']);

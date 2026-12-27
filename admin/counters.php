@@ -617,6 +617,10 @@ $e = static fn($v): string => Security::e((string) $v);
           <?php elseif ($code !== ''): ?><div class="ctr-note"><?= $e($code) ?><?php
             if ($d !== null && (int) $d['is_active'] === 0) { echo ' · closed'; }
             if ($d !== null && (int) ($d['show_public'] ?? 0) === 1) { echo ' · 🌐 on the website' . (($d['office_kind'] ?? '') === 'head' ? ' (head office)' : ''); }
+            if ($d !== null && (int) $d['is_active'] === 1 && ($sf = CounterDesk::slipFacts($code)) !== null) {   // cs1: what its printed ticket still lacks
+                $lack = array_filter([$sf['address'] === '' ? 'ठेगाना · address' : '', $sf['map'] === '' ? 'नक्सा QR · map link' : '', $sf['phone'] === '' ? 'फोन · phone' : ''], 'strlen');
+                echo $lack === [] ? ' · 🖨️ ✅' : ' · 🖨️ <b>टिकटमा छैन: ' . $e(implode(', ', $lack)) . '</b>';
+            }
             if ($s['tickets'] > 0 && $s['stamped'] < $s['tickets']) {
                 echo ' · ' . (int) ($s['tickets'] - $s['stamped']) . ' from profile';
             }

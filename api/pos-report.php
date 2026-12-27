@@ -75,7 +75,8 @@ try {
                 (SELECT COUNT(*) FROM booking_seats bs WHERE bs.booking_id = b.id) AS seats,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.booking_id = b.id AND p.status = 'verified' AND $cash) AS cash,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.booking_id = b.id AND p.status = 'verified' AND NOT ($cash)) AS online,
-                COALESCE(b.coupon_discount, 0) AS disc
+                COALESCE(b.coupon_discount, 0) AS disc,
+                (SELECT MAX(al.created_at) FROM audit_logs al WHERE al.entity_type = 'booking' AND al.entity_id = b.pnr AND al.action = 'ticket.print' AND al.detail LIKE 'Ticket 80mm%') AS printed
            FROM bookings b LEFT JOIN admins s ON s.id = b.sold_by_admin_id
           WHERE $where AND b.confirmed_at >= :f AND b.confirmed_at < :t1
           ORDER BY b.confirmed_at DESC, b.id DESC LIMIT 1001",
@@ -91,6 +92,7 @@ try {
             'at' => date('c', (int) strtotime((string) $r['confirmed_at'])), 'trip' => (string) $r['trip'], 'seats' => (int) $r['seats'],
             'total' => $total, 'cash' => (float) $r['cash'], 'online' => (float) $r['online'], 'disc' => (float) $r['disc'],
             'due' => max(0.0, round($total - (float) $r['cash'] - (float) $r['online'], 2)),
+            'printed' => $r['printed'] !== null ? date('c', (int) strtotime((string) $r['printed'])) : '',   // cs1: the counter's paper came out
             'desk' => $code !== '' ? (string) (CounterDesk::get($code)['name'] ?? $code) : ((int) $r['sold_by_admin_id'] > 0 ? '' : 'अनलाइन · Online'), 'by' => (string) $r['seller'],
         ];
     }

@@ -87,3 +87,4 @@ input.bad{border-color:var(--bad);background:var(--badb)}
 }
 @media (max-height:900px) and (min-width:641px){#p-sell .seg button,#p-sell input,#p-sell select{min-height:42px}#p-sell .seg.big button{min-height:44px}#p-sell .money input{min-height:44px;font-size:21px}#f .fld{margin-bottom:6px}#p-sell .card{padding:12px}.go{min-height:54px}#advSeg{margin:0 0 6px}main{padding:8px 12px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.ways{flex-wrap:wrap;margin:0 0 10px}.ways button{flex:1 0 auto;min-height:44px;padding:0 12px;font-size:14px}.vf{font-weight:800;color:#0b6b3a}.vf.owe{color:#a33a00}
