@@ -564,10 +564,25 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   function atDesk() { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; fillStops(); touched = { total: false, taken: false }; segs(); money('fare'); state(); if (B) B.at(null, st.dir); if (L) { L.start(); if (page === 'set') L.drawSet(); } }
 
   /* ---------- setup ---------- */
+  const deskRow = c => (setup && ((setup.desks || []).find(d => d.code === c) || (setup.desk && setup.desk.code === c && setup.desk))) || {};
+  const canDesk = c => !!(live.net && live.staff && setup && deskRow(c).code && (setup.mayDesk === '*' || setup.mayDesk === c));
+  /* the counter's own details to the server, after one look at what changes; true = kept there, so this device keeps no copy */
+  async function saveDesk(c) {
+    if (!canDesk(c)) return false;
+    const r = deskRow(c), v = { name: $('sName').value.trim(), address: $('sAddr').value.trim(), phone: $('sPhone').value.trim(), map: $('sMap').value.trim() }, was = { name: r.name, address: r.addr || '', phone: r.tel || '', map: r.map || '' }, L1 = { name: 'नाम', address: 'ठेगाना', phone: 'फोन', map: 'नक्सा' };
+    const ch = Object.keys(v).filter(k => v[k] !== was[k]); if (!ch.length) return true;
+    if (!await ask('सबै टिकटमा यही छापिने?', ch.map(k => '<p><b>' + L1[k] + '</b><br>' + esc(was[k] || '(खाली)') + ' → <b>' + esc(v[k] || '(खाली)') + '</b></p>').join(''), [['होइन', null], ['हो, सेभ', 1, 'dark']])) return null;
+    let x; try { x = await api('/api/pos-desk.php', Object.assign({ code: c }, v)); } catch (e) { x = { ok: false, msg: 'नेट छैन — फेरि थिच्नुहोस्' }; }
+    if (!x.ok) { say(x.msg || 'सेभ भएन', 'bad', true); return null; }
+    await hello(); return true;
+  }
   function fillSet(code) {
     const list = deskList(), c = code || cfg.code || list[0].code, d = desk(c), o = cfg.desks[c] || {};
     $('sCode').innerHTML = list.map(x => '<option value="' + esc(x.code) + '">' + esc(x.name) + ' (' + esc(x.code) + ')</option>').join(''); $('sCode').value = c;
     $('sPc').value = cfg.pc; $('sTitle').value = d.title; $('sName').value = d.name; $('sOp').value = cfg.op; $('sAddr').value = d.addr; $('sPhone').value = d.phone; $('sReg').value = d.reg; $('sFoot').value = o.foot || ''; st.sCur = d.cur;
+    /* the office's own row (api/pos-desk.php): what is typed here is on every ticket of this counter; otherwise only on this device's bills */
+    const r = deskRow(c), may = canDesk(c); $('sMapF').hidden = !may; $('sHere').hidden = !navigator.geolocation; if (may && !o.addr) $('sAddr').value = r.addr || ''; if (may && !o.phone) $('sPhone').value = r.tel || ''; $('sMap').value = may ? r.map || '' : '';
+    $('sWho').textContent = may ? '✅ नाम, ठेगाना, फोन र नक्सा यो काउन्टरका सबै टिकटमा छापिन्छ।' : live.staff ? 'यो काउन्टरको नाम फेर्न अफिसलाई भन्नुहोस्। यहाँ लेखेको यही device को अफलाइन बिलमा मात्र छापिन्छ।' : 'लगइन गरेपछि मात्र टिकटमा जान्छ। अहिले लेखेको अफलाइन बिलमा मात्र छापिन्छ।';
     $('oAuto').checked = !!+cfg.auto; $('oPortal').checked = !!+cfg.portal;
     $('prnNative').hidden = !W; $('prnWeb').hidden = !!W; document.querySelectorAll('.nat').forEach(x => { x.hidden = !W || !!window.__shgAndroid; });   // Windows only
     $('pair').hidden = cfg.via !== 'usb' && cfg.via !== 'serial';
@@ -654,17 +669,19 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   });
   $('sCode').addEventListener('change', () => fillSet($('sCode').value));
   $('sf').addEventListener('submit', async e => {
-    e.preventDefault(); const c = $('sCode').value;
+    e.preventDefault(); const c = $('sCode').value, kept = await saveDesk(c); if (kept === null) return;
     cfg.code = c; cfg.pc = $('sPc').value; cfg.op = $('sOp').value.trim();
     /* only what was really changed is kept: the rest follows the office (a head saved before sign-in must not stay on a Nepal bill) */
     delete cfg.desks[c];
     const o = desk(c), own = { title: $('sTitle').value.trim(), name: $('sName').value.trim(), addr: $('sAddr').value.trim(), phone: $('sPhone').value.trim(), reg: $('sReg').value.trim(), foot: $('sFoot').value.trim(), cur: st.sCur };
+    if (kept) { delete own.name; delete own.addr; delete own.phone; }
     Object.keys(own).forEach(k => { if (own[k] === o[k]) delete own[k]; });
     cfg.desks[c] = own; atDesk();      // the counter, its direction and its money change together, before the disk is asked
     try { await DB.put(cfg); say('✅ सेभ भयो · Saved', 'ok'); } catch (e) { say('सेभ भएन: ' + e.message, 'bad', true); }
   });
   [['oAuto', 'auto'], ['oPortal', 'portal']].forEach(([i, k]) => $(i).addEventListener('change', () => { cfg[k] = $(i).checked ? 1 : 0; DB.put(cfg); tell(); }));
   $('oStart').addEventListener('change', () => W.call('start', { on: $('oStart').checked }).catch(notPrinted));
+  $('sHere').addEventListener('click', () => { $('sHere').disabled = true; navigator.geolocation.getCurrentPosition(p => { $('sHere').disabled = false; if (p.coords.accuracy > 150) return say('लोकेसन ठ्याक्क आएन (' + Math.round(p.coords.accuracy) + ' मिटर) — फोनबाट, GPS खोलेर गर्नुहोस्', 'bad'); $('sMap').value = 'https://www.google.com/maps?q=' + p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6); say('📍 आयो — अब सेभ थिच्नुहोस्', 'ok'); }, () => { $('sHere').disabled = false; say('लोकेसन आएन — GPS खोल्नुहोस् वा Google Maps को लिंक राख्नुहोस्', 'bad'); }, { enableHighAccuracy: true, timeout: 15000 }); });
   $('scan').addEventListener('click', async () => { $('scan').disabled = true; $('scan').textContent = 'खोज्दैछ…'; await drawPrinters(true).catch(notPrinted); $('scan').disabled = false; $('scan').textContent = '🔎 WiFi / LAN प्रिन्टर खोज्ने · Find'; });
   $('pair').addEventListener('click', () => ShgPrinter.pair(cfg.via).then(n => say('✅ ' + n, 'ok'), () => say('प्रिन्टर जोडिएन · Not connected', 'bad')));
   $('test').addEventListener('click', () => { print(testHtml()).then(() => say('🖨️ नमुना पठाइयो — कागज हेर्नुहोस्', 'ok'), notPrinted); });
