@@ -397,7 +397,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   function sync(only) {
     if (busy) { again = true; return only ? busy.then(() => sync(only)) : busy; }
     const run = () => send(only);
-    busy = (navigator.locks ? navigator.locks.request('shg-pos-sync', run) : run()).catch(() => {}).then(() => { busy = null; state(); if (page === 'bills') drawBills(); if (page === 'book') drawBook(); if (again) { again = false; return sync(); } });
+    busy = (navigator.locks ? navigator.locks.request('shg-pos-sync', run) : run()).catch(() => {}).then(() => { busy = null; state(); if (page === 'bills') drawBills(); if (page === 'book') drawBook(); if (page === 'seat' && B && B.d) B.paint(); if (again) { again = false; return sync(); } });
     return busy;
   }
   async function send(only) {
@@ -681,6 +681,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
     const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, sellAsk, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
       wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
+      wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
       busy: () => selling, dropAsk: () => { asking = null; },
       /* the money typed stays while the same number of berths of the same bus is chosen */
       pinned: () => { const f = $('f'), k = pin() ? [B.sid, B.date, B.dir, B.sel.length].join() : ''; f.classList.toggle('pinned', !!pin()); if (k !== pinKey) { pinKey = k; B && (B.fix = 0); if (k) touched = { total: false, taken: false }; } if (k) { fillStops(); money('fare'); } segs(); } };

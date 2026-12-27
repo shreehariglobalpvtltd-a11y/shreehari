@@ -38,9 +38,10 @@ window.ShgBoard = function (P) {
   /* ---------- the bus ---------- */
   function tile(s) {
     const x = seat(s); if (!x) return '<span></span>';
+    const mine = x.s === 'open' && P.wished(B.sid).has(s);      // a bill of this device asked for it and is not sent yet
     const p = x.p ? pax(x.p) : null, on = B.sel.includes(s), h = hue(x.c), cl = ['bt', x.s === 'open' ? 'free' : x.s === 'booked' ? 'sold' : x.s];
-    if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
-    const who = x.s === 'open' ? (x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
+    if (mine) cl.push('bill'); if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
+    const who = mine ? 'बिल काटेको' : x.s === 'open' ? (x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
     return '<button type="button" class="' + cl.join(' ') + '" data-s="' + esc(s) + '"' + (x.s === 'booked' ? ' style="--h:' + h[0] + ';--l:' + h[1] + '"' : '') + ' aria-pressed="' + on + '" aria-label="' + esc('Seat ' + x.l + ' ' + (p ? p.name : x.s)) + '"><i></i><b>' + esc(x.l) + '</b><span>' + esc(who) + '</span>' + (p ? '<em>' + SRC[p.by][0] + '</em>' : '') + '</button>';
   }
   function trip() {
@@ -110,6 +111,7 @@ window.ShgBoard = function (P) {
     if (B.move) return moveTo(s, x);
     if (x.p) { P.fx('open'); B.sel = []; form(); B.open = x.p; paint(); return; }
     if (x.s !== 'open') { P.fx('no'); P.say(x.s === 'booked' ? 'सिट ' + x.l + ' बिकिसक्यो — अरूले काटेको, विवरण देखिँदैन' : x.s === 'staff' ? 'सिट ' + x.l + ' स्टाफको हो' : x.s === 'held' ? 'सिट ' + x.l + ' अहिले अर्कोले छान्दैछ' : 'सिट ' + x.l + ' बन्द छ', 'bad'); return; }
+    if (P.wished(B.sid).has(s)) { P.fx('no'); P.say('सिट ' + x.l + ' को अफलाइन बिल यहीँबाट काटिसकेको छ — अर्को सिट छान्नुहोस्', 'bad'); return; }
     if (B.d.off) { P.fx('no'); P.say('यो मितिको बिक्री बन्द छ', 'bad'); return; }
     B.open = 0; const had = B.sel.includes(s);
     if (!had && B.sel.length >= ((P.setup() || {}).maxSeats || 6)) { P.fx('no'); return; }
