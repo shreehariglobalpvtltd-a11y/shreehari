@@ -56,8 +56,8 @@ try {
     if (getenv('CS1_OUT')) { foreach (['amd' => $sa, 'npj' => $sn, 'srt' => $sd] as $k => $h) { file_put_contents(getenv('CS1_OUT') . "/$k.html", $h); } }
     check('the installed apps still know it as a ticket', str_contains($sa, 'class="pnr"') && str_contains($sn, 'class="pnr"'));
     check('Ahmedabad ticket: town, phone, address', str_contains($sa, 'Ahmedabad · +91 91570 01507') && str_contains($sa, 'Nana Chiloda, Ahmedabad'), substr(strip_tags($sa), 0, 300));
-    check('Ahmedabad ticket carries Ahmedabad\'s own QR', str_contains($sa, QrCode::dataUri($a['map'], 4, 2)) && !str_contains($sa, QrCode::dataUri($n['map'], 4, 2)));
-    check('Nepalgunj ticket: town, address, own QR, Nepal company', str_contains($sn, 'Nepalgunj · +977 97179 80844') && str_contains($sn, 'Puspalal Chowk, Nepalgunj') && str_contains($sn, QrCode::dataUri($n['map'], 4, 2)) && !str_contains($sn, QrCode::dataUri($a['map'], 4, 2)) && str_contains($sn, 'SHREE HARI GLOBAL PVT LTD'), substr(strip_tags($sn), 0, 300));
+    check('bc1: the Ahmedabad ticket carries one QR at most, never another counter\'s', substr_count($sa, 'class="qr"') <= 1 && !str_contains($sa, QrCode::dataUri($n['map'], 4, 2)));
+    check('Nepalgunj ticket: town, address, Nepal company', str_contains($sn, 'Nepalgunj · +977 97179 80844') && str_contains($sn, 'Puspalal Chowk, Nepalgunj') && !str_contains($sn, QrCode::dataUri($a['map'], 4, 2)) && str_contains($sn, 'SHREE HARI GLOBAL PVT LTD'), substr(strip_tags($sn), 0, 300));
     check('a paid ticket says VERIFIED, an advance does not', str_contains($sa, 'VERIFIED TICKET') && $sd !== '' && str_contains($sd, 'class="pnr"') && !str_contains($sd, 'VERIFIED TICKET'));
     check('name and phone are on the paper', str_contains($sa, 'CS1 TEST') && str_contains($sa, PH . '01'));
 

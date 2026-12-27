@@ -119,6 +119,11 @@ if ($b !== null) {
 
 /* sf1 (27 Dec 2026): where this bus is now, in one line (includes/tripnow.php). Only what is known; without the crew's mark
    or a driver's phone it says so. */
+$no80  = '';
+if ($b !== null && (string) $b['status'] === 'confirmed') {
+    require_once INCLUDE_PATH . '/boardcode.php';
+    $no80 = BoardCode::forBooking((int) $b['id']);
+}
 $now80 = '';
 if ($b !== null && in_array((string) $b['status'], ['confirmed', 'completed'], true)) {
     try {
@@ -302,6 +307,7 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php if ($facts['route'] !== ''): ?><div class="row"><span>Route · यात्रा</span><b><?= $e($facts['route']) ?></b></div><?php endif; ?>
     <?php if ($facts['date'] !== ''): ?><div class="row"><span>Date · मिति</span><b><?= $e($facts['date']) ?><?= $facts['time'] !== '' ? ' · ' . $e($facts['time']) : '' ?></b></div><?php endif; ?>
     <?php if ($now80 !== ''): ?><div class="row" style="background:#EAF3FF;border-radius:10px;padding:10px 12px"><span>बस अहिले · Bus now</span><b><?= $now80 ?></b></div><?php endif; ?>
+    <?php if ($no80 !== ''): /* bc1: the number the crew types at the bus door - the same as on the paper */ ?><div class="row" style="background:#FFF6DC;border-radius:10px;padding:10px 12px"><span>चढ्ने नम्बर · Boarding no.<br><small>बस चढ्दा भन्नुहोस् · Tell the bus staff</small></span><b style="font-size:28px;letter-spacing:3px"><?= $e($no80) ?></b></div><?php endif; ?>
     <?php if ($facts['boarding'] !== ''): ?><div class="row"><span>Boarding · चढ्ने</span><b><?= $e($facts['boarding']) ?></b></div><?php endif; ?>
     <?php if ($facts['map'] !== '' && !$facts['tripOff']): ?><a class="btn" href="<?= $e($facts['map']) ?>" target="_blank" rel="noopener" style="margin:0 0 8px">🧭 चढ्ने ठाउँको बाटो · Directions to the pickup</a><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>

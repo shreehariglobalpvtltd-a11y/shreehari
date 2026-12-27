@@ -13,7 +13,7 @@ header('Content-Type: application/javascript; charset=utf-8');
 header('Cache-Control: no-cache, no-store, must-revalidate');
 ?>
 /* SHG driver app service worker */
-var CACHE = 'shg-driver-v2';
+var CACHE = 'shg-driver-v3';
 var SHELL = ['/driver/', '/driver/manifest.php', '/assets/img/icon-192.png'];
 
 self.addEventListener('install', function (e) {

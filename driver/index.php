@@ -142,6 +142,15 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
 .scan-r{margin:8px 0;padding:14px;border-radius:12px;font-weight:800;font-size:20px;text-align:center;border:1px solid var(--line)}
 .scan-r.ok{background:#1E7A46;color:#fff}.scan-r.no{background:#B3261E;color:#fff}
 .scan-i{width:100%;min-height:52px;border-radius:12px;border:1px solid var(--line);padding:0 12px;font-size:17px;margin:10px 0}
+/* bc1 (27 Dec 2026): the 4-digit boarding number, the passenger's card, what is still to collect */
+.code-i{width:100%;height:84px;border-radius:14px;border:2px solid var(--line);background:#fff;color:#0B1220;text-align:center;font:800 48px/1 system-ui,sans-serif;letter-spacing:14px;padding:0 0 0 14px;margin:8px 0}
+.code-c{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.code-c .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.code-c .top b{font-size:22px;line-height:1.2;overflow-wrap:anywhere}.code-c .top b+b{font-size:26px;white-space:nowrap}
+.code-c .r{display:flex;justify-content:space-between;gap:12px;padding:7px 0 0;font-size:16px}.code-c .r span{color:var(--mut)}.code-c .r b,.code-c .r a{text-align:right;color:inherit;font-weight:700}
+.code-c .pay{margin-top:10px;padding:10px;border-radius:10px;text-align:center;font-weight:800;font-size:18px;background:#1E7A46;color:#fff}.code-c .pay.owe{background:#FFC24B;color:#221500}
+.pax-i{padding:0 0 6px 54px;font-size:13.5px;line-height:1.35;color:var(--mut)}.pax-i b{color:#7FE0A8}.pax-i b.owe{color:var(--warn)}
+.mf-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.mf-sum div{border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center;font-size:12px;color:var(--mut)}.mf-sum b{display:block;font-size:18px;color:var(--ink,#fff)}
 .tick{font-size:13px;font-weight:700;color:var(--go)}
 .left{font-size:13px;color:var(--mut)}
 .sheet{position:fixed;inset:0;background:rgba(3,8,20,.72);display:flex;align-items:flex-end;justify-content:center;z-index:20}
@@ -226,7 +235,8 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     <p class="mut" id="mapsWhy" hidden>Maps खोल्दा यो app पछाडि जान्छ र लोकेसन रोकिन सक्छ — छिट्टै यहीँ फर्कनुहोस्। · Tracking may pause while Maps is in front: come back to this screen soon.</p>
     <button type="button" class="btn sos" id="aSos">SOS<small>आपतकाल · Emergency</small></button>
   </div>
-  <button type="button" class="btn mf-scan" id="bScan2" hidden>📷 टिकट स्क्यान · Scan ticket</button>
+  <button type="button" class="btn mf-scan" id="bCode" hidden>🔢 चढ्ने नम्बर हाल्नुहोस् · Boarding number</button>
+  <button type="button" class="btn ghost mf-scan" id="bScan2" hidden>📷 टिकट स्क्यान · Scan ticket</button>
   <details class="card mf" id="rMf" hidden>
     <summary><span>यात्रु सूची · Passengers</span><span class="mut" id="mfTot"></span></summary>
     <button type="button" class="btn mf-scan" id="bScan">📷 टिकट स्क्यान · Scan ticket</button>
@@ -742,21 +752,24 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   }
   function renderManifest(m) {
     var box = $('mfList');
-    if (!m || !m.groups) { $('rMf').hidden = $('bScan2').hidden = true; return; }
+    if (!m || !m.groups) { $('rMf').hidden = $('bScan2').hidden = $('bCode').hidden = true; return; }
     $('rMf').hidden = false; $('bScan2').hidden = !m.groups.length;
+    $('bCode').hidden = !m.groups.some(function (g) { return g.pax.some(function (p) { return p.code; }); });
+    if (codeOpen()) codeLook();
     var askBid = {}; asks().forEach(function (e) { askBid[e.ask.bid] = 1; });
     var t = m.totals || { booked: 0, boarded: 0, left: 0 };
     $('mfTot').textContent = 'बुक ' + t.booked + ' · चढे ' + t.boarded + ' · बाँकी ' + t.left;
     box.textContent = '';
     if (!m.groups.length) { var e = el('p', 'No passengers booked on this bus yet. · अहिलेसम्म कुनै यात्रु छैन।'); e.className = 'mut'; box.appendChild(e); return; }
-    var did = {};   // one pair of buttons per booking (one ticket boards all its seats)
+    sumBox(box, m);
+    var did = {}, told = {};   // one pair of buttons per booking (one ticket boards all its seats)
     m.groups.forEach(function (g) {
       box.appendChild(el('h3', g.stop + ' · ' + g.boarded + '/' + g.booked));
       allBtn(box, g, askBid);
       g.pax.forEach(function (p) {
         var row = el('div'); row.className = 'pax';
         var s = el('b', p.seatLabel || p.seat); s.className = 'seat';
-        var n = el('span', p.name || '—'); n.className = 'nm';
+        var n = el('span', p.full || p.name || '—'); n.className = 'nm';
         if (p.pending) { var tg = el('span', 'pending'); tg.className = 'tag'; n.appendChild(tg); }
         var qd = p.bid && (!p.boarded || p.listed) ? brdPending(p.bid, p.pax) : '';   // tapped here, not sent yet
         var back = p.listed && p.bid && !qd;   // tix2: on the list only, not scanned - the tick itself takes it back
@@ -773,6 +786,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
           row.appendChild(a);
         } else row.appendChild(el('span', ''));
         box.appendChild(row);
+        if (p.full && !told[p.bid]) { told[p.bid] = 1; box.appendChild(infoLine(p)); }
         if (p.bid && !p.boarded && !p.pending && !did[p.bid] && qd !== 'board') { did[p.bid] = 1; box.appendChild(boardBtns(p, qd ? qd === 'noshow' : p.noShow, m)); }
         /* tix2: marked by the office but the fare is still to collect - only the ✓, which asks for the cash */
         else if (back && !did[p.bid] && !bookingOf(m, p.bid).left && (bookingOf(m, p.bid).due || (S.info && S.info.duesHidden))) { did[p.bid] = 1; box.appendChild(boardBtns(p, false, m)); }
@@ -793,6 +807,25 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
         }
       });
     });
+  }
+  /* bc1 (27 Dec 2026): one booking's money in words - [text, still to take] (server: TripEvents::crewFacts) */
+  function payWords(p) {
+    if (p.pending) return ['⏳ टिकट पक्का भएको छैन · Not confirmed', true];
+    if (p.got > 0) return ['👜 ₹' + p.got.toLocaleString('en-IN') + ' तपाईंहरूले लिनुभयो · Taken on the bus', false];
+    if (p.pay && p.pay.due > 0) return ['💵 ' + (p.pay.dueLabel || '₹' + p.pay.due) + ' लिनुहोस् · Collect' + (p.way ? ' (अग्रिम ' + p.way + ')' : ''), true];
+    if (S.info && S.info.duesHidden && !p.way) return ['', false];
+    return ['✅ तिरेको · Paid' + (p.way ? ' — ' + p.way : ''), false];
+  }
+  function infoLine(p) {
+    var d = el('div'), w = payWords(p), b = el('b', w[0]); d.className = 'pax-i'; if (w[1]) b.className = 'owe';
+    d.appendChild(document.createTextNode((p.drop ? '→ ' + p.drop : '') + (p.phone ? ' · ' + p.phone : '') + (w[0] ? ' · ' : ''))); d.appendChild(b); return d;
+  }
+  function sumBox(box, m) {
+    var t = m.totals || {}, owe = 0, n = 0, d = el('div'); if (t.gotSum === undefined) return;
+    m.groups.forEach(function (g) { g.pax.forEach(function (p) { if (p.pay && p.pay.due > 0 && !p.got && !p.pending) { owe += p.pay.due; n++; } }); });
+    d.className = 'mf-sum';
+    [[t.boarded + '/' + t.booked, 'चढे · On board'], ['₹' + owe.toLocaleString('en-IN'), 'लिन बाँकी · To collect (' + n + ')'], ['₹' + t.gotSum.toLocaleString('en-IN'), 'अफिसमा बुझाउने · Hand in (' + t.gotCount + ')']].forEach(function (x) { var c = el('div'); c.appendChild(el('b', x[0])); c.appendChild(document.createTextNode(x[1])); d.appendChild(c); });
+    box.appendChild(d);
   }
   function undoSheet(p) {
     var seats = [];   // a scanned ticket goes back as a whole: name every seat
@@ -944,7 +977,7 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
     api('POST', body).then(function (j) {
       S.evSending = false; S.brdCtl = null;
       if (j.status === 401) { signedOut(); return; }
-      if (isBoard(ev) && j.status === 422 && j.fields && j.fields.need) { askKeep(ev, j.fields); renderInfo(); if (scanOpen()) { S.scanBack = true; scanStop(); hideSheet(); } showAsk(); flushEvents(false); return; }
+      if (isBoard(ev) && j.status === 422 && j.fields && j.fields.need) { askKeep(ev, j.fields); renderInfo(); if (scanOpen()) { S.scanBack = codeOpen() ? 'code' : 'scan'; scanStop(); hideSheet(); } showAsk(); flushEvents(false); return; }
       /* kept for a retry: too many taps (429) or a server hiccup; anything else is final */
       var keep = j.status === 429 || (j.status >= 500 && j.status !== 503);
       if (!keep) evSave(evQ().filter(function (x) { return !(x.t === ev.t && x.kind === ev.kind); }));
@@ -1024,12 +1057,12 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
   /* pro1 (24 Dec 2026): the camera stays open - one ticket after the other, the answer big and coloured over it.
      The WhatsApp / UPI QR printed on the same ticket is not a ticket code and is passed over. */
   var scanSent = 0, scanAt = {};   // code -> last seen: the same ticket held in front of the camera is one scan
-  function scanOpen() { return !$('sheet').hidden && !!document.querySelector('#shBody .scan-v'); }
+  function scanOpen() { return !$('sheet').hidden && !!document.querySelector('#shBody .scan-v, #shBody .code-i'); }
   function scanSay(ok, text) {
     var n = scanOpen() && document.querySelector('#shBody .scan-r');
     if (!n) return false;
     n.textContent = (ok ? '✓ ' : ok === false ? '✗ ' : '') + text;
-    n.className = 'scan-r ' + (ok ? 'ok' : ok === false ? 'no' : '');
+    n.hidden = false; n.className = 'scan-r ' + (ok ? 'ok' : ok === false ? 'no' : '');
     try { navigator.vibrate(ok ? 80 : [80, 60, 160]); } catch (e) {}
     return true;
   }
@@ -1070,10 +1103,58 @@ input:focus{outline:2px solid var(--gold);outline-offset:1px}
       b.appendChild(i); b.appendChild(ok);
     }, 'बन्द · Close');
   }
+  /* bc1 (27 Dec 2026, owner: "4 anka ko number bus app ma halera chadhyo bhanne"): the number printed on the paper. Looked up in the
+     list this phone already has, so the passenger's card shows with no signal too; the tap is queued like every other one. */
+  function codeOpen() { return !$('sheet').hidden && !!document.querySelector('#shBody .code-i'); }
+  function codeHit(v) {
+    var by = {}, m = S.info && S.info.manifest;
+    if (m && m.groups) m.groups.forEach(function (g) { g.pax.forEach(function (p) { if (p.code === v) (by[p.bid] = by[p.bid] || []).push({ p: p, stop: g.stop }); }); });
+    return Object.keys(by).map(function (k) { return by[k]; });
+  }
+  function codeLook() {
+    var i = document.querySelector('#shBody .code-i'), c = $('codeC'), r = document.querySelector('#shBody .scan-r'), v = i.value;
+    c.textContent = ''; if (v.length !== 4) return;
+    r.hidden = true;
+    var h = codeHit(v);
+    if (h.length !== 1) {
+      if (!h.length && S.codeFor !== v) { S.codeFor = v; S.infoAt = 0; loadInfo(); }   // sold a minute ago: read the list once more
+      scanSay(false, h.length ? 'दुई टिकटमा यही नम्बर — सूचीबाट नाम छान्नुहोस् · Two tickets: pick from the list' : 'यो बसमा यो नम्बर छैन · Not on this bus'); return;
+    }
+    var all = h[0], p = all[0].p, bk = bookingOf(S.info.manifest, p.bid), w = payWords(all.map(function (x) { return x.p; }).filter(function (x) { return x.pay; })[0] || p), q = brdPending(p.bid);
+    var d = el('div'), t = el('div'); d.className = 'code-c'; t.className = 'top';
+    t.appendChild(el('b', all.map(function (x) { return x.p.full || x.p.name; }).filter(function (x, k, a) { return a.indexOf(x) === k; }).join(', '))); t.appendChild(el('b', all.map(function (x) { return x.p.seatLabel || x.p.seat; }).join(' · '))); d.appendChild(t);
+    [['चढ्ने · Pickup', all[0].stop], ['ओर्लने · Drop', p.drop], ['फोन · Phone', p.phone]].forEach(function (x) {
+      if (!x[1]) return; var l = el('div'), b = el(x[1] === p.phone ? 'a' : 'b', x[1]); l.className = 'r'; if (x[1] === p.phone) b.href = 'tel:' + p.phone; l.appendChild(el('span', x[0])); l.appendChild(b); d.appendChild(l);
+    });
+    if (w[0]) { var y = el('div', w[0]); y.className = 'pay' + (w[1] ? ' owe' : ''); d.appendChild(y); }
+    c.appendChild(d);
+    if (p.pending) return;
+    if (p.boarded && !p.listed) { scanSay(false, 'पहिल्यै चढिसक्यो · Already on board'); return; }
+    if (q === 'board') { scanSay(null, '⏳ पठाउँदै · Sending'); return; }
+    var due = bk.due > 0 && !p.got, ok = el('button', due ? bk.dueLabel + ' लिएँ, चढाउनुहोस् · Collected, board' : '✓ चढाउनुहोस् · Board'); ok.type = 'button'; ok.className = 'btn';
+    S.sheetAt = Date.now() - 400;   // the last digit's tap never lands on the button
+    ok.addEventListener('click', function () {
+      if (!armed()) return;
+      i.value = ''; c.textContent = ''; scanSay(null, '⏳ …'); mark('board', { bid: p.bid, qr: v, cash: due ? 1 : 0, idok: 1 }); i.focus();
+    });
+    c.appendChild(ok); i.blur();   // the keypad goes away, the card and the button are seen
+  }
+  function openCode() {
+    scanStop(); S.codeFor = '';
+    sheet('🔢 चढ्ने नम्बर · Boarding number', function (b) {
+      var i = el('input'), c = el('div'), r = el('p', ''); i.className = 'code-i'; i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 4; i.autocomplete = 'off'; i.placeholder = '––––'; i.setAttribute('aria-label', 'टिकटको 4 अंकको नम्बर · The 4 digits on the ticket');
+      r.className = 'scan-r'; r.hidden = true; r.setAttribute('role', 'status'); c.id = 'codeC';
+      i.addEventListener('input', function () { i.value = i.value.replace(/[०-९]/g, function (x) { return x.charCodeAt(0) - 2406; }).replace(/\D/g, '').slice(0, 4); codeLook(); });
+      b.appendChild(el('p', 'टिकटमा लेखेको 4 अंक सोध्नुहोस् · Ask for the 4 digits on the ticket')); b.appendChild(i); b.appendChild(r); b.appendChild(c);
+    }, 'बन्द · Close');
+    document.querySelector('#shBody .code-i').focus();
+  }
+  $('bCode').addEventListener('click', openCode);
   $('bScan').addEventListener('click', openScan); $('bScan2').addEventListener('click', openScan);
   function onEventDone(ev, d) {
     if (isBoard(ev)) {
       if (d.bid) { if (ev.kind === 'board' && !d.repeat) undoT[d.bid] = Date.now(); else if (ev.kind === 'board_undo') delete undoT[d.bid]; }
+      if (S.scanBack === 'code' && $('sheet').hidden) { S.scanBack = false; openCode(); }
       if (S.scanBack && $('sheet').hidden) { S.scanBack = false; Object.keys(scanAt).forEach(function (c) { scanAt[c] = Date.now() + 20000; }); openScan(); }   // the ticket just settled is still in front of the camera
       S.infoAt = 0; loadInfo(); renderInfo();
       if (d.list) {
