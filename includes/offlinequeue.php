@@ -151,7 +151,14 @@ final class OfflineQueue
                 'note'      => trim(self::tag($uuid) . ' · ' . (string) ($row['note'] ?? ''), " ·"),
             ];
             require_once __DIR__ . '/counterdesk.php';
-            $res = CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff));
+            /* ar1: what the agent earns on this ticket, when the office agreed it here; from anyone else it is not even read */
+            require_once __DIR__ . '/agentwallet.php';
+            $rate  = is_numeric($item['agentRate'] ?? null) && $input['agentCode'] !== '' && AgentWallet::maySetRate() ? (float) $item['agentRate'] : null;
+            $rated = $rate !== null ? (int) AgentWallet::resolveDeskCode($input['agentCode']) : 0;
+            $res = AgentWallet::sellingAt($rated, $rate, $adminId, static fn(): mixed => CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff)));
+            if ($rated > 0 && $rate >= 0 && $rate <= AgentWallet::RATE_MAX && (int) ($res['bookingId'] ?? 0) > 0) {      // an advance earns only with its balance: the agreed rate waits with the ticket
+                AgentWallet::keepTicketRate((int) $res['bookingId'], $rated, round($rate, 2), $adminId);
+            }
 
             self::stampDesk((int) ($res['bookingId'] ?? 0), $item['desk'] ?? null, $staff);
             $addr = trim((string) preg_replace('/\s+/u', ' ', Security::clean(is_scalar($item['address'] ?? null) ? (string) $item['address'] : '', 180)));

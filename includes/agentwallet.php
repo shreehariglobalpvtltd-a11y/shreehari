@@ -907,17 +907,71 @@ final class AgentWallet
         return max(0.0, round($total - $extras, 2));
     }
 
+    /* =================================================================
+     *  ar1 (28 Dec 2026, owner: "agent ko dar 200-400 jati pani huna sakchha"): a rate for ONE ticket, agreed while it is cut.
+     *  Kept beside the booking (kv_store 'ticket_rate'), for that agent only: moved to another agent, theirs applies.
+     *  Without one everything below is as before.
+     * ================================================================= */
+
+    public const RATE_MAX = 1000;
+
+    /** The sale being made now. @var array{agent:int, rate:float, by:int}|null */
+    private static ?array $saleRate = null;
+
+    /** Who may set what an agent earns: the rule of admin/people.php. */
+    public static function maySetRate(): bool
+    {
+        return Auth::isSuperadmin() || (Auth::can('staff.manage') && Auth::canManageSettings());
+    }
+
+    /** Run a sale whose agent earns $rate a passenger on this ticket (null = the agent's own rate). */
+    public static function sellingAt(int $agentId, ?float $rate, int $by, callable $sale): mixed
+    {
+        $was = self::$saleRate;
+        self::$saleRate = $agentId > 0 && $rate !== null && $rate >= 0 && $rate <= self::RATE_MAX ? ['agent' => $agentId, 'rate' => round($rate, 2), 'by' => $by] : null;
+        try {
+            return $sale();
+        } finally {
+            self::$saleRate = $was;
+        }
+    }
+
+    /** Keep the agreed rate with the ticket. */
+    public static function keepTicketRate(int $bookingId, int $agentId, float $rate, int $by): void
+    {
+        Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('ticket_rate', :k, :v, :b) ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue), updated_by = VALUES(updated_by)",
+            ['k' => (string) $bookingId, 'v' => json_encode(['agent' => $agentId, 'rate' => $rate]), 'b' => 'admin #' . $by]);
+    }
+
+    /** What this agent earns a passenger on this ticket, when it was agreed for the ticket itself; null = their own rate. */
+    public static function ticketRate(int $bookingId, int $agentId): ?float
+    {
+        if ($bookingId <= 0 || $agentId <= 0) {
+            return null;
+        }
+        if (self::$saleRate !== null && self::$saleRate['agent'] === $agentId) {
+            self::keepTicketRate($bookingId, $agentId, self::$saleRate['rate'], self::$saleRate['by']);
+            return self::$saleRate['rate'];
+        }
+        $v = json_decode((string) Database::scalar("SELECT kvalue FROM kv_store WHERE kscope = 'ticket_rate' AND kkey = :k LIMIT 1", ['k' => (string) $bookingId], ''), true);
+        return is_array($v) && (int) ($v['agent'] ?? 0) === $agentId && is_numeric($v['rate'] ?? null) ? (float) $v['rate'] : null;
+    }
+
     /**
      * What one confirmed booking earns its seller, under whichever scheme is
      * active. Flat mode pays per passenger; percent mode is the original
      * "x% of the sale" behaviour.
      */
-    public static function commissionForBooking(float $total, int $adminId, int $seats, ?string $at = null): float
+    public static function commissionForBooking(float $total, int $adminId, int $seats, ?string $at = null, int $bookingId = 0): float
     {
         // 19 Nov 2026 (AG-3, owner: "staff = manpower only, no commission"): an office login / staff
         // member earns nothing NEW; their passengers are still counted (headcount()). Past rows untouched.
         if (self::staffCommissionOff($adminId)) {
             return 0.0;
+        }
+        $own = self::ticketRate($bookingId, $adminId);
+        if ($own !== null) {
+            return round(min(max(0.0, $total), $own * max(1, $seats)), 2);
         }
         require_once __DIR__.'/teamfinance.php';
         $term=TeamFinance::term($adminId,$at);
@@ -946,10 +1000,14 @@ final class AgentWallet
     }
 
     /** Human note for the ledger row, so the agent can see how it was worked out. */
-    public static function commissionNoteFor(int $adminId, int $seats, float $total, ?string $at = null): string
+    public static function commissionNoteFor(int $adminId, int $seats, float $total, ?string $at = null, int $bookingId = 0): string
     {
         if (self::staffCommissionOff($adminId)) {
             return max(1, $seats) . ' passengers · staff — passenger count only, no commission';
+        }
+        $own = self::ticketRate($bookingId, $adminId);
+        if ($own !== null) {
+            return max(1, $seats) . ' x ' . inr($own) . ' (agreed for this ticket)';
         }
         require_once __DIR__.'/teamfinance.php';$t=TeamFinance::term($adminId,$at);if($t){return match($t['basis']){'percent'=>$t['rate'].'% of eligible fare '.inr($total),'flat'=>$seats.' passengers × '.inr((float)$t['rate']),'booking'=>'1 booking × '.inr((float)$t['rate']),default=>'Salary only'}.' (terms #'.$t['id'].')';}
         // Says what was ACTUALLY paid — an override note must not read like
@@ -2028,7 +2086,7 @@ final class AgentWallet
             // caller-supplied figure.
             $seats = self::seatCountFor($bookingId);
             $commBase = self::commissionBase($booking, $bookingId);   // 16 Nov 2026 (X1): no commission on luggage / infant fees
-            $comm  = self::commissionForBooking($commBase, $agentId, $seats, (string)($booking['created_at'] ?? date('Y-m-d H:i:s')));
+            $comm  = self::commissionForBooking($commBase, $agentId, $seats, (string)($booking['created_at'] ?? date('Y-m-d H:i:s')), $bookingId);
 
             if ($comm > 0) {
                 self::insertEntry([
@@ -2038,7 +2096,7 @@ final class AgentWallet
                     'entry_type'     => 'commission',
                     'amount'         => $comm,
                     'note'           => 'Commission on ' . ($booking['pnr'] ?? '')
-                                        . ' (' . self::commissionNoteFor($agentId, $seats, $commBase, (string)($booking['created_at']??date('Y-m-d H:i:s'))) . ')',
+                                        . ' (' . self::commissionNoteFor($agentId, $seats, $commBase, (string)($booking['created_at']??date('Y-m-d H:i:s')), $bookingId) . ')',
                     'ref'            => (string) ($booking['pnr'] ?? ''),
                 ]);
             }
@@ -2591,9 +2649,9 @@ final class AgentWallet
 
             $seats      = self::seatCountFor($bookingId);
             $commBase   = self::commissionBase($booking, $bookingId);   // 16 Nov 2026 (X1): no commission on luggage / infant fees
-            $commission = self::commissionForBooking($commBase, $newAgentId, $seats);
+            $commission = self::commissionForBooking($commBase, $newAgentId, $seats, null, $bookingId);
             $note       = 'Commission on ' . $pnr . ' ('
-                        . self::commissionNoteFor($newAgentId, $seats, $commBase) . ') · reassigned';
+                        . self::commissionNoteFor($newAgentId, $seats, $commBase, null, $bookingId) . ') · reassigned';
 
             $commRow = Database::fetch(
                 "SELECT id FROM agent_ledger WHERE booking_id = :b AND entry_type = 'commission' LIMIT 1",

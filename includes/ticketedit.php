@@ -380,7 +380,8 @@ final class TicketEdit
                    changed since the sale never leaks into the correction, and
                    a flat per-seat scheme shifts by exactly 0. */
                 $seatsN  = AgentWallet::seatCountFor($bookingId);
-                $shift   = round(AgentWallet::commissionForBooking($total, $agentId, $seatsN)
+                $shift   = AgentWallet::ticketRate($bookingId, $agentId) !== null ? 0.0      // ar1: agreed for the ticket, not for its fare
+                    : round(AgentWallet::commissionForBooking($total, $agentId, $seatsN)
                                - AgentWallet::commissionForBooking($oldTotal, $agentId, $seatsN), 2);
                 if (abs($shift) >= 0.005) {
                     $cNew = round((float) $comm['amount'] + $shift, 2);

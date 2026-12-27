@@ -93,6 +93,7 @@ try {
         'maxSeats' => BookingService::maxSeatsFor(true),
         'maxDisc'  => max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)),   // mp27: the desk's discount limit in percent (create() enforces it)
         'agents'   => $agents,
+        'mayRate'  => AgentWallet::maySetRate(),
         'upi'      => $upiId !== '' ? ['id' => $upiId, 'name' => Settings::getString('upi_name', 'S Hari Global')] : null,
         'today'    => todayISO(),
     ]);

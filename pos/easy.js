@@ -113,10 +113,28 @@ window.ShgEasy = function (P) {
   const soon = () => { clearTimeout(dt); dt = setTimeout(() => design(false), 350); };
   function draw2() { $('dsg').querySelectorAll('[data-ds][data-v]').forEach(b => { const on = ds[b.dataset.ds] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $('dsg').querySelectorAll('[data-dc]').forEach(i => { i.checked = i.dataset.dc === 'each' ? ds.each : !!ds.show[i.dataset.dc]; }); }
 
-  const DO = { desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=1'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र password दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
+  /* ---------- what each agent earns a passenger (api/pos-agent-rate.php): from the PC or a phone ---------- */
+  let rt = [], cmp = 0;
+  async function rates() {
+    box(D, '💸 एजेन्टको दर', '<p>खोल्दैछ…</p>'); let r; try { r = await P.api('/api/pos-agent-rate.php'); } catch (e) { r = { ok: false, msg: 'नेट छैन' }; }
+    if (D.hidden) return; if (!r.ok) { shut(D); return P.say(r.msg || 'खुलेन', 'bad'); } rt = r.data.agents; cmp = r.data.company; drawRates();
+  }
+  function drawRates(note) {
+    const y = D.querySelector('.rates') ? D.querySelector('.box').scrollTop : 0;
+    box(D, '💸 एजेन्टको दर', '<p>प्रति यात्रु। थिच्नेबित्तिकै सेभ हुन्छ र <b>नयाँ ticket मा मात्र</b> लाग्छ।</p><div class="rates">' + rt.map(a => '<div class="rate"><b>' + esc(a.name) + '<small>' + esc(a.code) + (a.own ? '' : ' · कम्पनीको दर') + '</small></b><div class="seg wrap">' + [...new Set([200, 250, 300, 350, 400, a.rate])].sort((x, z) => x - z).map(x => '<button type="button" data-ez="rate" data-v="' + a.id + ':' + x + '" class="' + (x === a.rate ? 'on' : '') + '" aria-pressed="' + (x === a.rate) + '">₹' + x + '</button>').join('') + '<input inputmode="numeric" maxlength="4" placeholder="अरू" aria-label="' + esc(a.name) + ' को अर्को दर" data-rid="' + a.id + '"></div></div>').join('') + '</div><div class="acts"><button type="button" class="btn dark" data-ez="skip">भयो</button></div>');
+    D.querySelector('.box').scrollTop = y; if (note) P.fx('ok');
+  }
+  async function setRate(v) {
+    if (sending) return; const [id, r] = v.split(':'), a = rt.find(x => x.id === +id); if (!a || (+r === a.rate && a.own)) return; sending = true; let x;
+    try { x = await P.api('/api/pos-agent-rate.php', { id: +id, rate: r }); } catch (e) { x = { ok: false, msg: 'नेट छैन — सेभ भएन' }; } sending = false;
+    if (!x.ok) return bad(D, x.msg || 'सेभ भएन'); rt = x.data.agents; drawRates(true); P.say('✅ ' + a.name + ': ₹' + r + ' प्रति यात्रु', 'ok'); P.again();
+  }
+  D.addEventListener('change', e => { const i = e.target.dataset && e.target.dataset.rid; if (!i) return; const v = e.target.value.replace(/\D/g, ''); if (v === '') return; if (+v > 1000) return bad(D, 'दर ₹1,000 भन्दा माथि मिल्दैन'); setRate(i + ':' + (+v)); });
+
+  const DO = { rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=1'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र password दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
     prn: async v => { try { await P.W.call('choose', { id: v }); P.fx('ok'); } catch (e) { return bad(D, e.message === 'PAIR' ? 'यो फोन जोड्न सेटिङमा जानुहोस्' : e.message); } printer(); }, find: () => printer(true), other: async () => { shut(D); P.go('set'); }, test: () => P.test(), done: () => { shut(D); P.go('seat'); } };
   D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
   document.addEventListener('keydown', e => { if (D.hidden) return; if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } }, true);
-  return { door, money, picture, printer, design };
+  return { door, money, picture, printer, design, rates };
 };

@@ -138,9 +138,11 @@
     s.innerHTML = '<option value="">काउन्टर आफैँ</option>' + l.map(a => '<option value="' + esc(a.code) + '">' + esc(a.name) + ' (' + esc(a.code.replace('SHG-', '')) + ')</option>').join(''); setAgent(v);
   }
   function setAgent(v) { const s = $('agent'); if (v && ![...s.options].some(o => o.value === v)) s.add(new Option(v, v)); s.value = v || ''; agentCm(); }
+  let agRate = null;      // ar1: agreed for this one ticket; null = the agent's own rate
   function agentCm() {
-    const a = ((setup && setup.agents) || []).find(x => x.code === $('agent').value), p = $('agCm'); p.hidden = !(a && a.cm); if (p.hidden) return;
-    const t = num($('total').value) / desk().rate, c = a.cm * +st.seats; p.textContent = '🔒 एजेन्ट ' + cash(c) + ' · कम्पनी ' + cash(Math.max(0, t - c));
+    const a = ((setup && setup.agents) || []).find(x => x.code === $('agent').value), p = $('agCm'); p.hidden = !(a && a.cm !== undefined); if (p.hidden) { agRate = null; return; }
+    const t = num($('total').value) / desk().rate, r = agRate === null ? a.cm : agRate, c = r * +st.seats, may = setup.mayRate;
+    p.innerHTML = '<b>🔒 एजेन्ट ' + esc(cash(c)) + ' · कम्पनी ' + esc(cash(Math.max(0, t - c))) + '</b>' + (may ? '<small>यो ticket को दर, प्रति यात्रु</small><div class="seg wrap">' + [...new Set([200, 250, 300, 350, 400, a.cm, r])].sort((x, y) => x - y).map(x => '<button type="button" data-ar="' + x + '" class="' + (x === r ? 'on' : '') + '" aria-pressed="' + (x === r) + '">₹' + x + '</button>').join('') + '<button type="button" data-ar="?">अरू</button></div>' : '');
   }
   function other() { $('stopOther').hidden = $('stop').value !== '__o'; }
   const stopName = () => $('stop').value === '__o' ? $('stopOther').value.trim() : $('stop').value;
@@ -166,7 +168,7 @@
     const d = desk(), t = num($('total').value), k = Math.min(num($('taken').value), t), full = k >= t, inr = d.cur === 'INR' ? t : (t === Math.round(fareInr() * d.rate) ? fareInr() : Math.round(t / d.rate * 100) / 100);
     return { t: 'bill', cc: d.code, cn: d.name, op: cfg.op, name: $('name').value.trim(), phone: $('phone').value.replace(/[^0-9+]/g, ''), country: st.country, gender: st.gender, seats: +st.seats, dir: st.dir,
       date: $('date').value, stop: stopName(), time: (stops().find(s => s.name === $('stop').value) || {}).time || '', pay: st.pay, cur: d.cur, rate: d.rate, total: t, taken: k, totalInr: inr,
-      takenInr: full ? inr : Math.round(k / d.rate * 100) / 100, part: full ? 0 : 1, note: $('note').value.trim(), addr: $('addr').value.trim(), agent: $('agent').value.trim().toUpperCase(), ...(pin() ? { sid: B.sid, seatNos: B.sel.slice(), seatL: B.labels(), people: B.people(), expect: fareInr(), must: B.old ? 0 : 1 } : {}) };
+      takenInr: full ? inr : Math.round(k / d.rate * 100) / 100, part: full ? 0 : 1, note: $('note').value.trim(), addr: $('addr').value.trim(), agent: $('agent').value.trim().toUpperCase(), ...(agRate !== null && $('agent').value ? { agRate } : {}), ...(pin() ? { sid: B.sid, seatNos: B.sel.slice(), seatL: B.labels(), people: B.people(), expect: fareInr(), must: B.old ? 0 : 1 } : {}) };
   }
 
   /* ---------- the paper ---------- */
@@ -387,7 +389,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (pay) await sell(true);
   }
   let asking = null;
-  function clearForm() { asking = null; wipe(); ['name', 'phone', 'note', 'agent', 'addr', 'stopOther'].forEach(i => { $(i).value = ''; }); st.seats = '1'; st.gender = 'Male'; touched = { total: false, taken: false }; segs(); money('fare'); if (matchMedia('(pointer:fine)').matches && page === 'sell') $('name').focus(); }
+  function clearForm() { asking = null; agRate = null; wipe(); ['name', 'phone', 'note', 'agent', 'addr', 'stopOther'].forEach(i => { $(i).value = ''; }); st.seats = '1'; st.gender = 'Male'; touched = { total: false, taken: false }; segs(); money('fare'); if (matchMedia('(pointer:fine)').matches && page === 'sell') $('name').focus(); }
 
   /* ---------- the server ---------- */
   let token = '';
@@ -450,7 +452,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       for (const b of q) await save(b);                                        // and written first: a lost answer still counts as sent
       let r;
       try {
-        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
+        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
       } catch (e) { live.net = false; break; }
       if (!r.ok) { if (r.http === 401 || r.http === 403) live.staff = null; else if (r.http === 409) live.on = false; else say(r.msg || 'Server ले लिएन, फेरि पठाइन्छ', 'bad'); break; }
       for (const x of r.data.results || []) {
@@ -577,13 +579,13 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   const MAN = [
     ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🎫', 'पुरानो ticket पाना', 'smartbook.php', 1]]],
     ['पैसा', 0, [['🧮', 'आजको नगद मिलान', 'day-close.php'], ['✅', 'Payment जाँच', 'payments.php', 1], ['💰', 'अफिस अनुसार पैसा', 'office-box.php', 1], ['🏦', 'सबै काउन्टरको मिलान', 'branch-cash.php', 1], ['📊', 'रिपोर्ट', 'ops-reports.php', 1]]],
-    ['मान्छे र काउन्टर', 1, [['👥', 'कर्मचारी', 'staff.php'], ['🤝', 'एजेन्ट र commission', 'agents.php'], ['🏢', 'काउन्टर: नाम, ठेगाना', 'counters.php'], ['🔢', 'काउन्टरको PIN', 'counter-pins.php'], ['🪑', 'कसको कुन काउन्टर', 'people.php'], ['📍', 'चढ्ने ठाउँको नक्सा', 'locations.php']]],
+    ['मान्छे र काउन्टर', 1, [['👥', 'कर्मचारी', 'staff.php'], ['💸', 'एजेन्टको दर', '#rate'], ['🤝', 'एजेन्टको सूची', 'agents.php'], ['🏢', 'काउन्टर: नाम, ठेगाना', 'counters.php'], ['🔢', 'काउन्टरको PIN', 'counter-pins.php'], ['🪑', 'कसको कुन काउन्टर', 'people.php'], ['📍', 'चढ्ने ठाउँको नक्सा', 'locations.php']]],
     ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'GPS', 'gps-center.php']]],
     ['यो PC / फोन', 0, [['🖨️', 'प्रिन्टर र काउन्टर', '#set'], ['⚙️', 'अरू सेटिङ', 'easy-settings.php', 1]]]
   ];
   const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);
   function drawMan() {
-    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
+    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : x[2] === '#rate' ? 'data-rate="1"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
     $('man').innerHTML = L ? '<div class="card me"><b>' + esc(L.name) + '</b><span>' + (isOffice() ? 'एडमिन — सबै मिलाउन मिल्छ' : 'टिकट, ticket र आफ्नो हिसाब') + '</span></div>' + MAN.filter(g => !g[1] || isOffice()).map(g => '<h2 class="cn">' + g[0] + '</h2><div class="tiles">' + g[2].filter(x => !x[3] || isOffice()).map(tile).join('') + '</div>').join('')
       : '<div class="card login"><h2>लगइन एक पटक मात्र</h2><p>काउन्टर PIN ले, एजेन्ट ID र password ले खुल्छ।</p><button type="button" class="btn dark wide" data-door="1">लगइन · Sign in</button><button type="button" class="btn wide" data-go="sell">Skip — लगइन बिना ticket काट्ने</button></div>';
   }
@@ -668,7 +670,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       if (k === 'via') $('pair').hidden = cfg.via !== 'usb' && cfg.via !== 'serial';
       segs(); money('fare'); if (k === 'bk') drawBook();
     }
-    if (b.dataset.path) site(b.dataset.path); if (b.dataset.door) E.door();
+    if (b.dataset.path) site(b.dataset.path); if (b.dataset.door) E.door(); if (b.dataset.rate) E.rates();
     if (b.dataset.way !== undefined) { way = b.dataset.way; paintLive(); return; }
     if (b.dataset.lt) { b.disabled = true; ticketHtml(b.dataset.lt, b.dataset.lt).then(h => print(h)).then(() => { say('🖨️ ' + b.dataset.lt + ' प्रिन्टरमा पठाइयो', 'ok'); if (page === 'book' && st.bk === 'live') drawLive(); }, notPrinted).then(() => { b.disabled = false; }); }
     if (b.dataset.lw) whats(rep.list.find(x => x.pnr === b.dataset.lw));
@@ -693,7 +695,12 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   $('total').addEventListener('focus', e => e.target.select()); $('taken').addEventListener('focus', e => e.target.select());
   $('date').addEventListener('change', () => { segs(); preview(); });
   $('stop').addEventListener('change', () => { other(); touched = { total: false, taken: false }; money('fare'); });
-  $('agent').addEventListener('change', agentCm);
+  $('agent').addEventListener('change', () => { agRate = null; agentCm(); });
+  $('agCm').addEventListener('click', async e => {
+    const b = e.target.closest('[data-ar]'); if (!b) return; if (b.dataset.ar !== '?') { agRate = +b.dataset.ar; return agentCm(); }
+    const p = ask('यो ticket मा एजेन्टलाई कति?', '<p>प्रति यात्रु, ₹0 देखि ₹1,000 सम्म</p><input id="arIn" inputmode="numeric" maxlength="4" autocomplete="off">', [['रद्द', null], ['राख्ने', 1, 'dark']]); let v = ''; $('arIn').addEventListener('input', () => { v = $('arIn').value.replace(/\D/g, ''); $('arIn').value = v; }); $('arIn').focus();
+    if (await p && v !== '' && +v <= 1000) { agRate = +v; agentCm(); }
+  });
   const d3 = () => { $('sbMap').classList.toggle('d3', !!+cfg.d3); $('d3').setAttribute('aria-pressed', !!+cfg.d3); $('d3').textContent = +cfg.d3 ? '2D' : '3D'; };
   $('d3').addEventListener('click', () => { cfg.d3 = +cfg.d3 ? 0 : 1; d3(); DB.put(cfg); });
   $('q').addEventListener('input', drawBills);
@@ -751,7 +758,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
       wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
       wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
-      W, go, site, test: () => $('test').click(), onClear: f => { wipe = f; },
+      W, go, site, test: () => $('test').click(), onClear: f => { wipe = f; }, again: () => hello(),
       /* just signed in here: a new session, so a new key, and the counter that signed in is this device's counter */
       signed: async code => { token = ''; live.staff = undefined; await hello(); if (code && cfg.code !== code) { cfg.code = code; await DB.put(cfg); atDesk(); } state(); csrf(); sync(); await settle(); if (page === 'seat' && B) B.load(1); if (page === 'man') drawMan(); },
       busy: () => selling, dropAsk: () => { asking = null; },

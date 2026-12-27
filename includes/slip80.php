@@ -255,6 +255,8 @@ $sp80 = []; $tn80 = self::$sample ? '' : Ticket::ticketNote($b);
 if ($adv80 !== null && !$paid) { $sp80[] = '<b>' . $e(AdvancePay::NO_REFUND) . '</b>'; $tn80 = str_contains($tn80, 'Non-refundable') ? '' : $tn80; }
 if ($tn80 !== '') { $sp80[] = 'टिप्पणी Note: <b>' . $e($tn80) . '</b>'; }
 if ($sh80['agent'] && $st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== '') { $sp80[] = 'काट्ने · Booked by: <b>' . $e($st80['bookedBy']) . '</b>'; }
+/* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay - always there, no design switches it off */
+if ($st80 !== null && is_array($st80['payTo'] ?? null) && !self::$sample) { $sp80[] = $e($st80['payTo']['label']) . ' <b>' . $e($st80['payTo']['value']) . '</b>'; }
 if ($sh80['refund']) $sp80[] = $e(rtrim(explode('. Refunds', Fare::refundPolicyLine('en'))[0], '.'));
 if ($ds80['foot'] !== '') { $sp80[] = '<b>' . $e($ds80['foot']) . '</b>'; }
 $sp80[] = 'Photo ID साथमा';
