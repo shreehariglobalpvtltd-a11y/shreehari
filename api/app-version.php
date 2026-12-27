@@ -3,7 +3,7 @@
  * =====================================================================
  *  /api/app-version.php — "is there a newer app?" (1 Dec 2026, app1 W3)
  *
- *  GET ?app=driver|travel|manage ->
+ *  GET ?app=driver|travel|manage|pos ->
  *    { ok, app, version, versionCode, url, sha256, notes, minVersionCode, updatedAt }
  *
  *  The native apps (S Hari Driver, the S Hari Travel / S Hari Manage TWAs)
@@ -39,6 +39,7 @@ if (!class_exists('AppVersions', false)) {
             'driver' => ['S Hari Driver', 'चालक / कन्डक्टर app'],
             'travel' => ['S Hari Travel', 'ग्राहकको app'],
             'manage' => ['S Hari Manage', 'स्टाफको app'],
+            'pos'    => ['S Hari POS', 'टिकट काट्ने app (Android)'],   // and1 (27 Dec 2026)
         ];
 
         /** @return array{app:string, version:string, versionCode:int, url:string, sha256:string, notes:string, minVersionCode:int, updatedAt:string} */
@@ -126,7 +127,7 @@ try {
     }
     $app = strtolower(trim((string) ($_GET['app'] ?? '')));
     if (!isset(AppVersions::APPS[$app])) {
-        Response::invalid(['app' => 'driver, travel or manage']);
+        Response::invalid(['app' => 'driver, travel, manage or pos']);
     }
     Security::requireRateLimit('app_version', Security::clientIp(), 120, 60);
     Response::$publicCacheSeconds = 300;

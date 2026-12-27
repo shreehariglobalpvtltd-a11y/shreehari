@@ -103,7 +103,7 @@ admin_header('Printer setup');
   <div class="pp-card pp-note">
     <b>🎫 S Hari POS — नेट नहुँदा पनि टिकट, बिल, हिसाब</b><br>
     Thermal प्रिन्टरमा driver बिना, click बिना छाप्छ। नेट आएपछि बिल आफैँ जान्छ र टिकट आफैँ आउँछ।
-    <span class="pp-act"><?php if (is_file(ROOT_PATH . '/' . $posExe)): ?><a class="pp-dl" href="/<?= $e($posExe) ?>?v=<?= (int) filemtime(ROOT_PATH . '/' . $posExe) ?>">⬇️ Windows app</a><?php endif; ?><a class="pp-dl" href="/pos/index.html">📱 मोबाइलमा खोल्ने</a></span>
+    <span class="pp-act"><?php if (is_file(ROOT_PATH . '/' . $posExe)): ?><a class="pp-dl" href="/<?= $e($posExe) ?>?v=<?= (int) filemtime(ROOT_PATH . '/' . $posExe) ?>">⬇️ Windows app</a><?php endif; ?><?php if (is_file(ROOT_PATH . '/downloads/S-Hari-POS.apk')): /* and1 (27 Dec 2026) */ ?><a class="pp-dl" href="/downloads/S-Hari-POS.apk?v=<?= (int) filemtime(ROOT_PATH . '/downloads/S-Hari-POS.apk') ?>">⬇️ Android app</a><?php endif; ?><a class="pp-dl" href="/pos/index.html">📱 फोनको Chrome मा खोल्ने</a></span>
   </div>
   <div class="pp-card pp-note">
     <b>⚡ POS जस्तो सीधै प्रिन्ट · Print with no window</b>

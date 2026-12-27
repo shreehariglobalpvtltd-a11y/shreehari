@@ -126,6 +126,7 @@ h1{font-size:17px;margin:4px 0 10px}
   </div>
   <p style="margin:12px 0 0;font-size:12.5px;display:flex;flex-wrap:wrap;gap:12px">
     <a href="/downloads/S-Hari-Manage.apk" download style="color:#1F4FA3;font-weight:600">📱 S Hari Manage app</a>
+    <?php if (is_file(dirname(__DIR__) . '/downloads/S-Hari-POS.apk')): ?><a href="/downloads/S-Hari-POS.apk" download style="color:#1F4FA3;font-weight:600">🎫 S Hari POS app (टिकट)</a><?php endif; ?>
     <a href="/downloads/S-Hari-Driver.apk" download style="color:#1F4FA3;font-weight:600">🚌 S Hari Driver app (चालक)</a>
   </p>
 </main>

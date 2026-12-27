@@ -485,7 +485,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   /* ---------- manage: the website's own pages; the server decides who may open each ---------- */
   const MAN = {
     all: [['📋', 'बुकिङ · Bookings', 'bookings.php'], ['🚌', 'चलानी · Chalani', 'chalan.php'], ['🔎', 'टिकट खोज्ने', 'ticket-find.php'], ['🧮', 'आजको नगद मिलान', 'day-close.php'], ['🖨️', 'प्रिन्टर', '#set']],
-    office: [['💺', 'सिट नक्सा', 'seatmap.php'], ['💰', 'अफिस अनुसार पैसा', 'office-box.php'], ['✅', 'Payment जाँच', 'payments.php'], ['📊', 'रिपोर्ट', 'ops-reports.php'], ['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['🏦', 'सबै काउन्टरको मिलान', 'branch-cash.php'], ['↩️', 'रद्द र फिर्ता', 'refunds.php'], ['🏢', 'काउन्टर', 'counters.php'], ['📍', 'ठाउँ र QR लोकेसन', 'locations.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'GPS', 'gps-center.php'], ['👥', 'कर्मचारी · Users', 'staff.php'], ['🤝', 'एजेन्ट', 'agents.php'], ['🙂', 'ग्राहक · Customers', 'customers.php'], ['💬', 'WhatsApp', 'wa-inbox.php'], ['🔐', 'अनुमति', 'permissions.php'], ['⚙️', 'सेटिङ', 'settings.php']]
+    office: [['💺', 'सिट नक्सा', 'seatmap.php'], ['💰', 'अफिस अनुसार पैसा', 'office-box.php'], ['✅', 'Payment जाँच', 'payments.php'], ['📊', 'रिपोर्ट', 'ops-reports.php'], ['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['🏦', 'सबै काउन्टरको मिलान', 'branch-cash.php'], ['↩️', 'रद्द र फिर्ता', 'refunds.php'], ['🏢', 'काउन्टर', 'counters.php'], ['📍', 'ठाउँ र QR लोकेसन', 'locations.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'GPS', 'gps-center.php'], ['👥', 'कर्मचारी · Users', 'staff.php'], ['🤝', 'एजेन्ट', 'agents.php'], ['🪑', 'कसको कुन काउन्टर', 'people.php'], ['🙂', 'ग्राहक · Customers', 'customers.php'], ['💬', 'WhatsApp', 'wa-inbox.php'], ['🔐', 'अनुमति', 'permissions.php'], ['⚙️', 'सेटिङ', 'settings.php']]
   };
   const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);
   function drawMan() {
@@ -506,20 +506,20 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     $('sCode').innerHTML = list.map(x => '<option value="' + esc(x.code) + '">' + esc(x.name) + ' (' + esc(x.code) + ')</option>').join(''); $('sCode').value = c;
     $('sPc').value = cfg.pc; $('sTitle').value = d.title; $('sName').value = d.name; $('sOp').value = cfg.op; $('sAddr').value = d.addr; $('sPhone').value = d.phone; $('sReg').value = d.reg; $('sFoot').value = o.foot || ''; st.sCur = d.cur;
     $('oAuto').checked = !!+cfg.auto; $('oPortal').checked = !!+cfg.portal;
-    $('prnNative').hidden = !W; $('prnWeb').hidden = !!W; document.querySelectorAll('.nat').forEach(x => { x.hidden = !W; });
+    $('prnNative').hidden = !W; $('prnWeb').hidden = !!W; document.querySelectorAll('.nat').forEach(x => { x.hidden = !W || !!window.__shgAndroid; });   // Windows only
     $('pair').hidden = cfg.via !== 'usb' && cfg.via !== 'serial';
     if (!W) document.querySelectorAll('[data-k=via] button').forEach(b => { b.disabled = !ShgPrinter.can(b.dataset.v); });
     segs(); if (W) drawPrinters();
   }
   async function drawPrinters(found) {
-    const p = await W.call('printers', { scan: found });
+    const p = await W.call('printers', { scan: found, ask: true });
     $('oStart').checked = !!p.start; $('ver').textContent = 'S Hari POS ' + p.version + ' · ' + p.folder;
     const mine = p.saved || [], card = (x, i) => '<div class="prn-i' + (x.id === p.now ? ' on' : '') + '"><span aria-hidden="true">🖨️</span><span class="g">' + (i + 1) + '. ' + esc(x.name) + '<small>' + (x.id === p.now ? '✅ मुख्य — टिकट यसैमा छापिन्छ' : esc(x.how)) + '</small></span><span class="acts">' +
       (x.id === p.now ? '' : '<button type="button" class="btn dark" data-p="' + esc(x.id) + '">मुख्य बनाउने</button>') + '<button type="button" class="btn" data-pt="' + esc(x.id) + '">Test print</button><button type="button" class="btn red" data-px="' + esc(x.id) + '" aria-label="हटाउने · Remove ' + esc(x.name) + '">✕</button></span></div>';
     $('prnNow').textContent = mine.length ? 'मेरा प्रिन्टर · My printers (' + mine.length + '/3) — एउटा भए पुग्छ' : '⚠️ प्रिन्टर छानिएको छैन — तलबाट छान्नुहोस्';
     $('prnMine').innerHTML = mine.map(card).join('');
     const rest = p.list.filter(x => !mine.some(y => y.id === x.id));
-    $('prnList').innerHTML = mine.length >= 3 ? '' : rest.map(x => '<button type="button" class="prn-i" data-p="' + esc(x.id) + '"><span aria-hidden="true">＋</span><span>' + esc(x.name) + '<small>' + esc(x.how) + '</small></span></button>').join('') || (mine.length ? '' : '<p class="none">प्रिन्टर भेटिएन। तार र बत्ती हेर्नुहोस्।</p>');
+    $('prnList').innerHTML = mine.length >= 3 ? '' : rest.map(x => '<button type="button" class="prn-i" data-p="' + esc(x.id) + '"><span aria-hidden="true">＋</span><span>' + esc(x.name) + '<small>' + esc(x.how) + '</small></span></button>').join('') || (mine.length ? '' : '<p class="none">' + (window.__shgAndroid ? 'Bluetooth प्रिन्टर पहिले फोनको Bluetooth मा जोड्नुहोस्, WiFi प्रिन्टर तलको बटनले खोज्नुहोस्। प्रिन्टर नभए टिकट WhatsApp बाट पठाउनुहोस्।' : 'प्रिन्टर भेटिएन। तार र बत्ती हेर्नुहोस्।') + '</p>');
   }
   /* a new PC: no printer chosen and just one thermal printer on the WiFi / LAN - it is taken by itself, once */
   async function autoPrinter() {
