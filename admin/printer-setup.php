@@ -58,7 +58,7 @@ if (isset($_GET['test'])) {
 <div style="display:flex;justify-content:space-between"><span>|← बायाँ · left</span><span>दायाँ · right →|</span></div>
 <hr>
 <div class="c sm">दुवै किनारा र तलको लाइन पूरा देखियो भने कागज ठीक छ।<br>Both edges and this line visible = the paper fits.<br>यो टिकट होइन · This is not a ticket.</div>
-<script src="/assets/js/pos-printer.js?v=20261227b"></script>
+<script src="/assets/js/pos-printer.js?v=20261227c"></script>
 <script>window.addEventListener('load', function () { if (window.ShgPrinter) ShgPrinter.apply(document, document.body.getAttribute('data-prn')); });</script>
 </body></html><?php
     exit;
@@ -156,7 +156,7 @@ admin_header('Printer setup');
   </form>
 <?php endforeach; ?>
 </div>
-<script src="/assets/js/pos-printer.js?v=20261227b"></script>
+<script src="/assets/js/pos-printer.js?v=20261227c"></script>
 <script>
 (function () {
   if (window.__shariSetup && window.chrome && window.chrome.webview) {

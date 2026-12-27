@@ -107,7 +107,7 @@ $logo80 = PosPrinter::logoUri($co80);
 .np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
 </style></head>
 <body data-prn="<?= $e($prn80) ?>">
-<script src="/assets/js/pos-printer.js?v=20261227b"></script>
+<script src="/assets/js/pos-printer.js?v=20261227c"></script>
 <script>
 /* no saved printer (or the script did not load) = exactly as before: 80 mm, print at once */
 window.addEventListener('load', function () {

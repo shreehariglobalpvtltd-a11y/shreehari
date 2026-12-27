@@ -25,7 +25,7 @@
   var SIZE = { s: 0.88, m: 1, l: 1.12, x: 1.25 };
   /* bp1 (27 Dec 2026, owner: "print sano ra fikka"): how thick each letter is burned. Only letters get the
      extra line around them - a QR or the logo made fatter would not scan / would fill up. */
-  var INK = [0, 0.3, 0.6];
+  var INK = [0, 0.3, 0.45];
   function inkCss(p) { return INK[p.dark] ? 'body{-webkit-text-stroke:' + INK[p.dark] + 'px #000}.inv{-webkit-text-stroke:0}' : ''; }
   var BAUD = [9600, 19200, 38400, 115200];
   var VIA = ['dialog', 'usb', 'serial', 'rawbt'];
