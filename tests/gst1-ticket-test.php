@@ -51,7 +51,7 @@ try {
 $src = static fn (string $f): string => (string) file_get_contents("$root/$f");
 $ok(substr_count($src('assets/js/11-pdf-ticket.js'), 'companyRegLine()') === 7 && !str_contains($src('assets/js/11-pdf-ticket.js'), 'CONFIG.company.cin'), 'phone-made picture + PDF: CIN and GSTIN from one line');
 $ok(str_contains($src('assets/js/11-pdf-ticket.js'), 'function companyRegLine()'), 'the one line exists');
-$ok(str_contains($src('admin/ticket-80mm.php'), 'GSTIN <?='), 'counter 80 mm slip');
+$ok(str_contains(($src('admin/ticket-80mm.php') . $src('includes/slip80.php')), 'GSTIN <?='), 'counter 80 mm slip');
 $ok(str_contains($src('assets/js/07-checkout.js'), 'GSTIN: '), 'ticket page');
 $ok(str_contains($src('includes/ticketclean.php'), 'GSTIN ') && str_contains($src('ticket/view.php'), 'GSTIN ') && str_contains($src('verify-ticket.php'), 'GSTIN '), 'WhatsApp picture, shared ticket page, verify page');
 echo "\n  gst1-ticket: $pass passed, $fail failed\n";

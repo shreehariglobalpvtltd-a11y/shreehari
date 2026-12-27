@@ -86,6 +86,16 @@ final class QuickTicketAlreadyYours extends RuntimeException
     }
 }
 
+/** sf1: nothing was sold and nothing is stored; the desk can put it right and press again. */
+final class PosRetry extends RuntimeException
+{
+    /** @param array<string,mixed> $data */
+    public function __construct(public readonly string $why, string $message, public readonly array $data = [])
+    {
+        parent::__construct($message);
+    }
+}
+
 final class QuickTicket
 {
     /** Stamped into the payment note so the register can tell these sales apart. */
@@ -256,7 +266,16 @@ final class QuickTicket
             (array) ($opts['prefer'] ?? [])
         )));
 
+        /* sf1 (27 Dec 2026, owner: "sit number ma thichera ticket"): the POS sells the berths that were tapped, on that very bus. */
+        $pin = is_array($opts['pin'] ?? null) && !$customer ? $opts['pin'] : null;
         $routes = self::routes();
+        if ($pin !== null) {
+            $pinRow = Seats::scheduleById((int) ($pin['scheduleId'] ?? 0));
+            $routes = array_values(array_filter($routes, static fn(array $r): bool => (int) $r['id'] === (int) $pinRow['route_id']));
+            $wantDate  = (string) $pinRow['travel_date'];
+            $direction = '';
+            $pin['row'] = $pinRow;
+        }
         if ($routes === []) {
             throw new RuntimeException('No active bus to sell on. / बिक्रीका लागि कुनै बस सक्रिय छैन।');
         }
@@ -296,7 +315,9 @@ final class QuickTicket
             }
             try {
                 $opt = self::nextDeparture($route, $wantDate, $wantStop, $count, $gender, $exclude, $customer, $prefer,
-                                           normalisePhone((string) ($opts['phone'] ?? '')), $channel, $hint);
+                                           normalisePhone((string) ($opts['phone'] ?? '')), $channel, $hint, $pin);
+            } catch (PosRetry $e) {
+                throw $e;              // sf1: the tapped berth itself says no - never another bus instead
             } catch (RuntimeException $e) {
                 $why[] = $e->getMessage();
                 continue;
@@ -359,7 +380,7 @@ final class QuickTicket
     /* 16 Nov 2026 (P4-5d): $phone is the passenger's mobile, so the plan's fare is priced
        exactly like the sale (fareFor's per-passenger rules: offer limits, the return-journey
        discount). It was read from an $opts this function never had, so it was always ''. */
-    private static function nextDeparture(array $route, string $wantDate, string $wantStop, int $count, ?string $gender, array $exclude, bool $customer = false, array $prefer = [], string $phone = '', string $channel = '', array $hint = []): ?array
+    private static function nextDeparture(array $route, string $wantDate, string $wantStop, int $count, ?string $gender, array $exclude, bool $customer = false, array $prefer = [], string $phone = '', string $channel = '', array $hint = [], ?array $pin = null): ?array
     {
         $coords   = self::stopCoords((int) $route['id']);   // ob1: stop name => [lat, lng]
         $clockNote = null;   // why today's bus was skipped by the sales closing clock
@@ -389,7 +410,7 @@ final class QuickTicket
                 continue;
             }
             try {
-                $schedule = Seats::schedule($routeId, $date);
+                $schedule = $pin !== null ? $pin['row'] : Seats::schedule($routeId, $date);
             } catch (Throwable $e) {
                 continue;
             }
@@ -564,7 +585,7 @@ final class QuickTicket
             }
 
             // Seats: the daily bus first, then any extra bus the office added for the date.
-            $seatPick       = self::pickSeats($route, $schedule, $count, $gender, $exclude, $prefer);
+            $seatPick       = $pin !== null ? self::pinSeats($route, $schedule, $pin) : self::pickSeats($route, $schedule, $count, $gender, $exclude, $prefer);
             $chosenSchedule = $schedule;
             if ($seatPick['seats'] === []) {
                 $extras = Database::fetchAll(
@@ -805,6 +826,87 @@ final class QuickTicket
         $db = Boarding::stopDisplay($wanted);
 
         return $da['code'] !== 'SHG' && $da['code'] === $db['code'];
+    }
+
+    /**
+     * sf1: exactly the tapped berths, or PosRetry saying which one is gone. The hard rules (cabin gender, blocks,
+     * double sale) are still BookingService::create()'s, inside its transaction; this only answers early and clearly.
+     *
+     * @param array{scheduleId:int,seats:list<string>,genders?:list<?string>,row:array<string,mixed>} $pin
+     */
+    private static function pinSeats(array $route, array $schedule, array $pin): array
+    {
+        $coach = Seats::effectiveCoach($schedule, $route);
+        $mode  = $coach === 'sleeper' ? 'sharing' : null;
+        $av    = Seats::availabilityForSchedule((int) $schedule['id'], $coach === 'sleeper' ? 'sharing' : 'seater');
+        $free  = array_map('strval', $av['available'] ?? []);
+        $want  = array_values(array_map('strval', $pin['seats']));
+        $gone  = array_values(array_diff($want, $free));
+        if ($gone !== []) {
+            $names = implode(', ', self::seatLabels($gone, $coach, (string) $mode));
+            throw new PosRetry('SEAT_TAKEN', "सिट $names भर्खर गयो, अर्को छान्नुहोस् · Seat $names is no longer free", ['taken' => $gone]);
+        }
+        $women = array_flip(array_map('strval', $av['female'] ?? []));
+        $gen = [];
+        foreach ($want as $i => $seat) { $gen[$seat] = (string) ($pin['genders'][$i] ?? ''); }
+        foreach ($want as $seat) {
+            /* a family that takes the whole cabin with a woman in it may sit there; a man alone, or beside a stranger, may not */
+            $cabin  = Seats::unitSeats(Seats::unitKey($seat), $coach);
+            $family = $cabin !== [] && array_diff($cabin, $want) === [] && array_filter($cabin, static fn(string $s): bool => ($gen[$s] ?? '') === 'Female') !== [];
+            if (isset($women[$seat]) && $gen[$seat] !== 'Female' && !$family) {
+                $n = implode('', self::seatLabels([$seat], $coach, (string) $mode));
+                throw new PosRetry('SEAT_RULE', "सिट $n महिलाको मात्र हो · Seat $n is for women only", ['taken' => [$seat]]);
+            }
+        }
+        return ['seats' => $want, 'seatsLeft' => count($free), 'coach' => $coach, 'bookingMode' => $mode];
+    }
+
+    /**
+     * sf1: a day's running buses with their free berths, pickups and fares, for a passenger's own phone. No names, no sold counts.
+     * @return array{date:string,dir:string,buses:list<array<string,mixed>>}
+     */
+    public static function freeBerths(string $date, string $dir): array
+    {
+        $out = ['date' => $date, 'dir' => $dir, 'buses' => []];
+        if (!Security::isValidDate($date) || $date < todayISO() || $date > addDaysISO(todayISO(), 60)) {
+            return $out;
+        }
+        foreach (self::routes() as $r) {
+            if ($r['direction'] !== $dir) {
+                continue;
+            }
+            Seats::schedule((int) $r['id'], $date);
+            foreach (Database::fetchAll("SELECT * FROM schedules WHERE route_id = :r AND travel_date = :d AND is_blocked = 0 AND status = 'scheduled' ORDER BY slot", ['r' => (int) $r['id'], 'd' => $date]) as $s) {
+                $coach = Seats::effectiveCoach($s, $r);
+                $mode  = $coach === 'sleeper' ? 'sharing' : 'seater';
+                $av    = Seats::availabilityForSchedule((int) $s['id'], $mode);
+                $women = array_flip(array_map('strval', $av['female'] ?? []));
+                $free  = [];
+                foreach ($av['available'] ?? [] as $x) {
+                    $x = (string) $x;
+                    $free[] = ['id' => $x, 'l' => Seats::displayLabel($x, $coach, $mode)] + (isset($women[$x]) ? ['w' => 1] : []);
+                }
+                usort($free, static fn(array $a, array $b): int => strnatcmp($a['l'], $b['l']));
+                $stops = [];
+                foreach (Boarding::stopsFor((int) $r['id']) as $st) {
+                    $n = trim((string) $st['name']);
+                    if ($n !== '' && !isset($stops[$n])) {
+                        $stops[$n] = ['name' => $n, 'time' => ($s['dep_time_override'] ?? '') !== '' && (int) $s['slot'] === 1 && ($ts = Boarding::stopAt((int) $r['id'], $date, $n)) !== null ? date('H:i', $ts) : substr((string) ($st['time'] ?? ''), 0, 5), 'fare' => self::seatFare($r, $s, $n)];
+                    }
+                }
+                if ($free !== [] && $stops !== []) {
+                    $out['buses'][] = ['sid' => (int) $s['id'], 'from' => (string) $r['from_city'], 'to' => (string) $r['to_city'], 'dep' => substr((string) ($s['dep_time_override'] ?: $r['dep_time']), 0, 5), 'free' => $free, 'stops' => array_values($stops)];
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** sf1: one passenger's fare from this pickup on this bus today - the figure the sale itself would charge. */
+    public static function seatFare(array $route, array $schedule, string $boarding): float
+    {
+        $coach = Seats::effectiveCoach($schedule, $route);
+        return (float) self::fareFor($route, $schedule, $coach === 'sleeper' ? 'sharing' : null, 1, '', $boarding)['total'];
     }
 
     /**
@@ -1155,6 +1257,7 @@ final class QuickTicket
             'seats'     => (int) ($input['seats'] ?? 1),
             'gender'    => $gender,
             'prefer'    => (array) ($input['prefer'] ?? []),
+            'pin'       => is_array($input['pin'] ?? null) ? $input['pin'] : null,   // sf1: the POS's tapped berths
             'phone'     => $phone,      // priced like the sale: per-passenger offer limits
             // 19 Nov 2026 (NP-3): the sales closing clock judges the seller's own role
             'sellerId'  => (int) ($staff['id'] ?? 0),
@@ -1218,6 +1321,10 @@ final class QuickTicket
             if ($exact !== null) {
                 self::assertExactSeats($plan, $exact);
             }
+            /* sf1: the fare on the screen is the fare that is charged, or nothing is sold */
+            if (isset($input['expectTotal']) && is_numeric($input['expectTotal']) && abs((float) $plan['fare']['total'] - (float) $input['expectTotal']) > 1) {
+                throw new PosRetry('FARE', 'भाडा ' . inr((float) $plan['fare']['total']) . ' हो · The fare is ' . inr((float) $plan['fare']['total']), ['total' => (float) $plan['fare']['total']]);
+            }
             $request = self::requestFor($plan, $name, $phone, $gender, $idType, $given, $deskAgent, $country);
             try {
                 $booking = BookingService::create($request, $seller);
@@ -1226,6 +1333,14 @@ final class QuickTicket
                 // Lost the berth between plan and claim (another desk, an
                 // online checkout): pick again once, skipping those seats.
                 // Anything else is a real refusal and goes to the desk as is.
+                if ($opts['pin'] !== null && self::isSeatClash($e->getMessage())) {
+                    throw new PosRetry('SEAT_TAKEN', 'यो सिट भर्खर अर्कोले काट्यो, अर्को छान्नुहोस् · Just taken by someone else', ['taken' => $plan['seats']]);
+                }
+                if ($opts['pin'] !== null && !($e instanceof PDOException) && !($e instanceof PosRetry)) {
+                    /* the rules speak of berths by their stored number (L29); the desk knows the printed one (E1) */
+                    $co = (string) ($plan['coach'] ?? '');
+                    throw new RuntimeException((string) preg_replace_callback('/\b(?:[LU]([1-9]|[12]\d|3[0-6]))\b/', static fn(array $m): string => Seats::displayLabel($m[0], $co, (string) ($plan['bookingMode'] ?? '')), $e->getMessage()), 0, $e);
+                }
                 if ($attempt === 1 && $exact === null && self::isSeatClash($e->getMessage())) {
                     $exclude = $plan['seats'];
                     continue;
@@ -1239,6 +1354,11 @@ final class QuickTicket
         // 15 Nov 2026: an agent's own discount is taken from their commission (the part above any running offer)
         if ($agentDisc > 0 && BookingService::deskCharge() > 0) {
             AgentWallet::chargeDeskDiscount($agentDisc, (int) $booking['id'], (string) ($booking['pnr'] ?? ''), BookingService::deskCharge());
+        }
+
+        /* sf1: the POS prints its own slip; the picture and the messages follow after the answer (OfflineQueue::afterReply) */
+        if (!empty($input['fast'])) {
+            return ['bookingId' => (int) $booking['id'], 'pnr' => (string) $booking['pnr'], 'total' => (float) ($booking['total_amount'] ?? 0)];
         }
 
         return self::result($booking, $plan, $name, $phone, $t0);

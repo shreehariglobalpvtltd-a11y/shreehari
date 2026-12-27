@@ -50,6 +50,17 @@ try {
     Logger::error('lifecycle arrive step failed', ['err' => $e->getMessage()], 'cron');
 }
 
+/* sf1 (27 Dec 2026): the POS answers the counter first and sends the messages after; a sale whose worker died in between
+   gets them here. Old print jobs and passengers' requests are thrown away. */
+try {
+    require_once INCLUDE_PATH . '/offlinequeue.php';
+    require_once INCLUDE_PATH . '/posjobs.php';
+    OfflineQueue::sweepNotices();
+    PosJobs::clean();
+} catch (Throwable $e) {
+    Logger::error('lifecycle POS step failed', ['err' => $e->getMessage()], 'cron');
+}
+
 echo '[lifecycle] promoted ' . $promoted . ' schedules to departed'
    . ($arriveHrs > 0 ? ', ' . $arrived . ' to arrived (after ' . $arriveHrs . 'h)' : ', auto-arrive off')
    . "

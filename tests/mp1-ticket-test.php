@@ -483,7 +483,7 @@ try {
     clearstatcache();
     check('staleBefore(): never earlier than ticketclean.php\'s own mtime (a clean-layout fix redraws once)',
         (int) $sbf->invoke(null, '2000-01-01 00:00:00') >= (int) filemtime(INCLUDE_PATH . '/ticketclean.php'));
-    $p80 = (string) file_get_contents(ROOT_PATH . '/admin/ticket-80mm.php');
+    $p80 = (string) file_get_contents(ROOT_PATH . '/admin/ticket-80mm.php') . (string) file_get_contents(ROOT_PATH . '/includes/slip80.php');
     check('80 mm receipt: the PAID stamp words, no pay QR', str_contains($p80, 'Ticket::stampFor(') && !str_contains($p80, 'paymentQr('));
     check('stampFor(): the 80 mm receipt gets the cash stamp + booked by', Ticket::stampFor($CASH)['stamp']['text'] === 'PAID · नगद प्राप्त भयो / Cash received'
         && Ticket::stampFor($CASH)['bookedBy'] !== '');

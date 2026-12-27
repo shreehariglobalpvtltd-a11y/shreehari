@@ -1,0 +1,126 @@
+<?php
+/** sf1-seat-first-test.php (27 Dec 2026) - the tapped berth, the seat board, remote print, passengers' requests, the bus calendar. Test databases only. */
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
+if (($argv[1] ?? '') === '--api') {
+    $_SERVER += ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'localhost', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_USER_AGENT' => 'sf1'];
+    parse_str($argv[4], $_GET);
+    require_once dirname(__DIR__) . '/api/_init.php';
+    if (session_status() !== PHP_SESSION_ACTIVE) { @session_start(); }
+    $u = Database::fetch('SELECT id, username, full_name, role FROM admins WHERE id = :i', ['i' => (int) $argv[3]]);
+    if ($u) { $_SESSION[ADMIN_SESSION_KEY] = $u + ['permissions' => [], 'last_seen' => time(), 'qk_ok' => true]; }
+    chdir(dirname(__DIR__) . '/api');
+    require dirname(__DIR__) . '/api/' . $argv[2] . '.php';
+    exit;
+}
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+if (!str_contains(DB_NAME, 'test') && !in_array(DB_NAME, ['shari_pos', 'shari_bp1', 'shari_bp2'], true)) { exit("Refusing to run: not a test database.\n"); }
+foreach (['fare', 'seats', 'qr', 'pdf', 'ticket', 'booking', 'notify', 'quickticket', 'offlinequeue', 'advancepay', 'counterdesk', 'posjobs', 'dayplan', 'slip80', 'rundays'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
+$pass = 0; $fail = 0;
+function check(string $l, bool $ok, string $x = ''): void { global $pass, $fail; $ok ? $pass++ : $fail++; echo '  ' . ($ok ? 'PASS' : 'FAIL') . "  $l" . (!$ok && $x !== '' ? " - $x" : '') . "\n"; }
+function u4(): string { $d = random_bytes(16); $d[6] = chr((ord($d[6]) & 0x0f) | 0x40); $d[8] = chr((ord($d[8]) & 0x3f) | 0x80); return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($d), 4)); }
+$api = static function (string $f, int $as, string $q): array { $o = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . " --api $f $as " . escapeshellarg($q)); return (array) json_decode(substr($o, (int) strpos($o, '{')), true); };
+$D = addDaysISO(todayISO(), 55); $PH = '90000088';
+$A = Database::fetch("SELECT * FROM admins WHERE is_active = 1 AND role = 'superadmin' ORDER BY id LIMIT 1"); $AG = Database::fetch("SELECT * FROM admins WHERE is_active = 1 AND role = 'agent' ORDER BY id LIMIT 1");
+$made = []; $adv = Settings::getBool('advance_desk_on', false); $rule = Settings::getArray(RunDays::KEY, []);
+$clean = static function () use (&$made, $PH): void {
+    foreach ($made as $u) { Database::delete('offline_requests', 'uuid = :u', ['u' => $u]); }
+    foreach (Database::fetchAll("SELECT id FROM bookings WHERE contact_phone LIKE '%$PH%'") as $b) { try { Seats::releaseBooking((int) $b['id']); } catch (Throwable $e) {} Database::delete('agent_ledger', 'booking_id = :b', ['b' => (int) $b['id']]); Database::delete('bookings', 'id = :b', ['b' => (int) $b['id']]); }
+    Database::query("DELETE FROM pos_jobs WHERE desk IN ('AMD', 'NPJ')");
+};
+$sell = static function (array $x) use (&$made, $A, $D): array { $u = (string) ($x['uuid'] ?? u4()); $made[] = $u; return OfflineQueue::sync($x + ['uuid' => $u, 'name' => 'SF1 TEST', 'country' => 'IN', 'gender' => 'Male', 'seats' => 1, 'direction' => 'toNepal', 'date' => $D, 'boarding' => 'Surat', 'pay' => 'cash', 'takenAt' => date('c'), 'must' => 1, 'desk' => 'AMD'], $A); };
+try {
+    $clean(); Settings::set('advance_desk_on', '1', 'bool'); Settings::flush();
+    $R = array_values(array_filter(QuickTicket::routes(), static fn(array $r): bool => $r['direction'] === 'toNepal'))[0]; $S = Seats::schedule((int) $R['id'], $D); $sid = (int) $S['id'];
+    $B = $api('pos-seats', (int) $A['id'], "date=$D&dir=toNepal&stops=1"); $b = $B['data'] ?? [];
+    $fare = (float) (array_column($b['stops'] ?? [], 'fare', 'name')['Surat'] ?? ($b['stops'][0]['fare'] ?? 0));
+    check('the board: 72 berths, two decks, fares', count($b['seats'] ?? []) === 72 && count($b['decks']) === 2 && $fare > 0 && $b['sid'] === $sid, json_encode($B, 256));
+    check('the printed names are the bus\'s', $b['seats']['L29']['l'] === Seats::displayLabel('L29', 'sleeper', 'sharing') && $b['seats']['L5']['l'] === 'A1');
+
+    $r1 = $sell(['phone' => $PH . '01', 'scheduleId' => $sid, 'seatNos' => ['L15'], 'expect' => $fare, 'cash' => $fare]);
+    check('exactly the tapped berth is sold', $r1['status'] === 'ticketed' && $r1['seats'] === ['L15'], json_encode($r1, 256));
+    $r2 = $sell(['phone' => $PH . '02', 'scheduleId' => $sid, 'seatNos' => ['L15'], 'expect' => $fare, 'cash' => $fare]);
+    check('the same berth again: refused with its code, nothing stored', $r2['status'] === 'rejected' && ($r2['code'] ?? '') === 'SEAT_TAKEN' && ($r2['data']['taken'] ?? []) === ['L15'] && !Database::exists('SELECT 1 FROM offline_requests WHERE uuid = :u', ['u' => $r2['uuid']]), json_encode($r2, 256));
+    $again = OfflineQueue::sync(['uuid' => $r1['uuid'], 'must' => 1, 'scheduleId' => $sid, 'seatNos' => ['L15'], 'expect' => $fare], $A);
+    check('a lost answer asked again gives the first ticket', $again['pnr'] === $r1['pnr'] && $again['repeat'] === true, json_encode($again));
+    $r3 = $sell(['phone' => $PH . '03', 'scheduleId' => $sid, 'seatNos' => ['L21'], 'expect' => $fare - 300, 'cash' => $fare - 300]);
+    check('another fare than on the screen: nothing sold, the right one told', ($r3['code'] ?? '') === 'FARE' && (float) ($r3['data']['total'] ?? 0) === $fare, json_encode($r3, 256));
+    $w = array_keys(array_filter($b['seats'], static fn(array $s): bool => !empty($s['w']) && $s['s'] === 'open'));
+    $r4 = $sell(['phone' => $PH . '04', 'scheduleId' => $sid, 'seatNos' => [$w[0]], 'expect' => $fare, 'cash' => $fare]);
+    check('a man alone is refused a women\'s berth', ($r4['code'] ?? '') === 'SEAT_RULE', json_encode($r4, 256));
+    $r5 = $sell(['phone' => $PH . '05', 'scheduleId' => $sid, 'seatNos' => ['L1', 'L2'], 'people' => [['name' => '', 'gender' => 'Male'], ['name' => '', 'gender' => 'Female']], 'expect' => $fare * 2, 'cash' => $fare * 2]);
+    check('a couple may take the whole women\'s cabin', $r5['status'] === 'ticketed' && count($r5['seats']) === 2, json_encode($r5, 256));
+    $r6 = $sell(['phone' => $PH . '06', 'scheduleId' => $sid, 'seatNos' => ['L16'], 'gender' => 'Female', 'people' => [['name' => '', 'gender' => 'Female']], 'expect' => $fare, 'cash' => $fare]);
+    check('a woman beside a strange man: refused, with the printed berth name', $r6['status'] === 'rejected' && preg_match('/\b[LU]\d+\b/', (string) $r6['reason']) !== 1, json_encode($r6, 256));
+    $r7 = $sell(['phone' => $PH . '07', 'must' => 0, 'scheduleId' => $sid, 'seatNos' => ['L15'], 'cash' => $fare]);
+    check('a bill written with no internet gets another berth when its wish is gone', $r7['status'] === 'ticketed' && $r7['seats'] !== ['L15'], json_encode($r7, 256));
+    $r8 = $sell(['phone' => $PH . '08', 'scheduleId' => $sid, 'seatNos' => ['U20'], 'expect' => $fare, 'cash' => 500, 'part' => 1]);
+    $bk8 = BookingService::findByPnr((string) $r8['pnr']);
+    check('an advance on a tapped berth', $r8['status'] === 'ticketed' && (float) ($bk8['advance_amount'] ?? 0) === 500.0, json_encode($r8, 256));
+    $x2 = Database::insert('schedules', ['route_id' => (int) $R['id'], 'travel_date' => $D, 'slot' => 2, 'status' => 'scheduled', 'total_seats' => 72, 'bus_id' => $S['bus_id']]);
+    $r9 = $sell(['phone' => $PH . '09', 'scheduleId' => (int) $x2, 'seatNos' => ['L10'], 'expect' => $fare, 'cash' => $fare]);
+    check('a berth on the extra bus is sold on the extra bus', $r9['status'] === 'ticketed' && (int) Database::scalar('SELECT schedule_id FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id WHERE b.pnr = :p', ['p' => $r9['pnr']]) === (int) $x2, json_encode($r9, 256));
+    check('the counter is on the ticket', (BookingService::findByPnr((string) $r1['pnr'])['counter_code'] ?? '') === 'AMD');
+
+    $b = $api('pos-seats', (int) $A['id'], "date=$D&dir=toNepal&sid=$sid")['data'] ?? []; $px = array_column($b['pax'] ?? [], null, 'pnr'); $p1 = $px[$r1['pnr']] ?? [];
+    check('a sold berth opens its passenger: name, phone, who, where, money', ($b['seats']['L15']['p'] ?? 0) === ($p1['id'] ?? -1) && $p1['phone'] !== '' && $p1['by'] === 'admin' && $p1['dc'] === 'AMD' && str_contains($p1['desk'], 'Ahmedabad') && $p1['cash'] == $fare && $p1['due'] == 0, json_encode($p1, 256));
+    check('an advance shows its balance', ($px[$r8['pnr']]['due'] ?? 0) == $fare - 500, json_encode($px[$r8['pnr']] ?? null, 256));
+    check('the sums are the chalani\'s', abs(array_sum(array_column($b['pax'], 'amt')) - $b['sum']['amt']) < 0.01 && $b['trip']['state'] === 'wait' && $b['stops'] === null);
+    $g = $api('pos-seats', (int) $AG['id'], "date=$D&dir=toNepal&sid=$sid")['data'] ?? [];
+    check('an agent sees the berth taken, not whose it is', ($g['seats']['L15']['s'] ?? '') === 'booked' && !isset($g['seats']['L15']['p']) && ($g['pax'] ?? [1]) === [] && $g['desks'] === [], json_encode([$g['seats']['L15'] ?? null, count($g['pax'] ?? [])]));
+    check('nobody signed in: refused', !($api('pos-seats', 0, "date=$D")['ok'] ?? true));
+
+    $st = u4(); $k = 'abcdef0123456789';
+    check('no printer on at the counter', PosJobs::alive('AMD') === false);
+    $j = u4(); $s = PosJobs::send($j, 'AMD', (string) $r1['pnr'], (int) $A['id']);
+    $q1 = PosJobs::poll('AMD', $st, $A, $k); $q2 = PosJobs::poll('AMD', u4(), $A, '');
+    check('a ticket from another town goes to one printer, once', $s['alive'] === false && count($q1['print']) === 1 && $q1['print'][0]['pnr'] === $r1['pnr'] && $q2['print'] === [] && PosJobs::poll('AMD', $st, $A, $k)['print'] === []);
+    PosJobs::finish($j, 'AMD', true, '', 'print'); check('and the sender is told', (PosJobs::state($j, (int) $A['id'])['state'] ?? '') === 'done' && PosJobs::state($j, (int) $AG['id']) === null && PosJobs::alive('AMD'));
+    $j2 = u4(); PosJobs::send($j2, 'AMD', (string) $r1['pnr'], (int) $A['id']); PosJobs::poll('AMD', $st, $A, $k); Database::query("UPDATE pos_jobs SET seen_at = :s WHERE uuid = :u", ['s' => date('Y-m-d H:i:s', time() - 200), 'u' => $j2]); PosJobs::poll('AMD', $st, $A, $k);
+    check('a printer that went silent: failed, not printed again by itself', PosJobs::state($j2, (int) $A['id'])['state'] === 'failed');
+    check('an agent cannot serve a counter that is not theirs', !PosJobs::mayServe($AG, 'NPJ') && PosJobs::mayServe($A, 'NPJ'));
+
+    check('the passenger page: closed without the code\'s key, open with it', !($api('pos-ask', 0, 'c=AMD')['ok'] ?? true) && !($api('pos-ask', 0, 'c=AMD&k=wrongwrong12')['ok'] ?? true) && ($api('pos-ask', 0, "c=AMD&k=$k")['data']['name'] ?? '') !== '' && !($api('pos-ask', 0, "c=NPJ&k=$k")['ok'] ?? true));
+    $F = $api('pos-ask', 0, "c=AMD&k=$k&date=$D&dir=toNepal"); $free = $F['data']['buses'][0]['free'] ?? [];
+    check('it shows free berths only, no names', $free !== [] && !in_array('L15', array_column($free, 'id'), true) && !str_contains(json_encode($F), 'SF1'), substr(json_encode($F), 0, 200));
+    $aid = u4(); $n0 = (int) Database::scalar('SELECT COUNT(*) FROM bookings'); $a1 = PosJobs::ask($aid, 'AMD', PosJobs::wish(['name' => 'राम <b>x</b>', 'phone' => '98000 00011', 'date' => $D, 'dir' => 'toNepal', 'stop' => 'Surat', 'seatNos' => ['L22']]), '1.1.1.1');
+    PosJobs::ask($aid, 'AMD', PosJobs::wish(['name' => 'राम', 'phone' => '9800000011', 'date' => $D]), '1.1.1.1');
+    check('a request is no booking, and is one however often it is sent', $n0 === (int) Database::scalar('SELECT COUNT(*) FROM bookings') && (int) Database::scalar("SELECT COUNT(*) FROM pos_jobs WHERE kind = 'ask' AND desk = 'AMD'") === 1);
+    $t = ''; try { PosJobs::ask(u4(), 'AMD', PosJobs::wish(['name' => 'राम', 'phone' => '9800000011', 'date' => $D]), '1'); } catch (RuntimeException $e) { $t = $e->getMessage(); } check('the same phone twice: told to go to the counter', str_contains($t, 'काउन्टर'));
+    $q = PosJobs::poll('AMD', $st, $A, $k)['ask']; $qq = PosJobs::poll('AMD', u4(), $A, $k)['ask'];
+    check('one device gets it, cleaned', count($q) === 1 && $qq === [] && !str_contains($q[0]['name'], '<') && $q[0]['seatNos'] === ['L22'], json_encode($q, 256));
+    foreach ([['name' => 'x', 'phone' => '9800000012', 'date' => $D], ['name' => 'राम', 'phone' => '123', 'date' => $D], ['name' => 'राम', 'phone' => '9800000012', 'date' => '2020-01-01']] as $bad) { $t = ''; try { PosJobs::wish($bad); } catch (RuntimeException $e) { $t = $e->getMessage(); } check('refused: ' . json_encode($bad, 256), $t !== ''); }
+
+    /* the calendar */
+    $C = addDaysISO(todayISO(), 70); $C2 = addDaysISO(todayISO(), 71); $rs = DayPlan::routes(); $i = array_values(array_filter($rs, static fn(array $r): bool => $r['dir'] === 'toNepal'))[0]; $o = array_values(array_filter($rs, static fn(array $r): bool => $r['dir'] === 'toIndia'))[0];
+    foreach ([$C, $C2] as $d) { Database::delete('schedules', 'travel_date = :d', ['d' => $d]); }
+    $bus = array_values(array_filter(DayPlan::buses(), static fn(array $b): bool => $b['coach'] === $i['coach'])); $c = [['d' => $C, 'r' => $i['id'], 'on' => true, 'time' => '19:00', 'bus' => $bus[0]['id']], ['d' => $C, 'r' => $o['id'], 'on' => true, 'time' => '', 'bus' => $bus[1]['id'] ?? 0], ['d' => $C2, 'r' => $i['id'], 'on' => false, 'time' => '', 'bus' => -1]];
+    $n0 = (int) Database::scalar('SELECT COUNT(*) FROM schedules'); $k1 = DayPlan::check($c); DayPlan::grid(todayISO(), 92);
+    check('looking and checking create nothing', $n0 === (int) Database::scalar('SELECT COUNT(*) FROM schedules') && $k1['bad'] === 0 && count($k1['rows']) >= 2, json_encode($k1, 256));
+    $sv = DayPlan::save($c, $k1['token'], (int) $A['id']); $g = DayPlan::grid($C, 2);
+    check('saved: one direction at its own time, the next day off one way only', $g[$C][$i['id']]['time'] === '19:00' && $g[$C][$i['id']]['on'] && $g[$C][$i['id']]['bus'] === $bus[0]['id'] && !$g[$C2][$i['id']]['on'] && $g[$C2][$o['id']]['on'], json_encode($g));
+    check('the seller and the website follow it', ($api('pos-seats', (int) $A['id'], "date=$C2&dir=toNepal")['data']['buses'] ?? [1]) === [] && !empty(Seats::schedule($i['id'], $C2)['is_blocked']));
+    if (count($bus) > 1) { $k2 = DayPlan::check([['d' => $C, 'r' => $o['id'], 'on' => true, 'time' => '', 'bus' => $bus[0]['id']]]); check('one bus cannot run both ways on one day', $k2['bad'] === 1, json_encode($k2, 256)); }
+    $sidC = (int) Seats::schedule($i['id'], $C)['id']; $f2 = QuickTicket::seatFare($R, Seats::scheduleById($sidC), 'Surat');
+    $t1 = DayPlan::check([['d' => $C, 'r' => $i['id'], 'on' => false, 'time' => '19:00', 'bus' => -1]]);
+    $rc = $sell(['phone' => $PH . '10', 'date' => $C, 'scheduleId' => $sidC, 'seatNos' => ['L9'], 'expect' => $f2, 'cash' => $f2]);
+    $t = ''; try { DayPlan::save([['d' => $C, 'r' => $i['id'], 'on' => false, 'time' => '19:00', 'bus' => -1]], $t1['token'], (int) $A['id']); } catch (RuntimeException $e) { $t = $e->getMessage(); }
+    check('a ticket sold in between stops the save', $rc['status'] === 'ticketed' && $t !== '', json_encode($rc, 256));
+    $slip = Slip80::html(BookingService::findByPnr((string) $rc['pnr']), $A);
+    check('the ticket prints the day\'s own hour', str_contains($slip, '<b>19:00</b>') && !str_contains($slip, '<b>13:00</b>'), substr(strip_tags($slip), 0, 0) . (preg_match_all('/\d\d:\d\d/', $slip, $m) ? implode(' ', $m[0]) : ''));
+    $k3 = DayPlan::check([['d' => $C, 'r' => $i['id'], 'on' => true, 'time' => '20:00', 'bus' => -1]]); check('with passengers its time is not changed here', $k3['bad'] === 1);
+    $k4 = DayPlan::check([['d' => $C, 'r' => $i['id'], 'on' => false, 'time' => '19:00', 'bus' => -1]]); $s4 = DayPlan::save([['d' => $C, 'r' => $i['id'], 'on' => false, 'time' => '19:00', 'bus' => -1]], $k4['token'], (int) $A['id']);
+    check('switched off with passengers: warned, listed, no ticket cancelled', $k4['rows'][0]['warn'] !== '' && $s4['off'][0]['sold'] === 1 && BookingService::findByPnr((string) $rc['pnr'])['status'] === 'confirmed');
+
+    /* messages after the paper */
+    $id1 = (int) BookingService::findByPnr((string) $r1['pnr'])['id'];
+    check('messages are taken in hand once', OfflineQueue::claimNotice($id1) === true && OfflineQueue::claimNotice($id1) === false);
+    $got = []; EventBus::on('test.sf1', static function (array $d) use (&$got): void { $got[] = $d['n']; }); EventBus::hold(); EventBus::emit('test.sf1', ['n' => 1]); EventBus::emit('test.sf1', ['n' => 2]); $h = $got; EventBus::release(); EventBus::emit('test.sf1', ['n' => 3]);
+    check('held events wait, then go in order', $h === [] && $got === [1, 2, 3]);
+} catch (Throwable $e) { check('no error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()); }
+finally {
+    $clean(); if (isset($C)) { foreach ([$C, $C2] as $d) { Database::delete('schedules', 'travel_date = :d', ['d' => $d]); } } if (isset($x2)) { Database::delete('schedules', 'id = :i', ['i' => (int) $x2]); }
+    Settings::set('advance_desk_on', $adv ? '1' : '0', 'bool');
+}
+echo "\n$pass passed, $fail failed\n";
+exit($fail === 0 ? 0 : 1);

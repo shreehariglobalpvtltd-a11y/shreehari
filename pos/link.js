@@ -1,0 +1,143 @@
+/* pos/link.js - one counter, several devices (sf1, 27 Dec 2026): sounds, the counter's WiFi (Windows app), this device as the
+   counter's printer through the server, and passengers who scan and write their own name. Made by pos.js with its tools (P). */
+window.ShgLink = function (P) {
+  'use strict';
+  const { $, esc, cash, nice, day, W, DB } = P, cfg = () => P.cfg();
+
+  /* ---------- sounds, made here: no file, no delay ---------- */
+  let ac = null;
+  const NOTE = { pick: [[660, 0, .05, .16, 'triangle'], [990, .04, .07, .12, 'triangle']], off: [[520, 0, .06, .1, 'triangle']], open: [[440, 0, .05, .12, 'sine'], [660, .05, .08, .1, 'sine']], tap: [[1500, 0, .018, .07, 'square']], no: [[190, 0, .13, .16, 'sawtooth']],
+    ok: [[784, 0, .1, .16, 'sine'], [1047, .09, .1, .16, 'sine'], [1568, .18, .28, .14, 'sine']], bell: [[1319, 0, .35, .2, 'sine'], [1047, .25, .5, .2, 'sine']], boot: [[262, 0, .5, .1, 'sine'], [392, .12, .5, .1, 'sine'], [523, .24, .55, .11, 'sine'], [784, .36, .9, .1, 'sine']] };
+  function fx(k) {
+    if (!+cfg().snd) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') { ac.resume().catch(() => {}); if (k === 'boot' && ac.state === 'suspended') return; }
+      NOTE[k].forEach(([f, t, d, v, w]) => { const o = ac.createOscillator(), g = ac.createGain(), a = ac.currentTime + t; o.type = w; o.frequency.value = f; g.gain.setValueAtTime(.0001, a); g.gain.exponentialRampToValueAtTime(v, a + .008); g.gain.exponentialRampToValueAtTime(.0001, a + d); o.connect(g).connect(ac.destination); o.start(a); o.stop(a + d + .02); });
+    } catch (e) { /* no sound card: silent */ }
+  }
+  document.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b && !b.disabled && !b.dataset.s) fx('tap'); }, { passive: true });
+
+  /* ---------- requests of passengers ---------- */
+  let asks = [], lan = null, seenOn = null;
+  const open = () => asks.filter(a => a.st === 'new' && Date.now() - new Date(a.at) < 3 * 36e5), no = a => a.id.slice(0, 4).toUpperCase();
+  const bad = m => ({ ok: false, message: m });
+  const fare = a => { const l = ((P.setup() || {}).stops || {})[a.dir] || [], x = l.find(s => s.name === a.stop); return ((a.fare || (x && x.fare) || ((P.setup() || {}).fares || {})[a.dir] || 0)) * a.seats; };
+  function unpaid(a) {
+    const d = P.desk(), f = fare(a);
+    return P.paperDoc(P.headHtml(d) + '<div class="inv">पैसा तिरेको छैन · NOT PAID</div><div class="no">' + no(a) + '</div><div class="nm c">' + esc(a.name) + '</div><table>' + P.tr('मोबाइल', a.phone) + P.tr('यात्रा', a.dir === 'toNepal' ? 'भारत → नेपाल' : 'नेपाल → भारत') + P.tr('मिति · Date', nice(a.date)) + P.tr('चढ्ने · Pickup', a.stop) + P.tr('सिट · Seats', (a.labels && a.labels.length ? a.labels.join(', ') + ' (' + a.seats + ')' : a.seats + ' जना')) + '</table>'
+      + (f ? '<table>' + P.tr('तिर्नुपर्ने · To pay', cash(Math.round(f * d.rate), d.cur), 'tot') + '</table>' : '') + '<div class="box">यो टिकट होइन — काउन्टरमा पैसा दिनुहोस्<br><span class="sm">Not a ticket. Pay at the counter; the seat is yours after that.</span></div><div class="sm c">' + nice(day()) + ' ' + P.clock(Date.now()) + '</div>');
+  }
+  async function take(a) {      // once per id, however often it is sent
+    if (asks.some(x => x.id === a.id)) return false;
+    Object.assign(a, { t: 'ask', st: 'new', at: a.at || new Date().toISOString() });
+    asks.push(a); await DB.put(a); draw(); fx('bell'); P.say('🔔 ' + a.name + ' (' + no(a) + ') — पैसा लिन बाँकी', 'ok');
+    P.print(unpaid(a)).catch(P.bad); return true;
+  }
+  const text = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n), byIp = new Map();
+  async function answer(a, from) {
+    if (!+cfg().kiosk) return bad('अहिले बन्द छ, काउन्टरमा सोध्नुहोस् · Closed');
+    if (a.op === 'free') {
+      const dir = a.dir === 'toIndia' ? 'toIndia' : 'toNepal', date = /^\d{4}-\d\d-\d\d$/.test(a.date) ? a.date : day();
+      try { const r = await P.api('/api/pos-ask.php?c=' + encodeURIComponent(cfg().code) + '&k=' + key() + '&date=' + date + '&dir=' + dir); if (r.ok) return { ok: true, data: r.data }; } catch (e) { /* no internet: below */ }
+      const l = (((P.setup() || {}).stops || {})[dir] || []).map(s => ({ name: s.name, time: s.time, fare: s.fare || ((P.setup() || {}).fares || {})[dir] || 0 }));
+      return { ok: true, data: { date, dir, buses: l.length ? [{ sid: 0, from: dir === 'toNepal' ? 'भारत' : 'नेपाल', to: dir === 'toNepal' ? 'नेपाल' : 'भारत', dep: '', free: [], stops: l }] : [] } };
+    }
+    const id = text(a.id, 40).toLowerCase(); if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return bad('?');
+    const old = asks.find(x => x.id === id);
+    if (a.op === 'state') return old ? { ok: true, data: { state: old.st === 'new' ? 'new' : old.st === 'sold' ? 'done' : 'failed', pnr: old.pnr || '' } } : bad('?');
+    if (old) return { ok: true, data: { no: no(old), id } };
+    const w = { id, name: text(a.name, 60), phone: text(a.phone, 20).replace(/\D/g, ''), country: a.country === 'NP' ? 'NP' : 'IN', gender: a.gender === 'Female' ? 'Female' : 'Male', dir: a.dir === 'toIndia' ? 'toIndia' : 'toNepal', date: text(a.date, 10), stop: text(a.stop, 120), sid: +a.sid || 0,
+      seatNos: (Array.isArray(a.seatNos) ? a.seatNos : []).filter(s => /^[A-Z0-9]{1,6}$/.test(s)).slice(0, 6), labels: (Array.isArray(a.labels) ? a.labels : []).map(s => text(s, 6)).slice(0, 6), seats: Math.min(6, Math.max(1, +a.seats || 1)) };
+    if (w.seatNos.length) w.seats = w.seatNos.length;
+    if (w.name.length < 2) return bad('नाम लेख्नुहोस् · Enter your name'); if (w.phone.length !== 10) return bad('मोबाइल नम्बर १० अंकको लेख्नुहोस् · 10-digit mobile');
+    if (!/^\d{4}-\d\d-\d\d$/.test(w.date) || w.date < day() || w.date > day(60)) return bad('मिति छान्नुहोस् · Choose the date');
+    const o = open(), mine = (byIp.get(from) || []).filter(x => Date.now() - x < 6e5);
+    if (o.some(x => x.phone === w.phone)) return bad('यो नम्बरको अनुरोध काउन्टरमा पुगिसक्यो, पैसा दिनुहोस् · Already at the counter');
+    if (o.length >= 25 || mine.length >= 6) return bad('अहिले भीड छ, काउन्टरमा भन्नुहोस् · Please ask at the counter');
+    byIp.set(from, mine.concat(Date.now())); take(w); return { ok: true, data: { no: no(w), id } };
+  }
+  async function close(a, st, pnr) { a.st = st; a.pnr = pnr || ''; await DB.put(a); draw(); if (a.srv) P.api('/api/pos-jobs.php', { action: 'ask', uuid: a.id, desk: a.srv, ok: st === 'sold', pnr: pnr || null }).catch(() => {}); }
+  function draw() {
+    const l = open(), b = $('asks'); b.hidden = !l.length;
+    b.innerHTML = l.length ? '<h3>🔔 यात्रुको अनुरोध (' + l.length + ')</h3>' + l.map(a => '<button type="button" data-ask="' + a.id + '"><b>' + no(a) + '</b><span>' + esc(a.name) + '<small>' + nice(a.date) + ' · ' + esc(a.stop) + ' · ' + esc((a.labels || []).join(', ') || a.seats + ' जना') + '</small></span><em>' + (fare(a) ? esc(cash(Math.round(fare(a) * P.desk().rate), P.desk().cur)) : '') + '</em></button>').join('') : '';
+  }
+  async function serve(a) {
+    const f = Math.round(fare(a) * P.desk().rate), k = await P.ask(a.name + ' · ' + no(a), '<p>' + esc(a.phone) + ' · ' + nice(a.date) + ' · ' + esc(a.stop) + '</p><p>सिट: <b>' + esc((a.labels || []).join(', ') || a.seats + ' जना') + '</b></p>' + (f ? '<p class="seat">' + esc(cash(f, P.desk().cur)) + '</p>' : '') + '<p>पैसा हातमा आएपछि मात्र थिच्नुहोस्।</p>', [['हटाउने', 'no', 'red'], ['नगद लिएँ', 'cash', 'dark'], ['अनलाइन लिएँ', 'upi', 'dark'], ['मिलाउने', 'edit']]);
+    if (k === 'no') return close(a, 'void');
+    if (k) await P.sellAsk(a, k === 'edit' ? '' : k, pnr => close(a, 'sold', pnr));
+  }
+
+  /* ---------- this device prints for its counter, through the server ---------- */
+  let polling = false, failed = 0;
+  /* in the code on the counter only: a phone far away cannot make this counter print */
+  const key = () => { if (!cfg().kk) { cfg().kk = P.uuid().replace(/-/g, '').slice(0, 16); DB.put(cfg()); } return cfg().kk; };
+  const station = () => +cfg().stn || +cfg().kiosk;
+  async function poll() {
+    if (polling || !station() || !cfg().code || !P.live().net || !P.live().staff) return;
+    polling = true;
+    try {
+      if (!cfg().sid) { cfg().sid = P.uuid(); await DB.put(cfg()); }
+      const code = cfg().code, r = await P.api('/api/pos-jobs.php?desk=' + encodeURIComponent(code) + '&station=' + cfg().sid + (+cfg().stn ? '&print=1' : '') + (+cfg().kiosk ? '&kiosk=' + key() : ''));
+      failed = r.ok ? 0 : failed + 1; if (seenOn !== (r.ok ? '' : r.msg)) { seenOn = r.ok ? '' : r.msg; if (P.page() === 'set') drawSet(); }
+      if (!r.ok) return;
+      for (const a of r.data.ask) { a.srv = code; if (!asks.some(x => x.id === a.id)) await take(a); }
+      for (const j of r.data.print) {
+        let e = ''; try { await P.print(await P.ticketHtml(j.pnr, j.pnr)); } catch (x) { e = String(x && x.message || x); }
+        await P.api('/api/pos-jobs.php', { action: 'done', uuid: j.id, desk: code, ok: !e, note: e }).catch(() => {});
+        e ? P.bad(new Error(e)) : P.say('🖨️ ' + j.pnr + ' (टाढाबाट काटेको) छापियो', 'ok');
+      }
+    } catch (e) { failed++; } finally { polling = false; }
+  }
+  let beat = 0; setInterval(() => { if (++beat % (failed > 3 ? 6 : 1) === 0) poll(); }, 5000);
+  /* print at the counter from another town; says plainly when nobody there took it */
+  async function remote(pnr, code) {
+    const id = P.uuid(), to = (P.desks().find(d => d.code === code) || {}).name || code, r = await P.api('/api/pos-jobs.php', { action: 'print', uuid: id, pnr, desk: code });
+    if (!r.ok) throw new Error(r.msg || 'पठाइएन');
+    for (let i = 0; i < 12; i++) { await P.sleep(i < 4 ? 900 : 2000); const s = await P.api('/api/pos-jobs.php?state=' + id); if (s.ok && s.data.state === 'done') return P.say('🖨️ ' + to + ' मा छापियो', 'ok'); if (s.ok && s.data.state === 'failed') throw new Error(to + ': ' + (s.data.note || '')); if (!r.data.alive && i > 2) break; }
+    P.say('📡 ' + to + ' को app / printer अहिले बन्द छ। २ घण्टाभित्र खुल्यो भने आफैँ छापिन्छ।', 'bad', true);
+  }
+
+  /* ---------- setup ---------- */
+  const kioskUrl = () => lan && lan.on && lan.ips[0] ? 'http://' + lan.ips[0] + ':' + lan.port + '/' : 'https://www.shreehariglobal.in/pos/kiosk.html?c=' + encodeURIComponent(cfg().code) + '&k=' + key();
+  const wifi = () => { const q = s => String(s).replace(/([\\;,:"])/g, '\\$1'); return cfg().ws ? 'WIFI:T:' + (cfg().wp ? 'WPA' : 'nopass') + ';S:' + q(cfg().ws) + ';' + (cfg().wp ? 'P:' + q(cfg().wp) + ';' : '') + ';' : ''; };
+  const poster = () => P.paperDoc(P.headHtml(P.desk()) + '<div class="inv">आफ्नो टिकट आफैँ लेख्नुहोस्</div>' + (wifi() ? '<div class="c b">1. WiFi जोड्नुहोस् · Join WiFi</div><div class="qrs"><div>' + window.ShgQr.svg(wifi()) + esc(cfg().ws) + '</div></div>' : '') + '<div class="c b">' + (wifi() ? '2. ' : '') + 'स्क्यान गर्नुहोस् · Scan</div><div class="qrs"><div>' + window.ShgQr.svg(kioskUrl()) + '</div></div><div class="box">नाम लेख्नुहोस् → कागज लिनुहोस् → काउन्टरमा पैसा दिनुहोस्</div>').replace('</style>', '.qrs svg.qr{width:44mm;height:44mm}.qrs div{max-width:60mm}</style>');
+  async function drawSet() {
+    const box = $('lnk'); if (!box) return; const android = !!window.__shgAndroid;
+    if (W && !android) lan = await W.call('lan', {}).catch(() => null);
+    const T = (k, on, a, b) => '<label class="chk"><input type="checkbox" data-lk="' + k + '"' + (on ? ' checked' : '') + '><span>' + a + '<small>' + b + '</small></span></label>';
+    box.innerHTML = '<h2>काउन्टर जोड्ने · Counter link</h2>'
+      + '<div class="fld"><span>टिकट कहाँ छाप्ने · Print where</span><div class="seg" data-k="out"><button type="button" data-v="here">यही device को printer</button><button type="button" data-v="desk">टिकटकै काउन्टरमा (इन्टरनेटबाट)</button></div></div>'
+      + T('stn', +cfg().stn, 'यो device ले ' + esc(P.desk().name) + ' को टिकट छाप्ने', 'अर्को ठाउँबाट काटेको टिकट यहाँको printer मा आउँछ। App खुला राख्नुपर्छ।') + (seenOn ? '<p class="oldn">' + esc(seenOn) + '</p>' : '')
+      + (lan ? T('lan', lan.on, 'काउन्टरको WiFi: फोनले यो PC को printer चलाउने', lan.on ? 'खुला छ: ' + esc(lan.ips.join(', ')) + ' : ' + lan.port : 'पहिलो पटक Windows ले "Yes" सोध्छ। नेट नहुँदा पनि चल्छ।') + (lan.err ? '<p class="oldn">' + esc(lan.err) + '</p>' : '') + (lan.on ? '<div class="acts"><button type="button" class="btn dark" data-lp="pin">📱 फोन जोड्ने नम्बर</button></div>' + lan.phones.map(f => '<div class="prn-i"><span class="g">📱 ' + esc(f.name) + '</span><button type="button" class="btn red" data-lx="' + esc(f.id) + '">✕</button></div>').join('') : '') : '')
+      + (android ? '<p class="hintp">काउन्टरको PC सँग जोड्न: माथिको "WiFi / LAN प्रिन्टर खोज्ने" थिच्नुहोस्, 🖥️ PC छान्नुहोस्, PC मा देखिएको ६ अंक हाल्नुहोस्।</p>' : '')
+      + T('kiosk', +cfg().kiosk, 'यात्रुले आफैँ नाम लेख्ने', 'Scan → नाम → कागज निस्कन्छ (पैसा तिरेको छैन) → तपाईंले पैसा लिएर पक्का गर्ने।')
+      + (+cfg().kiosk ? '<div class="two"><label class="fld"><span>WiFi को नाम</span><input id="lws" maxlength="32" value="' + esc(cfg().ws || '') + '"></label><label class="fld"><span>WiFi को password</span><input id="lwp" maxlength="63" value="' + esc(cfg().wp || '') + '"></label></div><div class="kq">' + (wifi() ? '<figure>' + window.ShgQr.svg(wifi()) + '<figcaption>1. WiFi</figcaption></figure>' : '') + '<figure>' + window.ShgQr.svg(kioskUrl()) + '<figcaption>' + (wifi() ? '2. ' : '') + 'टिकट</figcaption></figure></div><p class="hintp">' + esc(kioskUrl()) + '</p><button type="button" class="btn dark" data-lp="poster">🖨️ यो QR छाप्ने</button> <button type="button" class="btn" data-lp="newkey">नयाँ QR</button>' : '')
+      + T('snd', +cfg().snd, 'आवाज · Sound', 'क्लिक, टिकट काटेको र यात्रु आएको आवाज');
+    P.segs();
+  }
+  document.addEventListener('change', async e => {
+    const i = e.target, k = i.dataset && i.dataset.lk;
+    if (i.id === 'lws' || i.id === 'lwp') { cfg().ws = $('lws').value.trim(); cfg().wp = $('lwp').value; await DB.put(cfg()); return drawSet(); }
+    if (!k) return;
+    if (k === 'lan') { i.disabled = true; await W.call('lan', { on: i.checked }).then(() => W.call('lanStart', { desk: P.desk().name })).then(() => info(), x => P.say(x.message, 'bad')); return drawSet(); }
+    if (k === 'kiosk' && i.checked && !cfg().code) { i.checked = false; return P.say('पहिले काउन्टर छानेर सेभ गर्नुहोस्', 'bad'); }
+    cfg()[k] = i.checked ? 1 : 0; await DB.put(cfg()); awake(); info(); if (k === 'snd') fx('ok'); if (k === 'stn' || k === 'kiosk') poll(); drawSet();
+  });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+    if (D.ask) { const a = asks.find(x => x.id === D.ask); if (a) serve(a); }
+    if (D.lp === 'pin') { const p = await W.call('lanPin'); P.ask('फोनमा यो नम्बर हाल्नुहोस्', '<p class="seat">' + esc(p) + '</p><p>फोनको S Hari POS → सेटिङ → "WiFi / LAN प्रिन्टर खोज्ने" → 🖥️ यो PC। फोन यही WiFi मा हुनुपर्छ। ५ मिनेट चल्छ।</p>', [['बन्द', 1, 'dark']]); }
+    if (D.lp === 'poster') P.print(poster()).then(() => P.say('🖨️ QR पठाइयो', 'ok'), P.bad);
+    if (D.lp === 'newkey' && await P.ask('नयाँ QR बनाउने?', '<p>पुरानो छापेको QR (इन्टरनेटबाट खुल्ने) चल्न छोड्छ।</p>', [['होइन', null], ['बनाउने', 1, 'dark']])) { cfg().kk = ''; key(); drawSet(); poll(); }
+    if (D.lx) { await W.call('lanDrop', { id: D.lx }); drawSet(); }
+  });
+  const awake = () => { if (W) W.call('awake', { on: !!(+cfg().stn || +cfg().kiosk || (lan && lan.on)) }).catch(() => {}); };
+  /* the passengers' page on the counter's WiFi: closed unless the counter opened it */
+  function info() { if (W && !window.__shgAndroid) W.call('lanInfo', { info: +cfg().kiosk && cfg().code ? { name: P.desk().name.split(/\s+[—–-]\s+/)[0], side: P.desk().side, today: day(), cur: P.desk().cur, rate: P.desk().rate } : null }).catch(() => {}); }
+  setInterval(info, 3e5);
+  if (W) {
+    W.on.ask = async m => { let r; try { r = await answer(m.a || {}, m.from || ''); } catch (e) { r = bad('काउन्टरमा भन्नुहोस् · Please tell the counter'); } W.call('lanAnswer', { rid: m.rid, r }).catch(() => {}); };
+    W.on.paired = m => { $('ask').hidden = true; P.say('✅ फोन जोडियो: ' + m.name, 'ok'); fx('ok'); if (P.page() === 'set') drawSet(); };
+  }
+  return { fx, remote, drawSet, draw, load(x) { asks.push(x); }, async start() { if (W && !window.__shgAndroid) { await W.call('lanStart', { desk: P.desk().name }).catch(() => {}); lan = await W.call('lan', {}).catch(() => null); } info(); awake(); draw(); poll(); } };
+};

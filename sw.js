@@ -19,7 +19,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v391';   // cs1: every counter's own name, address and map QR on its ticket; verified / printed in the report
+var VERSION = 'shg-v392';   // sf1: berths first in the POS, tapped-berth sale, counter WiFi and remote print, passengers' own names, bus calendar
 // var VERSION = 'shg-v385';   // app1226: Rs 500 advance in every form, office UPI box, crew pairing
 // var VERSION = 'shg-v362';   // cb1: SHG Sahayak number menu (web widget + WhatsApp "0") + admin/chatbot.php
 // var VERSION = 'shg-v360';   // tc1: one-tap ticket in the logo's colours (navy/blue + orange/yellow/red), ticket shows at once, counter closing time per town

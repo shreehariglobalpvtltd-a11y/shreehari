@@ -229,7 +229,7 @@ try {
     check('06-results: Nepal-origin customer leg skips Other + near-me', str_contains($res, 'function nepalPickupOnly') && str_contains($res, "nepal_pickup_two_only"));
     $tr = (string) file_get_contents($root . '/api/track.php');
     check('api/track.php: pickupMap = the ticket map QR board row', str_contains($tr, 'Ticket::mapQrs(') && str_contains($tr, "=== 'board'"));
-    $t80 = (string) file_get_contents($root . '/admin/ticket-80mm.php');
+    $t80 = (string) file_get_contents($root . '/admin/ticket-80mm.php') . (string) file_get_contents($root . '/includes/slip80.php');
     check('admin/ticket-80mm.php: pickup map QR under the verify QR', str_contains($t80, 'Ticket::mapQrs(') && str_contains($t80, 'alt="Pickup map QR"'));
     if (is_file('C:/Program Files/nodejs/node.exe') || trim((string) @shell_exec('node --version')) !== '') {
         foreach (['06-results.js', '07-checkout.js', '08-signin.js', '11-pdf-ticket.js'] as $js) {

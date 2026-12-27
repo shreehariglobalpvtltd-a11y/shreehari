@@ -408,6 +408,20 @@ final class Boarding
         return (int) $ts + $off * 60;
     }
 
+    /**
+     * sf1 (27 Dec 2026): the pickup label as this date's own bus keeps it. Labels are stored with the timetable's clock
+     * ("Surat @ 13:00"); when the office moved that day's bus to 16:00 the paper must say 16:00. For printing only -
+     * never store the result (pickupTs() reads the stored one).
+     */
+    public static function labelOnDay(string $label, ?string $boardingTime, string $date, ?string $override, string $routeDep, int $slot = 1): string
+    {
+        if ($override === null || $override === '' || trim((string) $boardingTime) !== '' || $slot > 1 || preg_match('/@\s*\d{1,2}:\d{2}/', $label) !== 1) {
+            return $label;
+        }
+        $ts = self::pickupTs($date, $label, null, $override, $routeDep, $slot);
+        return $ts > 0 ? (string) preg_replace('/@\s*\d{1,2}:\d{2}/', '@ ' . date('H:i', $ts), $label, 1) : $label;
+    }
+
     /** "Mehsana — Silver Complex" → "Mehsana"; "S Hari Parking, Nana Chiloda" → "Nana Chiloda". */
     private static function stopTown(string $lead): string
     {

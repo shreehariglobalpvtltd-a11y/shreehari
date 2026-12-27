@@ -9,20 +9,21 @@
 <link rel="manifest" href="/pos/manifest.webmanifest">
 <link rel="icon" href="/pos/icon-192.png">
 <link rel="apple-touch-icon" href="/pos/icon-192.png">
-<link rel="stylesheet" href="/pos/pos.css?v=5">
+<link rel="stylesheet" href="/pos/pos.css?v=6">
 </head>
 <body>
 <!-- /pos/ - the counter's ticket POS (pos2, 26 Dec 2026). One page for the Windows app and the phone.
      Everything is saved on this device first, printed, and sent to the server when there is internet.
      It never picks a seat by itself: with no internet the paper is an OFFLINE BILL, and the real ticket
      with its seat prints by itself when the server has given one (api/offline-sync.php, once per uuid). -->
-<div id="boot" aria-hidden="true"><div class="disc"><img src="/pos/icon-512.png" alt=""><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56"/></svg></div><b>S Hari Global</b><span>भारत ⇄ नेपाल बस</span></div>
+<div id="boot" aria-hidden="true"><div class="road"><i>🚌</i></div><div class="disc"><img src="/pos/icon-512.png" alt=""><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56"/></svg></div><b>S Hari Global</b><span>भारत ⇄ नेपाल बस</span></div>
 <header class="top">
   <img src="/pos/icon-192.png" alt="" width="34" height="34">
   <button class="who" id="who" type="button" title="काउन्टर बदल्ने · Change counter"><b id="cName">S Hari POS</b><span id="opName"></span></button>
   <button class="pill" id="net" type="button"></button>
 </header>
 <nav class="nav" id="nav">
+  <button data-go="seat" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h5V5M12 19v-5h9"/></svg>सिट<small>Seats</small></button>
   <button data-go="sell" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z"/><path d="M14 6v12" stroke-dasharray="2 2.5"/></svg>टिकट<small>Ticket</small></button>
   <button data-go="bills" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>बिल<small>Bills</small><em id="wait" hidden></em></button>
   <button data-go="book" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>हिसाब<small>Report</small></button>
@@ -32,21 +33,34 @@
 <main>
   <div class="bar" id="bar" role="status" hidden></div>
 
-  <section id="p-sell" class="page">
+  <section id="p-seat" class="page" hidden>
+    <div class="sbh">
+      <div class="dnav"><button type="button" class="btn" data-step="-1" aria-label="अघिल्लो दिन">‹</button><label><input type="date" id="sbDate" aria-label="Date"><span id="sbDay"></span></label><button type="button" class="btn" data-step="1" aria-label="अर्को दिन">›</button><button type="button" class="btn" data-today="1">आज</button></div>
+      <div class="seg" id="sbDir"><button type="button" data-dir="toNepal">→ नेपाल</button><button type="button" data-dir="toIndia">→ भारत</button></div>
+      <div class="seg" id="sbView"><button type="button" data-view="seat">💺 सिट</button><button type="button" data-view="list">📋 चलानी</button></div>
+    </div>
+    <div class="seg wrap" id="sbBus"></div>
+    <div id="asks" hidden></div>
+    <div class="sbg"><div><div id="sbTop"></div><div id="sbMap"></div><div id="sbList" hidden></div></div>
+      <aside id="sbSide"><div class="card" id="sbHint"><h2>सिट थिच्नुहोस्</h2><p>खाली सिट: टिकट काट्ने। बिकेको सिट: कसको, कसले, कहाँ, कति।</p></div><div class="card" id="sbCard" hidden></div>
+        <div class="card" id="sbSale" hidden><div class="ch"><div id="sbPick"></div><button type="button" class="x" data-x="1" aria-label="बन्द">✕</button></div><div id="sbForm"></div></div></aside></div>
+  </section>
+
+  <section id="p-sell" class="page" hidden>
     <form id="f" class="card" autocomplete="off" novalidate>
-      <div class="seg big" data-k="dir"><button type="button" data-v="toNepal">→ नेपाल · Nepal</button><button type="button" data-v="toIndia">→ भारत · India</button></div>
+      <div class="seg big up" data-k="dir"><button type="button" data-v="toNepal">→ नेपाल · Nepal</button><button type="button" data-v="toIndia">→ भारत · India</button></div>
       <label class="fld"><span>यात्रुको नाम · Name</span><input id="name" maxlength="120" enterkeyhint="next"></label>
       <div class="two">
         <label class="fld"><span>मोबाइल · Mobile</span><input id="phone" inputmode="tel" maxlength="15" enterkeyhint="next"></label>
         <div class="fld"><span>देश · Country</span><div class="seg" data-k="country"><button type="button" data-v="IN">+91</button><button type="button" data-v="NP">+977</button></div></div>
       </div>
       <div class="two solo">
-        <div class="fld"><span>मिति · Date</span><div class="dt"><div class="seg" id="days"><button type="button" data-d="0">आज</button><button type="button" data-d="1">भोलि</button><button type="button" data-d="2">पर्सि</button></div><input id="date" type="date" aria-label="Travel date"></div></div>
+        <div class="fld up"><span>मिति · Date</span><div class="dt"><div class="seg" id="days"><button type="button" data-d="0">आज</button><button type="button" data-d="1">भोलि</button><button type="button" data-d="2">पर्सि</button></div><input id="date" type="date" aria-label="Travel date"></div></div>
         <label class="fld"><span>चढ्ने ठाउँ · Pickup</span><select id="stop"></select><input id="stopOther" maxlength="120" placeholder="ठाउँ लेख्नुहोस् · Type the place" hidden></label>
       </div>
       <div class="two solo">
-        <div class="fld"><span>सिट · Seats</span><div class="seg" data-k="seats" id="seatSeg"></div></div>
-        <div class="fld"><span>यात्रु · Passenger</span><div class="seg" data-k="gender"><button type="button" data-v="Male">पुरुष</button><button type="button" data-v="Female">महिला</button></div></div>
+        <div class="fld up"><span>सिट · Seats</span><div class="seg" data-k="seats" id="seatSeg"></div></div>
+        <div class="fld up"><span>यात्रु · Passenger</span><div class="seg" data-k="gender"><button type="button" data-v="Male">पुरुष</button><button type="button" data-v="Female">महिला</button></div></div>
       </div>
       <div class="fld"><span>भुक्तानी · Paid by</span><div class="seg" data-k="pay"><button type="button" data-v="cash">💵 Cash</button><button type="button" data-v="upi">UPI</button><button type="button" data-v="esewa">eSewa</button><button type="button" data-v="bank">Bank</button></div></div>
       <div class="two money">
@@ -110,12 +124,16 @@
       <label class="chk nat"><input type="checkbox" id="oPortal"> Admin / Agent portal को टिकट पनि आफैँ प्रिन्ट</label>
       <label class="chk nat"><input type="checkbox" id="oStart"> Windows खुल्दा app आफैँ खुल्ने</label>
       <button type="button" class="btn dark wide" id="test">🖨️ नमुना प्रिन्ट · Test print</button></div>
+    <div class="card" id="lnk"></div>
     <p class="ver" id="ver"></p>
   </section>
 </main>
 <div id="ask" class="ask" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="askT"><h2 id="askT"></h2><div id="askB"></div><div class="acts" id="askA"></div></div></div>
 <iframe id="slip" title="" aria-hidden="true" tabindex="-1"></iframe>
 <script src="/assets/js/pos-printer.js?v=20261227d"></script>
-<script src="/pos/pos.js?v=7"></script>
+<script src="/pos/qr.js?v=1"></script>
+<script src="/pos/link.js?v=1"></script>
+<script src="/pos/board.js?v=1"></script>
+<script src="/pos/pos.js?v=8"></script>
 </body>
 </html>

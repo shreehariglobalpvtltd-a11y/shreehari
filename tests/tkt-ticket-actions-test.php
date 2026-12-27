@@ -206,7 +206,7 @@ check('no href="#" left on the public page', !str_contains($tpl, 'href="#"'), (s
 $off = SiteFacts::officeListHtml();
 check('no town letter in front of an office name', $off !== '' && !preg_match('#<span class="th-badge">\p{L}+</span>#u', $off), mb_substr($off, 0, 200));
 check('the 80 mm slip carries bus, mobile and issue time', (static function () use ($root): bool {
-    $s = (string) file_get_contents($root . '/admin/ticket-80mm.php');
+    $s = (string) file_get_contents($root . '/admin/ticket-80mm.php') . (string) file_get_contents($root . '/includes/slip80.php');
     return str_contains($s, '$bus80') && str_contains($s, '$iss80') && str_contains($s, "contact_phone") && str_contains($s, '$floor80');
 })());
 

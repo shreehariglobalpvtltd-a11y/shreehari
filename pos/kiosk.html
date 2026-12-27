@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ne"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#0A2A5E"><title>आफ्नो टिकट · S Hari Global</title>
+<!-- a passenger at the counter writes their own name (sf1, 27 Dec 2026). The same page from the counter's PC on its own WiFi
+     (http://PC:8790/) and from the website (?c=COUNTER&k=KEY). It asks only; the counter takes the money and makes the ticket. -->
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#EEF2F8;color:#101A2C;font:17px/1.45 "Segoe UI","Noto Sans Devanagari","Nirmala UI",system-ui,sans-serif}
+header{background:linear-gradient(100deg,#0A2A5E,#123F86);color:#fff;display:flex;gap:12px;align-items:center;padding:14px 16px}header img{width:46px;height:46px;border-radius:50%;background:#fff}header b{display:block;font-size:18px}header span{opacity:.85;font-size:14px}
+main{max-width:560px;margin:0 auto;padding:14px 14px 110px}section{background:#fff;border:1px solid #D5DCE8;border-radius:18px;padding:15px;margin:0 0 12px}h2{margin:0 0 10px;font-size:16.5px}
+label{display:block;margin:0 0 11px;font-weight:700;font-size:14px;color:#56627A}input,select,button{font:inherit}input,select{display:block;width:100%;min-height:52px;border:1.5px solid #C6D0E0;border-radius:13px;padding:8px 13px;font-size:18px;background:#fff;color:#101A2C;margin-top:3px}
+input:focus,select:focus{outline:3px solid #0A2A5E33;border-color:#0A2A5E}.s{display:flex;gap:8px;flex-wrap:wrap}.s button{flex:1 1 0;min-height:52px;border:1.5px solid #C6D0E0;border-radius:13px;background:#fff;font-weight:700;white-space:nowrap;padding:0 10px}.s button.on{background:#0A2A5E;color:#fff;border-color:#0A2A5E}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px;max-height:300px;overflow:auto;padding:2px}.g button{min-height:50px;border:1.5px solid #9DB0CC;border-radius:9px;background:linear-gradient(#fff 0 11px,#EAF0F9 11px);font-weight:800;font-size:16px}.g .w{background:linear-gradient(#fff 0 11px,#FBE4EF 11px);border-color:#D77AA9}.g .on{background:#DD5F06;color:#fff;border-color:#DD5F06}
+.go{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #D5DCE8;padding:10px 14px calc(10px + env(safe-area-inset-bottom))}.go button{display:block;width:100%;max-width:532px;margin:0 auto;min-height:62px;border:0;border-radius:16px;background:#DD5F06;color:#fff;font-size:20px;font-weight:800}.go button:disabled{opacity:.6}
+.m{border-radius:13px;padding:12px 14px;font-weight:700;background:#FBE3E1;color:#B3261E;margin:0 0 12px}.big{text-align:center}.big .n{font-size:62px;font-weight:900;letter-spacing:.06em;color:#0A2A5E;line-height:1.1}.big .p{font-size:25px;font-weight:900}.big p{margin:8px 0}.ok{background:#DDF3E4;color:#0B7A3B;border-radius:14px;padding:12px;font-weight:800;font-size:19px}small{color:#56627A;font-weight:500}
+</style></head><body>
+<header><img src="/pos/icon-192.png" alt=""><div><b>S Hari Global</b><span id="at">भारत ⇄ नेपाल बस</span></div></header>
+<main><div id="m" class="m" role="alert" hidden></div>
+<form id="f" autocomplete="on" novalidate hidden>
+  <section><h2>१. कहाँ जाने, कहिले?</h2><div class="s" id="dir"><button type="button" data-v="toNepal">→ नेपाल</button><button type="button" data-v="toIndia">→ भारत · India</button></div>
+    <div class="s" id="days" style="margin:10px 0 12px"></div><label id="busL" hidden>बस · Bus<select id="bus"></select></label><label>चढ्ने ठाउँ · Pickup<select id="stop"></select></label></section>
+  <section><h2>२. तपाईंको नाम</h2><label>नाम · Name<input id="name" maxlength="60" autocomplete="name"></label><label>मोबाइल (WhatsApp) · Mobile<input id="phone" inputmode="numeric" maxlength="14" autocomplete="tel-national"></label>
+    <div class="s" id="cc" style="margin-bottom:9px"><button type="button" data-v="IN">🇮🇳 +91</button><button type="button" data-v="NP">🇳🇵 +977</button></div><div class="s" id="gen"><button type="button" data-v="Male">पुरुष · Male</button><button type="button" data-v="Female">महिला · Female</button></div></section>
+  <section><h2>३. कति जना?</h2><div class="s" id="num"></div><div id="seats" hidden><h2 style="margin:14px 0 4px">सिट छान्नुहोस् <small>(नछाने काउन्टरले दिन्छ)</small></h2><p style="margin:0 0 8px"><small>गुलाबी = महिलाको मात्र</small></p><div class="g" id="g"></div></div></section>
+</form>
+<section id="done" class="big" hidden><p>तपाईंको नम्बर · Your number</p><div class="n" id="no"></div><div id="st"></div><p id="who"></p><p class="p" id="pay"></p><p><small>यो टिकट होइन। काउन्टरमा पैसा दिएपछि सिट र टिकट पक्का हुन्छ।<br>This is not a ticket yet. Pay at the counter to get your seat and ticket.</small></p><p><button type="button" id="more" style="min-height:48px;border:1.5px solid #0A2A5E;background:#fff;border-radius:12px;padding:0 20px;font-weight:700">अर्को यात्रु</button></p></section>
+<section id="web" hidden><b>घरबाटै टिकट काट्न · Book online</b><br><a href="https://www.shreehariglobal.in/" style="color:#0A5FB4;font-weight:700">www.shreehariglobal.in</a></section></main>
+<div class="go" id="go" hidden><button type="button" id="send">काउन्टरमा पठाउने · Send</button></div>
+<script>
+(function () {
+  'use strict';
+  var $ = function (i) { return document.getElementById(i); }, q = new URLSearchParams(location.search), C = q.get('c') || '', K = q.get('k') || '', WEB = !!C, S = { dir: '', date: '', n: 1, cc: 'IN', gen: 'Male', sel: [] }, info = {}, D = null, turn = 0, sent = null;
+  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, W = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिही', 'शुक्र', 'शनि'];
+  function id() { var b = crypto.getRandomValues(new Uint8Array(16)), h = ''; b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; for (var i = 0; i < 16; i++) h += (b[i] + 256).toString(16).slice(1) + (i === 3 || i === 5 || i === 7 || i === 9 ? '-' : ''); return h; }
+  /* the counter's own PC, or the website: the same questions */
+  function ask(o) {
+    var get = WEB && (o.op === 'info' || o.op === 'free' || o.op === 'state'), u, p = { credentials: 'omit', cache: 'no-store' };
+    if (get) { u = '/api/pos-ask.php?c=' + encodeURIComponent(C) + '&k=' + encodeURIComponent(K) + (o.op === 'free' ? '&date=' + o.date + '&dir=' + o.dir : o.op === 'state' ? '&id=' + o.id : ''); }
+    else if (o.op === 'info') u = '/k/info';
+    else { u = WEB ? '/api/pos-ask.php' : '/k/ask'; if (WEB) { o.c = C; o.k = K; } p.method = 'POST'; p.headers = { 'Content-Type': 'application/json' }; p.body = JSON.stringify(o); }
+    return fetch(u, p).then(function (r) { return r.json(); }).catch(function () { return { ok: false, message: 'जोडिएन — काउन्टरको WiFi मा हुनुहुन्छ कि हेर्नुहोस् · No connection' }; });
+  }
+  function err(t) { $('m').textContent = t || ''; $('m').hidden = !t; if (t) $('m').scrollIntoView({ block: 'center' }); }
+  function seg(i, v) { [].forEach.call($(i).children, function (b) { var on = b.dataset.v === String(v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+  var bus = function () { return D && D.buses[+$('bus').value || 0]; };
+  function days() { var h = '', t = new Date(info.today + 'T12:00'); for (var i = 0; i < 7; i++) { var x = new Date(t); x.setDate(t.getDate() + i); var d = x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); h += '<button type="button" data-v="' + d + '">' + (i === 0 ? 'आज' : i === 1 ? 'भोलि' : W[x.getDay()] + ' ' + x.getDate()) + '</button>'; } $('days').innerHTML = h; }
+  function load() { var me = ++turn; S.sel = []; seg('dir', S.dir); seg('days', S.date); D = null; bused(); return ask({ op: 'free', dir: S.dir, date: S.date }).then(function (r) { if (me !== turn) return; if (!r.ok) return err(r.message || r.error); D = r.data; err(D.buses.length ? '' : 'यो दिन बस छैन वा भरियो — अर्को मिति छान्नुहोस् · No seat on this day'); $('bus').innerHTML = D.buses.map(function (b, i) { return '<option value="' + i + '">' + esc(b.from + ' → ' + b.to + ' ' + b.dep) + '</option>'; }).join(''); $('busL').hidden = D.buses.length < 2; bused(); }); }
+  function bused() { var b = bus(), old = $('stop').value; $('stop').innerHTML = b ? b.stops.map(function (s) { return '<option value="' + esc(s.name) + '">' + esc(s.name) + (s.time ? ' · ' + esc(s.time) : '') + '</option>'; }).join('') : ''; if (b && b.stops.some(function (s) { return s.name === old; })) $('stop').value = old; draw(); }
+  function draw() {
+    var b = bus(); seg('num', S.n); seg('cc', S.cc); seg('gen', S.gen); $('seats').hidden = !(b && b.free.length);
+    $('g').innerHTML = b ? b.free.map(function (s) { return '<button type="button" data-s="' + esc(s.id) + '" class="' + (s.w ? 'w ' : '') + (S.sel.indexOf(s.id) >= 0 ? 'on' : '') + '">' + esc(s.l) + '</button>'; }).join('') : '';
+    var f = fare(); $('send').textContent = 'काउन्टरमा पठाउने' + (f ? ' · ' + f : ' · Send'); $('send').disabled = !b;
+  }
+  function fare() { var b = bus(), s = b && b.stops.filter(function (x) { return x.name === $('stop').value; })[0], n = s && s.fare ? s.fare * S.n * (info.cur === 'NPR' ? info.rate || 1.6 : 1) : 0; return n ? (info.cur === 'NPR' ? 'रु ' : '₹ ') + Math.round(n).toLocaleString('en-IN') : ''; }
+  $('f').onclick = function (e) {
+    var b = e.target.closest('button'); if (!b) return; var p = b.parentNode.id, v = b.dataset.v;
+    if (p === 'dir') { S.dir = v; load(); } if (p === 'days') { S.date = v; load(); } if (p === 'num') { S.n = +v; S.sel = S.sel.slice(0, S.n); draw(); } if (p === 'cc') { S.cc = v; draw(); } if (p === 'gen') { S.gen = v; draw(); }
+    if (b.dataset.s) { var s = b.dataset.s, i = S.sel.indexOf(s); if (i >= 0) S.sel.splice(i, 1); else { if (S.sel.length >= S.n) S.sel.shift(); S.sel.push(s); } draw(); }
+  };
+  $('bus').onchange = function () { S.sel = []; bused(); }; $('stop').onchange = draw;
+  $('send').onclick = function () {
+    var b = bus(), name = $('name').value.trim(), ph = $('phone').value.replace(/\D/g, ''); if (ph.length > 10) ph = ph.replace(/^(91|977|0)/, '');
+    if (name.length < 2) { err('नाम लेख्नुहोस् · Enter your name'); return $('name').focus(); } if (ph.length !== 10) { err('मोबाइल नम्बर १० अंकको लेख्नुहोस् · 10-digit mobile'); return $('phone').focus(); }
+    if (S.sel.length && S.sel.length < S.n) return err('अरू ' + (S.n - S.sel.length) + ' सिट छान्नुहोस् · Choose ' + (S.n - S.sel.length) + ' more');
+    err(''); $('send').disabled = true; sent = sent || id();      // the same number again if the answer was lost: one slip, not two
+    var lab = b.free.filter(function (s) { return S.sel.indexOf(s.id) >= 0; }).map(function (s) { return s.l; });
+    ask({ op: 'ask', id: sent, name: name, phone: ph, country: S.cc, gender: S.gen, dir: S.dir, date: S.date, stop: $('stop').value, sid: b.sid, seats: S.n, seatNos: S.sel, labels: lab }).then(function (r) {
+      $('send').disabled = false; if (!r.ok) return err(r.message || r.error || 'पठाइएन');
+      $('f').hidden = $('go').hidden = true; $('done').hidden = false; $('web').hidden = false; $('no').textContent = r.data.no; $('who').textContent = name + ' · ' + (lab.join(', ') || S.n + ' जना'); $('pay').textContent = fare() ? 'तिर्नुपर्ने ' + fare() : ''; $('st').innerHTML = '<p class="p">👉 काउन्टरमा पैसा दिनुहोस्<br>Pay at the counter</p>'; scrollTo(0, 0); watch(sent, 0);
+    });
+  };
+  function watch(i, n) { if (n > 120 || i !== sent) return; setTimeout(function () { ask({ op: 'state', id: i }).then(function (r) { if (i !== sent) return; if (r.ok && r.data.state === 'done') { $('st').innerHTML = '<div class="ok">✅ टिकट बन्यो' + (r.data.pnr ? '<br>' + esc(r.data.pnr) : '') + '</div>'; $('pay').textContent = ''; return; } if (r.ok && r.data.state === 'failed') { $('st').innerHTML = '<p class="p">काउन्टरमा सोध्नुहोस् · Please ask at the counter</p>'; return; } watch(i, n + 1); }); }, 15000); }
+  $('more').onclick = function () { sent = null; $('name').value = $('phone').value = ''; S.sel = []; S.n = 1; $('done').hidden = $('web').hidden = true; $('f').hidden = $('go').hidden = false; load(); };
+  $('num').innerHTML = [1, 2, 3, 4, 5, 6].map(function (n) { return '<button type="button" data-v="' + n + '">' + n + '</button>'; }).join('');
+  ask({ op: 'info' }).then(function (r) { if (!r.ok) return err(r.message || r.error); info = r.data; $('at').textContent = info.name + ' काउन्टर'; S.dir = info.side === 'NP' ? 'toIndia' : 'toNepal'; S.cc = info.side; S.date = info.today; days(); $('f').hidden = $('go').hidden = false; load(); });
+})();
+</script></body></html>

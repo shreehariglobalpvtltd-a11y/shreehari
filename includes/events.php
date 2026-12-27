@@ -42,6 +42,24 @@ final class EventBus
 
     private static bool $registered = false;
 
+    /** @var list<array{0:string,1:array<string,mixed>}>|null sf1: events waiting until the counter has its answer */
+    private static ?array $held = null;
+
+    /** sf1 (27 Dec 2026): keep what is emitted from here on, in order, until release(). Only the POS sale asks for it. */
+    public static function hold(): void
+    {
+        self::$held ??= [];
+    }
+
+    public static function release(): void
+    {
+        $list = self::$held ?? [];
+        self::$held = null;
+        foreach ($list as [$event, $data]) {
+            self::emit($event, $data);
+        }
+    }
+
     /** Subscribe a handler to one event name. */
     public static function on(string $event, callable $handler): void
     {
@@ -56,6 +74,10 @@ final class EventBus
      */
     public static function emit(string $event, array $data = []): void
     {
+        if (self::$held !== null) {
+            self::$held[] = [$event, $data];
+            return;
+        }
         $errors = [];
 
         foreach (self::$listeners[$event] ?? [] as $handler) {

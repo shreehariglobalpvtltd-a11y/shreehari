@@ -262,7 +262,7 @@ try {
     check('the app pay state uses the advance', str_contains($src('includes/helpers.php'), 'AdvancePay::dueNow($detail, $paid)'));
     check('chalani: the advance shows online and leaves the boarding due', str_contains($src('includes/chalanipng.php'), 'AS adv_paid') && str_contains($src('includes/chalanipng.php'), '$farePer($r) - $advPart($r)'));
     check('reports subtract the advance from cash owed', str_contains($src('admin/accounting.php'), 'AdvancePay::dueSql') && str_contains($src('includes/moneysummary.php'), 'adv1') && str_contains($src('admin/payments.php'), 'AdvancePay::dueSql'));
-    check('the 80mm slip never prints PAID for an advance alone', str_contains($src('admin/ticket-80mm.php'), "\$paid  = \$adv80['due'] <= 0.009;"));
+    check('the 80mm slip never prints PAID for an advance alone', str_contains(($src('admin/ticket-80mm.php') . $src('includes/slip80.php')), "\$paid  = \$adv80['due'] <= 0.009;"));
     check('the card sends the advance and shows the amount box (ES5, no innerHTML)', str_contains($src('assets/js/43-onetap.js'), "if (advOk()) body.advance = String(advNow());")
         && str_contains($src('assets/js/43-onetap.js'), "el.adv = h('div', { 'class': 'ot-adv', hidden: true });"));
     check('the pay page names the advance, the balance and the no-refund rule', str_contains($src('includes/paypage-view.php'), 'AdvancePay::NO_REFUND') && str_contains($src('smartpay.php'), 'AdvancePay::NO_REFUND'));

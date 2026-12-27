@@ -46,20 +46,46 @@ try {
         Response::invalid(['items' => 'Nothing to send.']);
     }
 
+    /* sf1: the paper first. With `slip` the answer carries the ticket itself; messages and the picture follow after it. */
+    require_once INCLUDE_PATH . '/ticketactions.php';
+    EventBus::hold();
+    $sold = [];
     $results = [];
     foreach ($items as $item) {
         if (!is_array($item)) {
             continue;
         }
         try {
-            $results[] = OfflineQueue::sync($item, $staff);
+            $one = OfflineQueue::sync($item, $staff);
+            if ($one['status'] === 'ticketed' && (string) $one['pnr'] !== '') {
+                $bk = BookingService::findByPnr((string) $one['pnr']);
+                if ($bk !== null && !$one['repeat']) {
+                    $sold[] = (int) $bk['id'];
+                }
+                if ($bk !== null && !empty($item['slip']) && (string) $bk['status'] === 'confirmed') {
+                    try {
+                        require_once INCLUDE_PATH . '/slip80.php';
+                        $one['slip'] = Slip80::html($bk, $staff);
+                        TicketActions::auditPrint((string) $one['pnr'], '80mm');
+                    } catch (Throwable $e) {
+                        unset($one['slip']);          // the POS then asks for the slip page itself
+                        Logger::error('POS slip not drawn', ['pnr' => $one['pnr'], 'e' => $e->getMessage()]);
+                    }
+                }
+            }
+            $results[] = $one;
+        } catch (PDOException $e) {
+            Logger::error('offline-sync database error', ['e' => $e->getMessage()]);
+            $results[] = ['uuid' => (string) ($item['uuid'] ?? ''), 'status' => 'received', 'pnr' => null, 'seats' => [], 'labels' => [], 'total' => null, 'reason' => 'Server busy - it is tried again.', 'repeat' => false];
         } catch (RuntimeException $e) {
             $results[] = ['uuid' => (string) ($item['uuid'] ?? ''), 'status' => 'rejected', 'pnr' => null, 'seats' => [],
                           'total' => null, 'reason' => $e->getMessage(), 'repeat' => false];
         }
     }
+    OfflineQueue::afterReply($sold);
     Response::success(['results' => $results]);
 } catch (Throwable $e) {
+    EventBus::release();
     Logger::error('offline-sync failed', ['e' => $e->getMessage()]);
     Response::error('Could not send the requests - they are still on this phone. Try again.', 500);
 }

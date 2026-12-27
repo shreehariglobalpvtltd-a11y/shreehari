@@ -3415,7 +3415,7 @@ final class Ticket
         $booking = Database::fetch(
             'SELECT b.*, l.travel_date, l.boarding_stop, l.drop_stop, l.boarding_time,
                     r.from_city, r.to_city, r.route_code, r.id AS route_id_for_stop,
-                    COALESCE(s.dep_time_override, r.dep_time) AS dep_time, r.arr_time,
+                    COALESCE(s.dep_time_override, r.dep_time) AS dep_time, s.dep_time_override AS day_dep, r.dep_time AS day_route_dep, s.slot AS day_slot, r.arr_time,
                     r.crew_name, r.crew_phone, r.duration_text,
                     bus.bus_name, bus.bus_number, bus.coach_type,
                     a.full_name AS agent_name, a.phone AS agent_phone, a.role AS agent_role,
@@ -3435,6 +3435,9 @@ final class Ticket
         if ($booking === null) {
             throw new RuntimeException('Booking not found for ticket generation.');
         }
+        /* sf1: a day whose bus leaves at another hour prints that hour (display only, the row keeps its label) */
+        if (!class_exists('Boarding')) { require_once __DIR__ . '/boarding.php'; }
+        $booking['boarding_stop'] = Boarding::labelOnDay((string) $booking['boarding_stop'], $booking['boarding_time'], (string) $booking['travel_date'], $booking['day_dep'], (string) $booking['day_route_dep'], (int) $booking['day_slot']);
         // A plate not entered yet (XXXX placeholder) is left off the ticket.
         $booking['bus_number'] = Fleet::publicNumber((string) ($booking['bus_number'] ?? ''));
 
