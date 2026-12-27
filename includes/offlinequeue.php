@@ -133,6 +133,8 @@ final class OfflineQueue
             ];
             $res = $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff);
 
+            self::stampDesk((int) ($res['bookingId'] ?? 0), $item['desk'] ?? null, $staff);
+
             Database::update('offline_requests', [
                 'status'       => 'ticketed',
                 'booking_id'   => ((int) ($res['bookingId'] ?? 0)) ?: null,
@@ -151,6 +153,29 @@ final class OfflineQueue
 
         $row = Database::fetch('SELECT * FROM offline_requests WHERE id = :i', ['i' => (int) $row['id']]) ?? $row;
         return self::answer($row, false);
+    }
+
+    /**
+     * bp1 (27 Dec 2026, owner: "kun counter le kateko"): an office login that has no desk of its own
+     * sold at the counter chosen on the POS. Only the counter's name is written, and only on a sale
+     * that has none. A desk with other money or another company (Nepal) is never written here: its
+     * rate and letterhead are fixed WHILE selling, so that login needs its own desk.
+     */
+    private static function stampDesk(int $bookingId, mixed $desk, array $staff): void
+    {
+        try {
+            require_once __DIR__ . '/counterdesk.php';
+            $code = is_string($desk) ? strtoupper(trim($desk)) : '';
+            $row  = $code !== '' ? CounterDesk::get($code) : null;
+            if ($bookingId <= 0 || $row === null || (int) ($row['is_active'] ?? 0) !== 1 || !CounterDesk::stampColumn()
+                || (string) ($staff['role'] ?? '') === 'agent' || CounterDesk::forAdmin((int) ($staff['id'] ?? 0))['code'] !== ''
+                || CounterDesk::currency($code) !== 'INR' || CounterDesk::entity($code) !== 'IN') {
+                return;
+            }
+            Database::update('bookings', ['counter_code' => $code], "id = :i AND (counter_code IS NULL OR counter_code = '')", ['i' => $bookingId]);
+        } catch (Throwable $e) {
+            Logger::error('POS desk not stamped', ['booking' => $bookingId, 'e' => $e->getMessage()]);   // the ticket itself is fine
+        }
     }
 
     /**

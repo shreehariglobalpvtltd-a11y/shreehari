@@ -40,32 +40,25 @@ if (isset($_GET['test'])) {
     ?><!doctype html>
 <html lang="ne"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Test print</title>
 <style>
-@page{size:80mm auto;margin:3mm}
-*{box-sizing:border-box}
-body{margin:0;width:74mm;font:12px/1.35 "Segoe UI",Arial,"Noto Sans Devanagari",sans-serif;color:#000}
-h1{font-size:15px;margin:0;text-align:center}
-.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.6)}
-.c{text-align:center}.sm{font-size:10px}
-.pnr{font-size:18px;font-weight:800;text-align:center;margin:4px 0}
-hr{border:0;border-top:1px dashed #000;margin:5px 0}
-.qr{display:block;margin:4px auto;width:34mm;height:34mm;image-rendering:pixelated}
-.seat{border:2px solid #000;border-radius:4px;padding:2px 4px;margin:4px 0;text-align:center}
-.seat b{display:block;font-size:26px;font-weight:900}
-.rule{display:flex;justify-content:space-between;font-size:9px}
+@page{margin:0}
+<?= PosPrinter::SLIP_CSS ?>
+
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
 </style></head>
 <body data-prn="<?= $e($p) ?>">
 <?php if (($logo = PosPrinter::logoUri(['entity' => str_starts_with($p, 'NP') ? 'NP' : 'IN'])) !== ''): ?><img class="logo" src="<?= $e($logo) ?>" alt=""><?php endif; ?>
-<h1>TEST PRINT · नमुना</h1>
+<div class="inv">TEST PRINT · नमुना</div>
 <div class="c sm"><?= $e(PosPrinter::PROFILES[$p]) ?></div>
 <hr>
-<div class="pnr">SAMPLE-0000</div>
+<div class="pnr">TEST-0000</div>
+<div class="nm c">TEST राम बहादुर थापा</div>
+<div class="seat"><small>सिट · SEAT</small><b>A1 · A2</b></div>
+<div class="hero"><div><small>मिति · DATE</small><b><?= $e(date('D j M Y')) ?></b></div><div><small>समय · TIME</small><b>13:00</b></div><div><small>बस नं. · BUS</small><b>TEST 01 AB 1234</b></div></div>
 <img class="qr" src="<?= $e(QrCode::dataUri('SHG TEST PRINT - NOT A TICKET - S HARI GLOBAL PVT LTD', 4, 2)) ?>" alt="">
-<div class="seat"><small>सिट · SEAT</small><b>L12 · U3</b></div>
-<div class="rule"><span>|← बायाँ · left</span><span>दायाँ · right →|</span></div>
+<div style="display:flex;justify-content:space-between"><span>|← बायाँ · left</span><span>दायाँ · right →|</span></div>
 <hr>
 <div class="c sm">दुवै किनारा र तलको लाइन पूरा देखियो भने कागज ठीक छ।<br>Both edges and this line visible = the paper fits.<br>यो टिकट होइन · This is not a ticket.</div>
-<script src="/assets/js/pos-printer.js?v=20261225s"></script>
+<script src="/assets/js/pos-printer.js?v=20261227b"></script>
 <script>window.addEventListener('load', function () { if (window.ShgPrinter) ShgPrinter.apply(document, document.body.getAttribute('data-prn')); });</script>
 </body></html><?php
     exit;
@@ -86,6 +79,7 @@ admin_header('Printer setup');
 .pp-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .pp-act button{min-height:46px;padding:0 18px;border-radius:12px;border:0;font:inherit;font-weight:800;cursor:pointer}
 .pp-save{background:#1A3A6A;color:#fff}.pp-test{background:#eef2f8;color:#142033}
+.pp-card[hidden]{display:none}
 .pp-ok{font-weight:800;color:#0B7A3B;align-self:center}
 .pp-row [hidden],.pp-row[hidden]{display:none}
 .pp-row input:disabled+b{opacity:.45}
@@ -96,6 +90,12 @@ admin_header('Printer setup');
 .pp-note{font-size:13.5px;color:var(--mut,#5C6B80);line-height:1.5}
 </style>
 <div class="pp-wrap">
+  <?php /* bp1 (27 Dec 2026): inside the S Hari POS app the app's own printers print, so its one settings page is the one to open */ ?>
+  <div class="pp-card mine" id="ppApp" hidden>
+    <h2>🖨️ यो PC को प्रिन्टर · Printers of this PC</h2>
+    <p class="pp-note">३ वटासम्म प्रिन्टर, अक्षरको size, गाढापन र Test print — सबै एकै ठाउँमा। एउटा प्रिन्टर भए पनि पुग्छ।</p>
+    <div class="pp-act"><button type="button" class="pp-save" id="ppAppGo">प्रिन्टर सेटिङ खोल्ने · Open</button></div>
+  </div>
   <div class="pp-card pp-note">
     <b>🖨️ टिकट प्रिन्टर · Ticket printer</b><br>
     यो सेटिङ <b>यही कम्प्युटर / फोनमा</b> मात्र बस्छ। नेपाल र भारतको, Agent र Office को प्रिन्टर छुट्टै राख्न मिल्छ।
@@ -135,10 +135,12 @@ admin_header('Printer setup');
     <div class="pp-row"><span>अक्षर · Letter size</span>
       <label><input type="radio" name="size" value="s"><b>सानो · Small</b></label>
       <label><input type="radio" name="size" value="m"><b>ठीक · Normal</b></label>
-      <label><input type="radio" name="size" value="l"><b>ठूलो · Large</b></label></div>
-    <div class="pp-row"><span>कालो · Darkness</span>
-      <label><input type="radio" name="dark" value="0"><b>ठीक · Normal</b></label>
-      <label><input type="radio" name="dark" value="1"><b>गाढा · Darker</b></label></div>
+      <label><input type="radio" name="size" value="l"><b>ठूलो · Large</b></label>
+      <label><input type="radio" name="size" value="x"><b>धेरै ठूलो · Extra large</b></label></div>
+    <div class="pp-row"><span>गाढापन · Darkness</span>
+      <label><input type="radio" name="dark" value="0"><b>हल्का · Light</b></label>
+      <label><input type="radio" name="dark" value="1"><b>गाढा · Dark</b></label>
+      <label><input type="radio" name="dark" value="2"><b>धेरै गाढा · Extra dark</b></label></div>
     <div class="pp-row"><span>प्रति · Copies</span>
       <label><input type="radio" name="copies" value="1"><b>1</b></label>
       <label><input type="radio" name="copies" value="2"><b>2</b></label>
@@ -154,12 +156,18 @@ admin_header('Printer setup');
   </form>
 <?php endforeach; ?>
 </div>
-<script src="/assets/js/pos-printer.js?v=20261225s"></script>
+<script src="/assets/js/pos-printer.js?v=20261227b"></script>
 <script>
 (function () {
+  if (window.__shariSetup && window.chrome && window.chrome.webview) {
+    Array.prototype.forEach.call(document.querySelectorAll('.pp-wrap>.pp-card'), function (c) { c.hidden = c.id !== 'ppApp'; });
+    document.getElementById('ppAppGo').addEventListener('click', function () { window.chrome.webview.postMessage({ shd: 'setup' }); });
+    return;
+  }
   if (!window.ShgPrinter) return;
   function read(f) {
     return {
+      v: 2,
       paper: (f.querySelector('[name=paper]:checked') || {}).value,
       size: (f.querySelector('[name=size]:checked') || {}).value,
       copies: (f.querySelector('[name=copies]:checked') || {}).value,

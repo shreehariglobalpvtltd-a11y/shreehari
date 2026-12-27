@@ -1161,8 +1161,8 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
     <tr>
       <td class="st"><?= $e(Seats::displayLabel((string) $r['seat_no'], (string) ($trip['coach_type'] ?? 'sleeper'), (string) ($r['booking_mode'] ?? 'sharing'))) ?></td>
       <td class="nm"><b><?= $isWomanSingle($r) ? '♀ ' : '' ?><?= $e($r['full_name']) ?></b><?= $rInf > 0 ? ' + शिशु ' . $e($neDigits((string) $rInf)) : '' ?>
-        <small>→ <?= $e($stopShort((string) (($r['drop_stop'] ?? '') ?: $trip['to_city']))) ?><?= $ph !== '' ? ' · ' . $e($ph) : '' ?></small></td>
-      <td class="pm"><?= $e($pmk['ne']) ?><?php if ($pmk['mode'] !== 'boarding'): ?><small><?= $e($curSym) ?> <?= $e(number_format($m['ticket'] + $m['extra'])) ?></small><?php endif; ?><?= $pmk['claim'] ? '<small>' . $e(ChalaniPng::payClaimLabel('ne')) . '</small>' : '' ?></td>
+        <small>→ <?= $e($stopShort((string) (($r['drop_stop'] ?? '') ?: $trip['to_city']))) ?><?= $ph !== '' ? ' · ' . $e($ph) : '' ?><br>काट्ने: <?= $e(ChalaniStrip::counterOf($r)) ?></small></td>
+      <td class="pm"><?= $e($pmk['ne']) ?><?php if ($pmk['mode'] !== 'boarding'): ?><small><?= $e($curSym) ?> <?= $e(number_format($m['ticket'] + $m['extra'])) ?></small><?php endif; ?><?= $pmk['claim'] ? '<small>' . $e(ChalaniPng::payClaimLabel('ne')) . '</small>' : '' ?><?= $pmk['first'] && (float) ($r['adv_paid'] ?? 0) > 0 && $pmk['amt'] > 0 ? '<small>अग्रिम ₹' . $e(number_format((float) $r['adv_paid'])) . '</small>' : '' ?></td>
     </tr>
   <?php endforeach; ?>
   </tbody></table>
@@ -1175,6 +1175,9 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
     <?php if (ChalaniStrip::hasOther($t80Strip)): ?><tr><td>अन्य भुक्तानी · Other paid</td><td><?= $e($curSym) ?> <?= $e(number_format($t80Strip['other'])) ?></td></tr><?php endif; ?>
     <tr class="big"><td>ड्यू बाँकी · Due<?= $t80Strip['dueN'] > 0 ? ' (' . $e($neDigits((string) $t80Strip['dueN'])) . ' जना)' : '' ?></td><td><?= $e($curSym) ?> <?= $e(number_format($t80Strip['due'])) ?></td></tr>
     <tr><td>बसमा उठाउनु पर्ने</td><td><?= $e($neDigits((string) $totals['boardDueN'])) ?> जना · <?= $e($curSym) ?> <?= $e(number_format($totals['boardDue'])) ?></td></tr>
+  </table>
+  <hr><table class="sum"><?php foreach (ChalaniStrip::byCounter($rows, $t80Strip) as $dl): ?>
+    <tr><td><b><?= $e($dl['label']) ?></b><br><?= $e($neDigits((string) $dl['pax'])) ?> जना · नगद <?= $e(number_format($dl['cash'])) ?> · अनलाइन <?= $e(number_format($dl['online'])) ?></td><td><?= $e($curSym) ?> <?= $e(number_format($dl['amount'])) ?><?= $dl['due'] > 0 ? '<br>बाँकी ' . $e(number_format($dl['due'])) : '' ?></td></tr><?php endforeach; ?>
   </table>
   <div class="sg"><div>कन्डक्टरको सही</div><div>चालकको सही</div></div>
   <div class="ft"><?= $e($t80Co['phone']) ?> · <?= $e($t80Co['web']) ?><br>छापिएको : <?= $e(date('Y-m-d H:i')) ?> IST · कम्प्युटरबाट तयार</div>
@@ -1523,6 +1526,7 @@ foreach ($rows as $r) {
 $chStripOn = ChalaniStrip::on();
 $chCur     = $dm['cur'] !== null ? (string) $dm['cur']['code'] : 'INR';
 $scrStrip  = ChalaniStrip::fromDm($dm, $dm['cur'] !== null);
+$scrDesks  = ChalaniStrip::byCounter($rows, $scrStrip);   // bp1 (27 Dec 2026): this bus, counter by counter
 $chExport  = $scopeId === null ? ChalaniStrip::mayExport() : Settings::getBool('agent_chalani_on', true);
 $chPoll    = ChalaniStrip::pollOn() && $trip !== null;
 $chCounterView = ChalaniStrip::counterView();
@@ -1957,6 +1961,14 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
       <div class="s-other"<?= $chOther ? '' : ' hidden' ?> title="कार्यालयले तिरेको भनेको, तर नगद / अनलाइन थाहा छैन · Paid per the office, way not known"><small><?= Security::e($chL['other']) ?></small><b data-strip="other"><?= Security::e(ChalaniStrip::money($scrStrip['other'], $chCur)) ?></b></div>
     </div>
     <?php endif; ?>
+    <?php if ($chStripOn && $scrDesks !== []): ?>
+    <div class="mf-ctr mf-ctr-scroll no-print" id="mfDesks"><h4>यो बसको टिकट कुन काउन्टरले काट्यो · This bus, counter by counter</h4><table>
+      <thead><tr><th>काउन्टर · Counter</th><th class="r">टिकट</th><th class="r">यात्री</th><th class="r">जम्मा</th><th class="r">नगद</th><th class="r">अनलाइन</th><?php if (ChalaniStrip::hasOther($scrStrip)): ?><th class="r">अन्य</th><?php endif; ?><th class="r">बाँकी</th></tr></thead><tbody>
+      <?php foreach ($scrDesks as $dl): ?><tr><td><b><?= Security::e($dl['label']) ?></b></td><td class="r"><?= (int) $dl['tickets'] ?></td><td class="r"><?= (int) $dl['pax'] ?></td>
+        <?php foreach (ChalaniStrip::hasOther($scrStrip) ? ['amount', 'cash', 'online', 'other'] : ['amount', 'cash', 'online'] as $dk): ?><td class="r"><?= Security::e(ChalaniStrip::money($dl[$dk], $chCur)) ?></td><?php endforeach; ?>
+        <td class="r<?= $dl['due'] > 0 ? ' due' : '' ?>"><?= Security::e(ChalaniStrip::money($dl['due'], $chCur)) ?></td></tr><?php endforeach; ?>
+      </tbody></table></div>
+    <?php endif; ?>
     <?php if ($chPoll): ?><div class="mf-live no-print" id="mfLive">⟳ हरेक २० सेकेन्डमा आफैं अपडेट · Updates itself every 20 s<span data-live="at"></span></div><?php endif; ?>
   </div>
 
@@ -2215,12 +2227,13 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
             <br><small class="muted"><?= Security::e($payLabel($r)) ?><?= !empty($r['pay_method']) ? ' · ' . Security::e(strtoupper((string) $r['pay_method'])) : '' ?></small>
             <?php /* 16 Nov 2026: how this row pays (the amount once per booking), and for a
                      pay-at-boarding passenger still due the crew's 💳 QR to their pay page */ ?>
-            <?php $rPm = $payMark($r); ?><br><span class="mf-pm pm-<?= Security::e($rPm['mode']) ?>" data-mf-pm><?= Security::e($pmStaff($rPm, $rPm['first'])) ?></span><?php if ($rPm['claim']): ?> <span class="mf-pm pm-pending"><?= Security::e(ChalaniPng::payClaimLabel('staff')) ?></span><?php endif; ?>
+            <?php $rPm = $payMark($r); ?><br><span class="mf-pm pm-<?= Security::e($rPm['mode']) ?>" data-mf-pm><?= Security::e($pmStaff($rPm, $rPm['first'])) ?></span><?php $rAdv = $rPm['first'] ? ChalaniStrip::advanceText($r, (float) $rPm['amt']) : ''; if ($rAdv !== ''): /* bp1 */ ?><br><b class="mf-adv"><?= Security::e($rAdv) ?></b><?php endif; ?><?php if ($rPm['claim']): ?> <span class="mf-pm pm-pending"><?= Security::e(ChalaniPng::payClaimLabel('staff')) ?></span><?php endif; ?>
             <?php if ($rPm['mode'] === 'boarding'): ?><button type="button" class="mf-qr no-print" data-payqr
               data-pnr="<?= Security::e((string) $r['pnr']) ?>" data-name="<?= Security::e($pmLead[(int) $r['booking_id']] ?? (string) $r['full_name']) ?>"
               data-amt="<?= Security::e(inr((float) $rPm['amt'])) ?>" data-link="<?= Security::e(ChalaniPng::payLink((string) $r['pnr'], true)) ?>"
               data-qr="<?= Security::e($payQrSrc((string) $r['pnr'])) ?>" title="यात्रुलाई अनलाइन तिर्ने QR देखाउनुहोस् · Show the passenger a QR to pay online (free)">💳 QR</button><?php endif; ?></td>
           <td><?= Security::e($sourceLabel($r)) ?>
+            <?php if (!empty($r['sold_by_admin_id'])): /* bp1 */ ?><br><small>📍 <b><?= Security::e(ChalaniStrip::counterOf($r)) ?></b></small><?php endif; ?>
             <?php /* 25 Nov 2026 (release ch): who cut it, by name (the seller login) */ ?>
             <?php if (!empty($r['sold_by_admin_id']) && (string) (($r['agent_name'] ?? '') ?: ($r['agent_user'] ?? '')) !== ''): ?>
               <br><small>बुक गर्ने · by <b><?= Security::e((string) (($r['agent_name'] ?? '') ?: ($r['agent_user'] ?? ''))) ?></b></small>

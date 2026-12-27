@@ -19,10 +19,14 @@
 (function (w) {
   'use strict';
   var KEY = 'shg:printer:v1';
-  var DEF = { paper: 80, size: 'm', auto: 1, close: 0, copies: 1, via: 'dialog', dark: 0, baud: 115200 };
+  var DEF = { v: 2, paper: 80, size: 'm', auto: 1, close: 0, copies: 1, via: 'dialog', dark: 1, baud: 115200 };
   /* body = what the print head really covers, in mm: about 72 of an 80 mm roll, 48 of a 58 mm roll */
   var PAPER = { 80: { page: '80mm', body: 72, qr: 34, dots: 576 }, 58: { page: '58mm', body: 48, qr: 28, dots: 384 } };
-  var SIZE = { s: 0.9, m: 1, l: 1.12 };
+  var SIZE = { s: 0.88, m: 1, l: 1.12, x: 1.25 };
+  /* bp1 (27 Dec 2026, owner: "print sano ra fikka"): how thick each letter is burned. Only letters get the
+     extra line around them - a QR or the logo made fatter would not scan / would fill up. */
+  var INK = [0, 0.3, 0.6];
+  function inkCss(p) { return INK[p.dark] ? 'body{-webkit-text-stroke:' + INK[p.dark] + 'px #000}.inv{-webkit-text-stroke:0}' : ''; }
   var BAUD = [9600, 19200, 38400, 115200];
   var VIA = ['dialog', 'usb', 'serial', 'rawbt'];
 
@@ -39,7 +43,8 @@
       close: p.close ? 1 : 0,
       copies: Math.min(3, Math.max(1, parseInt(p.copies, 10) || 1)),
       via: VIA.indexOf(p.via) > 0 ? p.via : 'dialog',
-      dark: +p.dark ? 1 : 0,
+      v: 2,
+      dark: p.v === 2 ? Math.min(2, Math.max(0, parseInt(p.dark, 10) || 0)) : +p.dark ? 2 : 1,   /* saved before bp1: "normal" was too thin */
       baud: BAUD.indexOf(+p.baud) >= 0 ? +p.baud : 115200
     };
   }
@@ -76,7 +81,7 @@
     var body = doc.body.cloneNode(true);
     Array.prototype.forEach.call(body.querySelectorAll('script,.np'), function (x) { x.parentNode.removeChild(x); });
     var css = Array.prototype.map.call(doc.querySelectorAll('style'), function (s) { return s.textContent; }).join('\n') +
-      '\nbody{margin:0!important;padding:0!important;box-shadow:none!important;background:#fff!important;width:' + (mm / z) + 'mm!important;zoom:' + z + '}';
+      '\nbody{margin:0!important;padding:0!important;box-shadow:none!important;background:#fff!important;width:' + (mm / z) + 'mm!important;zoom:' + z + '}' + inkCss({ dark: Math.min(2, +p.dark || 0) });
     var st = doc.createElement('style'); st.textContent = css;
     body.insertBefore(st, body.firstChild);
     var xml = new w.XMLSerializer().serializeToString(body);
@@ -91,7 +96,7 @@
           var c = doc.createElement('canvas'); c.width = dots; c.height = H;
           var x = c.getContext('2d', { willReadFrequently: true });
           x.fillStyle = '#fff'; x.fillRect(0, 0, dots, H); x.drawImage(im, 0, 0);
-          var px = x.getImageData(0, 0, dots, H).data, row = dots / 8, bits = new Uint8Array(row * H), last = -1, cut = p.dark ? 225 : 195;   /* thin नेपाली strokes stay whole */
+          var px = x.getImageData(0, 0, dots, H).data, row = dots / 8, bits = new Uint8Array(row * H), last = -1, cut = +p.dark ? 225 : 195;   /* thin नेपाली strokes stay whole */
           for (var y = 0, i = 0; y < H; y++) for (var q = 0; q < dots; q++, i += 4) {
             if (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < cut) { bits[y * row + (q >> 3)] |= 128 >> (q & 7); last = y; }
           }
@@ -222,11 +227,13 @@
     opts = opts || {};
     var p = get(profile), g = PAPER[p.paper], z = SIZE[p.size];
     var st = doc.createElement('style');
-    st.textContent = '@page{size:' + g.page + ' auto;margin:' + (p.paper === 58 ? '0 2mm 3mm' : '3mm') + '}' +
-      'body{width:' + (g.body / z).toFixed(2) + 'mm;zoom:' + z + '}' + '.qr{width:' + g.qr + 'mm;height:' + g.qr + 'mm}' +
-      (p.dark ? 'body{font-weight:600}' : '') +
+    /* no page margin: a driver's "80 mm" page is already only the 72 mm the head covers, and a margin on top
+       made the browser shrink the whole slip */
+    st.textContent = '@page{margin:0}' +
+      'body{width:' + (g.body / z).toFixed(2) + 'mm;zoom:' + z + '}@media print{body{margin:0 auto}}' + '.qr{width:' + g.qr + 'mm;height:' + g.qr + 'mm}' +
+      inkCss(p) +
       '.np{text-align:center;margin:0 0 6px}@media print{.np{display:none!important}}' +
-      (p.paper === 58 ? '.seat b{font-size:22px}.pnr{font-size:16px}.logo{max-width:28mm;max-height:16mm}' : '');
+      (p.paper === 58 ? 'body{font-size:14px}h1{font-size:18px}.nm,.hero b{font-size:20px}.seat b{font-size:34px}.pnr,.no{font-size:19px}.tot td,.big{font-size:20px}.logo{max-width:30mm}' : '');
     doc.head.appendChild(st);
     doc.documentElement.setAttribute('data-paper', String(p.paper));
     sharpQr(doc, p);

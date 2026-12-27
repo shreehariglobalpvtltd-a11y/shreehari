@@ -172,6 +172,59 @@ final class ChalaniStrip
         return $s;
     }
 
+    /**
+     * bp1 (27 Dec 2026, owner: "kun counter le kateko, payment ko details"): where a ticket was cut.
+     * The desk stamped on the sale; without one, the channel (online, or the office).
+     */
+    public static function counterOf(array $r): string
+    {
+        $code = strtoupper(trim((string) ($r['counter_code'] ?? '')));
+        if ($code !== '') {
+            return CounterDesk::label($code);
+        }
+        /* an older sale with no stamp: the seller's own desk, as CounterDesk::scopeClause() reads it */
+        static $own = [];
+        $by = (int) ($r['sold_by_admin_id'] ?? 0);
+        if ($by > 0) {
+            $own[$by] ??= CounterDesk::forAdmin($by)['code'];
+            if ($own[$by] !== '') {
+                return CounterDesk::label($own[$by]);
+            }
+        }
+        return empty($r['sold_by_admin_id']) ? 'अनलाइन · Online' : 'काउन्टर नखुलेको · No counter';
+    }
+
+    /**
+     * The bus's money counter by counter: the strip's own per-row figures, only grouped, so the
+     * lines always add up to the strip.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @param array<string,mixed>            $strip fromRows() / fromDm() of the same rows
+     * @return array<string,array{label:string,tickets:int,pax:int,amount:float,cash:float,online:float,other:float,due:float}>
+     */
+    public static function byCounter(array $rows, array $strip): array
+    {
+        $out = []; $seen = [];
+        foreach ($rows as $r) {
+            $k = self::counterOf($r);
+            $out[$k] ??= ['label' => $k, 'tickets' => 0, 'pax' => 0, 'amount' => 0.0, 'cash' => 0.0, 'online' => 0.0, 'other' => 0.0, 'due' => 0.0];
+            $line = $strip['rows'][(int) ($r['pax_id'] ?? 0)] ?? self::row([], 'due');
+            foreach (['amount', 'cash', 'online', 'other', 'due'] as $f) { $out[$k][$f] += (float) $line[$f]; }
+            $out[$k]['pax']++;
+            $bid = (int) ($r['booking_id'] ?? 0);
+            if (!isset($seen[$bid])) { $seen[$bid] = true; $out[$k]['tickets']++; }
+        }
+        uasort($out, static fn(array $a, array $b): int => $b['pax'] <=> $a['pax']);
+        return $out;
+    }
+
+    /** "अग्रिम ₹500 · बाँकी ₹1,700" for a booking that paid a part and still owes the rest, else ''. In rupees x $rate. */
+    public static function advanceText(array $r, float $due, string $currency = 'INR', float $rate = 1.0): string
+    {
+        $in = (float) ($r['adv_paid'] ?? 0);
+        return $in > 0.0 && $due > 0.009 ? 'अग्रिम ' . self::money($in * $rate, $currency) . ' · बाँकी ' . self::money($due * $rate, $currency) : '';
+    }
+
     /** Is there settled money that is neither cash nor online (the "Other paid" figure)? */
     public static function hasOther(array $strip): bool
     {

@@ -62,6 +62,7 @@ input.bad{border-color:var(--bad);background:var(--badb)}
 .chk{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}.chk input{width:22px;height:22px;min-height:0;accent-color:var(--ink)}
 .prn-now{font-weight:800;margin:0 0 10px}.prn-i{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1.5px solid var(--line);border-radius:12px;background:var(--card);min-height:52px;padding:6px 14px;margin:0 0 8px;font-weight:700}
 .prn-i small{display:block;font-weight:500;color:var(--mut)}.prn-i.on{border-color:var(--ink);background:var(--ink);color:#fff}.prn-i.on small{color:#cfcfd4}
+.prn-i.on .btn:not(.red){color:#111;background:#fff}div.prn-i{flex-wrap:wrap;padding:10px 14px}.prn-i .g{flex:1 1 200px;overflow-wrap:anywhere}#advSeg{margin:-2px 0 10px}#advSeg:empty{display:none}
 #scan,#pair{margin:2px 0 14px}.ver{text-align:center;color:var(--mut);font-size:13px}
 .ask{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:9;animation:in .15s}
 .ask .box{background:var(--card);border-radius:20px;padding:20px;width:min(460px,100%)}.ask h2{margin:0 0 8px;font-size:20px}.ask .acts{margin-top:16px}.ask .acts .btn{flex:1;min-height:52px;font-size:16px}

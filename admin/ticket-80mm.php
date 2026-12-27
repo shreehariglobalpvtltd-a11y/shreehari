@@ -100,26 +100,14 @@ $logo80 = PosPrinter::logoUri($co80);
 ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title><?= $e($pnr) ?> · 80 mm</title>
 <style>
-@page{size:80mm auto;margin:3mm}
-*{box-sizing:border-box}
-body{margin:0;width:74mm;font:12px/1.35 "Segoe UI",Arial,"Noto Sans Devanagari",sans-serif;color:#000}
-h1{font-size:15px;margin:0;text-align:center;letter-spacing:.04em}
-.logo{display:block;margin:0 auto 4px;max-width:36mm;max-height:20mm;filter:grayscale(1) contrast(1.6)}
-.c{text-align:center}.sm{font-size:11px;font-weight:500}.b{font-weight:700}
-.pnr{font-size:18px;font-weight:800;text-align:center;letter-spacing:.05em;margin:4px 0}
-hr{border:0;border-top:1px dashed #000;margin:5px 0}
-table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td:last-child{text-align:right}
-.qr{display:block;margin:4px auto;width:34mm;height:34mm;image-rendering:pixelated}
-.big{font-size:16px;font-weight:800}
-.seat{border:2px solid #000;border-radius:4px;padding:2px 4px;margin:4px 0;text-align:center}
-.seat small{display:block;font-size:10px;font-weight:700;letter-spacing:.06em}
-.seat b{display:block;font-size:26px;line-height:1.1;font-weight:900;letter-spacing:.03em}
-.box{border:1px solid #000;padding:3px;text-align:center;font-weight:800;margin:4px 0}
+@page{margin:0}
+<?= PosPrinter::SLIP_CSS ?>
+
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
 .np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
 </style></head>
 <body data-prn="<?= $e($prn80) ?>">
-<script src="/assets/js/pos-printer.js?v=20261225s"></script>
+<script src="/assets/js/pos-printer.js?v=20261227b"></script>
 <script>
 /* no saved printer (or the script did not load) = exactly as before: 80 mm, print at once */
 window.addEventListener('load', function () {
@@ -138,18 +126,18 @@ window.addEventListener('load', function () {
 <?php endif; ?>
 <hr>
 <div class="pnr"><?= $e($pnr) ?></div>
-<img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">
-<?php if ($map80 !== ''): ?><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR"><div class="c sm b">चढ्ने ठाउँ · PICKUP MAP</div><?php endif; ?>
-<?php if ($seat80 !== ''): ?><div class="seat"><small>सिट · SEAT<?= count($seats) > 1 ? 'S' : '' ?></small><b><?= $e($seat80) ?></b><?php if ($floor80 !== ''): ?><small><?= $e($floor80) ?></small><?php endif; ?></div><?php endif; ?>
+<?php if ($pax !== []): /* bp1: who, which berth, when, which bus - readable at arm's length */ ?><div class="nm c"><?= $e((string) $pax[0]['full_name']) ?><?= count($pax) > 1 ? ' +' . (count($pax) - 1) : '' ?></div>
+<?php endif; ?><?php if ($seat80 !== ''): ?><div class="seat"><small>सिट · SEAT<?= count($seats) > 1 ? 'S' : '' ?></small><b><?= $e($seat80) ?></b><?php if ($floor80 !== ''): ?><small><?= $e($floor80) ?></small><?php endif; ?></div><?php endif; ?>
 <?php if ($leg !== null): ?>
+<div class="hero"><div><small>मिति · DATE</small><b><?= $e(formatDate((string) $leg['travel_date'], 'D j M Y')) ?></b></div>
+<?php if ($time !== ''): ?><div><small>समय · TIME</small><b><?= $e($time) ?></b></div><?php endif; ?>
+<?php if ($bus80 !== ''): ?><div><small>बस नं. · BUS</small><b><?= $e($bus80) ?></b></div><?php endif; ?></div>
 <table>
   <tr><td>Route</td><td class="b"><?= $e($leg['from_city'] . ' → ' . $leg['to_city']) ?></td></tr>
-  <tr><td>Date</td><td class="b"><?= $e(formatDate((string) $leg['travel_date'], 'D j M Y')) ?></td></tr>
   <tr><td>Boarding</td><td class="b"><?= $e((string) $disp['name']) ?> <?= $e($time) ?></td></tr>
   <?php if ($report !== ''): ?><tr><td>Report by</td><td class="b"><?= $e($report) ?></td></tr><?php endif; ?>
-  <?php /* tkt (22 Dec 2026): drop, bus and mobile, as on the A4 ticket */ ?>
+  <?php /* tkt (22 Dec 2026): drop and mobile, as on the A4 ticket */ ?>
   <?php if (trim((string) ($leg['drop_stop'] ?? '')) !== ''): ?><tr><td>Drop</td><td class="b"><?= $e(explode(' @ ', (string) $leg['drop_stop'])[0]) ?></td></tr><?php endif; ?>
-  <?php if ($bus80 !== ''): ?><tr><td>Bus</td><td class="b"><?= $e($bus80) ?></td></tr><?php endif; ?>
   <?php if (!isPlaceholderPhone((string) $b['contact_phone'])): ?><tr><td>Mobile</td><td class="b"><?= $e((string) $b['contact_phone']) ?></td></tr><?php endif; ?>
 </table>
 <?php endif; ?>
@@ -172,9 +160,11 @@ window.addEventListener('load', function () {
 <?php else: ?>
 <div class="box"><?= $paid ? 'PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
 <?php endif; ?>
-<?php if ($adv80 !== null && !$paid): ?><div class="sm">अग्रिम · Advance paid: <b><?= $e($amt80($adv80['in'])) ?></b> · बाँकी · Balance: <b><?= $e($amt80($adv80['due'])) ?></b><br><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
+<?php if ($adv80 !== null && !$paid): ?><table><tr><td>अग्रिम · Advance paid</td><td><?= $e($amt80($adv80['in'])) ?></td></tr><tr><td class="b">बाँकी · Balance</td><td class="big"><?= $e($amt80($adv80['due'])) ?></td></tr></table><div class="sm"><?= $e(AdvancePay::NO_REFUND) ?></div><?php endif; ?>
 <?php if ($st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== ''): ?><div class="sm">टिकट काट्ने · Booked by: <b><?= $e($st80['bookedBy']) ?></b></div><?php endif; ?>
 <?php if ($st80 !== null && is_array($st80['payTo'] ?? null)): /* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay */ ?><div class="sm"><?= $e($st80['payTo']['label']) ?> <b><?= $e($st80['payTo']['value']) ?></b></div><?php endif; ?>
+<img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">
+<?php if ($map80 !== ''): ?><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR"><div class="c sm b">चढ्ने ठाउँ · PICKUP MAP</div><?php endif; ?>
 <?php
 /* acct1 (owner 1 Dec 2026: "passenger lai ticket ma niyam"): the first 4 passenger rules (admin/company-rules.php) */
 $rules80 = [];
