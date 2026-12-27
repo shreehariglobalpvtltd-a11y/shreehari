@@ -112,7 +112,10 @@ try {
         $rows[] = ['key' => 'me', 'label' => (string) ($staff['full_name'] ?: $staff['username']), 'kind' => 'seller', 'tickets' => count($list), 'seats' => (int) $sum('seats'),
             'total' => $sum('total'), 'cash' => $sum('cash'), 'online' => $sum('online'), 'disc' => $sum('disc'), 'due' => $sum('due'), 'refund' => 0.0, 'cur' => 'INR', 'cashLocal' => $sum('cash')];
     }
-    Response::success(['scope' => $seller !== null ? 'own' : ($desk !== '' ? 'desk' : 'all'), 'from' => $from, 'to' => $to, 'rows' => $rows, 'list' => $list, 'more' => $more]);
+    /* dt1: tickets cancelled in these days (whoever sold them, inside the same scope), and the money to give back */
+    $cx = Database::fetch("SELECT COUNT(*) AS n, COALESCE(SUM(b.refund_amount), 0) AS back FROM bookings b WHERE " . str_replace("b.status IN ('confirmed','completed')", "b.status = 'cancelled' AND b.confirmed_at IS NOT NULL", $where)
+        . ' AND b.cancelled_at >= :f AND b.cancelled_at < :t1', ['f' => $from, 't1' => addDaysISO($to, 1)] + $par) ?? [];
+    Response::success(['cancelled' => ['n' => (int) ($cx['n'] ?? 0), 'back' => (float) ($cx['back'] ?? 0)], 'scope' => $seller !== null ? 'own' : ($desk !== '' ? 'desk' : 'all'), 'from' => $from, 'to' => $to, 'rows' => $rows, 'list' => $list, 'more' => $more]);
 } catch (Throwable $e) {
     Response::serverError($e);
 }

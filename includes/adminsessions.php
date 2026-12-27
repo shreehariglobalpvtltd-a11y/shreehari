@@ -454,8 +454,13 @@ final class AdminSessions
         try {
             $role = (string) ($admin['role'] ?? '');
             $id   = (int) ($admin['id'] ?? 0);
-            if ($id <= 0 || $role === '' || $role === 'viewer' || in_array($role, ['superadmin', 'manager', 'accountant'], true)) {
+            if ($id <= 0 || $role === '' || $role === 'viewer') {
                 return false;
+            }
+            if (in_array($role, ['superadmin', 'manager', 'accountant'], true)) {
+                /* dt1 (27 Dec 2026, owner: "ek choti login garepachhi save hos"): an office login stays on its
+                   device too - only when the owner switches it on, never with 2FA. OFF = as before. */
+                return Settings::getBool('login_remember_office_device_on', false) && !Auth::admin2faEnabled($id);
             }
             $roles = array_values(array_filter(array_map('strval', Settings::getArray('login_remember_roles', self::DEFAULT_ROLES))));
             return in_array($role, $roles, true) && !Auth::admin2faEnabled($id);

@@ -685,7 +685,7 @@ try {
        tests/fp1-fonepay-crew-test.php renders both copies; here: the agents' copy still masks, the strip sits behind $crew */
     check('public link: phones stay masked, the strip only on the crew copy', str_contains($lv, 'OpsHub::maskPhone(') && str_contains($lv, 'if ($crew) {')
         && str_contains($lv, '$crew = $ckey !== \'\' && OpsHub::checkCrewKey($ckey);'));
-    check('LAYOUT_VERSION bumped once (20)', ChalaniPng::LAYOUT_VERSION === 20);
+    check('LAYOUT_VERSION is 20 or later', ChalaniPng::LAYOUT_VERSION >= 20);
 } catch (Throwable $e) {
     $FAIL++;
     echo "  ERROR  " . $e->getMessage() . "\n  " . $e->getFile() . ':' . $e->getLine() . "\n";

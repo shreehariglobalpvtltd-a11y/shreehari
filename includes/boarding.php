@@ -268,6 +268,19 @@ final class Boarding
     }
 
     /**
+     * dt1 (27 Dec 2026, owner: "seat ra chalani ma location wise color"): one colour per pickup place, by its
+     * position on the route - [strong, light tint]. The strong ones are the seat map's own (.stop-c0 .. .stop-c7).
+     */
+    public const PLACE_COLOURS = [['#2563EB', '#DBE7FE'], ['#7C3AED', '#E9DFFD'], ['#0F766E', '#CFF3EE'], ['#C2410C', '#FDE3D3'],
+                                  ['#BE123C', '#FBD9E0'], ['#4D7C0F', '#E2F2C6'], ['#0369A1', '#D3ECFA'], ['#A16207', '#FBEBBE']];
+
+    /** The pair for place number $no (1 = the first pickup); a grey one for "no place". @return array{0:string,1:string} */
+    public static function placeColour(int $no): array
+    {
+        return $no > 0 ? self::PLACE_COLOURS[($no - 1) % count(self::PLACE_COLOURS)] : ['#475569', '#E6EAF0'];
+    }
+
+    /**
      * How a stop reads on a ticket: a short code, a short name and the
      * pickup time carried in the label —
      *   "S Hari Parking, Nana Chiloda @ 21:00 [23.171,72.623]"

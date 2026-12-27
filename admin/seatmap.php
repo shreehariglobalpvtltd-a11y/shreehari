@@ -660,7 +660,7 @@ admin_header('Seat Map · सिट नक्सा', 'seatmap');
    every status fill they sit on (they are chips + a stripe, never the fill). */
 .stop-c0{--stop-c:#2563eb;--stop-ink:#fff}
 .stop-c1{--stop-c:#7c3aed;--stop-ink:#fff}
-.stop-c2{--stop-c:#0d9488;--stop-ink:#fff}
+.stop-c2{--stop-c:#0f766e;--stop-ink:#fff}
 .stop-c3{--stop-c:#c2410c;--stop-ink:#fff}
 .stop-c4{--stop-c:#be123c;--stop-ink:#fff}
 .stop-c5{--stop-c:#4d7c0f;--stop-ink:#fff}

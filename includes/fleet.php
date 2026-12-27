@@ -213,6 +213,11 @@ final class Fleet
      */
     public static function planFor(array|int $route, string $travelDate): array
     {
+        /* dt1 (27 Dec 2026): the office's own dates (odd / even / single, admin/run-days.php) come first */
+        require_once __DIR__ . '/rundays.php';
+        if (!RunDays::runs($travelDate)) {
+            return ['runs' => false, 'bus' => null, 'leg' => '', 'slot' => 0];
+        }
         $rot = self::rotation();
         if (!$rot['enabled'] || $rot['buses'] === []) {
             return ['runs' => true, 'bus' => null, 'leg' => '', 'slot' => 0];

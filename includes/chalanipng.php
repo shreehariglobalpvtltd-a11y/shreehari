@@ -50,7 +50,7 @@ final class ChalaniPng
     public const HEIGHT = 1414;
 
     /** Bump whenever the drawing changes, so every cached page re-renders once. */
-    public const LAYOUT_VERSION = 20;  // 20 = fx1 chalani pass: copy tag (agent / desk) in the number, the head and the file name; name on its own line with ticket no. + ID under it; driver phone, place list and remarks no longer cut; flags by direction; BS date; extra seats + lap infants on the seat chart (26 Nov 2026)   // 19 = strip review: a fifth OTHER PAID chip when not zero, an office-marked-due row counted in DUE (25 Nov 2026)   // 18 = uniform chalani (release ch): Total | Cash | Online | Due strip under the route line, PAID / DUE row chips (25 Nov 2026)   // 17 = desk copy (NP-2): ?desk= filter, an NPR desk draws NPR (Rs beside the net), the desk in the number (19 Nov 2026)   // 16 = pay at boarding: ON BOARDING Rs X / PAID / AGENT / ONLINE PENDING marks per row + a two-column summary with "To collect on boarding" (16 Nov 2026)   // 15 = special (desk-extra) payments: row remark, infants, 2 summary lines (16 Nov 2026)   // 14 = single column drawn LEFT of the aisle (6 Nov 2026)   // 13 was:  // 13 = berth numbers: single side first (A1 A2 | A3..A6) (6 Nov 2026)   // 12 = place no. in BOARDING, women on a single sleeper in pink, place strip, seat-chart page (6 Nov 2026)   // 11 = TRUST: "Computer-generated" + GSTIN (when set) on the official-document line, IST on the Generated stamp (10 Oct 2026)   // 10 = GOLD template: mantra strip, gold seal + foil, cream mandala paper, payment QR on every page, blessing band (9 Oct 2026)   // 9 = emblem without the white chip, India + Nepal flags, heritage art in the band (9 Oct 2026)   // 8 = seat column prints the two-floor grid A1-F6 / A7-F12 (23 Sep 2026)   // 7 = chalani number carries the extra-bus slot (17 Sep 2026)   // 6 = seat column prints the LA1/UA1 row-letter grid   // 5 = the cache key covers every drawn field   // 2 = passenger names print in their own script
+    public const LAYOUT_VERSION = 21;  // 21 = dt1: a berth in its pickup place's colour on the seat chart, the place chips in the same colours (27 Dec 2026)   // 20 = fx1 chalani pass: copy tag (agent / desk) in the number, the head and the file name; name on its own line with ticket no. + ID under it; driver phone, place list and remarks no longer cut; flags by direction; BS date; extra seats + lap infants on the seat chart (26 Nov 2026)   // 19 = strip review: a fifth OTHER PAID chip when not zero, an office-marked-due row counted in DUE (25 Nov 2026)   // 18 = uniform chalani (release ch): Total | Cash | Online | Due strip under the route line, PAID / DUE row chips (25 Nov 2026)   // 17 = desk copy (NP-2): ?desk= filter, an NPR desk draws NPR (Rs beside the net), the desk in the number (19 Nov 2026)   // 16 = pay at boarding: ON BOARDING Rs X / PAID / AGENT / ONLINE PENDING marks per row + a two-column summary with "To collect on boarding" (16 Nov 2026)   // 15 = special (desk-extra) payments: row remark, infants, 2 summary lines (16 Nov 2026)   // 14 = single column drawn LEFT of the aisle (6 Nov 2026)   // 13 was:  // 13 = berth numbers: single side first (A1 A2 | A3..A6) (6 Nov 2026)   // 12 = place no. in BOARDING, women on a single sleeper in pink, place strip, seat-chart page (6 Nov 2026)   // 11 = TRUST: "Computer-generated" + GSTIN (when set) on the official-document line, IST on the Generated stamp (10 Oct 2026)   // 10 = GOLD template: mantra strip, gold seal + foil, cream mandala paper, payment QR on every page, blessing band (9 Oct 2026)   // 9 = emblem without the white chip, India + Nepal flags, heritage art in the band (9 Oct 2026)   // 8 = seat column prints the two-floor grid A1-F6 / A7-F12 (23 Sep 2026)   // 7 = chalani number carries the extra-bus slot (17 Sep 2026)   // 6 = seat column prints the LA1/UA1 row-letter grid   // 5 = the cache key covers every drawn field   // 2 = passenger names print in their own script
 
     private const M         = 48;     // page margin
     private const ROW_H     = 42;
@@ -944,7 +944,7 @@ final class ChalaniPng
         $white = $c('#FFFFFF'); $navy = $c('#0A2A8F'); $ink = $c('#1A1A2E'); $muted = $c('#5F5747'); $goldL = $c('#F3DE8A');
         $rose = $c('#C2185B'); $head = $c('#E4E8EF'); $cream = $c('#FFF8E7');
         $pal = [
-            'free' => [$c('#EAF7EE'), $c('#9FD3AE'), $c('#14532D')],
+            'free' => [$white, $c('#C5CEDB'), $c('#64748B')],
             'busy' => [$c('#DCE8FB'), $c('#6E95D8'), $navy],
             'w'    => [$c('#FDE7F2'), $c('#E06AA8'), $c('#9D1C5E')],
             'ws'   => [$c('#F8BBD9'), $rose, $c('#880E4F')],
@@ -986,15 +986,25 @@ final class ChalaniPng
         $cellH = (int) min(150, max(70, ($H - $top - 70 - 90 - $exRowH) / max(1, $maxRows) - 12));
         $deckBottom = $top;
         /* one berth cell: label, first name, then "P<place> · WOMAN · +1 INF" */
-        $drawCell = static function (int $x0, int $ry, int $cellW, int $cellH, string $bed, ?array $i, string $label) use ($im, $pal, $ink, $navy, $rose): void {
+        $drawCell = static function (int $x0, int $ry, int $cellW, int $cellH, string $bed, ?array $i, string $label) use ($im, $pal, $ink, $navy, $rose, $white, $c): void {
             $k = $i === null ? 'free' : (!empty($i['ws']) ? 'ws' : (!empty($i['woman']) ? 'w' : 'busy'));
             [$fill, $edge, $txtc] = $pal[$k];
+            $pc = null;
+            if ($i !== null) {   // dt1: the pickup place's colour; a woman keeps the pink frame
+                [$ps, $pl] = Boarding::placeColour((int) $i['place']);
+                $pc = $c($ps); $fill = $c($pl); $txtc = $ink;
+                $edge = $k === 'busy' ? $pc : $rose;
+            }
             self::roundRect($im, $x0 + 4, $ry, $x0 + $cellW - 4, $ry + $cellH, 12, $fill, null);
-            imagesetthickness($im, $k === 'ws' ? 4 : 2);
+            imagesetthickness($im, $k === 'ws' ? 6 : ($k === 'w' ? 4 : 2));
             imagerectangle($im, $x0 + 4, $ry, $x0 + $cellW - 4, $ry + $cellH, $edge);
             imagesetthickness($im, 1);
             self::tC($im, 22, $x0, $x0 + $cellW, $ry + 8, $txtc, $label, true);
             if ($i !== null) { self::$drawn['berths']++; }
+            if ($pc !== null && (int) $i['place'] > 0) {
+                self::roundRect($im, $x0 + 9, $ry + 7, $x0 + 39, $ry + 31, 8, $pc, null);
+                self::tC($im, 14, $x0 + 9, $x0 + 39, $ry + 10, $white, (string) (int) $i['place'], true);
+            }
             if ($i !== null && $cellH >= 80) {
                 $first = Ticket::display((string) (explode(' ', trim((string) $i['name']))[0] ?? ''));
                 $fs = 15;
@@ -1053,8 +1063,20 @@ final class ChalaniPng
             }
         }
         // legend
-        $ly = $H - 70; $lx = $M;
-        foreach ([['free', 'Free'], ['busy', 'Booked'], ['w', 'Woman'], ['ws', 'Woman on single sleeper'], ['', 'P n = pickup place no.'], ['', '+n INF = lap infant']] as [$k, $lab]) {
+        $ly = $H - 104; $lx = $M;
+        $pal['w']  = [$white, $rose, $ink];
+        $pal['ws'] = [$white, $rose, $ink];
+        /* dt1: the places first, each in its colour, as many as the line holds */
+        $legend = [['free', 'Free']];
+        foreach (array_values((array) ($fmt['placeList'] ?? [])) as $q => $pl) {
+            [$ps, $pt] = Boarding::placeColour((int) $pl['no']);
+            $pal['p' . $q] = [$c($pt), $c($ps), $ink];
+            $legend[] = ['p' . $q, (int) $pl['no'] . ' ' . self::ro((string) $pl['name']) . ' ' . (int) $pl['n']];
+        }
+        $legend = array_merge($legend, [['w', 'Woman'], ['', '+n INF = lap infant']]);
+        foreach ($legend as [$k, $lab]) {
+            $need = ($k !== '' ? 42 : 0) + self::w(15, $lab);
+            if ($lx > $M && $lx + $need > $W - $M) { $lx = $M; $ly += 32; if ($ly > $H - 30) { break; } }   // a long route takes a second and third line
             if ($k !== '') {
                 [$fill, $edge] = $pal[$k];
                 self::roundRect($im, $lx, $ly, $lx + 34, $ly + 22, 5, $fill, $edge);
@@ -1930,8 +1952,9 @@ final class ChalaniPng
             $mode = (string) ($pm['mode'] ?? '');
             if ($mode !== '' && ($m['cash'] > 0 || $m['online'] > 0)) {
                 $tagCol = $m['cash'] > 0 ? 7 : 8;
-                $tagTxt = $mode === 'agent' ? 'AGENT' : ($mode === 'due' ? 'DUE' : 'PAID');
-                $tagC   = $mode === 'agent' ? $goldD : ($mode === 'due' ? $maroon : $green);
+                /* dt1 (27 Dec 2026): an advance is in, the rest is still to collect - this said PAID and the crew would not ask */
+                $tagTxt = $mode === 'agent' ? 'AGENT' : ($mode === 'due' ? 'DUE' : ($mode === 'boarding' ? 'ADV' : 'PAID'));
+                $tagC   = $mode === 'agent' || $mode === 'boarding' ? $goldD : ($mode === 'due' ? $maroon : $green);
                 if ($strip !== null) {
                     /* 25 Nov 2026 (release ch): a filled chip - PAID green, DUE red, AGENT gold -
                        sized to stay clear of the amount in the same cell */
@@ -1943,6 +1966,13 @@ final class ChalaniPng
                 } else {
                     self::t($im, 10, $cx[$tagCol] + 8, $vy + 8, $tagC, $tagTxt, true);
                 }
+            }
+            /* dt1: what the crew still takes from this booking, in red in the money column that is empty (both used: in the remarks) */
+            $dueRem = '';
+            if ($mode === 'boarding' && ($m['cash'] > 0 || $m['online'] > 0) && !empty($pm['first']) && (float) ($pm['amt'] ?? 0) > 0) {
+                $dueRem = 'DUE ' . number_format((float) $pm['amt']);
+                $dc = $m['online'] <= 0 ? 8 : ($m['cash'] <= 0 ? 7 : 0);
+                if ($dc > 0) { self::tC($im, 15, $cx[$dc], $cx[$dc] + $cw[$dc], $vy + 4, $maroon, self::fit(15, $dueRem, $cw[$dc] - 8), true); $dueRem = ''; }
             }
             if ($m['cash'] <= 0 && $m['online'] <= 0) {
                 /* Nothing in either money column = the crew still collects (or the
@@ -1981,6 +2011,7 @@ final class ChalaniPng
             $xAmt = (float) ($m['extra'] ?? 0);
             $xSt  = isset($fmt['rowState']) && is_callable($fmt['rowState']) ? (string) $fmt['rowState']($r) : 'due';
             $parts = [];
+            if ($dueRem !== '') { $parts[] = $dueRem; }
             if ($xAmt > 0)  { $parts[] = 'Extra ' . $cl . ' ' . number_format($xAmt) . ' ' . ($xSt === 'due' ? 'DUE' : 'PAID'); }
             if (!empty($pm['claim'])) { $parts[] = self::payClaimLabel('ro'); }   // 16 Nov 2026: a UTR sent, the office checks it
             if ($late)      { $parts[] = $xAmt > 0 ? 'late' : 'Booked after departure'; }

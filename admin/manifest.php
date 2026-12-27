@@ -557,7 +557,7 @@ foreach ($rows as $r) {
 /* The seat chart — lower | upper floor, "DOUBLE · 2 BERTH | AISLE gap |
    SINGLE · 1 BERTH", the same picture the customer books on. Self-styled
    (scx-*) so the screen and the print sheet can both drop it in. */
-$seatChartHtml = static function () use ($layout, $seatInfo, $coachT): string {
+$seatChartHtml = static function () use ($layout, $seatInfo, $coachT, $placeList): string {
     if (($layout['decks'] ?? []) === []) { return ''; }
     $e  = static fn($v): string => Security::e((string) $v);
     $sglFirst = ($layout['singleSide'] ?? '') === 'left';
@@ -570,9 +570,10 @@ $seatChartHtml = static function () use ($layout, $seatInfo, $coachT): string {
         }
         $cls = 'scx-s scx-busy' . ($i['woman'] ? ' scx-w' : '') . ($i['ws'] ? ' scx-ws' : '') . ' scx-m-' . ($i['state'] ?? 'due');
         $first = mb_substr(trim(explode(' ', trim($i['name']))[0] ?? ''), 0, 9);
-        return '<div class="' . $cls . '" title="' . $e($i['name'] . ' · ' . $i['stop'] . ' · ' . $i['pnr']) . '">'
+        [$pcS, $pcL] = Boarding::placeColour((int) $i['place']);   // dt1: the pickup's own colour
+        return '<div class="' . $cls . '" style="--pc:' . $pcS . ';--pl:' . $pcL . '" title="' . $e($i['name'] . ' · ' . $i['stop'] . ' · ' . $i['pnr']) . '">'
              . '<b>' . $e($lbl) . '</b><span>' . $e($first) . '</span>'
-             . '<i>' . ($i['ws'] ? '♀ ' : '') . ($i['place'] > 0 ? '📍' . (int) $i['place'] : '') . ((int) ($i['inf'] ?? 0) > 0 ? ' 👶' . (int) $i['inf'] : '') . '</i></div>';
+             . '<i>' . ($i['woman'] ? '♀ ' : '') . ($i['place'] > 0 ? '<u>' . (int) $i['place'] . '</u>' : '') . ((int) ($i['inf'] ?? 0) > 0 ? ' 👶' . (int) $i['inf'] : '') . '</i></div>';
     };
     $h = '<style>
 .scx{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px;margin:10px 0}
@@ -592,6 +593,8 @@ $seatChartHtml = static function () use ($layout, $seatInfo, $coachT): string {
 .scx-busy{background:#DCE8FB;border-color:#6E95D8}.scx-busy b{color:#0B3D91}
 .scx-w{border-color:#E06AA8;background:#FDE7F2}.scx-w b{color:#9D1C5E}
 .scx-ws{border:2.5px solid #C2185B;background:#F8BBD9;box-shadow:0 0 0 2px #FCE4EC}.scx-ws b,.scx-ws i{color:#880E4F}
+.scx-s i u{display:inline-block;min-width:17px;padding:0 4px;border-radius:9px;background:var(--pc);color:#fff;text-decoration:none;line-height:1.45}
+.scx .scx-busy{background:var(--pl);border-color:var(--pc)}.scx .scx-busy b{color:#101A2C}.scx .scx-w{border:2px solid #DB2777}.scx .scx-ws{border:3px solid #C2185B}.scx .scx-w i,.scx .scx-ws i{color:#B0125B}
 .scx-leg{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;font-weight:700;color:#3B4A66;margin:4px 0 0}
 .scx-m-paid{box-shadow:inset 0 -4px 0 #16A34A}.scx-m-agent{box-shadow:inset 0 -4px 0 #F59E0B}.scx-m-due{box-shadow:inset 0 -4px 0 #DC2626}
 .scx-ex{display:flex;flex-wrap:wrap;gap:4px}.scx-ex .scx-s{min-width:52px}
@@ -624,11 +627,12 @@ $seatChartHtml = static function () use ($layout, $seatInfo, $coachT): string {
         foreach ($exBeds as $bed) { $h .= $cell((string) $bed); }
         $h .= '</div></div>';
     }
-    $h .= '</div><div class="scx-leg"><span><em style="background:#EAF7EE;border:1px solid #9FD3AE"></em>खाली · Free</span>'
-        . '<span><em style="background:#DCE8FB;border:1px solid #6E95D8"></em>बुक · Booked</span>'
-        . '<span><em style="background:#FDE7F2;border:1px solid #E06AA8"></em>महिला · Woman</span>'
-        . '<span><em style="background:#F8BBD9;border:2px solid #C2185B"></em>♀ महिला सिंगल स्लिपर · Woman on single sleeper</span>'
-        . '<span>📍N = चढ्ने ठाउँ नं. · pickup place no.</span>'
+    $placeLeg = '';
+    foreach ($placeList as $pl) { [$cS, $cL] = Boarding::placeColour((int) $pl['no']); $placeLeg .= '<span><em style="background:' . $cL . ';border:2px solid ' . $cS . '"></em>' . (int) $pl['no'] . ' ' . $e($pl['name']) . ' (' . (int) $pl['n'] . ')</span>'; }
+    $h .= '</div><div class="scx-leg"><span><em style="background:#fff;border:1px solid #C5CEDB"></em>खाली · Free</span>'
+        . $placeLeg
+        . '<span><em style="background:#fff;border:2px solid #DB2777"></em>♀ महिला · Woman</span>'
+        . '<span><em style="background:#fff;border:3px solid #C2185B"></em>♀ महिला सिंगल स्लिपर · Woman on single sleeper</span>'
         . '<span>👶N = काखमा शिशु · lap infant</span>'
         . '<span><em style="background:#fff;box-shadow:inset 0 -4px 0 #16A34A;border:1px solid #ccc"></em>भुक्तानी · Paid</span>'
         . '<span><em style="background:#fff;box-shadow:inset 0 -4px 0 #F59E0B;border:1px solid #ccc"></em>एजेन्टसँग · With agent</span>'
@@ -1350,7 +1354,7 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
     <?php if ($womenSingleCount > 0): ?> · <span class="pl-ws">♀ महिला सिंगल <?= $e($neDigits((string) $womenSingleCount)) ?></span><?php endif; ?></div>
   <div class="pl-list">
     <?php foreach ($placeList as $pl): ?>
-      <span><i><?= $e($neDigits((string) $pl['no'])) ?></i> <?= $e($pl['name']) ?> — <b><?= $e($neDigits((string) $pl['n'])) ?></b></span>
+      <span><i style="background:<?= Boarding::placeColour((int) $pl['no'])[0] ?>;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact"><?= $e($neDigits((string) $pl['no'])) ?></i> <?= $e($pl['name']) ?> — <b><?= $e($neDigits((string) $pl['n'])) ?></b></span>
     <?php endforeach; ?>
   </div>
 </div>
@@ -1380,7 +1384,7 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
       <td class="c"><b><?= $r ? $e(Seats::displayLabel((string) $r['seat_no'], (string) ($trip['coach_type'] ?? 'sleeper'), (string) ($r['booking_mode'] ?? 'sharing'))) : '' ?></b></td>
       <td><?php if ($r): $pidT = is_callable($chalaniFmt['paxId'] ?? null) ? (string) $chalaniFmt['paxId']($r) : ''; ?><span class="nmw"><span class="nmn"><?= $ws ? '<b class="wsb">♀</b> ' : '' ?><?= $e($r['full_name']) ?></span><?php if ($rInf > 0): ?><b class="inf">+ शिशु <?= $e($neDigits((string) $rInf)) ?></b><?php endif; ?><?php if ($pidT !== ''): ?><small class="pid">🪪 <?= $e($pidT) ?></small><?php endif; ?><small><?= $e($r['ticket_number'] ?: $r['pnr']) ?><?php if ($isLate($r)): ?> · <span class="late">बस चलेपछि</span><?php endif; ?></small></span><?php endif; ?></td>
       <td><?= $r ? $e($r['contact_phone'] === '0000000000' ? '' : $r['contact_phone']) : '' ?></td>
-      <td><?php if ($r): $pk = $r['boarding_stop'] ? $stopShort((string) $r['boarding_stop']) : '—'; ?><i class="pno"><?= $e($neDigits((string) ($placeList[$pk]['no'] ?? ''))) ?></i> <?= $e($pk) ?><?php endif; ?></td>
+      <td><?php if ($r): $pk = $r['boarding_stop'] ? $stopShort((string) $r['boarding_stop']) : '—'; ?><i class="pno" style="background:<?= Boarding::placeColour((int) ($placeList[$pk]['no'] ?? 0))[0] ?>;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact"><?= $e($neDigits((string) ($placeList[$pk]['no'] ?? ''))) ?></i> <?= $e($pk) ?><?php endif; ?></td>
       <td><?= $r ? $e($stopShort((string) $r['drop_stop'])) : '' ?></td>
       <td class="r"><?= $m ? $e(number_format($m['ticket'])) : '' ?></td>
       <td class="r"><?= ($m && $m['cash'] > 0) ? $e(number_format($m['cash'])) : '' ?></td>
@@ -1750,7 +1754,6 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
   .scx-s { border-radius:6px; border-width:1px; }
   .scx .scx-free { background:#fff; border-color:#D9E0EA; }
   .scx .scx-free b { color:#64748B; }
-  .scx .scx-busy { background:#EEF4FF; border-color:#B9CDF2; }
   .scx .scx-hd span { background:var(--head); color:var(--mut); font-weight:650; }
   :root[data-theme="dark"] .mf-tag.pay-paid { background:rgba(22,163,74,.15); border-color:rgba(22,163,74,.35); color:#6EE7A0; }
   :root[data-theme="dark"] .mf-tag.pay-agent { background:rgba(245,158,11,.14); border-color:rgba(245,158,11,.35); color:#FBC56B; }
@@ -2044,7 +2047,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
         <thead><tr><th>नं.</th><th>चढ्ने ठाउँ · Pickup place</th><th class="r">यात्रु</th><th>सिट · Seats</th></tr></thead>
         <tbody>
         <?php foreach ($placeList as $pl): ?>
-          <tr><td><i class="mf-no"><?= (int) $pl['no'] ?></i></td><td><b><?= Security::e($pl['name']) ?></b><?= $pl['women'] > 0 ? ' <small class="mf-wtag">♀ ' . (int) $pl['women'] . '</small>' : '' ?></td>
+          <tr><td><i class="mf-no" style="background:<?= Boarding::placeColour((int) $pl['no'])[0] ?>;color:#fff"><?= (int) $pl['no'] ?></i></td><td><b><?= Security::e($pl['name']) ?></b><?= $pl['women'] > 0 ? ' <small class="mf-wtag">♀ ' . (int) $pl['women'] . '</small>' : '' ?></td>
               <td class="r"><b><?= (int) $pl['n'] ?></b></td><td class="mf-seats"><?= Security::e(implode(', ', $pl['seats'])) ?></td></tr>
         <?php endforeach; ?>
         </tbody>
@@ -2103,7 +2106,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
           $stopNow = $r['boarding_stop'] ? $stopShort((string) $r['boarding_stop']) : '—';
           if ($stopNow !== $lastStop): $lastStop = $stopNow;
             $stopPax = count(array_filter($rows, static fn($x) => ($x['boarding_stop'] ? $stopShort((string) $x['boarding_stop']) : '—') === $stopNow)); ?>
-        <tr class="mf-stop"><td colspan="11"><span class="mf-no2"><?= (int) ($placeList[$stopNow]['no'] ?? 0) ?></span> <?= Security::e($stopNow) ?> · <?= $stopPax ?> passenger<?= $stopPax === 1 ? '' : 's' ?></td></tr>
+        <tr class="mf-stop"><td colspan="11"><span class="mf-no2" style="background:<?= Boarding::placeColour((int) ($placeList[$stopNow]['no'] ?? 0))[0] ?>;color:#fff"><?= (int) ($placeList[$stopNow]['no'] ?? 0) ?></span> <?= Security::e($stopNow) ?> · <?= $stopPax ?> passenger<?= $stopPax === 1 ? '' : 's' ?></td></tr>
           <?php endif;
           $gid = (int) $r['booking_id'];
           if ($gid !== $lastGid): $lastGid = $gid; $g = $grp[$gid]; ?>
@@ -2150,7 +2153,8 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
         <?php endif; ?>
         <?php $rowWs = $isWomanSingle($r); $rSt = $mfState[(int) $r['booking_id']] ?? 'due'; ?>
         <tr class="mf-st-<?= Security::e($rSt) ?><?= $rowWs ? ' mf-ws' : '' ?>" data-mf-pax="<?= (int) $r['pax_id'] ?>">
-          <td class="seat"><?= Security::e(Seats::displayLabel((string) $r['seat_no'], (string) ($trip['coach_type'] ?? 'sleeper'), (string) ($r['booking_mode'] ?? 'sharing'))) ?></td>
+          <?php [$rcS, $rcL] = Boarding::placeColour((int) ($placeList[$r['boarding_stop'] ? $stopShort((string) $r['boarding_stop']) : '—']['no'] ?? 0)); ?>
+          <td class="seat" style="background:<?= $rcL ?>;color:#101A2C;box-shadow:inset 5px 0 0 <?= $rcS ?>"><?= Security::e(Seats::displayLabel((string) $r['seat_no'], (string) ($trip['coach_type'] ?? 'sleeper'), (string) ($r['booking_mode'] ?? 'sharing'))) ?></td>
           <td>
             <?= $rowWs ? '<b style="color:#C2185B" title="Woman on a single sleeper">♀ </b>' : '' ?><?= Security::e((string) $r['full_name']) ?>
             <?php if ($r['age'] || $r['gender']): ?>
