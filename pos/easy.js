@@ -1,0 +1,122 @@
+/* pos/easy.js - the short way through the ticket POS (pe1, 28 Dec 2026): first start in three steps (counter, PIN, printer), sign in
+ * without leaving the page, how the money came asked once at the end, the returning passenger's name, the ticket's picture.
+ * Every rule stays where it was: PIN and password = api/pos-door.php, the sale = pos.js, commission = the server. */
+window.ShgEasy = function (P) {
+  'use strict';
+  const { $, esc, cash } = P, el = (id, c) => { const d = document.createElement('div'); d.id = id; d.className = c; d.hidden = true; document.body.append(d); return d; };
+  const D = el('door', 'ask door'), M = el('payStep', 'ask'); let pend = null;
+  const freeze = () => { const x = !D.hidden || !M.hidden; document.querySelectorAll('header.top,#nav,main').forEach(e => { e.inert = x; }); };
+  const box = (d, title, body, step) => { d.innerHTML = '<div class="box" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' + (step ? '<ol class="steps">' + ['काउन्टर', 'PIN', 'प्रिन्टर'].map((t, i) => '<li class="' + (i + 1 < step ? 'ok' : i + 1 === step ? 'on' : '') + '">' + t + '</li>').join('') + '</ol>' : '') + '<h2>' + title + '</h2>' + body + '<p class="ae" role="alert" hidden></p></div>'; d.hidden = false; freeze(); };
+  const bad = (d, m) => { const e = d.querySelector('.ae'); if (e) { e.textContent = m; e.hidden = false; } P.fx('no'); };
+  const shut = d => { d.hidden = true; d.innerHTML = ''; freeze(); };
+
+  /* ---------- sign in: a counter by PIN, an agent by ID and password, the office on the full page ---------- */
+  let list = [], pick = '', digits = '', first = false, sending = false;
+  async function door(start) {
+    first = !!start; pick = P.cfg().code || ''; if (!D.hidden) return;
+    try { const r = await P.api('/api/pos-door.php'); if (r.ok) list = r.data.counters; } catch (e) { /* no internet: the counters this page knows */ }
+    if (!list.length) list = P.desks().map(d => ({ code: d.code, name: d.name }));
+    first ? counters() : pin();
+  }
+  function counters() {
+    box(D, 'कुन काउन्टर?', '<div class="cgrid">' + list.map(d => { const n = d.name.split(/\s+[—–-]\s+/); return '<button type="button" class="btn' + (d.code === pick ? ' dark' : '') + '" data-ez="desk" data-v="' + esc(d.code) + '"><b>📍 ' + esc(n[0]) + '</b><small>' + esc(n.slice(1).join(' · ') || d.code) + '</small></button>'; }).join('') + '</div>' + foot(), first ? 1 : 0);
+  }
+  const foot = () => '<div class="acts"><button type="button" class="btn" data-ez="agent">🤝 एजेन्ट</button><button type="button" class="btn" data-ez="full">🏢 एडमिन · पूरा login</button><button type="button" class="btn" data-ez="skip">पछि</button></div>';
+  function pin() {
+    if (!list.some(d => d.code === pick)) return counters();
+    digits = ''; const n = (list.find(d => d.code === pick) || {}).name || pick;
+    box(D, '📍 ' + esc(n), '<p>यो काउन्टरको PIN थिच्नुहोस्</p><div class="dots" aria-live="polite" aria-label="PIN"></div><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, '✓'].map(k => '<button type="button" class="btn' + (k === '✓' ? ' dark' : '') + '" data-ez="key" data-v="' + k + '" aria-label="' + (k === '⌫' ? 'मेटाउने · Delete' : k === '✓' ? 'खोल्ने · Open' : k) + '">' + k + '</button>').join('') + '</div><button type="button" class="btn wide" data-ez="back">‹ अर्को काउन्टर</button>' + foot(), first ? 2 : 0);
+    dots();
+  }
+  const dots = () => { const e = D.querySelector('.dots'); if (e) e.innerHTML = '<i class="f"></i>'.repeat(digits.length) + '<i></i>'.repeat(Math.max(0, 4 - digits.length)); };
+  function key(k) {
+    if (sending) return; const a = D.querySelector('.ae'); if (a) a.hidden = true;
+    if (k === '⌫') digits = digits.slice(0, -1); else if (k === '✓') { if (digits.length < 4) return bad(D, '4 वा 6 अंक थिच्नुहोस्'); return void enter({ counter: pick, pin: digits }); } else if (digits.length < 6) digits += k;
+    dots(); if (digits.length === 6) enter({ counter: pick, pin: digits });
+  }
+  function agent() {
+    box(D, '🤝 एजेन्ट login', '<label class="fld"><span>एजेन्ट ID वा मोबाइल</span><input id="ezId" maxlength="60" autocomplete="username" autocapitalize="characters"></label><label class="fld"><span>Password</span><input id="ezPw" type="password" maxlength="120" autocomplete="current-password"></label><button type="button" class="btn dark wide" data-ez="agentgo">खोल्ने · Sign in</button><button type="button" class="btn wide" data-ez="back">‹ काउन्टर</button>');
+    $('ezId').focus();
+  }
+  async function enter(body) {
+    if (sending) return; sending = true; D.firstElementChild.classList.add('busy'); let r;
+    try { r = await P.api('/api/pos-door.php', body); } catch (e) { r = { ok: false, msg: 'नेट छैन — नेट आएपछि खोल्नुहोस्' }; }
+    sending = false; if (D.firstElementChild) D.firstElementChild.classList.remove('busy');
+    if (!r.ok) { digits = ''; dots(); return bad(D, r.msg || 'मिलेन'); }
+    await P.signed(body.counter || ''); P.fx('ok');
+    if (first && P.W) return printer(); shut(D); P.say('✅ खुल्यो — अब सिट थिचेर ticket काट्नुहोस्', 'ok');
+  }
+
+  /* ---------- the printer: found by itself, one tap, one test ---------- */
+  async function printer(scan) {
+    box(D, '🖨️ प्रिन्टर', '<p>' + (scan ? 'WiFi / LAN मा खोज्दैछ…' : 'हेर्दैछ…') + '</p>', first ? 3 : 0);
+    let p; try { p = await P.W.call('printers', { scan: !!scan }); } catch (e) { p = { list: [], saved: [] }; }
+    if (D.hidden) return; const now = (p.saved || []).concat(p.list || []).find(x => x.id === p.now);
+    if (now) return box(D, '🖨️ ' + esc(now.name), '<p>✅ यही प्रिन्टर सेभ छ। Ticket सधैं यसैमा छापिन्छ।</p><div class="acts"><button type="button" class="btn" data-ez="other">अर्को छान्ने</button><button type="button" class="btn" data-ez="test">नमुना छाप्ने</button><button type="button" class="btn dark" data-ez="done">सुरु गर्ने</button></div>', first ? 3 : 0);
+    const l = p.list || []; if (!scan && !l.some(x => x.id.startsWith('lan:'))) return printer(true);
+    box(D, '🖨️ कुन प्रिन्टर?', l.length ? '<div class="cgrid">' + l.map(x => '<button type="button" class="btn" data-ez="prn" data-v="' + esc(x.id) + '"><b>' + esc(x.name) + '</b><small>' + esc(x.how) + '</small></button>').join('') + '</div>' : '<p>प्रिन्टर भेटिएन। बत्ती र तार हेरेर फेरि खोज्नुहोस्।</p>', first ? 3 : 0);
+    D.querySelector('.box').insertAdjacentHTML('beforeend', '<div class="acts"><button type="button" class="btn" data-ez="find">🔎 फेरि खोज्ने</button><button type="button" class="btn" data-ez="done">पछि राख्ने</button></div>');
+  }
+
+  /* ---------- the money, asked once when everything else is ready ---------- */
+  function money(b) {
+    return new Promise(ok => {
+      const np = b.cur === 'NPR', u = (P.setup() || {}).upi, amt = b.takenInr;
+      const end = v => { document.removeEventListener('keydown', k, true); shut(M); pend = null; ok(v); };
+      const ways = () => box(M, 'पैसा कसरी आयो?', '<p class="big">' + esc(cash(b.taken, b.cur)) + (b.part ? '<small>बाँकी ' + esc(cash(b.total - b.taken, b.cur)) + '</small>' : '') + '</p><p class="c">' + esc(b.name) + (b.seatL && b.seatL.length ? ' · सिट ' + esc(b.seatL.join(', ')) : '') + '</p><div class="pays"><button type="button" class="btn cashb" data-pay="cash">💵 नगद<small>1</small></button><button type="button" class="btn onb" data-pay="' + (np ? 'esewa' : 'upi') + '">📲 ' + (np ? 'eSewa' : 'UPI अनलाइन') + '<small>2</small></button></div><div class="acts"><button type="button" class="btn" data-pay="">‹ फर्कने</button><button type="button" class="btn" data-pay="' + (np ? 'upi' : 'esewa') + '">' + (np ? 'UPI' : 'eSewa') + '</button><button type="button" class="btn" data-pay="bank">Bank</button></div>');
+      const qr = () => { box(M, '📲 ' + esc(cash(b.taken, b.cur)), '<canvas id="upiQ" width="260" height="260" role="img" aria-label="UPI QR"></canvas><p class="c"><b>' + esc(u.name) + '</b><br>यात्रुलाई यो QR scan गर्न दिनुहोस्। <b>पैसा आएको हेरेर मात्र</b> तल थिच्नुहोस्।</p><div class="acts"><button type="button" class="btn" data-pay="back">‹ फर्कने</button><button type="button" class="btn dark" data-pay="got">✅ पैसा आयो</button></div>'); draw($('upiQ'), 'upi://pay?pa=' + encodeURIComponent(u.id) + '&pn=' + encodeURIComponent(u.name) + '&am=' + amt.toFixed(2) + '&cu=INR&tn=' + encodeURIComponent('Bus ticket ' + b.name.slice(0, 20))); };
+      const go = v => { if (v === 'upi' && u && u.id && !np) return qr(); if (v === 'back') { ways(); return M.querySelector('.cashb').focus(); } end(v === 'got' ? 'upi' : v || null); };
+      const k = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(null); } else if ($('upiQ') === null && (e.key === '1' || e.key === '2')) { e.preventDefault(); go(e.key === '1' ? 'cash' : np ? 'esewa' : 'upi'); } else if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); } };
+      pend = go; ways(); document.addEventListener('keydown', k, true); M.querySelector('.cashb').focus(); M.dataset.at = Date.now();
+    });
+  }
+  function draw(c, text) { try { const q = window.ShgQr(text), s = Math.floor(260 / (q.n + 8)), o = Math.floor((260 - s * q.n) / 2), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 260, 260); x.fillStyle = '#000'; for (let i = 0; i < q.n; i++) for (let j = 0; j < q.n; j++) if (q.get(i, j)) x.fillRect(o + i * s, o + j * s, s, s); } catch (e) { c.hidden = true; } }
+
+  /* ---------- the passenger who came before ---------- */
+  let asked = ''; const HINT = document.createElement('button'); HINT.type = 'button'; HINT.id = 'whoHint'; HINT.className = 'btn hint'; HINT.hidden = true; $('phone').closest('.two').after(HINT);
+  $('phone').addEventListener('input', async () => {
+    const p = $('phone').value.replace(/\D/g, '').slice(-10); if (p.length < 10) { asked = ''; HINT.hidden = true; return; } if (p === asked || !P.live().net || !P.live().staff) return; asked = p;
+    let r; try { r = await P.api('/api/pos-who.php?phone=' + p); } catch (e) { return; } if (asked !== p || !r.ok || !r.data.who) return void (HINT.hidden = true);
+    const w = r.data.who; if (!$('name').value.trim()) { fill(w); P.say('👋 ' + w.name + ' — पहिले पनि आउनुभएको', 'ok'); return; }
+    HINT.textContent = '👤 ' + w.name + ' · ' + w.stop + ' — यही हो? थिच्नुहोस्'; HINT.hidden = false; HINT.onclick = () => { fill(w); HINT.hidden = true; };
+  });
+  const fill = w => { $('name').value = w.name; $('name').classList.remove('bad'); const b = document.querySelector('.seg[data-k=gender] [data-v="' + (w.gender === 'Female' ? 'Female' : 'Male') + '"]'); if (b && !b.classList.contains('on')) b.click(); };
+  P.onClear(() => { asked = ''; HINT.hidden = true; });
+
+  /* ---------- the ticket's picture, to forward from any WhatsApp ---------- */
+  async function picture(pnr, url) {
+    P.say('फोटो बनाउँदैछ…', '', true);
+    try {
+      const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }), b = await r.blob(); if (!r.ok || !b.type.startsWith('image/')) throw new Error('फोटो आएन');
+      const f = new File([b], pnr + '.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) { P.say(''); await navigator.share({ files: [f] }).catch(() => {}); return; }
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); P.fx('ok'); P.say('✅ फोटो कपी भयो — WhatsApp खोलेर Ctrl+V थिच्नुहोस्', 'ok'); }
+      catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = pnr + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); P.say('✅ फोटो सेभ भयो: ' + pnr + '.png', 'ok'); }
+    } catch (e) { P.fx('no'); P.say('फोटो बनेन — नेट हेरेर फेरि थिच्नुहोस्', 'bad'); }
+  }
+
+  /* ---------- the paper ticket's design: the office chooses, sees it at once, saves it for every counter ---------- */
+  let ds = null, dt = 0;
+  async function design(save) {
+    const C = $('dsg'); let r; try { r = await P.api('/api/pos-design.php', ds ? { design: ds, save: save ? 1 : 0 } : undefined); } catch (e) { r = { ok: false }; }
+    if (!r.ok) { if (!ds) C.hidden = true; else P.say(r.msg || 'सेभ भएन', 'bad'); return; }
+    const first = !ds; ds = r.data.design; if (save) { P.fx('ok'); P.say('✅ सबै काउन्टरको ticket अब यस्तै छापिन्छ', 'ok'); }
+    if (first) {
+      const seg = (k, t, l) => '<div class="fld"><span>' + t + '</span><div class="seg">' + l.map((x, i) => '<button type="button" data-ds="' + k + '" data-v="' + 'sml'[i] + '">' + x + '</button>').join('') + '</div></div>';
+      C.innerHTML = '<h2>🎫 Ticket को design</h2><div class="dsw"><div>' + seg('logo', 'Logo', ['सानो', 'ठीक', 'ठूलो']) + seg('name', 'यात्रुको नाम', ['सानो', 'ठीक', 'ठूलो']) + seg('code', 'चढ्ने नम्बर', ['सानो', 'ठीक', 'ठूलो']) + '<label class="chk"><input type="checkbox" data-dc="each"> प्रत्येक यात्रुको छुट्टै ticket</label>' + Object.entries(r.data.names).map(([k, t]) => '<label class="chk"><input type="checkbox" data-dc="' + k + '"> ' + esc(t) + '</label>').join('') + '<label class="fld"><span>तल लेख्ने कुरा (नचाहिए खाली)</span><input id="dsF" maxlength="120"></label><div class="acts"><button type="button" class="btn" data-ds="try">🖨️ नमुना छाप्ने</button><button type="button" class="btn dark" data-ds="save">सेभ · सबै काउन्टर</button></div></div><iframe id="dsP" title="Ticket preview" tabindex="-1"></iframe></div>';
+      $('dsF').value = ds.foot; $('dsF').addEventListener('input', () => { ds.foot = $('dsF').value; soon(); });
+      C.addEventListener('change', e => { const k = e.target.dataset.dc; if (!k) return; if (k === 'each') ds.each = e.target.checked; else ds.show[k] = e.target.checked; soon(); });
+      C.addEventListener('click', e => { const b = e.target.closest('[data-ds]'); if (!b) return; const k = b.dataset.ds; if (k === 'save') return design(true); if (k === 'try') return P.print(C.html).then(() => P.say('🖨️ नमुना छापियो', 'ok'), P.bad); ds[k] = b.dataset.v; draw2(); soon(); });
+    }
+    C.html = r.data.html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<a class="np"[\s\S]*?<\/a>/, '').replace('class="pnr">', 'class="no2" style="font-size:17px">TEST '); $('dsP').srcdoc = C.html; draw2();
+  }
+  const soon = () => { clearTimeout(dt); dt = setTimeout(() => design(false), 350); };
+  function draw2() { $('dsg').querySelectorAll('[data-ds][data-v]').forEach(b => { const on = ds[b.dataset.ds] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $('dsg').querySelectorAll('[data-dc]').forEach(i => { i.checked = i.dataset.dc === 'each' ? ds.each : !!ds.show[i.dataset.dc]; }); }
+
+  const DO = { desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=1'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र password दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
+    prn: async v => { try { await P.W.call('choose', { id: v }); P.fx('ok'); } catch (e) { return bad(D, e.message === 'PAIR' ? 'यो फोन जोड्न सेटिङमा जानुहोस्' : e.message); } printer(); }, find: () => printer(true), other: async () => { shut(D); P.go('set'); }, test: () => P.test(), done: () => { shut(D); P.go('seat'); } };
+  D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
+  M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
+  document.addEventListener('keydown', e => { if (D.hidden) return; if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } }, true);
+  return { door, money, picture, printer, design };
+};

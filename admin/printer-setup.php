@@ -55,7 +55,7 @@ if (isset($_GET['test'])) {
 <div class="qrs"><div><img class="qr" src="<?= $tq ?>" alt="">LOCATION</div><div><img class="qr" src="<?= $tq ?>" alt="">VERIFY</div></div>
 <div style="display:flex;justify-content:space-between"><span>|←</span><span class="sm">Both edges visible = the paper fits</span><span>→|</span></div>
 <div class="box">यो टिकट होइन · This is not a ticket</div>
-<script src="/assets/js/pos-printer.js?v=20261227d"></script>
+<script src="/assets/js/pos-printer.js?v=20261228a"></script>
 <script>window.addEventListener('load', function () { if (window.ShgPrinter) ShgPrinter.apply(document, document.body.getAttribute('data-prn')); });</script>
 </body></html><?php
     exit;
@@ -87,7 +87,7 @@ admin_header('Printer setup');
 .pp-note{font-size:13.5px;color:var(--mut,#5C6B80);line-height:1.5}
 </style>
 <div class="pp-wrap">
-  <?php /* bp1 (27 Dec 2026): inside the S Hari POS app the app's own printers print, so its one settings page is the one to open */ ?>
+  <?php /* bp1 (27 Dec 2026): inside the S Hari Global Private Limited app the app's own printers print, so its one settings page is the one to open */ ?>
   <div class="pp-card mine" id="ppApp" hidden>
     <h2>🖨️ यो PC को प्रिन्टर · Printers of this PC</h2>
     <p class="pp-note">३ वटासम्म प्रिन्टर, अक्षरको size, गाढापन र Test print — सबै एकै ठाउँमा। एउटा प्रिन्टर भए पनि पुग्छ।</p>
@@ -101,7 +101,7 @@ admin_header('Printer setup');
   <?php /* pos2 (26 Dec 2026): the ticket POS - the Windows app is placed on the server by hand, like the APKs */
   $posExe = 'downloads/S-Hari-POS-Setup.exe'; ?>
   <div class="pp-card pp-note">
-    <b>🎫 S Hari POS — नेट नहुँदा पनि टिकट, बिल, हिसाब</b><br>
+    <b>🎫 S Hari Global Private Limited — नेट नहुँदा पनि टिकट, बिल, हिसाब</b><br>
     Thermal प्रिन्टरमा driver बिना, click बिना छाप्छ। नेट आएपछि बिल आफैँ जान्छ र टिकट आफैँ आउँछ।
     <span class="pp-act"><?php if (is_file(ROOT_PATH . '/' . $posExe)): ?><a class="pp-dl" href="/<?= $e($posExe) ?>?v=<?= (int) filemtime(ROOT_PATH . '/' . $posExe) ?>">⬇️ Windows app</a><?php endif; ?><?php if (is_file(ROOT_PATH . '/downloads/S-Hari-POS.apk')): /* and1 (27 Dec 2026) */ ?><a class="pp-dl" href="/downloads/S-Hari-POS.apk?v=<?= (int) filemtime(ROOT_PATH . '/downloads/S-Hari-POS.apk') ?>">⬇️ Android app</a><?php endif; ?><a class="pp-dl" href="/pos/index.html">📱 फोनको Chrome मा खोल्ने</a></span>
   </div>
@@ -153,7 +153,7 @@ admin_header('Printer setup');
   </form>
 <?php endforeach; ?>
 </div>
-<script src="/assets/js/pos-printer.js?v=20261227d"></script>
+<script src="/assets/js/pos-printer.js?v=20261228a"></script>
 <script>
 (function () {
   if (window.__shariSetup && window.chrome && window.chrome.webview) {

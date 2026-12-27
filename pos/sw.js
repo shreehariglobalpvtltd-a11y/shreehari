@@ -1,7 +1,7 @@
 /* /pos/sw.js - keeps the ticket POS (/pos/) on this phone so it opens with no internet. Only these files, only
    GET; tickets, money and sign-in always go to the server. Raise V with every change under /pos/. */
-var V = 'pos-11';
-var FILES = ['/pos/index.html', '/pos/pos.css?v=7', '/pos/act.css?v=1', '/pos/pos.js?v=10', '/pos/qr.js?v=1', '/pos/link.js?v=1', '/pos/board.js?v=3', '/pos/act.js?v=1', '/assets/js/pos-printer.js?v=20261227d', '/pos/logo-bw.png', '/pos/icon-192.png', '/pos/icon-512.png', '/pos/manifest.webmanifest'];
+var V = 'pos-12';
+var FILES = ['/pos/index.html', '/pos/pos.css?v=8', '/pos/act.css?v=1', '/pos/pos.js?v=11', '/pos/qr.js?v=1', '/pos/link.js?v=2', '/pos/board.js?v=4', '/pos/act.js?v=3', '/pos/easy.js?v=2', '/assets/js/pos-printer.js?v=20261228a', '/pos/logo-bw.png', '/pos/icon-192.png', '/pos/icon-512.png', '/pos/manifest.webmanifest'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });

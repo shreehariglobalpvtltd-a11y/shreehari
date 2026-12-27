@@ -65,6 +65,20 @@ try {
     }
 
     $role = (string) $staff['role'];
+    /* pe1 (28 Dec 2026): who brought the passenger, chosen from a list; what that agent earns per seat only for who may see it */
+    require_once INCLUDE_PATH . '/agentwallet.php';
+    $agents = [];
+    if ($role !== 'agent') {
+        $seeCm = Auth::can('commissions.view');
+        $coId  = (int) AgentWallet::resolveAgentCodeFromString(Settings::getString('company_agent_code', 'SHG-0001'));   // the company's own number
+        $fare1 = (float) (Fare::dirFares()['toNepal'] ?? 0);
+        foreach (AgentWallet::sellableAgents() as $a) {
+            if (AgentWallet::isStaffCode((string) $a['code'])) { continue; }
+            $aid = $seeCm ? (int) AgentWallet::resolveDeskCode((string) $a['code']) : 0;
+            $agents[] = ['code' => (string) $a['code'], 'name' => (string) $a['name'], 'co' => !empty($a['co'])] + ($aid > 0 && $aid !== $coId ? ['cm' => AgentWallet::commissionForBooking($fare1, $aid, 1)] : []);
+        }
+    }
+    $upiId = Settings::getBool('pos_upi_qr_on', false) ? trim(Settings::getString('upi_id', '')) : '';   // off until the bank's ₹1 test has passed (owner, 28 Dec 2026)
     Response::success([
         /* sf2: whose counter details this person may fill in from the POS (api/pos-desk.php) */
         'mayDesk'  => $role === 'agent' ? '' : (in_array($role, ['superadmin', 'manager'], true) ? '*' : (string) $mine['code']),
@@ -78,6 +92,8 @@ try {
         'stops'    => array_map('array_values', $stops),
         'maxSeats' => BookingService::maxSeatsFor(true),
         'maxDisc'  => max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)),   // mp27: the desk's discount limit in percent (create() enforces it)
+        'agents'   => $agents,
+        'upi'      => $upiId !== '' ? ['id' => $upiId, 'name' => Settings::getString('upi_name', 'S Hari Global')] : null,
         'today'    => todayISO(),
     ]);
 } catch (Throwable $e) {

@@ -67,7 +67,7 @@
   /* A QR whose every square is a whole number of dots: no soft edges, scans at once.
      The server draws 4 px a square (QrCode::dataUri(..., 4, 2)). */
   function sharpQr(doc, p) {
-    var max = PAPER[p.paper].qr * 8, z = SIZE[p.size];
+    var max = PAPER[p.paper].qr * 8, z = SIZE[p.size] * PAPER[p.paper].body / 72;
     Array.prototype.forEach.call(doc.querySelectorAll('img.qr'), function (im) {
       var n = im.naturalWidth / 4;
       if (!n || n !== Math.round(n)) return;
@@ -75,8 +75,20 @@
       im.style.width = im.style.height = mm + 'mm';
     });
   }
+  /* pe1 (28 Dec 2026): the slip is laid out for 72 mm. On a smaller roll, or with letters too big for a long word, the whole slip is
+     drawn smaller until nothing passes the edge - before, the right side was cut off ("Sur" for Surat). */
+  function fits(doc, p) {
+    var mm = PAPER[p.paper].dots / 8, z = SIZE[p.size] * mm / 72, b = doc.body, was = b.getAttribute('style'), n;
+    for (n = 0; n < 9; n++) {
+      b.style.setProperty('zoom', '1', 'important'); b.style.setProperty('width', (mm / z) + 'mm', 'important'); b.style.setProperty('margin', '0', 'important'); b.style.setProperty('padding', '0', 'important');
+      if (b.scrollWidth <= b.clientWidth + 1) break;
+      z *= 0.94;
+    }
+    if (was === null) b.removeAttribute('style'); else b.setAttribute('style', was);
+    return z;
+  }
   function raster(doc, p) {
-    var dots = PAPER[p.paper].dots, z = SIZE[p.size], mm = dots / 8, cssW = mm * 96 / 25.4;
+    var dots = PAPER[p.paper].dots, z = fits(doc, p), mm = dots / 8, cssW = mm * 96 / 25.4;
     var tall = Math.ceil(doc.body.scrollHeight * 1.35 + 160), scale = dots / cssW;
     var body = doc.body.cloneNode(true);
     Array.prototype.forEach.call(body.querySelectorAll('script,.np'), function (x) { x.parentNode.removeChild(x); });

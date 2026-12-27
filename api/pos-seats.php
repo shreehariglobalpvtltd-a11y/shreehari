@@ -95,13 +95,27 @@ try {
     if ($bids !== []) {
         $in = implode(',', $bids);
         $by = CounterDesk::hasColumn('bookings', 'booked_by_admin_id') ? 'COALESCE(b.booked_by_admin_id, b.sold_by_admin_id)' : 'b.sold_by_admin_id';
-        foreach (Database::fetchAll("SELECT b.id, b.confirmed_at, b.contact_country_code, COALESCE(NULLIF(a.full_name, ''), a.username, '') AS who, a.role FROM bookings b LEFT JOIN admins a ON a.id = $by WHERE b.id IN ($in)") as $c) {
+        foreach (Database::fetchAll("SELECT b.id, b.confirmed_at, b.contact_country_code, b.contact_address, COALESCE(NULLIF(a.full_name, ''), a.username, '') AS who, a.role FROM bookings b LEFT JOIN admins a ON a.id = $by WHERE b.id IN ($in)") as $c) {
             $cut[(int) $c['id']] = $c;
         }
         foreach (Database::fetchAll("SELECT entity_id, MAX(created_at) AS at FROM audit_logs WHERE entity_type = 'booking' AND action = 'ticket.print' AND entity_id IN (" . implode(',', array_map(static fn(string $p): string => Database::pdo()->quote($p), array_values(array_unique(array_map(static fn(array $r): string => (string) $r['pnr'], $dm['rows']))))) . ') GROUP BY entity_id') as $a) {
             $slip[(string) $a['entity_id']] = (string) $a['at'];
         }
     }
+    /* pe1 (28 Dec 2026, owner: "customer lai 2200, agent lai 400, hamlai 1800 - tyo bhitra ko chalani ma matra"): what the wallet
+       wrote for each ticket (AgentWallet, voids taken off). Only for who may see commissions; never on the paper chalani. */
+    $comm = null;
+    if ($scope === null && Auth::can('commissions.view')) {
+        $comm = [];
+        require_once INCLUDE_PATH . '/agentwallet.php';
+        $own  = (int) AgentWallet::resolveAgentCodeFromString(Settings::getString('company_agent_code', 'SHG-0001'));   // the company's own number is not an agent to pay
+        if ($bids !== []) {
+            foreach (Database::fetchAll("SELECT booking_id, SUM(amount) AS c FROM agent_ledger WHERE account = 'commission' AND entry_type IN ('commission','commission_void') AND agent_admin_id <> :co AND booking_id IN (" . implode(',', $bids) . ') GROUP BY booking_id', ['co' => $own]) as $c) {
+                $comm[(int) $c['booking_id']] = (float) $c['c'];
+            }
+        }
+    }
+    $heads = array_count_values(array_map(static fn(array $r): int => (int) $r['booking_id'], $dm['rows']));
     $places = [];
     foreach (Boarding::allStopsFor((int) $pick['route_id'], 'boarding') as $i => $st) {
         $places[Boarding::townKey((string) $st['name'])] ??= ['no' => $i + 1, 'name' => (string) Boarding::stopDisplay((string) $st['name'])['name'], 'n' => 0];
@@ -118,7 +132,7 @@ try {
         $d    = Boarding::stopDisplay(Boarding::labelOnDay((string) $r['boarding_stop'], null, $date, $pick['dep_time_override'], (string) $pick['dep_time'], (int) $pick['slot']));
         $id   = (int) $r['pax_id'];
         $pax[$id] = [
-            'id' => $id, 'name' => (string) $r['full_name'], 'g' => substr((string) $r['gender'], 0, 1), 'phone' => isPlaceholderPhone((string) $r['contact_phone']) ? '' : (string) $r['contact_phone'],
+            'id' => $id, 'name' => (string) $r['full_name'], 'g' => substr((string) $r['gender'], 0, 1), 'phone' => isPlaceholderPhone((string) $r['contact_phone']) ? '' : (string) $r['contact_phone'], 'addr' => (string) ($c['contact_address'] ?? ''),
             'cc' => preg_replace('/\D/', '', (string) ($c['contact_country_code'] ?? '')) ?: '', 'pnr' => (string) $r['pnr'], 'seat' => (string) $r['seat_no'] !== '' ? Seats::displayLabel((string) $r['seat_no'], $coach, $mode) : '',
             'sn' => $mode === 'sharing' && preg_match('/^[LU]\d+$/', (string) $r['seat_no']) === 1 ? (string) $r['seat_no'] : '',
             /* who cut it: the website, an agent, the office, or a counter's own clerk */
@@ -127,6 +141,7 @@ try {
             'amt' => $line['amount'], 'cash' => $line['cash'], 'online' => $line['online'], 'other' => $line['other'], 'due' => $line['due'],
             'pay' => ChalaniStrip::badge($line['mode'], $line['paid'], $line['markedCash'] + $line['markedOnline'] > 0)['ne'],
             'stop' => (string) $d['name'], 'time' => (string) ($d['time'] ?? ''), 'place' => $places[$key]['no'] ?? 0, 'drop' => (string) Boarding::stopDisplay((string) $r['drop_stop'])['name'],
+            'cm' => $comm === null ? null : round(($comm[$bid] ?? 0.0) / max(1, $heads[$bid] ?? 1), 2),
             'on' => !empty($r['boarded_at']), 'ok' => $r['booking_status'] !== 'pending', 'slip' => $slip[(string) $r['pnr']] ?? '',
         ];
         foreach ((string) $r['seat_no'] !== '' ? Seats::physicalSeats((string) $r['seat_no'], $mode, $coach) : [] as $s) { $bed[$s] = $id; }

@@ -138,7 +138,7 @@ final class PosAct
         }
         $m     = self::money($b);
         $l     = TicketActions::links($b);
-        $share = ['url' => $l['share'] ?? '', 'text' => $l['text'] ?? '', 'wa' => $l['wa'] ?? '', 'track' => ''];
+        $share = ['url' => $l['share'] ?? '', 'text' => $l['text'] ?? '', 'wa' => $l['wa'] ?? '', 'png' => $l['png'] ?? '', 'track' => ''];
         if ($l !== null && $first !== null && class_exists('BusLink') && self::familyLink()) {
             $share['track'] = BusLink::url((int) $first['sid'], 'p');
         }
@@ -147,6 +147,7 @@ final class PosAct
         return [
             'id' => $bid, 'pnr' => (string) $b['pnr'], 'status' => (string) $b['status'], 'name' => $name,
             'phone' => isPlaceholderPhone((string) $b['contact_phone']) ? '' : (string) $b['contact_phone'],
+            'addr' => (string) ($b['contact_address'] ?? ''),
             'note' => self::mayReadNote($b) ? trim((string) ($b['admin_note'] ?? '')) : '',   // internal remarks: not an agent's to read (booking-view)
             'ref' => (string) Database::scalar("SELECT utr_number FROM payments WHERE booking_id = :b AND COALESCE(utr_number, '') <> '' ORDER BY id DESC LIMIT 1", ['b' => $bid], ''),
             'party' => $party, 'money' => $m, 'share' => $share, 'photos' => self::photos($b), 'photoKinds' => $kinds,
@@ -154,6 +155,7 @@ final class PosAct
                 'pay'    => OpsHub::canTick() && $m['due'] > 0.009 && self::payStop($b, $m) === '',
                 'move'   => $stop === '',
                 'cancel' => in_array((string) $b['status'], self::LIVE, true) && Auth::mayCancelBooking($b),
+                'edit'   => in_array((string) $b['status'], self::LIVE, true) && self::editStop($b) === '',
                 'note'   => self::noteStop($b) === '',
                 'photo'  => $kinds !== [] && in_array((string) $b['status'], self::LIVE, true),
                 'board'  => self::mayScan($b) && self::plainBoard($chk = self::gate($b)),
@@ -585,6 +587,74 @@ final class PosAct
     }
 
     /* ---------------- note ---------------- */
+
+    /* ---------------- name, number, address (pe1, 28 Dec 2026) ---------------- */
+
+    /** The panel's own rights (Auth::mayEditField) and trip window: an agent corrects only their own ticket, before the bus is gone. */
+    private static function editStop(array $b): string
+    {
+        if (!Auth::mayEditField($b, 'name') || !Auth::mayEditField($b, 'phone')) {
+            return 'सच्याउने अनुमति छैन · Your login may not correct this ticket';
+        }
+        if (Auth::isCounterAgent() && !(TripStatus::editableFor((int) (self::legs($b)[0]['sid'] ?? 0))['editable'] ?? false)) {
+            return 'बस गइसक्यो, अफिसलाई भन्नुहोस् · The trip is closed, tell the office';
+        }
+        return '';
+    }
+
+    /** Correct the names, the number and the address. Seat, fare, payment and pickup are not touched; the ticket is drawn again (TicketSync). @param array<int|string,mixed> $names passenger id => name */
+    public static function edit(array $b, array $names, string $phone, string $address, array $staff): array
+    {
+        $why = in_array((string) $b['status'], self::LIVE, true) ? self::editStop($b) : 'यो ticket अब चल्दैन · This ticket is not live';
+        if ($why !== '') {
+            throw new PosActRefused($why, 403);
+        }
+        $digits = substr((string) preg_replace('/\D/', '', $phone), -10);
+        if (strlen($digits) !== 10) {
+            throw new PosActRefused('मोबाइल नम्बर १० अंकको हुनुपर्छ · The number must have 10 digits');
+        }
+        $address = trim((string) preg_replace('/\s+/u', ' ', Security::clean($address, 180)));
+        $bid = (int) $b['id'];
+        $did = Database::transaction(static function () use ($bid, $b, $names, $digits, $address, $staff): array {
+            $cur = Database::fetchForUpdate('SELECT contact_phone, contact_address FROM bookings WHERE id = :i', ['i' => $bid])[0] ?? null;
+            if ($cur === null) {
+                throw new PosActRefused('ticket भेटिएन · Ticket not found', 404);
+            }
+            $old = $new = [];
+            foreach (Database::fetchForUpdate('SELECT id, full_name FROM booking_passengers WHERE booking_id = :b ORDER BY id', ['b' => $bid]) as $p) {
+                $n = trim((string) preg_replace('/\s+/u', ' ', Security::clean(is_scalar($names[(string) $p['id']] ?? null) ? (string) $names[(string) $p['id']] : '', 120)));
+                if ($n === '' || $n === (string) $p['full_name']) {
+                    continue;
+                }
+                if (mb_strlen($n) < 2) {
+                    throw new PosActRefused('यात्रुको नाम लेख्नुहोस् · Enter the name');
+                }
+                Database::run('UPDATE booking_passengers SET full_name = :n WHERE id = :i AND booking_id = :b', ['n' => $n, 'i' => (int) $p['id'], 'b' => $bid]);
+                $old['pax ' . $p['id']] = (string) $p['full_name']; $new['pax ' . $p['id']] = $n;
+            }
+            $upd = [];
+            if (substr((string) preg_replace('/\D/', '', (string) $cur['contact_phone']), -10) !== $digits) { $upd['contact_phone'] = $digits; }
+            if ($address !== trim((string) ($cur['contact_address'] ?? ''))) { $upd['contact_address'] = $address !== '' ? $address : null; }
+            if ($upd !== []) {
+                Database::update('bookings', $upd, 'id = :i', ['i' => $bid]);
+                if (isset($upd['contact_phone'])) { Database::update('payments', ['payer_phone' => $digits], 'booking_id = :b', ['b' => $bid]); }
+                foreach ($upd as $k => $v) { $old[$k] = $cur[$k]; $new[$k] = $v; }
+            }
+            if ($new !== []) {
+                Logger::audit('booking.edit_passenger', 'booking', (string) $b['pnr'], $old, $new, 'Corrected on the POS by ' . self::who($staff));
+            }
+            return $new;
+        });
+        if ($did !== []) {
+            try {
+                require_once INCLUDE_PATH . '/ticketsync.php';
+                TicketSync::afterBookingChange($bid, isset($did['contact_phone']) ? 'contact' : 'passenger', ['name' => implode(', ', array_filter($did, static fn($k): bool => str_starts_with((string) $k, 'pax '), ARRAY_FILTER_USE_KEY))], ['notify' => false, 'reason' => 'Corrected on the POS']);
+            } catch (Throwable $e) {
+                Logger::error('ticket not redrawn after a POS edit', ['pnr' => $b['pnr'], 'e' => $e->getMessage()]);
+            }
+        }
+        return ['changed' => count($did), 'booking' => self::booking($b['pnr']), 'message' => $did === [] ? 'केही फेरिएन · Nothing changed' : '✅ सच्चियो · Corrected'];
+    }
 
     private static function mayReadNote(array $b): bool
     {

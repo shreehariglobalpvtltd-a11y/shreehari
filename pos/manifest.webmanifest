@@ -1,7 +1,7 @@
 {
   "id": "/pos/",
-  "name": "S Hari POS",
-  "short_name": "S Hari POS",
+  "name": "S Hari Global Private Limited",
+  "short_name": "S Hari Global",
   "description": "S Hari Global counter: ticket, bill, hisab. Works with no internet.",
   "start_url": "/pos/index.html",
   "scope": "/pos/",

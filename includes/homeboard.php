@@ -77,7 +77,7 @@ final class HomeBoard
         $calls = self::pickupCount();   // ops2: this person's OWN open call lists (never a company figure to a field role)
 
         $all = [
-            'sell'      => ['🎫', 'टिकट काट्नुहोस्', 'Sell a ticket', '/admin/smartbook.php', $selling && $bv],
+            'sell'      => ['🎫', 'टिकट काट्नुहोस्', 'Sell a ticket', Settings::getBool('sell_one_door_on', true) ? '/pos/index.html' : '/admin/smartbook.php', $selling && $bv],
             'counter'   => ['🖥', 'काउन्टर मोड (सिट नक्सा)', 'Counter mode (seat map)', '/index.php?counter=1#/', $selling],
             // ops2 (owner 30 Nov): pickups.call + a list to open (agent: own sales, counter: own desk, office: all)
             'calls'     => ['📞', 'फोन गर्नुपर्ने यात्रु', 'Pickup calls', '/admin/pickup-calls.php', $calls !== null, max(0, (int) $calls)],

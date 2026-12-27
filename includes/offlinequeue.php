@@ -154,6 +154,14 @@ final class OfflineQueue
             $res = CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff));
 
             self::stampDesk((int) ($res['bookingId'] ?? 0), $item['desk'] ?? null, $staff);
+            $addr = trim((string) preg_replace('/\s+/u', ' ', Security::clean(is_scalar($item['address'] ?? null) ? (string) $item['address'] : '', 180)));
+            if ($addr !== '' && (int) ($res['bookingId'] ?? 0) > 0) {
+                try {      // pe1: the passenger's address; a ticket is never lost over it
+                    Database::run('UPDATE bookings SET contact_address = :a WHERE id = :i', ['a' => $addr, 'i' => (int) $res['bookingId']]);
+                } catch (Throwable $e) {
+                    Logger::warning('POS address not saved', ['booking' => $res['bookingId'], 'e' => $e->getMessage()]);
+                }
+            }
 
             Database::update('offline_requests', [
                 'status'       => 'ticketed',

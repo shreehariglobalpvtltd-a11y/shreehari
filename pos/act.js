@@ -99,6 +99,16 @@ window.ShgAct = function (P) {
   }
 
   /* ---------- note, photo ---------- */
+  function edit(c) {
+    open('✏️ सच्याउने · Correct', h`<p class="aw">${c.pnr} · सिट, भाडा र पैसा फेरिँदैन</p>${c.party.map(x => h`<label class="fld"><span>नाम · सिट ${x.label}</span><input class="edN" data-id="${x.pax}" maxlength="120" value="${x.name}" autocomplete="off"></label>`)}<label class="fld"><span>मोबाइल</span><input id="edP" inputmode="tel" maxlength="15" value="${c.phone}" autocomplete="off"></label><label class="fld"><span>ठेगाना</span><input id="edA" maxlength="180" value="${c.addr || ''}" autocomplete="off"></label>${bt('edOk', '✅ सेभ र नयाँ ticket', 'dark wide abuy')}`, {
+      edOk: () => run(async () => {
+        const names = {}; S.querySelectorAll('.edN').forEach(i => { names[i.dataset.id] = i.value.trim(); });
+        const r = await post({ action: 'edit', pnr: c.pnr, names, phone: $('edP').value, address: $('edA').value.trim() }); if (!r.ok) return fail(r.msg);
+        close(true); P.fx('ok'); P.say(r.msg, 'ok'); again(); B.load(1);
+        if (r.data.changed) { await P.forget(c.pnr); if (await P.ask('नयाँ ticket छाप्ने?', h`<p>पुरानो कागजमा पुरानै नाम छ।</p>`.s, [['होइन', null], ['🖨️ छाप्ने', 1, 'dark']])) P.printNew(c.pnr, (mine(c) || {}).dc || '', r.data.slip, '🖨️ नयाँ ticket छापियो'); }
+      })
+    });
+  }
   function note(c) {
     open('टिप्पणी · Note', h`<p class="aw">${c.name} · ${c.pnr}</p>${c.note ? h`<p class="an">${c.note}</p>` : ''}<label class="fld"><span>नयाँ टिप्पणी (पुरानो मेटिँदैन) · Added under the old ones</span><input id="actNote" maxlength="180" autocomplete="off" data-first></label>${bt('noteOk', '📝 राख्ने · Save', 'dark wide abuy')}`, {
       enter: () => on.noteOk(), noteOk: () => run(async () => {
@@ -163,7 +173,7 @@ window.ShgAct = function (P) {
     const C = $('sbCard'), chips = C.querySelector('.chips'), acts = C.querySelector('.acts'), d = cur.d, off = !up(), can = d ? d.can : {}, s = d ? d.share : {}, p = cur.p;
     if (!chips || !acts) return; const tk = C.querySelector('[data-tk]'), mv = C.querySelector('[data-mv]'); [mv, tk].forEach(b => { if (b) acts.prepend(b); }); const link = web(s.url), others = d ? d.party.filter(x => x.pax !== p.id) : [], here = id => ((B.d && B.d.pax) || []).some(x => x.id === id);
     put(BOX, h`${off ? h`<p class="oldn">${NONET}</p>` : ''}${!d ? h`<p class="hintp">${off ? '' : cur.err || 'टिकट खुल्दैछ… · Loading'}${cur.err && !off ? bt('again', '⟳ फेरि · Again') : ''}</p>` : h`${can.pay ? h`<button type="button" class="btn apay" data-act="pay"${off ? OFF : ''}><span>💵 बाँकी लिने · Take</span><b>${dueText(d.money)}</b></button>` : ''}
-      <div class="agrid">${can.board ? bt('board', '🧍 चढ्यो · Boarded', 'agreen', off) : ''}${link ? h`${bt('copy', '🔗 लिङ्क कपी', '', off)}${bt('wa', '💬 WhatsApp', '', off)}${canShare ? bt('share', '📤 पठाउने · Share', '', off) : ''}` : ''}${can.note ? bt('note', '📝 टिप्पणी · Note', '', off) : ''}${can.photo ? bt('photo', '📷 फोटो · Photo', '', off) : ''}${can.cancel ? bt('cancel', d.cancelAsk ? '✖ रद्द अनुरोध · Cancel' : '✖ रद्द · Cancel', 'red', off) : ''}</div>
+      <div class="agrid">${can.board ? bt('board', '🧍 चढ्यो · Boarded', 'agreen', off) : ''}${link ? h`${bt('copy', '🔗 लिङ्क कपी', '', off)}${bt('wa', '💬 WhatsApp', '', off)}${d.share.png ? bt('png', '🖼️ ticket को फोटो', '', off) : ''}${canShare ? bt('share', '📤 पठाउने · Share', '', off) : ''}` : ''}${can.edit ? bt('edit', '✏️ सच्याउने', '', off) : ''}${can.note ? bt('note', '📝 टिप्पणी · Note', '', off) : ''}${can.photo ? bt('photo', '📷 फोटो · Photo', '', off) : ''}${can.cancel ? bt('cancel', d.cancelAsk ? '✖ रद्द अनुरोध · Cancel' : '✖ रद्द · Cancel', 'red', off) : ''}</div>
       ${others.length ? h`<div class="apar"><small>यही टिकटका अरू सिट · Same ticket</small>${others.map(x => here(x.pax) ? h`<button type="button" class="btn" data-px1="${x.pax}"><b>${x.label}</b> ${x.name}${x.on ? ' ✓' : ''}</button>` : h`<span><b>${x.label}</b> ${x.name}${x.on ? ' ✓' : ''}${x.date && x.date !== B.date ? ' · ' + nice(x.date) : ''}</span>`)}</div>` : ''}${d.note ? h`<p class="an">📝 ${d.note}</p>` : ''}${d.ref ? h`<p class="hintp">UTR: ${d.ref}</p>` : ''}${d.photos && d.photos.length ? h`<p class="aph">${d.photos.filter(x => /^\/admin\/[\w.-]+\?[\w=&-]+$/.test(x.url || '')).map((x, i) => h`<a class="btn" href="${x.url}" target="_blank" rel="noopener">${x.kind === 'id' ? '🆔' : '💳'} ${i + 1}</a>`)}</p>` : ''}`}`);
     chips.after(BOX); BOX.after(acts); const grid = d && BOX.querySelector('.agrid'); if (grid) [mv, tk].forEach(b => { if (b) grid.prepend(b); });      // board.js's own paper and move buttons, with the others
     const pg = acts.querySelector('[data-path*="booking-view"]'), w = acts.querySelector('[data-wa]');
@@ -225,7 +235,7 @@ window.ShgAct = function (P) {
   let soldAt = 0, sold = null;
   function drawSold() {
     const b = sold.b, s = sold.s || {}, link = web(s.url), wait = !sold.s;
-    put(T, h`<div class="ch"><b class="no">${(b.got || []).join(', ')}</b><div><h2>✅ ${b.name}</h2><small>${b.pnr}</small></div><button type="button" class="x" data-act="soldx" aria-label="बन्द · Close">✕</button></div><div class="agrid">${bt('scopy', '🔗 लिङ्क कपी · Copy', '', wait || !link)}${bt('swa', '💬 WhatsApp', 'agreen')}${canShare ? bt('sshare', '📤 पठाउने · Share', '', wait || !link) : ''}</div>`);
+    put(T, h`<div class="ch"><b class="no">${(b.got || []).join(', ')}</b><div><h2>✅ ${b.name}</h2><small>${b.pnr}</small></div><button type="button" class="x" data-act="soldx" aria-label="बन्द · Close">✕</button></div><div class="agrid">${bt('scopy', '🔗 लिङ्क कपी · Copy', '', wait || !link)}${bt('swa', '💬 WhatsApp', 'agreen')}${s.png ? bt('spng', '🖼️ ticket को फोटो') : ''}${canShare ? bt('sshare', '📤 पठाउने · Share', '', wait || !link) : ''}</div>`);
   }
   document.addEventListener('shg:sold', async e => {
     const b = e.detail; if (!b || !b.pnr) return; const me = sold = { b, s: null }; soldAt = Date.now(); drawSold(); T.hidden = false; freeze();
@@ -299,9 +309,10 @@ window.ShgAct = function (P) {
 
   /* ---------- wiring ---------- */
   const DO = {
-    close: () => close(), pay: () => pay(cur.d), cancel: () => cancel(cur.d), note: () => note(cur.d), photo: () => photo(cur.d), board: () => board(cur.d), again, mvx: leave,
+    close: () => close(), pay: () => pay(cur.d), cancel: () => cancel(cur.d), note: () => note(cur.d), edit: () => edit(cur.d), photo: () => photo(cur.d), board: () => board(cur.d), again, mvx: leave,
     copy: b => copy(b, cur.d.share.url), wa: () => wa(cur.d.share.wa, cur.d.share.text || cur.d.share.url), share: () => send(cur.d.share.text || cur.d.share.url),
     links: () => { links = !links; drawBus(); }, pcopy: b => copy(b, bl('p').url), ccopy: b => copy(b, bl('c').url), pwa: () => wa('', bl('p').text), cwa: () => wa('', bl('c').text), pshare: () => send(bl('p').text), cshare: () => send(bl('c').text), newlink,
+    spng: () => P.easy.picture(sold.b.pnr, sold.s.png), png: () => P.easy.picture(cur.d.pnr, cur.d.share.png),
     scopy: b => copy(b, sold.s && sold.s.url), swa: () => { const s = sold.s; s && (s.wa || s.text) ? wa(s.wa, s.text) : P.wa(sold.b.pnr); }, sshare: () => send(sold.s && (sold.s.text || sold.s.url)), soldx: () => { T.hidden = true; },
     scan, scanx: unscan, door: () => { sc.any = !sc.any; drawDoor(); if (sc.res && sc.code) check(sc.code); }, zboard, zpay, zagain: () => check(sc.code), znext: next
   };

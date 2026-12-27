@@ -11,7 +11,7 @@ if (!defined('SHG_APP')) {
     exit('Forbidden');
 }
 
-foreach (['qr', 'ticket', 'boarding', 'sitefacts', 'seats', 'counterdesk', 'cosign', 'boardcode'] as $f80) {
+foreach (['qr', 'ticket', 'boarding', 'sitefacts', 'seats', 'counterdesk', 'cosign', 'boardcode', 'slipdesign'] as $f80) {
     require_once INCLUDE_PATH . '/' . $f80 . '.php';
 }
 
@@ -20,11 +20,45 @@ final class Slip80
     /** @param array<string,mixed> $b bookings row, confirmed @param array<string,mixed> $admin the signed-in person */
     public static function html(array $b, array $admin): string
     {
-        $e   = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-        $pnr = (string) $b['pnr'];
+        /* pe1 (28 Dec 2026, owner: "51 jana bhae 51 wata ticket"): every passenger gets a paper of their own, in one document;
+           the POS cuts between them (.tk), a browser starts a new page. */
+        $n = SlipDesign::get()['each'] ? (int) Database::scalar('SELECT COUNT(*) FROM booking_passengers WHERE booking_id = :b', ['b' => (int) $b['id']], 0) : 1;
+        if ($n < 2) {
+            return self::draw($b, $admin, null);
+        }
+        $out = '';
+        for ($i = 0; $i < $n; $i++) {
+            $h = self::draw($b, $admin, $i);
+            if ($i === 0) {
+                $out = str_replace('<!--/tk-->', '</div><!--more-->', str_replace('<!--tk-->', '<div class="tk">', $h));
+                continue;
+            }
+            $one = (string) (explode('<!--/tk-->', explode('<!--tk-->', $h, 2)[1] ?? '', 2)[0] ?? '');
+            $out = str_replace('<!--more-->', '<div class="tk">' . $one . '</div><!--more-->', $out);
+        }
+        return $out;
+    }
+
+    private static bool $sample = false;
+
+    /** The design preview: a real ticket's shape with a made-up passenger. @param array<string,mixed> $b @param array<string,mixed> $admin */
+    public static function sample(array $b, array $admin): string
+    {
+        self::$sample = true;
+        try {
+            return self::draw(['contact_phone' => '9800000000', 'contact_address' => 'Kohalpur-11, Banke', 'pnr' => 'SHG-0000-00000'] + $b, $admin, 0);
+        } finally {
+            self::$sample = false;
+        }
+    }
+
+    /** @param array<string,mixed> $b @param array<string,mixed> $admin @param int|null $only this passenger alone, null = the whole party on one paper */
+    private static function draw(array $b, array $admin, ?int $only): string
+    {
+        $e = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         ob_start();
         try {
-            self::page($b, $admin, $e, $pnr);
+            self::page($b, $admin, $e, (string) $b['pnr'], $only);
             return (string) ob_get_clean();
         } catch (Throwable $x) {
             ob_end_clean();
@@ -32,8 +66,9 @@ final class Slip80
         }
     }
 
-    private static function page(array $b, array $admin, callable $e, string $pnr): void
+    private static function page(array $b, array $admin, callable $e, string $pnr, ?int $only): void
     {
+$ds80 = SlipDesign::get(); $sh80 = $ds80['show'];
 $leg = Database::fetch(
     "SELECT l.*, r.from_city, r.to_city, COALESCE(s.dep_time_override, r.dep_time) AS dep, s.id AS sid, s.slot, s.dep_time_override, r.dep_time AS route_dep, s.route_id AS rid, bus.bus_number
        FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id LEFT JOIN buses bus ON bus.id = s.bus_id
@@ -44,6 +79,9 @@ if ($leg !== null) {
     $leg['boarding_stop'] = Boarding::labelOnDay((string) $leg['boarding_stop'], $leg['boarding_time'], (string) $leg['travel_date'], $leg['dep_time_override'], (string) $leg['route_dep'], (int) $leg['slot']);
 }
 $pax   = Database::fetchAll('SELECT full_name, seat_no, gender FROM booking_passengers WHERE booking_id = :b ORDER BY is_primary DESC, id', ['b' => (int) $b['id']]);
+$all80 = count($pax);
+if ($only !== null && isset($pax[$only])) { $pax = [$pax[$only]]; }
+if (self::$sample && $pax !== []) { $pax[0]['full_name'] = 'राम बहादुर थापा'; }
 $seats = array_values(array_filter(array_map(static fn(array $p): string => (string) $p['seat_no'], $pax)));
 $coach = $leg !== null ? Seats::coachForSchedule((int) $leg['sid']) : 'sleeper';
 $mode  = (string) ($b['booking_mode'] ?? 'sharing') === 'private' ? 'private' : 'sharing';
@@ -120,7 +158,7 @@ try {
    beside it the number the crew types to board this ticket. The counter's own map stands in only when the pickup has no pin
    and is in the counter's town. The online ticket page and the barcode are on the WhatsApp / PDF ticket. Without a number
    (column not there, switched off) the verify QR stays, or the crew could not check the paper at all. */
-$no80 = BoardCode::forBooking((int) $b['id']);
+$no80 = self::$sample ? '4827' : BoardCode::forBooking((int) $b['id']);
 if ($map80 === '' && $desk80 !== null && $desk80['map'] !== '' && Boarding::townKey((string) $disp['name']) === Boarding::townKey($desk80['town'])) {
     $map80   = QrCode::dataUri($desk80['map'], 4, 2);
     $mapAt80 = $desk80['town'];
@@ -137,6 +175,7 @@ if ($paid) {
         $code80 = '';
     }
 }
+if (self::$sample && $code80 !== '') { $code80 = 'SHG0-SAMPLE'; }      // never a real ticket's keyed code on a sample
 $copy80 = 1;
 try {
     $copy80 = max(1, (int) Database::scalar("SELECT COUNT(*) FROM audit_logs WHERE entity_type = 'booking' AND action = 'ticket.print' AND entity_id = :p AND detail LIKE 'Ticket 80mm%'", ['p' => $pnr], 1));
@@ -155,11 +194,12 @@ $logo80 = PosPrinter::logoUri($co80);
 <?= PosPrinter::SLIP_CSS ?>
 .go{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:3px 0}.go .no{flex:1 1 0;min-width:0;border:3px solid #000;border-radius:8px;padding:3px 4px;text-align:center}.go small{display:block;font-size:12px;line-height:1.2;font-weight:800}.go .no b{display:block;font-size:46px;line-height:1.05;font-weight:900;letter-spacing:4px;margin-right:-4px}.go .q{flex:0 0 auto;margin:0 auto;text-align:center;font-size:12px;line-height:1.15;font-weight:800;max-width:34mm}.go .qr{width:26mm;height:26mm}
 
+@media print{.tk+.tk{break-before:page}}@media screen{.tk+.tk{border-top:2px dashed #999;margin-top:14px;padding-top:14px}}
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
 .np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
 </style></head>
 <body data-prn="<?= $e($prn80) ?>">
-<script src="/assets/js/pos-printer.js?v=20261227d"></script>
+<script src="/assets/js/pos-printer.js?v=20261228a"></script>
 <script>
 /* no saved printer (or the script did not load) = exactly as before: 80 mm, print at once */
 window.addEventListener('load', function () {
@@ -170,38 +210,35 @@ window.addEventListener('load', function () {
 <a class="np" href="/admin/printer-setup.php" target="_blank" rel="noopener">🖨️ प्रिन्टर सेटिङ · Printer setup</a>
 <?php /* short1 (27 Dec 2026, owner: "ticket lamo bhayo, 60% chhoto, akshar thulo"): one block, nothing said twice.
    The full rules and the big QR stay on the PDF / WhatsApp ticket; setting slip_rules_on = 1 prints the first four here too. */ ?>
-<div class="hd"><?php if ($logo80 !== ''): ?><img class="logo" src="<?= $e($logo80) ?>" alt=""><?php endif; ?><div>
-<?php if (($co80['entity'] ?? 'IN') === 'NP'): ?>
-<h1><?= $e(strtoupper((string) $co80['name'])) ?></h1><div class="sm b"><?= $e($desk80 !== null ? $desk80['town'] . ' · ' . ($desk80['phone'] !== '' ? $desk80['phone'] : (string) $co80['phone']) : implode(' · ', array_filter([(string) ($co80['regLine'] ?? ''), (string) $co80['phone']], 'strlen'))) ?></div>
-<?php else: ?>
-<h1><?= $e(strtoupper((string) $F['brand']['name'])) ?></h1><div class="sm b"><?= $e($desk80 !== null ? $desk80['town'] . ' · ' . ($desk80['phone'] !== '' ? $desk80['phone'] : (string) $F['support']['phone']) : $F['support']['phone']) ?></div>
-<?php endif; ?></div></div>
-<?php if ($desk80 !== null && $desk80['address'] !== ''): ?><div class="c sm b"><?= $e($desk80['address']) ?></div><?php endif; ?>
-<?php if ($desk80 !== null && ($co80['entity'] ?? 'IN') === 'NP' && (string) ($co80['regLine'] ?? '') !== ''): ?><div class="c sm"><?= $e((string) $co80['regLine']) ?></div><?php endif; ?>
-<?php if (($co80['entity'] ?? 'IN') !== 'NP'): ?><div class="c sm">CIN <?= $e($F['brand']['cin']) ?><?php if ((string) ($F['brand']['gstin'] ?? '') !== ''): ?> · GSTIN <?= $e($F['brand']['gstin']) ?><?php endif; ?></div><?php endif; ?>
-<div class="inv"><div class="pnr"><?= $e($pnr) ?></div></div><?php /* class="pnr" exactly: installed POS apps know a ticket by it */ ?>
-<?php if ($pax !== []): ?><div class="nm c"><?= $e((string) $pax[0]['full_name']) ?><?= count($pax) > 1 ? ' +' . (count($pax) - 1) : '' ?></div><?php endif; ?>
+<?php /* owner, 28 Dec 2026: only the logo (with TM) on top, no company name beside it; the counter under it, the legal line at the foot */
+$np80 = ($co80['entity'] ?? 'IN') === 'NP'; $tel80 = $desk80 !== null && $desk80['phone'] !== '' ? $desk80['phone'] : (string) ($np80 ? $co80['phone'] : $F['support']['phone']); ?>
+<!--tk--><?php if ($logo80 !== ''): ?><div class="c"><img src="<?= $e($logo80) ?>" alt="" style="height:<?= ['s' => 12, 'm' => 17, 'l' => 23][$ds80['logo']] ?>mm;max-width:<?= ['s' => 38, 'm' => 52, 'l' => 68][$ds80['logo']] ?>mm"></div><?php else: ?><h1><?= $e(strtoupper((string) ($np80 ? $co80['name'] : $F['brand']['name']))) ?></h1><?php endif; ?>
+<div class="c b"><?= $e(implode(' · ', array_filter([$desk80 !== null ? $desk80['town'] : '', $tel80], 'strlen'))) ?></div>
+<?php if ($sh80['office'] && $desk80 !== null && $desk80['address'] !== ''): ?><div class="c sm b"><?= $e($desk80['address']) ?></div><?php endif; ?>
+<div class="inv"><div class="pnr"><?= $e($pnr) ?></div></div><?php if ($only !== null && $all80 > 1): ?><div class="c b">यात्रु <?= $only + 1 ?> / <?= $all80 ?></div><?php endif; ?><?php /* class="pnr" exactly: installed POS apps know a ticket by it */ ?>
+<?php if ($pax !== []): ?><div class="nm c"<?= $ds80['name'] === 'm' ? '' : ' style="font-size:' . ($ds80['name'] === 'l' ? 31 : 20) . 'px"' ?>><?= $e((string) $pax[0]['full_name']) ?><?= count($pax) > 1 ? ' +' . (count($pax) - 1) : '' ?></div><?php endif; ?>
 <div class="top">
 <?php if ($seat80 !== ''): ?><div class="seat<?= count($seats) > 1 ? ' many' : '' ?>"><small>सिट · SEAT<?= count($seats) > 1 ? 'S' : '' ?></small><b><?= $e($seat80) ?></b><?php if ($floor80 !== ''): ?><small><?= $e($floor80) ?></small><?php endif; ?></div><?php endif; ?>
 <?php if ($leg !== null): ?><div class="when"><small>मिति · DATE <?= $e(formatDate((string) $leg['travel_date'], 'Y')) ?></small><b><?= $e(formatDate((string) $leg['travel_date'], 'j M D')) ?></b><?php if ($time !== ''): ?><small>समय · TIME</small><b><?= $e($time) ?></b><?php endif; ?></div><?php endif; ?>
 </div>
 <?php if ($leg !== null): ?>
-<?php if ($bus80 !== ''): ?><div class="bus c"><?= $e($bus80) ?></div><?php endif; ?>
+<?php if ($sh80['bus'] && $bus80 !== ''): ?><div class="bus c"><?= $e($bus80) ?></div><?php endif; ?>
 <div class="rt c"><?= $e($leg['from_city'] . ' → ' . $leg['to_city']) ?></div>
 <table>
   <tr><td>चढ्ने · Pickup</td><td><?= $e((string) $disp['name']) ?> <?= $e($time) ?></td></tr>
-  <tr><td>ओर्लने · Drop</td><td><?= $e(explode(' @ ', trim((string) ($leg['drop_stop'] ?? '')) !== '' ? (string) $leg['drop_stop'] : (string) $leg['to_city'])[0]) ?></td></tr>
-  <tr class="two"><td><?= $report !== '' ? 'आइपुग्ने · Report <b>' . $e($report) . '</b>' : '' ?></td><td><?= !isPlaceholderPhone((string) $b['contact_phone']) ? '☎ ' . $e((string) $b['contact_phone']) : '' ?></td></tr>
+  <?php if ($sh80['drop']): ?><tr><td>ओर्लने · Drop</td><td><?= $e(explode(' @ ', trim((string) ($leg['drop_stop'] ?? '')) !== '' ? (string) $leg['drop_stop'] : (string) $leg['to_city'])[0]) ?></td></tr><?php endif; ?>
+  <?php if ($sh80['addr'] && trim((string) ($b['contact_address'] ?? '')) !== ''): ?><tr><td>ठेगाना</td><td><?= $e(trim((string) $b['contact_address'])) ?></td></tr><?php endif; ?>
+  <tr class="two"><td><?= $sh80['report'] && $report !== '' ? 'आइपुग्ने · Report <b>' . $e($report) . '</b>' : '' ?></td><td><?= !isPlaceholderPhone((string) $b['contact_phone']) ? '☎ ' . $e((string) $b['contact_phone']) : '' ?></td></tr>
 </table>
 <?php endif; ?>
 <?php if (count($pax) > 1): ?><div class="sm b"><?= $e(implode(' · ', array_map(static fn(array $p): string => $p['full_name'] . (!empty($p['gender']) ? ' (' . substr((string) $p['gender'], 0, 1) . ')' : '') . ' ' . Seats::displayLabel((string) $p['seat_no'], $coach, $mode), $pax))) ?></div><?php endif; ?>
-<div class="go"><?php if ($no80 !== ''): ?><div class="no"><small>चढ्ने नम्बर · BOARDING</small><b><?= $e($no80) ?></b><small>बस चढ्दा यो नम्बर भन्नुहोस्</small></div><?php else: ?><div class="q"><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच · VERIFY</div><?php endif; ?><?php if ($map80 !== ''): ?><div class="q"><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?></div>
+<div class="go"><?php if ($no80 !== ''): ?><div class="no"><small>चढ्ने नम्बर · BOARDING</small><b<?= $ds80['code'] === 'm' ? '' : ' style="font-size:' . ($ds80['code'] === 'l' ? 56 : 36) . 'px"' ?>><?= $e($no80) ?></b><small>बस चढ्दा यो नम्बर भन्नुहोस्</small></div><?php else: ?><div class="q"><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच · VERIFY</div><?php endif; ?><?php if ($map80 !== ''): ?><div class="q"><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?></div>
 <table>
 <?php if ((float) ($b['coupon_discount'] ?? 0) > 0): /* 15 Nov 2026: the discount and its share of the fare */ ?>
 <tr><td>भाडा · Fare</td><td><?= $e($amt80((float) $b['base_total'])) ?></td></tr>
 <tr><td>छुट · Discount</td><td class="n">− <?= $e($amt80((float) $b['coupon_discount']) . Ticket::discountPctTxt($b)) ?></td></tr>
 <?php endif; ?>
-<tr class="tot"><td>जम्मा · Total</td><td class="n"><?= $e($amt80((float) $b['total_amount'])) ?></td></tr>
+<tr class="tot"><td>जम्मा · Total<?= $only !== null && $all80 > 1 ? ' <span class="sm n">' . $all80 . ' जना</span>' : '' ?></td><td class="n"><?= $e($amt80((float) $b['total_amount'])) ?></td></tr>
 <?php if (Ticket::isNprSale($b)): ?><tr><td class="sm">भारु · INR</td><td class="sm"><?= $e(inr((float) $b['total_amount'])) ?></td></tr><?php endif; ?>
 <?php foreach ($in80rows as $w80 => $a80): ?><tr><td><?= $adv80 !== null && !$paid ? 'अग्रिम Advance paid · ' . $e($wayS80[$w80] ?? strtoupper((string) $w80)) : $e($way80[$w80] ?? strtoupper((string) $w80)) ?></td><td class="n"><?= $e($amt80((float) $a80)) ?></td></tr><?php endforeach; ?>
 <?php if ($adv80 !== null && !$paid): ?><tr class="tot"><td>बाँकी · Balance</td><td class="n"><?= $e($amt80($adv80['due'])) ?></td></tr><?php endif; ?>
@@ -211,16 +248,15 @@ window.addEventListener('load', function () {
 <?php else: ?>
 <div class="box"><?= $paid ? '✔ VERIFIED TICKET · PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
 <?php endif; ?>
-<?php if ($code80 !== ''): ?><div class="seal"><?php if ($sign80 !== ''): ?><img src="<?= $e($sign80) ?>" alt=""><?php endif; ?><div><b><?= $e($code80) ?></b><br>Digitally verified<?= $sign80 !== '' ? ' · ' . $e(CoSign::title()) : '' ?></div></div><?php endif; ?>
+<?php if ($sh80['seal'] && $code80 !== ''): ?><div class="seal"><?php if ($sign80 !== ''): ?><img src="<?= $e($sign80) ?>" alt=""><?php endif; ?><div><b><?= $e($code80) ?></b><br>Digitally verified<?= $sign80 !== '' ? ' · ' . $e(CoSign::title()) : '' ?></div></div><?php endif; ?>
 <?php if ($copy80 > 1): ?><div class="box">दोस्रो प्रति · COPY <?= $copy80 ?> — एउटै टिकट, एक पटक मात्र चल्छ</div><?php endif; ?>
 <?php /* the small print runs on as one paragraph: every line saved is 4 mm of paper */
-$sp80 = []; $tn80 = Ticket::ticketNote($b);
+$sp80 = []; $tn80 = self::$sample ? '' : Ticket::ticketNote($b);
 if ($adv80 !== null && !$paid) { $sp80[] = '<b>' . $e(AdvancePay::NO_REFUND) . '</b>'; $tn80 = str_contains($tn80, 'Non-refundable') ? '' : $tn80; }
 if ($tn80 !== '') { $sp80[] = 'टिप्पणी Note: <b>' . $e($tn80) . '</b>'; }
-if ($st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== '') { $sp80[] = 'काट्ने · Booked by: <b>' . $e($st80['bookedBy']) . '</b>'; }
-/* acct1 (owner 1 Dec 2026): who took the money / whom alone to pay */
-if ($st80 !== null && is_array($st80['payTo'] ?? null)) { $sp80[] = $e($st80['payTo']['label']) . ' <b>' . $e($st80['payTo']['value']) . '</b>'; }
-$sp80[] = $e(rtrim(explode('. Refunds', Fare::refundPolicyLine('en'))[0], '.'));
+if ($sh80['agent'] && $st80 !== null && Ticket::cleanV2On() && $st80['bookedBy'] !== '') { $sp80[] = 'काट्ने · Booked by: <b>' . $e($st80['bookedBy']) . '</b>'; }
+if ($sh80['refund']) $sp80[] = $e(rtrim(explode('. Refunds', Fare::refundPolicyLine('en'))[0], '.'));
+if ($ds80['foot'] !== '') { $sp80[] = '<b>' . $e($ds80['foot']) . '</b>'; }
 $sp80[] = 'Photo ID साथमा';
 $sp80[] = ($iss80 !== '' ? 'Issued ' . $e($iss80) . ' · ' : '') . ($iss80 === date('j M Y H:i') ? '' : 'Printed ' . $e(date('j M H:i')) . ' · ') . $e((string) ($admin['username'] ?? '')); ?>
 <div class="sm"><?= implode(' · ', $sp80) ?>
@@ -236,6 +272,7 @@ try {
     $rules80 = [];
 }
 if ($rules80 !== []): ?><br><b>नियम · Rules</b><?php foreach ($rules80 as $ri => $r80): ?><br><?= $e(CompanyRules::digits((string) ($ri + 1)) . '. ' . $r80) ?><?php endforeach; ?><?php endif; ?></div>
+<div class="c sm"><?= $e(implode(' · ', array_filter($np80 ? [strtoupper((string) $co80['name']), (string) ($co80['regLine'] ?? '')] : [strtoupper((string) $F['brand']['name']), 'CIN ' . $F['brand']['cin'], (string) ($F['brand']['gstin'] ?? '') !== '' ? 'GSTIN ' . $F['brand']['gstin'] : ''], 'strlen'))) ?></div><!--/tk-->
 </body></html>
 <?php
     }

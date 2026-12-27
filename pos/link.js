@@ -152,7 +152,7 @@ window.ShgLink = function (P) {
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
     if (D.ask) { const a = asks.find(x => x.id === D.ask); if (a) serve(a); }
-    if (D.lp === 'pin') { const p = await W.call('lanPin'); pinOpen = true; P.ask('फोनमा यो नम्बर हाल्नुहोस्', '<p class="seat">' + esc(p) + '</p><p>फोनको S Hari POS → सेटिङ → "WiFi / LAN प्रिन्टर खोज्ने" → 🖥️ यो PC। फोन यही WiFi मा हुनुपर्छ। ५ मिनेट चल्छ।</p>', [['बन्द', 1, 'dark']]).then(() => { pinOpen = false; }); }
+    if (D.lp === 'pin') { const p = await W.call('lanPin'); pinOpen = true; P.ask('फोनमा यो नम्बर हाल्नुहोस्', '<p class="seat">' + esc(p) + '</p><p>फोनको S Hari Global Private Limited → सेटिङ → "WiFi / LAN प्रिन्टर खोज्ने" → 🖥️ यो PC। फोन यही WiFi मा हुनुपर्छ। ५ मिनेट चल्छ।</p>', [['बन्द', 1, 'dark']]).then(() => { pinOpen = false; }); }
     if (D.lp === 'poster') P.print(poster()).then(() => P.say('🖨️ QR पठाइयो', 'ok'), P.bad);
     if (D.lp === 'newkey' && await P.ask('नयाँ QR बनाउने?', '<p>पुरानो छापेको QR (इन्टरनेटबाट खुल्ने) चल्न छोड्छ।</p>', [['होइन', null], ['बनाउने', 1, 'dark']])) { cfg().kk = ''; key(); drawSet(); for (const a of open().filter(x => x.srv)) await close(a, 'void'); poll(); }
     if (D.lx) { await W.call('lanDrop', { id: D.lx }); drawSet(); }

@@ -39,7 +39,7 @@ if (!class_exists('AppVersions', false)) {
             'driver' => ['S Hari Driver', 'चालक / कन्डक्टर app'],
             'travel' => ['S Hari Travel', 'ग्राहकको app'],
             'manage' => ['S Hari Manage', 'स्टाफको app'],
-            'pos'    => ['S Hari POS', 'टिकट काट्ने app (Android)'],   // and1 (27 Dec 2026)
+            'pos'    => ['S Hari Global Private Limited', 'टिकट काट्ने app (Android)'],   // and1 (27 Dec 2026)
         ];
 
         /** @return array{app:string, version:string, versionCode:int, url:string, sha256:string, notes:string, minVersionCode:int, updatedAt:string} */

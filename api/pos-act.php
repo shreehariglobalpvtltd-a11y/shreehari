@@ -62,6 +62,9 @@ try {
             $send(PosAct::quote(PosAct::booking($in['pnr'] ?? ''), $in['seats'] ?? null));
         case 'cancel':
             $send(PosAct::cancel(PosAct::booking($in['pnr'] ?? ''), $in['seats'] ?? null, $str('reason'), $staff, is_numeric($in['expect'] ?? null) ? (float) $in['expect'] : null));
+        case 'edit':
+            $r = PosAct::edit(PosAct::booking($in['pnr'] ?? ''), is_array($in['names'] ?? null) ? $in['names'] : [], $str('phone'), $str('address'), $staff);
+            $send($r, ['slip' => $r['changed'] > 0 ? PosAct::slip($r['booking'], $staff) : '']);
         case 'note':
             $send(PosAct::note(PosAct::booking($in['pnr'] ?? ''), $str('text'), $staff));
         case 'photo':

@@ -74,7 +74,7 @@ final class RoleMenu
                 'paper'    => ['कागजी टिकट', 'Paper tickets', ['agent-offline.php']],
             ]],
             'buses' => ['icon' => 'bus', 'ne' => 'बस र चलानी', 'en' => 'Buses & Chalani', 'tabs' => [
-                'today'   => ['आज', 'Today', ['bus-control.php', 'trip-dashboard.php', 'trips.php', 'pickup-calls.php']],
+                'today'   => ['आज', 'Today', ['bus-control.php', 'run-days.php', 'trip-dashboard.php', 'trips.php', 'pickup-calls.php']],
                 'chalani' => ['चलानी', 'Chalani', ['manifest.php', 'parcels.php']],   // parcels.php is in admin_nav() only while parcel_book_on = 1
                 'routine' => ['रुटिन', 'Routine', ['schedule.php', 'calendar.php', '/routine.php']],
                 'fleet'   => ['बस र सिट', 'Fleet & seats', ['buses.php', 'seatmap.php', 'extra-seats.php']],
@@ -135,7 +135,7 @@ final class RoleMenu
             'missed-bus.php' => ['बस छुटेको', 'Missed bus'], 'refunds.php' => ['रिफन्ड र रद्द', 'Refunds & cancellations'],
             'wa-queue.php' => ['WhatsApp टिकट', 'WhatsApp tickets'], 'scan.php' => ['QR स्क्यान', 'Scan boarding QR'],
             'agent-offline.php' => ['कागजी टिकट', 'Paper tickets'],
-            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'counter-form.php' => ['काउन्टर फारम', 'Counter form (A4)'], 'counter-ho-report.php' => ['HO संकलन विवरण', 'HO collection report'], 'company-rules.php' => ['नियमहरू', 'Company rules'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
+            'bus-control.php' => ['बस कन्ट्रोल', 'Bus control'], 'run-days.php' => ['बस चल्ने मिति', 'Bus calendar'], 'trip-dashboard.php' => ['आजका ट्रिप', 'Daily trips'], 'trips.php' => ['ट्रिप बोर्ड', 'Trips board'], 'pickup-calls.php' => ['फोन गर्नुपर्ने यात्रु', 'Pickup calls'], 'day-close.php' => ['आजको हिसाब', "Today's account"], 'branch-cash.php' => ['शाखा हिसाब', 'Branch cash'], 'counter-form.php' => ['काउन्टर फारम', 'Counter form (A4)'], 'counter-ho-report.php' => ['HO संकलन विवरण', 'HO collection report'], 'company-rules.php' => ['नियमहरू', 'Company rules'], 'otp.php' => ['OTP र यन्त्र', 'Login codes & devices'],
             'manifest.php' => ['चलानी', 'Chalani'], 'parcels.php' => ['पार्सल', 'Parcels'],
             'schedule.php' => ['बस रुटिन', 'Bus routine'], 'calendar.php' => ['बस क्यालेन्डर', 'Bus calendar'], '/routine.php' => ['रुटिन (लाइभ)', 'Routine (live)'],
             'buses.php' => ['बसहरू', 'Bus fleet'], 'seatmap.php' => ['सिट नक्सा', 'Seat map'], 'extra-seats.php' => ['थप सिट', 'Extra seats'],
@@ -532,7 +532,7 @@ final class RoleMenu
     /** "/admin/x.php" for a menu href ("x.php" or a root-relative "/me/"). */
     public static function url(string $href): string
     {
-        if ($href === 'quick-ticket.php') { return '/admin/smartbook.php'; }   // app1226: it only redirected there - one page start less on every sale
+        if ($href === 'quick-ticket.php') { return Settings::getBool('sell_one_door_on', true) ? '/pos/index.html' : '/admin/smartbook.php'; }   // pe1: one place to cut a ticket - Windows, phone and portal; the old page is a tile there
         return str_starts_with($href, '/') ? $href : '/admin/' . $href;
     }
 }

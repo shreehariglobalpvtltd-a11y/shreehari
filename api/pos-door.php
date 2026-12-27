@@ -1,0 +1,42 @@
+<?php
+/**
+ * /api/pos-door.php - the ticket POS's own sign-in (pe1, 28 Dec 2026).
+ *   GET                       { counters: [{code, name}] }   the open counters, for the picker
+ *   POST {counter, pin}       a counter by its PIN (includes/deskpin.php)
+ *   POST {id, password}       an agent by ID / mobile and password (includes/easylogin.php, the portal's own door)
+ * The office signs in on the full page (WhatsApp code, 2FA). Every lock and budget is the one the portal uses.
+ */
+declare(strict_types=1);
+require_once __DIR__ . '/_init.php';
+foreach (['deskpin', 'easylogin', 'loginlog'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
+
+try {
+    header('Cache-Control: no-store');
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+        Security::requireRateLimit('pos_door_list', Security::clientIp(), 60, 300);
+        Response::success(['counters' => array_values(array_map(static fn(array $d): array => ['code' => (string) $d['code'], 'name' => (string) $d['name']], CounterDesk::all(true)))]);
+    }
+    Security::requirePost();
+    Security::requireCsrf();
+    Security::requireRateLimit('pos_door_ip', Security::clientIp(), 40, 600);
+    $in = Response::input();
+    $s  = static fn(string $k): string => is_scalar($in[$k] ?? null) ? (string) $in[$k] : '';
+    if ($s('counter') !== '') {
+        $r = DeskPin::open($s('counter'), $s('pin'));
+    } else {
+        if (!EasyLogin::on()) {
+            Response::error('यो login बन्द छ — "पूरा login" बाट खोल्नुहोस् · Use the full sign-in.', 403);
+        }
+        $r = EasyLogin::attempt('agent', mb_substr(trim($s('id')), 0, 60), mb_substr($s('password'), 0, 120));
+    }
+    if (!$r['ok']) {
+        Response::error((string) ($r['error'] ?? 'मिलेन'), 401);
+    }
+    Response::success(['ok' => 1]);
+} catch (PDOException $e) {
+    Response::serverError($e);
+} catch (RuntimeException $e) {
+    Response::error($e->getMessage(), 422);
+} catch (Throwable $e) {
+    Response::serverError($e);
+}
