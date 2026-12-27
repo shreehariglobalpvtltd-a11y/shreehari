@@ -20,6 +20,7 @@ if (!defined('SHG_APP')) { http_response_code(403); exit('Direct access forbidde
 require_once INCLUDE_PATH . '/scangate.php';
 require_once INCLUDE_PATH . '/booking.php';
 require_once INCLUDE_PATH . '/seats.php';
+require_once INCLUDE_PATH . '/boardcode.php';
 
 final class CrewBoardRefused extends RuntimeException
 {
@@ -94,7 +95,19 @@ final class CrewBoard
 
         $qrState = null;
         $raw = is_string($in['qr'] ?? null) ? trim(mb_substr($in['qr'], 0, 400)) : '';
-        if ($raw !== '') {
+        /* bc1 (27 Dec 2026): the 4-digit boarding number the passenger says - good only on this phone's own departure. With bid
+           (the crew saw the passenger's card first) it must be that ticket's number. */
+        $byNo = '';
+        if (BoardCode::looksLike($raw)) {
+            $hit = BoardCode::find($sid, $raw, (int) ($in['bid'] ?? 0));
+            if (count($hit) !== 1) {
+                throw new CrewBoardRefused($hit === []
+                    ? 'यो नम्बर यो बसमा छैन — टिकट फेरि हेर्नुहोस् · This number is not on this bus. Check the ticket again.'
+                    : 'यो नम्बर दुई टिकटमा छ — सूचीबाट नाम छान्नुहोस् · Two tickets have this number: pick the name from the list.', 422);
+            }
+            $pnr  = $hit[0];
+            $byNo = ', by boarding number';
+        } elseif ($raw !== '') {
             [$pnr, $qrState] = ScanGate::classify($raw);
             if ($qrState === 'forged' || $qrState === 'foreign') {
                 ScanGate::alert($qrState, $pnr, $who, $sid);
@@ -188,7 +201,7 @@ final class CrewBoard
             throw CrewBoardRefused::ask('पहिला ' . inr($chk['cash']) . ' नगद लिनुहोस् · Collect the cash first.',
                 ['need' => 'cash', 'bid' => $bid, 'name' => $out['name'], 'seats' => $out['seats'], 'cash' => inr($chk['cash'])]);
         }
-        $r = BookingService::markBoarded($pnr, null, $crew . $tap . ')');
+        $r = BookingService::markBoarded($pnr, null, $crew . $byNo . $tap . ')');
         if ($r['state'] !== 'boarded') {
             throw self::refuse('already');
         }

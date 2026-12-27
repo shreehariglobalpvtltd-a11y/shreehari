@@ -11,7 +11,7 @@ if (!defined('SHG_APP')) {
     exit('Forbidden');
 }
 
-foreach (['qr', 'ticket', 'boarding', 'sitefacts', 'seats', 'counterdesk', 'cosign', 'ticketlink'] as $f80) {
+foreach (['qr', 'ticket', 'boarding', 'sitefacts', 'seats', 'counterdesk', 'cosign', 'boardcode'] as $f80) {
     require_once INCLUDE_PATH . '/' . $f80 . '.php';
 }
 
@@ -94,14 +94,13 @@ try {
 }
 /* 25 Nov 2026 (wx1): the pickup map QR - the SAME link the printed ticket carries
    (Ticket::mapQrs 'board' row), under the verify QR; none when the stop has no pin. */
-$map80 = ''; $mapAt80 = ''; $link80 = '';
+$map80 = ''; $mapAt80 = '';
 if ($leg !== null) {
     try {
         foreach (Ticket::mapQrs(['boarding_stop' => (string) $leg['boarding_stop'], 'route_id_for_stop' => (int) ($leg['rid'] ?? 0),
             'from_city' => (string) $leg['from_city'], 'to_city' => (string) $leg['to_city']] + $b) as $mq80) {
             if (($mq80['kind'] ?? '') === 'board' && (string) $mq80['payload'] !== '') {
-                $link80 = (string) $mq80['payload'];
-                $map80 = QrCode::dataUri($link80, 4, 2);
+                $map80 = QrCode::dataUri((string) $mq80['payload'], 4, 2);
                 $mapAt80 = (string) ($mq80['place'] ?? '');
                 break;
             }
@@ -110,34 +109,21 @@ if ($leg !== null) {
         $map80 = '';
     }
 }
-/* mp27 (27 Dec 2026, owner: "Nepalgunj ko ticket ma admin le rakheko tyahi ko location QR"): a ticket of the Nepal company
-   carries the Nepal office's own map (setting nepal_office_map) beside the pickup's, unless they are the same place. */
-/* cs1 (27 Dec 2026, owner: "har counter ko aafnai naam, address, location QR"): the counter that sold it. Its own map QR
-   comes first; the pickup's QR stays beside it only when the passenger boards somewhere else. */
-$desk80 = null; $cnt80 = ''; $cntAt80 = 'Nepalgunj';
+/* cs1 (27 Dec 2026): the counter that sold it - its town, phone and address are in the head of the paper */
+$desk80 = null;
 try {
     $desk80 = CounterDesk::slipFacts((string) ($b['counter_code'] ?? ''));
-    if ($desk80 !== null && $desk80['map'] !== '') {
-        $cnt80   = QrCode::dataUri($desk80['map'], 4, 2);
-        $cntAt80 = $desk80['town'];
-        if ($link80 !== '' && CounterDesk::samePlace($link80, $desk80['map'])) {
-            $map80 = '';
-        }
-    }
 } catch (Throwable $e80) {
-    $cnt80 = '';
+    $desk80 = null;
 }
-/* sf1 (27 Dec 2026, owner: "sano QR scan garda online ma live dekhiyos"): the passenger's own ticket page - picture, pickup
-   map and where the bus is now. The pickup's map is on it, so beside a counter's own QR the paper does not repeat it. */
-$web80 = '';
-try {
-    $l80 = TicketLink::forBooking((int) $b['id']);
-    $web80 = $l80 !== '' ? QrCode::dataUri($l80, 4, 2) : '';
-} catch (Throwable $e80) {
-    $web80 = '';
-}
-if ($web80 !== '' && $cnt80 !== '') {
-    $map80 = '';
+/* bc1 (27 Dec 2026, owner: "page ma chadhne pickup location ko QR only, ani 4 anka ko number"): one QR, the pickup's map, and
+   beside it the number the crew types to board this ticket. The counter's own map stands in only when the pickup has no pin
+   and is in the counter's town. The online ticket page and the barcode are on the WhatsApp / PDF ticket. Without a number
+   (column not there, switched off) the verify QR stays, or the crew could not check the paper at all. */
+$no80 = BoardCode::forBooking((int) $b['id']);
+if ($map80 === '' && $desk80 !== null && $desk80['map'] !== '' && Boarding::townKey((string) $disp['name']) === Boarding::townKey($desk80['town'])) {
+    $map80   = QrCode::dataUri($desk80['map'], 4, 2);
+    $mapAt80 = $desk80['town'];
 }
 /* the seal of a fully paid ticket: the company signatory's own signature (includes/cosign.php) and this ticket's keyed
    code (Ticket::scanCode, checked by the scanner) - a typed copy cannot make one. A second paper says it is one. */
@@ -157,14 +143,6 @@ try {
 } catch (Throwable $e80) {
     $copy80 = 1;
 }
-if ($cnt80 === '' && ($co80['entity'] ?? 'IN') === 'NP' && stripos($mapAt80, 'nepalgunj') === false) {
-    try {
-        $cm80  = Ticket::mapLink(Settings::getString('nepal_office_map', ''));
-        $cnt80 = $cm80 !== '' ? QrCode::dataUri($cm80, 4, 2) : '';
-    } catch (Throwable $e80) {
-        $cnt80 = '';
-    }
-}
 /* pos1 (25 Dec 2026): the printer of this device, one profile per side (IN / NP) and portal
    (agent / office) - admin/printer-setup.php. Only paper width, letter size and auto-print. */
 require_once INCLUDE_PATH . '/posprinter.php';
@@ -175,6 +153,7 @@ $logo80 = PosPrinter::logoUri($co80);
 <style>
 @page{margin:0}
 <?= PosPrinter::SLIP_CSS ?>
+.go{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:3px 0}.go .no{flex:1 1 0;min-width:0;border:3px solid #000;border-radius:8px;padding:3px 4px;text-align:center}.go small{display:block;font-size:12px;line-height:1.2;font-weight:800}.go .no b{display:block;font-size:46px;line-height:1.05;font-weight:900;letter-spacing:4px;margin-right:-4px}.go .q{flex:0 0 auto;margin:0 auto;text-align:center;font-size:12px;line-height:1.15;font-weight:800;max-width:34mm}.go .qr{width:26mm;height:26mm}
 
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
 .np{display:block;text-align:center;font-size:12px;margin:0 0 6px}@media print{.np{display:none}}
@@ -211,12 +190,12 @@ window.addEventListener('load', function () {
 <div class="rt c"><?= $e($leg['from_city'] . ' → ' . $leg['to_city']) ?></div>
 <table>
   <tr><td>चढ्ने · Pickup</td><td><?= $e((string) $disp['name']) ?> <?= $e($time) ?></td></tr>
-  <?php if (trim((string) ($leg['drop_stop'] ?? '')) !== ''): ?><tr><td>ओर्लने · Drop</td><td><?= $e(explode(' @ ', (string) $leg['drop_stop'])[0]) ?></td></tr><?php endif; ?>
+  <tr><td>ओर्लने · Drop</td><td><?= $e(explode(' @ ', trim((string) ($leg['drop_stop'] ?? '')) !== '' ? (string) $leg['drop_stop'] : (string) $leg['to_city'])[0]) ?></td></tr>
   <tr class="two"><td><?= $report !== '' ? 'आइपुग्ने · Report <b>' . $e($report) . '</b>' : '' ?></td><td><?= !isPlaceholderPhone((string) $b['contact_phone']) ? '☎ ' . $e((string) $b['contact_phone']) : '' ?></td></tr>
 </table>
 <?php endif; ?>
 <?php if (count($pax) > 1): ?><div class="sm b"><?= $e(implode(' · ', array_map(static fn(array $p): string => $p['full_name'] . (!empty($p['gender']) ? ' (' . substr((string) $p['gender'], 0, 1) . ')' : '') . ' ' . Seats::displayLabel((string) $p['seat_no'], $coach, $mode), $pax))) ?></div><?php endif; ?>
-<div class="qrs"><?php if ($map80 !== ''): ?><div><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?><?php if ($cnt80 !== ''): ?><div><img class="qr" src="<?= $e($cnt80) ?>" alt="Counter map QR">काउन्टर<br><?= $e($cntAt80) ?></div><?php endif; ?><?php if ($web80 !== ''): ?><div><img class="qr" src="<?= $e($web80) ?>" alt="Online ticket QR">बस कहाँ छ<br>LIVE · Online</div><?php endif; ?><div><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच<br>VERIFY</div></div>
+<div class="go"><?php if ($no80 !== ''): ?><div class="no"><small>चढ्ने नम्बर · BOARDING</small><b><?= $e($no80) ?></b><small>बस चढ्दा यो नम्बर भन्नुहोस्</small></div><?php else: ?><div class="q"><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच · VERIFY</div><?php endif; ?><?php if ($map80 !== ''): ?><div class="q"><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?></div>
 <table>
 <?php if ((float) ($b['coupon_discount'] ?? 0) > 0): /* 15 Nov 2026: the discount and its share of the fare */ ?>
 <tr><td>भाडा · Fare</td><td><?= $e($amt80((float) $b['base_total'])) ?></td></tr>

@@ -138,6 +138,11 @@ if ($b !== null) {
     ];
 }
 
+$no80  = '';
+if ($b !== null && (string) $b['status'] === 'confirmed') {
+    require_once INCLUDE_PATH . '/boardcode.php';
+    $no80 = BoardCode::forBooking((int) $b['id']);
+}
 /* tl1 (27 Dec 2026): the cards. sf1's one-line "Bus now" row is the bus card now (TripNow still says its state). Each card is
    an extra: whatever fails in one, the ticket itself still opens. */
 $cards = ['where' => '', 'money' => '', 'counter' => '', 'bus' => ''];
@@ -332,6 +337,7 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php if ($facts['tripOff']): ?><p class="rq-note"><b>यो बस कम्पनीले रद्द गरेको छ।</b> अर्को बसको लागि अफिसमा फोन गर्नुहोस्।<br>This bus was cancelled by the company. Please call the office about another bus.<?php if ($office !== ''): ?> <a href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?></p><?php endif; ?>
     <?php if ($facts['route'] !== ''): ?><div class="row"><span>Route · यात्रा</span><b><?= $e($facts['route']) ?></b></div><?php endif; ?>
     <?php if ($facts['date'] !== ''): ?><div class="row"><span>Date · मिति</span><b><?= $e($facts['date']) ?><?= $facts['time'] !== '' ? ' · ' . $e($facts['time']) : '' ?></b></div><?php endif; ?>
+    <?php if ($no80 !== ''): /* bc1: the number the crew types at the bus door - the same as on the paper */ ?><div class="row" style="background:#FFF6DC;border-radius:10px;padding:10px 12px"><span>चढ्ने नम्बर · Boarding no.<br><small>बस चढ्दा भन्नुहोस् · Tell the bus staff</small></span><b style="font-size:28px;letter-spacing:3px"><?= $e($no80) ?></b></div><?php endif; ?>
     <?php if ($facts['boarding'] !== ''): ?><div class="row"><span>Boarding · चढ्ने</span><b><?= $e($facts['boarding']) ?></b></div><?php endif; ?>
     <?php if ($facts['map'] !== '' && !$facts['tripOff']): ?><a class="btn" href="<?= $e($facts['map']) ?>" target="_blank" rel="noopener" style="margin:0 0 8px">🧭 चढ्ने ठाउँको बाटो · Directions to the pickup</a><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>

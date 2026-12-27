@@ -810,7 +810,7 @@ final class TripEvents
         }
         try {
             if ($trip['schedule_id'] !== null) {
-                $out['manifest'] = self::manifest((int) $trip['schedule_id'], (int) $trip['route_id'], self::collectOn());
+                $out['manifest'] = self::manifest((int) $trip['schedule_id'], (int) $trip['route_id'], self::collectOn(), ['crew' => true]);
                 /* tix2: "all on board" only while the phone also gets who still owes (they keep their own button) */
                 $out['duesHidden'] = !self::collectOn();   // then a listed passenger keeps the ✓: the server asks for the cash
                 $out['boardList'] = CrewBoard::on() && CrewBoard::listOn() && self::collectOn();
@@ -1077,6 +1077,7 @@ final class TripEvents
     public static function manifest(int $scheduleId, int $routeId, bool $withPay = false, array $opt = []): array
     {
         $office = !empty($opt['office']);
+        $crew   = !empty($opt['crew']);   // bc1: the running bus's own phone - full name, drop, boarding number, how it was paid
         $seller = isset($opt['seller']) ? (int) $opt['seller'] : null;
         $emCols = EmergencyContact::available() ? ', b.emergency_name, b.emergency_phone, b.emergency_relation' : '';
         $payCols = $withPay ? self::payCols() : '';
@@ -1086,7 +1087,7 @@ final class TripEvents
         $rows = Database::fetchAll(
             "SELECT bp.id AS pax_id, bp.seat_no, bp.full_name, bp.boarded_at{$nsCol}, b.contact_phone, b.contact_country_code,
                     b.pnr, t.scanned_at, t.scan_count, bl.boarding_time,
-                    b.status AS booking_status, b.booking_mode, bl.boarding_stop, b.id AS booking_id{$emCols}{$payCols}
+                    b.status AS booking_status, b.booking_mode, bl.boarding_stop, bl.drop_stop, b.id AS booking_id{$emCols}{$payCols}
                FROM booking_passengers bp
                JOIN bookings b      ON b.id = bp.booking_id
                JOIN booking_legs bl ON bl.id = bp.leg_id
@@ -1105,6 +1106,7 @@ final class TripEvents
         $paySeen = [];   // crew1: the pay object rides on the FIRST seat row of each booking only
         $dueSum  = 0.0;
         $dueCount = 0;
+        $more = $crew ? ['end' => (string) Database::scalar('SELECT to_city FROM routes WHERE id = :r', ['r' => $routeId], '')] + self::crewFacts($scheduleId, array_values(array_unique(array_map(static fn(array $r): int => (int) $r['booking_id'], $rows)))) : ['end' => '', 'ways' => [], 'got' => []];
         foreach ($rows as $r) {
             [$key, $label, $order] = self::pickupOf((string) ($r['boarding_stop'] ?? ''), $pickups);
             $groups[$key] ??= ['stop' => $label, 'order' => $order, 'pax' => [], 'booked' => 0, 'boarded' => 0];
@@ -1140,6 +1142,12 @@ final class TripEvents
                 'pnr'       => (string) $r['pnr'],
                 'boardedAt' => $on ? date('H:i', (int) strtotime((string) $r['boarded_at'])) : '',
                 'stamp'     => (string) ($r['boarded_at'] ?? ''),
+            ] : []) + ($crew ? [
+                'full' => trim((string) $r['full_name']),
+                'drop' => trim((string) ($r['drop_stop'] ?? '')) !== '' ? (string) Boarding::stopDisplay((string) $r['drop_stop'])['name'] : $more['end'],
+                'code' => (string) $r['booking_status'] === 'confirmed' ? BoardCode::forBooking((int) $r['booking_id']) : '',
+                'way'  => $more['ways'][(int) $r['booking_id']] ?? '',
+                'got'  => $more['got'][(string) $r['pnr']] ?? 0,
             ] : []);
             $bid = (int) ($r['booking_id'] ?? 0);
             if ($withPay && $bid > 0 && !isset($paySeen[$bid])) {
@@ -1169,7 +1177,42 @@ final class TripEvents
         if ($withPay) {
             $totals += ['dueSum' => round($dueSum, 2), 'dueCount' => $dueCount];
         }
+        if ($crew) {
+            $totals += ['gotSum' => round(array_sum($more['got']), 2), 'gotCount' => count($more['got'])];
+        }
         return ['groups' => $groups, 'totals' => $totals];
+    }
+
+    /**
+     * bc1 (27 Dec 2026): how each booking was paid ("UPI ₹500 + नगद ₹1,700") and the fares the crew already took on this bus
+     * that the office has not settled yet (CrewBoard::cashWithCrew - the same rows as Payments -> cash with the crew).
+     * @param list<int> $bids @return array{ways:array<int,string>, got:array<string,float>}
+     */
+    private static function crewFacts(int $sid, array $bids): array
+    {
+        $out = ['ways' => [], 'got' => []];
+        if ($bids === []) {
+            return $out;
+        }
+        try {
+            require_once INCLUDE_PATH . '/advancepay.php';
+            $name = ['cash' => 'नगद', 'cod' => 'नगद', 'upi' => 'UPI', 'esewa' => 'eSewa', 'bank' => 'Bank'];
+            $sum  = [];
+            foreach (Database::fetchAll('SELECT p.booking_id AS bid, ' . AdvancePay::methodSql('p') . " AS way, SUM(p.amount) AS amt FROM payments p
+                      WHERE p.status = 'verified' AND p.booking_id IN (" . implode(',', array_map('intval', $bids)) . ') GROUP BY 1, 2') as $r) {
+                $w = $name[(string) $r['way']] ?? strtoupper((string) $r['way']);
+                $sum[(int) $r['bid']][$w] = ($sum[(int) $r['bid']][$w] ?? 0.0) + (float) $r['amt'];
+            }
+            foreach ($sum as $bid => $w) {
+                $out['ways'][$bid] = implode(' + ', array_map(static fn(string $k, float $v): string => $k . ' ' . inr($v), array_keys($w), $w));
+            }
+            foreach (CrewBoard::cashWithCrew('l.schedule_id = :crew_sid', ['crew_sid' => $sid]) as $r) {
+                $out['got'][(string) $r['pnr']] = (float) (json_decode((string) $r['nv'], true)['cash'] ?? 0);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('crew facts failed', ['schedule' => $sid, 'error' => $e->getMessage()]);
+        }
+        return $out;
     }
 
     /* ---------------------------------------------------------------
