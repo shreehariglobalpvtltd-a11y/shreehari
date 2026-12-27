@@ -620,6 +620,18 @@ final class QuickTicket
             $slot = max(1, (int) ($chosenSchedule['slot'] ?? 1));
             if ($slot > 1 && !empty($chosenSchedule['dep_time_override'])) {
                 $depTime = (string) $chosenSchedule['dep_time_override'];
+                /* sf1: an extra bus keeps its own clock at every stop, on the ticket too (as api/search.php shows it) */
+                foreach ($list as $li => $ls) {
+                    $own = trim((string) (array_column($stops, 'time', 'name')[$ls['name']] ?? ''));
+                    if ($own !== '') {
+                        $was = $ls['time'];
+                        $list[$li]['time'] = Boarding::extraBusTime($own, (string) ($route['dep_time'] ?? ''), $depTime);
+                        if ($chosen['name'] === $ls['name'] && $chosen['time'] === $was) {
+                            $chosen['time'] = $list[$li]['time'];
+                            $chosen['ts']   = Boarding::pickupTs($date, $chosen['name'] . ' @ ' . $chosen['time'], null, $depTime, null, $slot) ?: $chosen['ts'];
+                        }
+                    }
+                }
             }
             // The canonical "Name @ HH:MM" label create() checks and prints.
             $boardLabel = trim($chosen['name']) . ($chosen['time'] !== '' ? ' @ ' . substr($chosen['time'], 0, 5) : '');
@@ -876,7 +888,14 @@ final class QuickTicket
                 continue;
             }
             Seats::schedule((int) $r['id'], $date);
-            foreach (Database::fetchAll("SELECT * FROM schedules WHERE route_id = :r AND travel_date = :d AND is_blocked = 0 AND status = 'scheduled' ORDER BY slot", ['r' => (int) $r['id'], 'd' => $date]) as $s) {
+            foreach (Database::fetchAll("SELECT * FROM schedules WHERE route_id = :r AND travel_date = :d AND is_blocked = 0 AND status IN ('scheduled', 'departed') ORDER BY slot", ['r' => (int) $r['id'], 'd' => $date]) as $s) {
+                /* today: the bus may have left its first town and still be ahead of this one (the website sells it the same way) */
+                $today = $date === todayISO();
+                $slot1 = (int) $s['slot'] === 1;
+                $depTs = (int) strtotime($date . ' ' . ($s['dep_time_override'] ?: $r['dep_time']));
+                if (($s['status'] === 'departed' && (!$today || !$slot1 || !Settings::getBool('sell_after_origin_on', true))) || ($today && !$slot1 && $depTs <= time())) {
+                    continue;
+                }
                 $coach = Seats::effectiveCoach($s, $r);
                 $mode  = $coach === 'sleeper' ? 'sharing' : 'seater';
                 $av    = Seats::availabilityForSchedule((int) $s['id'], $mode);
@@ -890,8 +909,8 @@ final class QuickTicket
                 $stops = [];
                 foreach (Boarding::stopsFor((int) $r['id']) as $st) {
                     $n = trim((string) $st['name']);
-                    if ($n !== '' && !isset($stops[$n])) {
-                        $stops[$n] = ['name' => $n, 'time' => ($s['dep_time_override'] ?? '') !== '' && (int) $s['slot'] === 1 && ($ts = Boarding::stopAt((int) $r['id'], $date, $n)) !== null ? date('H:i', $ts) : substr((string) ($st['time'] ?? ''), 0, 5), 'fare' => self::seatFare($r, $s, $n)];
+                    if ($n !== '' && !isset($stops[$n]) && (!$today || !$slot1 || Boarding::isOpen((int) $r['id'], $date, $n))) {
+                        $stops[$n] = ['name' => $n, 'time' => Boarding::stopTimeOnDay((int) $r['id'], $date, $n, (string) ($st['time'] ?? ''), (string) $r['dep_time'], $s['dep_time_override'], (int) $s['slot']), 'fare' => self::seatFare($r, $s, $n)];
                     }
                 }
                 if ($free !== [] && $stops !== []) {

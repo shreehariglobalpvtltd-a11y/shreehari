@@ -51,6 +51,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
 .qrs{display:flex;justify-content:space-around;align-items:flex-start;gap:6px;margin:2px 0 0}.qrs div{text-align:center;font-size:12px;line-height:1.15;font-weight:800;max-width:35mm}
 .qr{display:block;margin:0 auto 1px;width:23mm;height:23mm;max-width:100%;image-rendering:pixelated}
 .tot td,.big{font-size:22px;line-height:1.15;font-weight:900}
+.seal{display:flex;align-items:center;justify-content:center;gap:8px;border:2px solid #000;border-radius:8px;padding:2px 6px;margin:3px 0;font-size:12px;line-height:1.2;font-weight:700}.seal img{height:11mm;max-width:22mm;filter:grayscale(1) contrast(3)}.seal b{font-size:17px;white-space:nowrap}
 .box{border:2px solid #000;padding:2px 4px;text-align:center;font-weight:900;font-size:14.5px;line-height:1.2;margin:2px 0}.box .sm{font-weight:700}
 CSS;
 

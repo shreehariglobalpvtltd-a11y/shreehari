@@ -18,10 +18,12 @@ window.ShgLink = function (P) {
   document.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b && !b.disabled && !b.dataset.s) fx('tap'); }, { passive: true });
 
   /* ---------- requests of passengers ---------- */
-  let asks = [], lan = null, seenOn = null;
+  let asks = [], lan = null, seenOn = null, far = [], pinOpen = false;
+  const LIVE = ['new', 'billed'];      // billed = its bill is written, the ticket is not made yet
   const open = () => asks.filter(a => a.st === 'new' && Date.now() - new Date(a.at) < 3 * 36e5), no = a => a.id.slice(0, 4).toUpperCase();
   const bad = m => ({ ok: false, message: m });
-  const fare = a => { const l = ((P.setup() || {}).stops || {})[a.dir] || [], x = l.find(s => s.name === a.stop); return ((a.fare || (x && x.fare) || ((P.setup() || {}).fares || {})[a.dir] || 0)) * a.seats; };
+  const known = new Map();      // this day's own fares, as last answered to a passenger
+  const fare = a => { const l = ((P.setup() || {}).stops || {})[a.dir] || [], x = l.find(s => s.name === a.stop); return ((a.fare || known.get([a.date, a.dir, a.sid, a.stop].join('|')) || (x && x.fare) || ((P.setup() || {}).fares || {})[a.dir] || 0)) * a.seats; };
   function unpaid(a) {
     const d = P.desk(), f = fare(a);
     return P.paperDoc(P.headHtml(d) + '<div class="inv">पैसा तिरेको छैन · NOT PAID</div><div class="no">' + no(a) + '</div><div class="nm c">' + esc(a.name) + '</div><table>' + P.tr('मोबाइल', a.phone) + P.tr('यात्रा', a.dir === 'toNepal' ? 'भारत → नेपाल' : 'नेपाल → भारत') + P.tr('मिति · Date', nice(a.date)) + P.tr('चढ्ने · Pickup', a.stop) + P.tr('सिट · Seats', (a.labels && a.labels.length ? a.labels.join(', ') + ' (' + a.seats + ')' : a.seats + ' जना')) + '</table>'
@@ -30,7 +32,9 @@ window.ShgLink = function (P) {
   async function take(a) {      // once per id, however often it is sent
     if (asks.some(x => x.id === a.id)) return false;
     Object.assign(a, { t: 'ask', st: 'new', at: a.at || new Date().toISOString() });
-    asks.push(a); await DB.put(a); draw(); fx('bell'); P.say('🔔 ' + a.name + ' (' + no(a) + ') — पैसा लिन बाँकी', 'ok');
+    a.fare = a.fare || known.get([a.date, a.dir, a.sid, a.stop].join('|')) || 0; asks.push(a); await DB.put(a); draw(); fx('bell'); P.say('🔔 ' + a.name + ' (' + no(a) + ') — पैसा लिन बाँकी', 'ok');
+    /* from the internet at most six papers in ten minutes by themselves; the rest wait on the screen */
+    if (a.srv) { far = far.filter(t => Date.now() - t < 6e5); if (far.length >= 6) return true; far.push(Date.now()); }
     P.print(unpaid(a)).catch(P.bad); return true;
   }
   const text = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n), byIp = new Map();
@@ -38,13 +42,13 @@ window.ShgLink = function (P) {
     if (!+cfg().kiosk) return bad('अहिले बन्द छ, काउन्टरमा सोध्नुहोस् · Closed');
     if (a.op === 'free') {
       const dir = a.dir === 'toIndia' ? 'toIndia' : 'toNepal', date = /^\d{4}-\d\d-\d\d$/.test(a.date) ? a.date : day();
-      try { const r = await P.api('/api/pos-ask.php?c=' + encodeURIComponent(cfg().code) + '&k=' + key() + '&date=' + date + '&dir=' + dir); if (r.ok) return { ok: true, data: r.data }; } catch (e) { /* no internet: below */ }
+      try { const r = await P.api('/api/pos-ask.php?c=' + encodeURIComponent(cfg().code) + '&k=' + key() + '&date=' + date + '&dir=' + dir); if (r.ok) { r.data.buses.forEach(b => b.stops.forEach(s => known.set([date, dir, b.sid, s.name].join('|'), s.fare))); if (known.size > 2000) known.clear(); return { ok: true, data: r.data }; } } catch (e) { /* no internet: below */ }
       const l = (((P.setup() || {}).stops || {})[dir] || []).map(s => ({ name: s.name, time: s.time, fare: s.fare || ((P.setup() || {}).fares || {})[dir] || 0 }));
       return { ok: true, data: { date, dir, buses: l.length ? [{ sid: 0, from: dir === 'toNepal' ? 'भारत' : 'नेपाल', to: dir === 'toNepal' ? 'नेपाल' : 'भारत', dep: '', free: [], stops: l }] : [] } };
     }
     const id = text(a.id, 40).toLowerCase(); if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return bad('?');
     const old = asks.find(x => x.id === id);
-    if (a.op === 'state') return old ? { ok: true, data: { state: old.st === 'new' ? 'new' : old.st === 'sold' ? 'done' : 'failed', pnr: old.pnr || '' } } : bad('?');
+    if (a.op === 'state') return old ? { ok: true, data: { state: LIVE.includes(old.st) ? 'new' : old.st === 'sold' ? 'done' : 'failed', pnr: old.pnr || '' } } : bad('?');
     if (old) return { ok: true, data: { no: no(old), id } };
     const w = { id, name: text(a.name, 60), phone: text(a.phone, 20).replace(/\D/g, ''), country: a.country === 'NP' ? 'NP' : 'IN', gender: a.gender === 'Female' ? 'Female' : 'Male', dir: a.dir === 'toIndia' ? 'toIndia' : 'toNepal', date: text(a.date, 10), stop: text(a.stop, 120), sid: +a.sid || 0,
       seatNos: (Array.isArray(a.seatNos) ? a.seatNos : []).filter(s => /^[A-Z0-9]{1,6}$/.test(s)).slice(0, 6), labels: (Array.isArray(a.labels) ? a.labels : []).map(s => text(s, 6)).slice(0, 6), seats: Math.min(6, Math.max(1, +a.seats || 1)) };
@@ -56,22 +60,27 @@ window.ShgLink = function (P) {
     if (o.length >= 25 || mine.length >= 6) return bad('अहिले भीड छ, काउन्टरमा भन्नुहोस् · Please ask at the counter');
     byIp.set(from, mine.concat(Date.now())); take(w); return { ok: true, data: { no: no(w), id } };
   }
+  const of = b => asks.find(a => a.id === b.ask);
+  async function mark(b, s) { const a = of(b); if (a && LIVE.includes(a.st)) { a.st = s; await DB.put(a).catch(() => {}); draw(); } }
   async function close(a, st, pnr) { a.st = st; a.pnr = pnr || ''; await DB.put(a); draw(); if (a.srv) P.api('/api/pos-jobs.php', { action: 'ask', uuid: a.id, desk: a.srv, ok: st === 'sold', pnr: pnr || null }).catch(() => {}); }
   function draw() {
     const l = open(), b = $('asks'); b.hidden = !l.length;
     b.innerHTML = l.length ? '<h3>🔔 यात्रुको अनुरोध (' + l.length + ')</h3>' + l.map(a => '<button type="button" data-ask="' + a.id + '"><b>' + no(a) + '</b><span>' + esc(a.name) + '<small>' + nice(a.date) + ' · ' + esc(a.stop) + ' · ' + esc((a.labels || []).join(', ') || a.seats + ' जना') + '</small></span><em>' + (fare(a) ? esc(cash(Math.round(fare(a) * P.desk().rate), P.desk().cur)) : '') + '</em></button>').join('') : '';
   }
   async function serve(a) {
+    if (P.busy()) return P.say('एकछिन — अघिल्लो टिकट बन्दैछ', 'bad');
     const f = Math.round(fare(a) * P.desk().rate), k = await P.ask(a.name + ' · ' + no(a), '<p>' + esc(a.phone) + ' · ' + nice(a.date) + ' · ' + esc(a.stop) + '</p><p>सिट: <b>' + esc((a.labels || []).join(', ') || a.seats + ' जना') + '</b></p>' + (f ? '<p class="seat">' + esc(cash(f, P.desk().cur)) + '</p>' : '') + '<p>पैसा हातमा आएपछि मात्र थिच्नुहोस्।</p>', [['हटाउने', 'no', 'red'], ['नगद लिएँ', 'cash', 'dark'], ['अनलाइन लिएँ', 'upi', 'dark'], ['मिलाउने', 'edit']]);
     if (k === 'no') return close(a, 'void');
-    if (k) await P.sellAsk(a, k === 'edit' ? '' : k, pnr => close(a, 'sold', pnr));
+    if (k) await P.sellAsk(a, k === 'edit' ? '' : k, f);
   }
 
   /* ---------- this device prints for its counter, through the server ---------- */
   let polling = false, failed = 0;
   /* in the code on the counter only: a phone far away cannot make this counter print */
   const key = () => { if (!cfg().kk) { cfg().kk = P.uuid().replace(/-/g, '').slice(0, 16); DB.put(cfg()); } return cfg().kk; };
-  const station = () => +cfg().stn || +cfg().kiosk;
+  /* an agent sells; the counter's printer and its passengers are the counter's own */
+  const may = () => !(P.live().staff && P.live().staff.role === 'agent');
+  const station = () => may() && (+cfg().stn || +cfg().kiosk);
   async function poll() {
     if (polling || !station() || !cfg().code || !P.live().net || !P.live().staff) return;
     polling = true;
@@ -89,6 +98,23 @@ window.ShgLink = function (P) {
     } catch (e) { failed++; } finally { polling = false; }
   }
   let beat = 0; setInterval(() => { if (++beat % (failed > 3 ? 6 : 1) === 0) poll(); }, 5000);
+  /* the day's chalani by itself, half an hour before the bus is at this counter's own town (a bus of yesterday may come after midnight) */
+  let chAt = 0;
+  async function chalani() {
+    if (!may() || !+cfg().stn || !+cfg().ach || !cfg().code || !P.live().net || !P.live().staff || Date.now() - chAt < 24e4) return; chAt = Date.now();
+    const town = P.desk().name.split(/[\s—–-]/)[0].toLowerCase(), done = cfg().chp || {};
+    for (const date of [day(-1), day()]) for (const dir of ['toNepal', 'toIndia']) {
+      const ask = sid => P.api('/api/pos-seats.php?stops=1&date=' + date + '&dir=' + dir + (sid ? '&sid=' + sid : '')); let r = await ask(0).catch(() => null); if (!r || !r.ok || r.data.own) continue;
+      for (const b of r.data.buses) {
+        if (b.off || !b.sold || done[b.sid]) continue; if (b.sid !== r.data.sid) r = await ask(b.sid).catch(() => null); if (!r || !r.ok || r.data.sid !== b.sid) break;
+        const s = (r.data.stops || []).find(x => town && x.name.toLowerCase().includes(town)), t = (s && s.time) || b.dep; let at = new Date(date + 'T' + t + ':00').getTime(); if (t < b.dep && new Date(date + 'T' + b.dep + ':00') - at > 36e5) at += 864e5;
+        const left = at - Date.now(); if (left > 18e5 || left < -6e5) continue;
+        done[b.sid] = day(); Object.keys(done).forEach(k => { if (done[k] < day(-3)) delete done[k]; }); cfg().chp = done; await DB.put(cfg());
+        await P.print(P.board().slip(r.data)).then(() => P.say('🖨️ चलानी आफैँ छापियो: ' + b.from + ' → ' + b.to, 'ok'), P.bad);
+      }
+    }
+  }
+  setInterval(() => { chalani().catch(() => {}); }, 6e4);
   /* print at the counter from another town; says plainly when nobody there took it */
   async function remote(pnr, code) {
     const id = P.uuid(), to = (P.desks().find(d => d.code === code) || {}).name || code, r = await P.api('/api/pos-jobs.php', { action: 'print', uuid: id, pnr, desk: code });
@@ -107,11 +133,11 @@ window.ShgLink = function (P) {
     const T = (k, on, a, b) => '<label class="chk"><input type="checkbox" data-lk="' + k + '"' + (on ? ' checked' : '') + '><span>' + a + '<small>' + b + '</small></span></label>';
     box.innerHTML = '<h2>काउन्टर जोड्ने · Counter link</h2>'
       + '<div class="fld"><span>टिकट कहाँ छाप्ने · Print where</span><div class="seg" data-k="out"><button type="button" data-v="here">यही device को printer</button><button type="button" data-v="desk">टिकटकै काउन्टरमा (इन्टरनेटबाट)</button></div></div>'
-      + T('stn', +cfg().stn, 'यो device ले ' + esc(P.desk().name) + ' को टिकट छाप्ने', 'अर्को ठाउँबाट काटेको टिकट यहाँको printer मा आउँछ। App खुला राख्नुपर्छ।') + (seenOn ? '<p class="oldn">' + esc(seenOn) + '</p>' : '')
+      + (!may() ? '' : T('stn', +cfg().stn, 'यो device ले ' + esc(P.desk().name) + ' को टिकट छाप्ने', 'अर्को ठाउँबाट काटेको टिकट यहाँको printer मा आउँछ। App खुला राख्नुपर्छ।') + (+cfg().stn ? T('ach', +cfg().ach, 'चलानी पनि आफैँ छाप्ने', 'बस यहाँ आउनु ३० मिनेटअघि, एक पटक।') : '')) + (seenOn ? '<p class="oldn">' + esc(seenOn) + '</p>' : '')
       + (lan ? T('lan', lan.on, 'काउन्टरको WiFi: फोनले यो PC को printer चलाउने', lan.on ? 'खुला छ: ' + esc(lan.ips.join(', ')) + ' : ' + lan.port : 'पहिलो पटक Windows ले "Yes" सोध्छ। नेट नहुँदा पनि चल्छ।') + (lan.err ? '<p class="oldn">' + esc(lan.err) + '</p>' : '') + (lan.on ? '<div class="acts"><button type="button" class="btn dark" data-lp="pin">📱 फोन जोड्ने नम्बर</button></div>' + lan.phones.map(f => '<div class="prn-i"><span class="g">📱 ' + esc(f.name) + '</span><button type="button" class="btn red" data-lx="' + esc(f.id) + '">✕</button></div>').join('') : '') : '')
       + (android ? '<p class="hintp">काउन्टरको PC सँग जोड्न: माथिको "WiFi / LAN प्रिन्टर खोज्ने" थिच्नुहोस्, 🖥️ PC छान्नुहोस्, PC मा देखिएको ६ अंक हाल्नुहोस्।</p>' : '')
-      + T('kiosk', +cfg().kiosk, 'यात्रुले आफैँ नाम लेख्ने', 'Scan → नाम → कागज निस्कन्छ (पैसा तिरेको छैन) → तपाईंले पैसा लिएर पक्का गर्ने।')
-      + (+cfg().kiosk ? '<div class="two"><label class="fld"><span>WiFi को नाम</span><input id="lws" maxlength="32" value="' + esc(cfg().ws || '') + '"></label><label class="fld"><span>WiFi को password</span><input id="lwp" maxlength="63" value="' + esc(cfg().wp || '') + '"></label></div><div class="kq">' + (wifi() ? '<figure>' + window.ShgQr.svg(wifi()) + '<figcaption>1. WiFi</figcaption></figure>' : '') + '<figure>' + window.ShgQr.svg(kioskUrl()) + '<figcaption>' + (wifi() ? '2. ' : '') + 'टिकट</figcaption></figure></div><p class="hintp">' + esc(kioskUrl()) + '</p><button type="button" class="btn dark" data-lp="poster">🖨️ यो QR छाप्ने</button> <button type="button" class="btn" data-lp="newkey">नयाँ QR</button>' : '')
+      + (!may() ? '' : T('kiosk', +cfg().kiosk, 'यात्रुले आफैँ नाम लेख्ने', 'Scan → नाम → कागज निस्कन्छ (पैसा तिरेको छैन) → तपाईंले पैसा लिएर पक्का गर्ने।'))
+      + (may() && +cfg().kiosk ? '<div class="two"><label class="fld"><span>WiFi को नाम</span><input id="lws" maxlength="32" value="' + esc(cfg().ws || '') + '"></label><label class="fld"><span>WiFi को password</span><input id="lwp" maxlength="63" value="' + esc(cfg().wp || '') + '"></label></div><div class="kq">' + (wifi() ? '<figure>' + window.ShgQr.svg(wifi()) + '<figcaption>1. WiFi</figcaption></figure>' : '') + '<figure>' + window.ShgQr.svg(kioskUrl()) + '<figcaption>' + (wifi() ? '2. ' : '') + 'टिकट</figcaption></figure></div><p class="hintp">' + esc(kioskUrl()) + '</p><button type="button" class="btn dark" data-lp="poster">🖨️ यो QR छाप्ने</button> <button type="button" class="btn" data-lp="newkey">नयाँ QR</button>' : '')
       + T('snd', +cfg().snd, 'आवाज · Sound', 'क्लिक, टिकट काटेको र यात्रु आएको आवाज');
     P.segs();
   }
@@ -126,9 +152,9 @@ window.ShgLink = function (P) {
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
     if (D.ask) { const a = asks.find(x => x.id === D.ask); if (a) serve(a); }
-    if (D.lp === 'pin') { const p = await W.call('lanPin'); P.ask('फोनमा यो नम्बर हाल्नुहोस्', '<p class="seat">' + esc(p) + '</p><p>फोनको S Hari POS → सेटिङ → "WiFi / LAN प्रिन्टर खोज्ने" → 🖥️ यो PC। फोन यही WiFi मा हुनुपर्छ। ५ मिनेट चल्छ।</p>', [['बन्द', 1, 'dark']]); }
+    if (D.lp === 'pin') { const p = await W.call('lanPin'); pinOpen = true; P.ask('फोनमा यो नम्बर हाल्नुहोस्', '<p class="seat">' + esc(p) + '</p><p>फोनको S Hari POS → सेटिङ → "WiFi / LAN प्रिन्टर खोज्ने" → 🖥️ यो PC। फोन यही WiFi मा हुनुपर्छ। ५ मिनेट चल्छ।</p>', [['बन्द', 1, 'dark']]).then(() => { pinOpen = false; }); }
     if (D.lp === 'poster') P.print(poster()).then(() => P.say('🖨️ QR पठाइयो', 'ok'), P.bad);
-    if (D.lp === 'newkey' && await P.ask('नयाँ QR बनाउने?', '<p>पुरानो छापेको QR (इन्टरनेटबाट खुल्ने) चल्न छोड्छ।</p>', [['होइन', null], ['बनाउने', 1, 'dark']])) { cfg().kk = ''; key(); drawSet(); poll(); }
+    if (D.lp === 'newkey' && await P.ask('नयाँ QR बनाउने?', '<p>पुरानो छापेको QR (इन्टरनेटबाट खुल्ने) चल्न छोड्छ।</p>', [['होइन', null], ['बनाउने', 1, 'dark']])) { cfg().kk = ''; key(); drawSet(); for (const a of open().filter(x => x.srv)) await close(a, 'void'); poll(); }
     if (D.lx) { await W.call('lanDrop', { id: D.lx }); drawSet(); }
   });
   const awake = () => { if (W) W.call('awake', { on: !!(+cfg().stn || +cfg().kiosk || (lan && lan.on)) }).catch(() => {}); };
@@ -137,7 +163,7 @@ window.ShgLink = function (P) {
   setInterval(info, 3e5);
   if (W) {
     W.on.ask = async m => { let r; try { r = await answer(m.a || {}, m.from || ''); } catch (e) { r = bad('काउन्टरमा भन्नुहोस् · Please tell the counter'); } W.call('lanAnswer', { rid: m.rid, r }).catch(() => {}); };
-    W.on.paired = m => { $('ask').hidden = true; P.say('✅ फोन जोडियो: ' + m.name, 'ok'); fx('ok'); if (P.page() === 'set') drawSet(); };
+    W.on.paired = m => { if (pinOpen) $('askA').lastChild.click(); P.say('✅ फोन जोडियो: ' + m.name, 'ok'); fx('ok'); if (P.page() === 'set') drawSet(); };
   }
-  return { fx, remote, drawSet, draw, load(x) { asks.push(x); }, async start() { if (W && !window.__shgAndroid) { await W.call('lanStart', { desk: P.desk().name }).catch(() => {}); lan = await W.call('lan', {}).catch(() => null); } info(); awake(); draw(); poll(); } };
+  return { chalani, billed: b => mark(b, 'billed'), back: b => mark(b, 'new'), sold: b => { const a = of(b); if (a && a.st !== 'sold') close(a, 'sold', b.pnr); }, fx, remote, drawSet, draw, load(x) { asks.push(x); }, async start() { if (W && !window.__shgAndroid) { await W.call('lanStart', { desk: P.desk().name }).catch(() => {}); lan = await W.call('lan', {}).catch(() => null); } info(); awake(); draw(); poll(); } };
 };

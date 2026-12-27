@@ -11,7 +11,7 @@ if (!defined('SHG_APP')) {
     exit('Forbidden');
 }
 
-foreach (['qr', 'ticket', 'boarding', 'sitefacts', 'seats', 'counterdesk'] as $f80) {
+foreach (['qr', 'ticket', 'boarding', 'sitefacts', 'seats', 'counterdesk', 'cosign', 'ticketlink'] as $f80) {
     require_once INCLUDE_PATH . '/' . $f80 . '.php';
 }
 
@@ -127,6 +127,36 @@ try {
 } catch (Throwable $e80) {
     $cnt80 = '';
 }
+/* sf1 (27 Dec 2026, owner: "sano QR scan garda online ma live dekhiyos"): the passenger's own ticket page - picture, pickup
+   map and where the bus is now. The pickup's map is on it, so beside a counter's own QR the paper does not repeat it. */
+$web80 = '';
+try {
+    $l80 = TicketLink::forBooking((int) $b['id']);
+    $web80 = $l80 !== '' ? QrCode::dataUri($l80, 4, 2) : '';
+} catch (Throwable $e80) {
+    $web80 = '';
+}
+if ($web80 !== '' && $cnt80 !== '') {
+    $map80 = '';
+}
+/* the seal of a fully paid ticket: the company signatory's own signature (includes/cosign.php) and this ticket's keyed
+   code (Ticket::scanCode, checked by the scanner) - a typed copy cannot make one. A second paper says it is one. */
+$sign80 = $code80 = '';
+if ($paid) {
+    try {
+        $sign80 = ($co80['entity'] ?? 'IN') === 'NP' ? '' : CoSign::dataUri();      // the India company's signatory signs its own tickets only
+        $sc80   = Ticket::securityCodeFor((int) $b['id']);
+        $code80 = $sc80 !== '' ? Ticket::scanCode((int) $b['id'], $sc80) : '';
+    } catch (Throwable $e80) {
+        $code80 = '';
+    }
+}
+$copy80 = 1;
+try {
+    $copy80 = max(1, (int) Database::scalar("SELECT COUNT(*) FROM audit_logs WHERE entity_type = 'booking' AND action = 'ticket.print' AND entity_id = :p AND detail LIKE 'Ticket 80mm%'", ['p' => $pnr], 1));
+} catch (Throwable $e80) {
+    $copy80 = 1;
+}
 if ($cnt80 === '' && ($co80['entity'] ?? 'IN') === 'NP' && stripos($mapAt80, 'nepalgunj') === false) {
     try {
         $cm80  = Ticket::mapLink(Settings::getString('nepal_office_map', ''));
@@ -186,7 +216,7 @@ window.addEventListener('load', function () {
 </table>
 <?php endif; ?>
 <?php if (count($pax) > 1): ?><div class="sm b"><?= $e(implode(' · ', array_map(static fn(array $p): string => $p['full_name'] . (!empty($p['gender']) ? ' (' . substr((string) $p['gender'], 0, 1) . ')' : '') . ' ' . Seats::displayLabel((string) $p['seat_no'], $coach, $mode), $pax))) ?></div><?php endif; ?>
-<div class="qrs"><?php if ($map80 !== ''): ?><div><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?><?php if ($cnt80 !== ''): ?><div><img class="qr" src="<?= $e($cnt80) ?>" alt="Counter map QR">काउन्टर<br><?= $e($cntAt80) ?></div><?php endif; ?><div><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच<br>VERIFY</div></div>
+<div class="qrs"><?php if ($map80 !== ''): ?><div><img class="qr" src="<?= $e($map80) ?>" alt="Pickup map QR">चढ्ने ठाउँ<br><?= $e($mapAt80 !== '' ? $mapAt80 : 'PICKUP') ?></div><?php endif; ?><?php if ($cnt80 !== ''): ?><div><img class="qr" src="<?= $e($cnt80) ?>" alt="Counter map QR">काउन्टर<br><?= $e($cntAt80) ?></div><?php endif; ?><?php if ($web80 !== ''): ?><div><img class="qr" src="<?= $e($web80) ?>" alt="Online ticket QR">बस कहाँ छ<br>LIVE · Online</div><?php endif; ?><div><img class="qr" src="<?= $e($qr) ?>" alt="Verify QR">जाँच<br>VERIFY</div></div>
 <table>
 <?php if ((float) ($b['coupon_discount'] ?? 0) > 0): /* 15 Nov 2026: the discount and its share of the fare */ ?>
 <tr><td>भाडा · Fare</td><td><?= $e($amt80((float) $b['base_total'])) ?></td></tr>
@@ -202,6 +232,8 @@ window.addEventListener('load', function () {
 <?php else: ?>
 <div class="box"><?= $paid ? '✔ VERIFIED TICKET · PAID' : ((int) $b['is_cod'] === 1 ? 'CASH — PAY AT BOARDING' : 'PAYMENT PENDING') ?></div>
 <?php endif; ?>
+<?php if ($code80 !== ''): ?><div class="seal"><?php if ($sign80 !== ''): ?><img src="<?= $e($sign80) ?>" alt=""><?php endif; ?><div><b><?= $e($code80) ?></b><br>Digitally verified<?= $sign80 !== '' ? ' · ' . $e(CoSign::title()) : '' ?></div></div><?php endif; ?>
+<?php if ($copy80 > 1): ?><div class="box">दोस्रो प्रति · COPY <?= $copy80 ?> — एउटै टिकट, एक पटक मात्र चल्छ</div><?php endif; ?>
 <?php /* the small print runs on as one paragraph: every line saved is 4 mm of paper */
 $sp80 = []; $tn80 = Ticket::ticketNote($b);
 if ($adv80 !== null && !$paid) { $sp80[] = '<b>' . $e(AdvancePay::NO_REFUND) . '</b>'; $tn80 = str_contains($tn80, 'Non-refundable') ? '' : $tn80; }

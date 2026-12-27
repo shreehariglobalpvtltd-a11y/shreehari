@@ -117,6 +117,28 @@ if ($b !== null) {
     ];
 }
 
+/* sf1 (27 Dec 2026): where this bus is now, in one line (includes/tripnow.php). Only what is known; without the crew's mark
+   or a driver's phone it says so. */
+$now80 = '';
+if ($b !== null && in_array((string) $b['status'], ['confirmed', 'completed'], true)) {
+    try {
+        require_once INCLUDE_PATH . '/tripnow.php';
+        $s80 = Database::fetch('SELECT s.*, r.dep_time, r.arr_time, r.day_offset FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id WHERE l.booking_id = :b ORDER BY l.id LIMIT 1', ['b' => (int) $b['id']]);
+        if ($s80 !== null) {
+            $t80 = TripNow::of($s80);
+            $now80 = match ($t80['state']) {
+                'cancelled' => '',
+                'wait'      => date('Y-m-d', (int) strtotime($t80['dep'])) === todayISO() ? '🕐 छुटेको छैन · Not left yet (' . $e(date('H:i', (int) strtotime($t80['dep']))) . ')' : '',
+                'arrived'   => '🏁 ' . ($t80['sure'] ? 'पुग्यो · Arrived' : 'समय अनुसार पुगिसक्यो · Should have arrived'),
+                default     => '🚌 बाटोमा · On the way' . ($t80['border'] !== '' ? '<br>रुपैडिहा बोर्डर पुग्यो ' . $e(date('H:i', (int) strtotime($t80['border']))) : '')
+                    . ($t80['live'] !== null ? '<br><a href="https://www.google.com/maps?q=' . $e($t80['live']['lat'] . ',' . $t80['live']['lng']) . '" target="_blank" rel="noopener">📍 अहिले यहाँ छ · See it on the map</a> (' . max(1, (int) round($t80['live']['age'] / 60)) . ' min)' : '<br><small>समय अनुसार · by the timetable</small>'),
+            };
+        }
+    } catch (Throwable $x80) {
+        $now80 = '';
+    }
+}
+
 /* 10 Oct 2026 (trust, owner: "government-grade documentation, ticket dekhi
    sabai kura"): the statutory lines under the ticket - the ISSUING company's
    legal name, CIN / PAN, GSTIN once the office has one, its office address
@@ -279,6 +301,7 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php if ($facts['tripOff']): ?><p class="rq-note"><b>यो बस कम्पनीले रद्द गरेको छ।</b> अर्को बसको लागि अफिसमा फोन गर्नुहोस्।<br>This bus was cancelled by the company. Please call the office about another bus.<?php if ($office !== ''): ?> <a href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?></p><?php endif; ?>
     <?php if ($facts['route'] !== ''): ?><div class="row"><span>Route · यात्रा</span><b><?= $e($facts['route']) ?></b></div><?php endif; ?>
     <?php if ($facts['date'] !== ''): ?><div class="row"><span>Date · मिति</span><b><?= $e($facts['date']) ?><?= $facts['time'] !== '' ? ' · ' . $e($facts['time']) : '' ?></b></div><?php endif; ?>
+    <?php if ($now80 !== ''): ?><div class="row" style="background:#EAF3FF;border-radius:10px;padding:10px 12px"><span>बस अहिले · Bus now</span><b><?= $now80 ?></b></div><?php endif; ?>
     <?php if ($facts['boarding'] !== ''): ?><div class="row"><span>Boarding · चढ्ने</span><b><?= $e($facts['boarding']) ?></b></div><?php endif; ?>
     <?php if ($facts['map'] !== '' && !$facts['tripOff']): ?><a class="btn" href="<?= $e($facts['map']) ?>" target="_blank" rel="noopener" style="margin:0 0 8px">🧭 चढ्ने ठाउँको बाटो · Directions to the pickup</a><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>

@@ -6,7 +6,7 @@
  *
  * A departure is one row of `schedules` (route + date). This writes only those rows' on/off, time and bus, and only on
  * "Save"; looking and checking create nothing. A date that already has passengers can be switched off (they are listed,
- * nothing is cancelled and nobody is told) but its time and bus are changed on the trip's own page, which tells them.
+ * nothing is cancelled and nobody is told) but its bus is changed on the trip's own page and its time on the Schedule page.
  */
 declare(strict_types=1);
 
@@ -27,7 +27,7 @@ final class DayPlan
     public static function routes(): array
     {
         $r = array_map(static fn(array $x): array => ['id' => (int) $x['id'], 'dir' => (string) $x['direction'], 'from' => (string) $x['from_city'], 'to' => (string) $x['to_city'],
-            'time' => substr((string) $x['dep_time'], 0, 5), 'coach' => (string) ($x['coach_type'] ?? 'sleeper')], QuickTicket::routes());
+            'time' => substr((string) $x['dep_time'], 0, 5), 'coach' => (string) ($x['coach_type'] ?? 'sleeper'), 'bus' => (int) ($x['bus_id'] ?? 0)], QuickTicket::routes());
         usort($r, static fn(array $a, array $b): int => strcmp($b['dir'], $a['dir']));
         return $r;
     }
@@ -48,7 +48,8 @@ final class DayPlan
         $n    = max(1, min(self::DAYS, $n));
         $out  = [];
         $have = [];
-        $ids  = array_column(self::routes(), 'id');
+        $own  = array_column(self::routes(), 'bus', 'id');      // the route's own bus: what a new row gets (Seats::schedule)
+        $ids  = array_keys($own);
         if ($ids === []) {
             return [];
         }
@@ -62,7 +63,7 @@ final class DayPlan
                 $s = $have[$d . '|' . $rid] ?? null;
                 if ($s === null) {
                     $p = Fleet::planFor($rid, $d);
-                    $out[$d][$rid] = ['sid' => 0, 'on' => (bool) $p['runs'], 'time' => '', 'bus' => (int) ($p['bus'] ?? 0), 'sold' => 0, 'lock' => ''];
+                    $out[$d][$rid] = ['sid' => 0, 'on' => (bool) $p['runs'], 'time' => '', 'bus' => (int) (($p['bus'] ?? null) ?: $own[$rid]), 'sold' => 0, 'lock' => ''];
                     continue;
                 }
                 $b = $beds[(int) $s['id']] ?? 0;
@@ -110,7 +111,7 @@ final class DayPlan
             if ($now['lock'] !== '') {
                 $why = $now['lock'];
             } elseif ($now['sold'] > 0 && ($new['time'] !== $now['time'] || $new['bus'] !== $now['bus'])) {
-                $why = $now['sold'] . ' सिट बिकिसक्यो - समय / गाडी त्यही यात्राको पानाबाट फेर्नुहोस्, यात्रुलाई खबर जान्छ';
+                $why = $now['sold'] . ' सिट बिकिसक्यो - गाडी यात्राको पानाबाट, समय Schedule पानाबाट फेर्नुहोस्';
             } elseif ($new['bus'] > 0 && $new['bus'] !== $now['bus'] && (!isset($buses[$new['bus']]) || $buses[$new['bus']]['coach'] !== $routes[$w['r']]['coach'])) {
                 $why = 'यो गाडी यहाँ मिल्दैन · This bus does not fit here';
             } elseif ($now['sold'] > 0 && !$new['on'] && $now['on']) {
@@ -122,8 +123,12 @@ final class DayPlan
                     $oth = $want[$w['d'] . '|' . $or] ?? null;
                     $on  = $oth['on'] ?? $o['on'];
                     $bus = $oth !== null && $oth['bus'] >= 0 ? $oth['bus'] : $o['bus'];
-                    if ($or !== $w['r'] && $on && $bus === $new['bus'] && ($new['bus'] !== $now['bus'] || $oth !== null && $bus !== $o['bus'])) {
-                        $why = 'त्यही गाडी त्यो दिन अर्कोतर्फ पनि छ · That bus runs the other way that day';
+                    if ($or !== $w['r'] && $on && $bus === $new['bus']) {
+                        if ($new['bus'] !== $now['bus'] || ($oth !== null && $bus !== $o['bus'])) {
+                            $why = 'त्यही गाडी त्यो दिन अर्कोतर्फ पनि छ · That bus runs the other way that day';
+                        } elseif (!$now['on'] || ($oth !== null && $oth['on'] && !$o['on'])) {
+                            $warn = trim($warn . ' त्यही गाडी त्यो दिन अर्कोतर्फ पनि छ, गाडी मिलाउनुहोस्');
+                        }
                     }
                 }
             }

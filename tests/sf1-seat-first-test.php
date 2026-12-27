@@ -15,7 +15,7 @@ if (($argv[1] ?? '') === '--api') {
 }
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 if (!str_contains(DB_NAME, 'test') && !in_array(DB_NAME, ['shari_pos', 'shari_bp1', 'shari_bp2'], true)) { exit("Refusing to run: not a test database.\n"); }
-foreach (['fare', 'seats', 'qr', 'pdf', 'ticket', 'booking', 'notify', 'quickticket', 'offlinequeue', 'advancepay', 'counterdesk', 'posjobs', 'dayplan', 'slip80', 'rundays'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
+foreach (['fare', 'seats', 'qr', 'pdf', 'ticket', 'booking', 'notify', 'quickticket', 'offlinequeue', 'advancepay', 'counterdesk', 'posjobs', 'dayplan', 'slip80', 'rundays', 'tripnow', 'ticketlink'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
 $pass = 0; $fail = 0;
 function check(string $l, bool $ok, string $x = ''): void { global $pass, $fail; $ok ? $pass++ : $fail++; echo '  ' . ($ok ? 'PASS' : 'FAIL') . "  $l" . (!$ok && $x !== '' ? " - $x" : '') . "\n"; }
 function u4(): string { $d = random_bytes(16); $d[6] = chr((ord($d[6]) & 0x0f) | 0x40); $d[8] = chr((ord($d[8]) & 0x3f) | 0x80); return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($d), 4)); }
@@ -111,6 +111,31 @@ try {
     $k3 = DayPlan::check([['d' => $C, 'r' => $i['id'], 'on' => true, 'time' => '20:00', 'bus' => -1]]); check('with passengers its time is not changed here', $k3['bad'] === 1);
     $k4 = DayPlan::check([['d' => $C, 'r' => $i['id'], 'on' => false, 'time' => '19:00', 'bus' => -1]]); $s4 = DayPlan::save([['d' => $C, 'r' => $i['id'], 'on' => false, 'time' => '19:00', 'bus' => -1]], $k4['token'], (int) $A['id']);
     check('switched off with passengers: warned, listed, no ticket cancelled', $k4['rows'][0]['warn'] !== '' && $s4['off'][0]['sold'] === 1 && BookingService::findByPnr((string) $rc['pnr'])['status'] === 'confirmed');
+
+    /* review findings (27 Dec 2026) */
+    Database::update('schedules', ['dep_time_override' => '20:00:00'], 'id = :i', ['i' => (int) $x2]); Seats::releaseBooking((int) BookingService::findByPnr((string) $r9['pnr'])['id']);
+    $rx = $sell(['phone' => $PH . '11', 'scheduleId' => (int) $x2, 'seatNos' => ['L12'], 'expect' => $fare, 'cash' => $fare]); $sx = $rx['pnr'] ? Slip80::html(BookingService::findByPnr((string) $rx['pnr']), $A) : '';
+    check('an extra bus prints its own hour, not the daily bus\'s', str_contains($sx, '<b>20:00</b>') && !str_contains($sx, '13:00'), json_encode($rx, 256) . (preg_match_all('/\d\d:\d\d/', $sx, $m) ? implode(' ', $m[0]) : ''));
+    $bx = $api('pos-seats', (int) $A['id'], "date=$D&dir=toNepal&sid=$x2&stops=1")['data'] ?? []; check('and so does the board', (array_column($bx['stops'] ?? [], 'time', 'name')['Surat'] ?? '') === '20:00', json_encode($bx['stops'] ?? null, 256));
+    check('an agent never serves a counter, even with one on the profile', !PosJobs::mayServe(['id' => (int) $A['id'], 'role' => 'agent'], 'AMD'));
+    $w1 = PosJobs::wish(['name' => 'राम', 'phone' => '9800000013', 'date' => $D, 'sid' => $sid, 'stop' => 'Surat', 'fare' => 1, 'seatNos' => ['L22']]); check('the slip\'s fare is the server\'s, the berth is named', (float) $w1['fare'] === $fare && $w1['labels'] === [Seats::displayLabel('L22', 'sleeper', 'sharing')], json_encode($w1, 256));
+    $n = 0; for ($k9 = 0; $k9 < 12; $k9++) { try { PosJobs::ask(u4(), 'AMD', PosJobs::wish(['name' => 'दूर', 'phone' => '97000000' . (10 + $k9), 'date' => $D]), '9.9.9.9'); $n++; } catch (RuntimeException $e) {} } check('a stranger far away can leave eight requests, not a flood', $n === 8, (string) $n);
+    $yd = addDaysISO(todayISO(), -1); $was = Database::fetch('SELECT * FROM schedules WHERE route_id = :r AND travel_date = :d AND slot = 1', ['r' => (int) $R['id'], 'd' => $yd]); $ys = $was !== null ? (int) $was['id'] : (int) Database::insert('schedules', ['route_id' => (int) $R['id'], 'travel_date' => $yd, 'slot' => 1, 'status' => 'departed', 'total_seats' => 72]);
+    Database::update('schedules', ['status' => 'departed'], 'id = :i', ['i' => $ys]); $ro = Database::fetch('SELECT arr_time, day_offset FROM routes WHERE id = :i', ['i' => (int) $R['id']]); Database::update('routes', ['arr_time' => date('H:i:s', time() + 7200), 'day_offset' => 1], 'id = :i', ['i' => (int) $R['id']]);
+    $ty = $api('pos-seats', (int) $A['id'], "date=$yd&dir=toNepal&sid=$ys")['data']['trip'] ?? []; if ((int) date('H') < 22) { check('yesterday\'s bus is still on the road until its own arrival', ($ty['state'] ?? '') === 'road', json_encode($ty)); }
+    Database::update('routes', $ro, 'id = :i', ['i' => (int) $R['id']]); $was === null ? Database::delete('schedules', 'id = :i', ['i' => $ys]) : Database::update('schedules', ['status' => $was['status']], 'id = :i', ['i' => $ys]);
+    $C3 = addDaysISO(todayISO(), 80); Database::delete('schedules', 'travel_date = :d', ['d' => $C3]); $rb = $i['bus']; Database::update('routes', ['bus_id' => $bus[0]['id']], 'id = :i', ['i' => $i['id']]);
+    $k5 = DayPlan::check([['d' => $C3, 'r' => $i['id'], 'on' => true, 'time' => '15:00', 'bus' => -1]]); DayPlan::save([['d' => $C3, 'r' => $i['id'], 'on' => true, 'time' => '15:00', 'bus' => -1]], $k5['token'], (int) $A['id']);
+    check('a new time on a far date keeps the route\'s bus', (int) Database::scalar('SELECT bus_id FROM schedules WHERE route_id = :r AND travel_date = :d', ['r' => $i['id'], 'd' => $C3], 0) === $bus[0]['id'], json_encode($k5, 256)); Database::update('routes', ['bus_id' => $rb ?: null], 'id = :i', ['i' => $i['id']]); Database::delete('schedules', 'travel_date = :d', ['d' => $C3]);
+
+    $p1b = BookingService::findByPnr((string) $r1['pnr']); $sl = Slip80::html($p1b, $A); preg_match('/<b>(SHG\d+-[A-Z2-9]{6})<\/b>/', $sl, $sm);
+    check('a paid ticket carries its keyed code, and the scanner knows it', isset($sm[1]) && Ticket::verifyScanCode($sm[1]) === $r1['pnr'] && Ticket::verifyScanCode(substr($sm[1], 0, -1) . ($sm[1][-1] === 'A' ? 'B' : 'A')) === null, json_encode($sm));
+    check('an advance carries no seal', !str_contains(Slip80::html($bk8, $A), 'class="seal"'));
+    Logger::audit('ticket.print', 'booking', (string) $r1['pnr'], ['copies' => 0], ['copies' => 1], 'Ticket 80mm'); $c1 = Slip80::html($p1b, $A); Logger::audit('ticket.print', 'booking', (string) $r1['pnr'], ['copies' => 1], ['copies' => 2], 'Ticket 80mm'); $c2 = Slip80::html($p1b, $A);
+    check('the second paper says COPY 2, the first does not', !str_contains($c1, 'COPY') && str_contains($c2, 'COPY 2'));
+    $lk = TicketLink::forBooking((int) $p1b['id']); check('one QR opens the passenger\'s own page with the bus on it', $lk !== '' && str_contains($sl, QrCode::dataUri($lk, 4, 2)), $lk);
+    $tn = static fn(array $x, int $now): string => TripNow::of($x + ['id' => $sid, 'travel_date' => '2026-06-10', 'dep_time' => '13:00:00', 'arr_time' => '19:00:00', 'day_offset' => 1, 'dep_time_override' => null, 'delay_minutes' => 0, 'status' => 'scheduled'], $now)['state'];
+    check('before, on the road the same evening, arrived the next', $tn([], (int) strtotime('2026-06-10 12:00')) === 'wait' && $tn(['status' => 'departed'], (int) strtotime('2026-06-10 22:00')) === 'road' && $tn(['status' => 'departed'], (int) strtotime('2026-06-11 20:00')) === 'arrived');
 
     /* messages after the paper */
     $id1 = (int) BookingService::findByPnr((string) $r1['pnr'])['id'];

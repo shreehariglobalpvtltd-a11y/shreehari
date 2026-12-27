@@ -8,9 +8,17 @@
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/dayplan.php';
+require_once INCLUDE_PATH . '/rundays.php';
 $admin = admin_boot('schedules.manage');
 $e     = static fn($v): string => Security::e((string) $v);
 
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'norule') {      // only the rule: the days it closed stay closed
+    Security::requireCsrf();
+    Logger::audit('bus.run_days', 'settings', RunDays::KEY, RunDays::rule(), ['mode' => 'all'], 'rule cleared by admin #' . (int) $admin['id']);
+    Settings::set(RunDays::KEY, json_encode(['mode' => 'all', 'on' => [], 'off' => [], 'closed' => []]), 'json', 'booking', false);
+    header('Location: /admin/run-days.php');
+    exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
@@ -26,6 +34,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
     exit;
 }
+$rule  = RunDays::rule();
+$until = (string) Database::scalar("SELECT MAX(s.travel_date) FROM audit_logs a JOIN schedules s ON s.id = CAST(a.entity_id AS UNSIGNED) WHERE a.action = 'trip.day_plan' AND s.travel_date >= :t", ['t' => todayISO()], '');
 $data = ['today' => todayISO(), 'routes' => DayPlan::routes(), 'buses' => DayPlan::buses(), 'grid' => DayPlan::grid(todayISO(), DayPlan::DAYS)];
 admin_header('बस क्यालेन्डर · Bus calendar', 'run-days');
 ?>
@@ -43,6 +53,8 @@ admin_header('बस क्यालेन्डर · Bus calendar', 'run-days'
 @media(max-width:640px){.dy em{display:none}.mn{gap:3px}.dy{padding:2px;min-height:84px}.bc .dy button{font-size:10.5px;padding:2px 3px}.bc .c{padding:12px 9px}}
 </style>
 <div class="bc"><div id="ms" role="status"></div>
+<?php if ($rule['mode'] !== 'all' || $rule['on'] !== [] || $rule['off'] !== []): ?><div class="ms bad">पुरानो नियम अझै चालु छ: <?= $e(RunDays::MODES[$rule['mode']]) ?> — क्यालेन्डरमा नदेखिएका पछिका मिति यसैले चल्छन्। <form method="post" style="display:inline"><?= Security::csrfField() ?><button name="do" value="norule">पुरानो नियम हटाउने</button></form></div><?php endif; ?>
+<?php if ($until !== ''): ?><div class="ms <?= $until < addDaysISO(todayISO(), 14) ? 'bad' : 'ok' ?>">क्यालेन्डर भरेको अन्तिम मिति: <?= $e(formatDate($until)) ?>। त्यसपछिका मिति <b>हरेक दिन खुला</b> हुन्छन् — सकिनुअघि फेरि भर्नुहोस्।</div><?php endif; ?>
 <div class="c"><h3>दोहोर्‍याउने · Repeat</h3><div class="f">
   <label>देखि<input type="date" id="a"></label><label>सम्म<input type="date" id="z"></label>
   <label>कति दिनमा<select id="n"><option value="1">हरेक दिन</option><option value="2" selected>२ दिनमा एक पटक</option><option value="3">३ दिनमा</option><option value="4">४ दिनमा</option><option value="odd">बिजोड मिति</option><option value="even">जोड मिति</option></select></label>
@@ -70,12 +82,13 @@ admin_header('बस क्यालेन्डर · Bus calendar', 'run-days'
   var opts = function (coach, keep) { return '<option value="0">नम्बर पछि राख्ने</option>' + D.buses.filter(function (b) { return !coach || b.coach === coach; }).map(function (b) { return '<option value="' + b.id + '"' + (b.id === keep ? ' selected' : '') + '>' + esc(b.name) + '</option>'; }).join(''); };
   function msg(t, k) { $('ms').innerHTML = t ? '<div class="ms ' + k + '">' + t + '</div>' : ''; if (t) $('ms').scrollIntoView({ block: 'center' }); }
   $('cal').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var d = b.dataset.d, r = +b.dataset.r, x = now(d, r), w = was(d, r), q = $('dl');
-    q.innerHTML = '<h3>' + nm(d) + ' · ' + esc(R[r].from + ' → ' + R[r].to) + '</h3><div class="f"><label class="i"><input type="checkbox" id="x1"' + (x.on ? ' checked' : '') + '> बस चल्छ</label><label>समय<input type="time" id="x2" value="' + (x.time || R[r].time) + '"' + (w.sold ? ' disabled' : '') + '></label><label>गाडी<select id="x3"' + (w.sold ? ' disabled' : '') + '>' + opts(R[r].coach, x.bus) + '</select></label></div>' + (w.sold ? '<p class="wn">' + w.sold + ' सिट बिकिसक्यो। समय वा गाडी फेर्न: <a href="/admin/trip-dashboard.php?sid=' + w.sid + '">यो यात्राको पाना</a> (यात्रुलाई खबर जान्छ)।</p>' : '') + '<div class="f" style="margin-top:14px"><button type="button" data-k="0">रद्द</button><button type="button" class="p" data-k="1">ठीक छ</button></div>';
+    q.innerHTML = '<h3>' + nm(d) + ' · ' + esc(R[r].from + ' → ' + R[r].to) + '</h3><div class="f"><label class="i"><input type="checkbox" id="x1"' + (x.on ? ' checked' : '') + '> बस चल्छ</label><label>समय<input type="time" id="x2" value="' + (x.time || R[r].time) + '"' + (w.sold ? ' disabled' : '') + '></label><label>गाडी<select id="x3"' + (w.sold ? ' disabled' : '') + '>' + opts(R[r].coach, x.bus) + '</select></label></div>' + (w.sold ? '<p class="wn">' + w.sold + ' सिट बिकिसक्यो। गाडी फेर्न: <a href="/admin/trip-dashboard.php?sid=' + w.sid + '">यात्राको पाना</a>। समय फेर्न: <a href="/admin/schedule.php?date=' + d + '">Schedule पाना</a> (यात्रुलाई खबर जाँदैन, फोन गर्नुहोस्)।</p>' : '') + '<div class="f" style="margin-top:14px"><button type="button" data-k="0">रद्द</button><button type="button" class="p" data-k="1">ठीक छ</button></div>';
     q.onclick = function (v) { var k = v.target.dataset && v.target.dataset.k; if (k === undefined) return; if (k === '1') { put(d, r, $('x1').checked, w.sold ? w.time : $('x2').value, w.sold ? w.bus : +$('x3').value); draw(); } q.close(); }; q.showModal(); };
   $('fill').onclick = function () { var a = $('a').value, z = $('z').value, n = $('n').value, i = 0, k = 0, skip = 0, bs = [+$('b1').value, +$('b2').value]; if (!a || !z || a > z) return msg('मिति मिलाउनुहोस्।', 'bad'); msg('');
     days.forEach(function (d) { if (d < a || d > z) return; var on = n === 'odd' ? +d.slice(8) % 2 === 1 : n === 'even' ? +d.slice(8) % 2 === 0 : i % +n === 0; i++; if (!on && !$('gap').checked) return;
-      ['toNepal', 'toIndia'].forEach(function (dir, j) { var r = first[dir]; if (!r) return; var w = was(d, r.id); if (w.lock) return; if (w.sold) { if (!on || !w.on) skip++; return; } var b = bs[(k + j) % 2]; put(d, r.id, on, on ? ($(j ? 't2' : 't1').value || r.time) : w.time, on && b >= 0 ? b : w.bus); });
-      if (on) k++; }); draw(); if (skip) msg(skip + ' वटा मितिमा टिकट बिकिसकेकाले नछोई राखियो — चाहिए एक-एक गरेर थिच्नुहोस्।', 'bad'); };
+      if (!on) return D.routes.forEach(function (r) { var w = was(d, r.id); if (w.lock) return; if (w.sold) { if (w.on) skip++; return; } put(d, r.id, false, w.time, w.bus); });
+      ['toNepal', 'toIndia'].forEach(function (dir, j) { var r = first[dir]; if (!r) return; var w = was(d, r.id); if (w.lock) return; if (w.sold) { if (!w.on) skip++; return; } var b = bs[(k + j) % 2]; put(d, r.id, true, $(j ? 't2' : 't1').value || r.time, b >= 0 ? b : w.bus); });
+      k++; }); draw(); if (skip) msg(skip + ' वटा मितिमा टिकट बिकिसकेकाले नछोई राखियो — चाहिए एक-एक गरेर थिच्नुहोस्।', 'bad'); };
   function send(o) { var f = new FormData(); f.append(FN, F); Object.keys(o).forEach(function (k) { f.append(k, o[k]); }); return fetch(location.pathname, { method: 'POST', body: f, credentials: 'same-origin' }).then(function (r) { return r.json(); }); }
   var list = function () { return JSON.stringify(Object.keys(C).map(function (k) { var p = k.split('|'), x = C[k]; return { d: p[0], r: +p[1], on: x.on, time: x.time, bus: x.bus }; })); };
   $('look').onclick = function () { var j = list(); $('look').disabled = true; send({ 'do': 'check', j: j }).then(function (x) { $('look').disabled = false; if (!x.ok) return msg(esc(x.error), 'bad'); var q = $('dl'), T = function (s, r) { return s.on ? '✅ ' + (s.time || r.base) + (bus(s.bus) ? ' · ' + esc(bus(s.bus)) : '') : '⛔ बन्द'; };

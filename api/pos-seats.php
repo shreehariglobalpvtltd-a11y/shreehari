@@ -7,12 +7,12 @@
  *   ?wa=PNR                                  { wa } the WhatsApp message with the ticket link
  *
  * Read-only and no rule of its own: berths = Seats::adminSeatMap(), people and money = ChalaniPng::departureMoney() with
- * ChalaniStrip (the chalani's own figures), where the bus is = TripStatus + LiveTrips. An agent sees every berth's state
+ * ChalaniStrip (the chalani's own figures), where the bus is = TripNow. An agent sees every berth's state
  * and gender (needed to sell beside it), but the name, phone and money only of what they sold.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/_init.php';
-foreach (['counterdesk', 'advancepay', 'boarding', 'quickticket', 'ticketactions', 'chalanipng', 'chalanistrip', 'tripnotify', 'tripstatus', 'livetrips'] as $f) {
+foreach (['counterdesk', 'advancepay', 'boarding', 'quickticket', 'ticketactions', 'chalanipng', 'chalanistrip', 'tripnow'] as $f) {
     require_once INCLUDE_PATH . '/' . $f . '.php';
 }
 
@@ -120,6 +120,7 @@ try {
         $pax[$id] = [
             'id' => $id, 'name' => (string) $r['full_name'], 'g' => substr((string) $r['gender'], 0, 1), 'phone' => isPlaceholderPhone((string) $r['contact_phone']) ? '' : (string) $r['contact_phone'],
             'cc' => preg_replace('/\D/', '', (string) ($c['contact_country_code'] ?? '')) ?: '', 'pnr' => (string) $r['pnr'], 'seat' => (string) $r['seat_no'] !== '' ? Seats::displayLabel((string) $r['seat_no'], $coach, $mode) : '',
+            'sn' => $mode === 'sharing' && preg_match('/^[LU]\d+$/', (string) $r['seat_no']) === 1 ? (string) $r['seat_no'] : '',
             /* who cut it: the website, an agent, the office, or a counter's own clerk */
             'by' => empty($r['sold_by_admin_id']) && $role === '' ? 'online' : ($role === 'agent' ? 'agent' : (in_array($role, ['superadmin', 'manager'], true) ? 'admin' : 'counter')),
             'who' => (string) ($c['who'] ?? ''), 'credit' => (string) ($r['agent_name'] ?: $r['agent_user']), 'desk' => ChalaniStrip::counterOf($r), 'dc' => (string) ($r['counter_code'] ?? ''), 'when' => !empty($c['confirmed_at']) ? date('c', (int) strtotime((string) $c['confirmed_at'])) : '',
@@ -142,24 +143,15 @@ try {
     foreach (!empty($_GET['stops']) ? Boarding::stopsFor((int) $pick['route_id']) : [] as $s) {
         $name = trim((string) $s['name']);
         if ($name !== '' && !isset($stops[$name])) {
-            $stops[$name] = ['name' => $name, 'time' => ($pick['dep_time_override'] ?? '') !== '' && (int) $pick['slot'] === 1 && ($ts = Boarding::stopAt((int) $pick['route_id'], $date, $name)) !== null ? date('H:i', $ts) : substr((string) ($s['time'] ?? ''), 0, 5), 'fare' => QuickTicket::seatFare($route, $pick, $name)];
+            $stops[$name] = ['name' => $name, 'time' => Boarding::stopTimeOnDay((int) $pick['route_id'], $date, $name, (string) ($s['time'] ?? ''), (string) $pick['dep_time'], $pick['dep_time_override'], (int) $pick['slot']), 'fare' => QuickTicket::seatFare($route, $pick, $name)];
         }
     }
 
     /* ---- the journey: waiting, on the road, arrived. "Remaining" until the bus is there (at most 48 hours). ---- */
-    $dep   = (int) strtotime($date . ' ' . (string) $pick['dep']) + 60 * max(0, (int) $pick['delay_minutes']);
-    $st    = TripStatus::annotate([['id' => $sid] + $pick])[0]['_status'] ?? ['state' => ''];
-    $done  = in_array($st['state'], ['arrived', 'completed'], true) || $pick['status'] === 'arrived' || time() > $dep + 48 * 3600;
-    $gone  = !$done && (in_array($st['state'], ['departed', 'on_route'], true) || $pick['status'] === 'departed' || time() >= $dep);
-    $trip  = ['state' => $pick['status'] === 'cancelled' ? 'cancelled' : ($done ? 'arrived' : ($gone ? 'road' : 'wait')), 'dep' => date('c', $dep), 'sure' => $done ? ($st['state'] === 'arrived' || $st['state'] === 'completed') && !str_starts_with((string) ($st['detail'] ?? ''), 'Should') : true];
-    if ($gone) {
-        [$fix, $why, $age] = LiveTrips::fixFor($sid);
-        $trip['live'] = $fix !== null ? ['lat' => $fix['lat'], 'lng' => $fix['lng'], 'kmh' => $fix['kmh'], 'age' => (int) $age] : null;
-        $trip['age']  = $age;
-    }
+    $trip = TripNow::of($pick);
 
     Response::success($out + [
-        'coach' => $coach, 'decks' => $decks, 'seats' => $seats, 'pax' => array_values($pax), 'places' => array_values(array_filter($places, static fn(array $p): bool => $p['n'] > 0)),
+        'no' => ChalaniPng::chalaniNo($pick, $date), 'coach' => $coach, 'decks' => $decks, 'seats' => $seats, 'pax' => array_values($pax), 'places' => array_values(array_filter($places, static fn(array $p): bool => $p['n'] > 0)),
         'stops' => !empty($_GET['stops']) ? array_values($stops) : null, 'trip' => $trip, 'off' => $off($pick), 'free' => count($av['available'] ?? []),
         'sum' => ['n' => $strip['passengers'], 'amt' => $strip['amount'], 'cash' => $strip['cash'], 'online' => $strip['online'], 'other' => $strip['other'], 'due' => $strip['due'], 'on' => count(array_filter($pax, static fn(array $p): bool => $p['on']))],
         'desks' => $scope === null ? array_values(ChalaniStrip::byCounter($dm['rows'], $strip)) : [], 'chalani' => $scope === null && ChalaniStrip::mayExport(),

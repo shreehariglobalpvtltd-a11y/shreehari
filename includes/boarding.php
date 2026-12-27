@@ -408,6 +408,30 @@ final class Boarding
         return (int) $ts + $off * 60;
     }
 
+    /** sf1: when this day's bus is at a stop - the timetable, a daily bus the office moved, or an extra bus with its own hour. */
+    public static function stopTimeOnDay(int $routeId, string $date, string $stop, string $time, string $routeDep, ?string $override, int $slot): string
+    {
+        if ($override !== null && $override !== '' && $time !== '') {
+            if ($slot > 1) {
+                return self::extraBusTime($time, $routeDep, $override);
+            }
+            $ts = self::stopAt($routeId, $date, $stop);
+            if ($ts !== null) {
+                return date('H:i', $ts);
+            }
+        }
+        return substr($time, 0, 5);
+    }
+
+    /** sf1: a stop's timetable time moved to an extra bus's own departure ("13:00" on a 13:00 line, bus at 20:00 -> "20:00"). */
+    public static function extraBusTime(string $stop, string $routeDep, string $busDep): string
+    {
+        $a = self::hmToMin($stop);
+        $b = self::hmToMin($routeDep);
+        $c = self::hmToMin($busDep);
+        return $a === null || $b === null || $c === null ? substr($stop, 0, 5) : self::minToHm((($a - $b + $c) % 1440 + 1440) % 1440);
+    }
+
     /**
      * sf1 (27 Dec 2026): the pickup label as this date's own bus keeps it. Labels are stored with the timetable's clock
      * ("Surat @ 13:00"); when the office moved that day's bus to 16:00 the paper must say 16:00. For printing only -

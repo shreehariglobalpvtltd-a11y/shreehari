@@ -65,8 +65,8 @@ try {
                 if ($bk !== null && !empty($item['slip']) && (string) $bk['status'] === 'confirmed') {
                     try {
                         require_once INCLUDE_PATH . '/slip80.php';
+                        TicketActions::auditPrint((string) $one['pnr'], '80mm');          // first: the paper counts its own copies
                         $one['slip'] = Slip80::html($bk, $staff);
-                        TicketActions::auditPrint((string) $one['pnr'], '80mm');
                     } catch (Throwable $e) {
                         unset($one['slip']);          // the POS then asks for the slip page itself
                         Logger::error('POS slip not drawn', ['pnr' => $one['pnr'], 'e' => $e->getMessage()]);

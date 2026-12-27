@@ -18,6 +18,7 @@ if (!defined('SHG_APP')) {
 
 require_once __DIR__ . '/counterdesk.php';
 require_once __DIR__ . '/seats.php';
+require_once __DIR__ . '/quickticket.php';
 
 final class PosJobs
 {
@@ -41,7 +42,8 @@ final class PosJobs
     /** May this person print for / serve that counter? The office any, everybody else their own. */
     public static function mayServe(array $staff, string $desk): bool
     {
-        return CounterDesk::get($desk) !== null
+        /* an agent sells; a counter's passengers and other sellers' tickets are the counter's own (cs1 scope rules) */
+        return CounterDesk::get($desk) !== null && (string) ($staff['role'] ?? '') !== 'agent'
             && (in_array((string) ($staff['role'] ?? ''), ['superadmin', 'manager'], true) || CounterDesk::forAdmin((int) $staff['id'])['code'] === $desk);
     }
 
@@ -70,9 +72,9 @@ final class PosJobs
     {
         $now = date('Y-m-d H:i:s');
         Database::query(
-            "INSERT INTO pos_jobs (uuid, kind, desk, state, data, by_admin, created_at, seen_at) VALUES (:u, 'station', :d, 'new', :k, :a, :n, :n2)
-             ON DUPLICATE KEY UPDATE desk = VALUES(desk), state = 'new', data = VALUES(data), by_admin = VALUES(by_admin), seen_at = VALUES(seen_at)",
-            ['u' => $station, 'd' => $desk, 'k' => ($prints ? 'p' : '') . ($kiosk !== '' ? 'k' . $kiosk : ''), 'a' => (int) $staff['id'], 'n' => $now, 'n2' => $now]
+            "INSERT INTO pos_jobs (uuid, kind, desk, state, data, by_admin, ip, created_at, seen_at) VALUES (:u, 'station', :d, 'new', :k, :a, :ip, :n, :n2)
+             ON DUPLICATE KEY UPDATE desk = VALUES(desk), state = 'new', data = VALUES(data), by_admin = VALUES(by_admin), ip = VALUES(ip), seen_at = VALUES(seen_at)",
+            ['u' => $station, 'd' => $desk, 'k' => ($prints ? 'p' : '') . ($kiosk !== '' ? 'k' . $kiosk : ''), 'a' => (int) $staff['id'], 'ip' => Security::clientIp(), 'n' => $now, 'n2' => $now]
         );
         Database::query("UPDATE pos_jobs SET state = 'failed', note = 'प्रिन्टर भएको फोन / PC बीचमै बन्द भयो - कागज हेर्नुहोस् · The printing device went off' WHERE desk = :d AND kind = 'print' AND state = 'taken' AND seen_at < :s", ['d' => $desk, 's' => self::ago(self::TAKEN_S)]);
         $print = [];
@@ -150,6 +152,16 @@ final class PosJobs
         if (!Security::isValidDate($w['date']) || $w['date'] < todayISO() || $w['date'] > addDaysISO(todayISO(), 60)) {
             throw new RuntimeException('मिति छान्नुहोस् · Choose the date');
         }
+        $w['fare'] = 0;
+        if ($w['sid'] > 0 && $w['stop'] !== '') {      // the day's own fare, never the phone's word
+            try {
+                $s = Seats::scheduleById($w['sid']);
+                $r = array_column(QuickTicket::routes(), null, 'id')[(int) $s['route_id']] ?? null;
+                $w['fare'] = $r !== null && (string) $s['travel_date'] === $w['date'] ? QuickTicket::seatFare($r, $s, $w['stop']) : 0;
+            } catch (Throwable $e) {
+                $w['fare'] = 0;
+            }
+        }
         if ($w['seatNos'] !== []) {
             $w['seats'] = count($w['seatNos']);
             $coach = $w['sid'] > 0 ? Seats::coachForSchedule($w['sid']) : 'sleeper';
@@ -171,6 +183,11 @@ final class PosJobs
             }
             if (count($open) >= self::ASK_OPEN) {
                 throw new RuntimeException('अहिले भीड छ, काउन्टरमा भन्नुहोस् · Please ask at the counter');
+            }
+            /* the counter's own WiFi is one address and may ask freely; any other address may leave eight unsettled */
+            if (!Database::exists("SELECT 1 FROM pos_jobs WHERE desk = :d AND kind = 'station' AND ip = :i AND seen_at >= :s", ['d' => $desk, 'i' => $ip, 's' => self::ago(600)])
+                && (int) Database::scalar("SELECT COUNT(*) FROM pos_jobs WHERE desk = :d AND kind = 'ask' AND ip = :i AND state IN ('new', 'taken') AND created_at >= :s", ['d' => $desk, 'i' => $ip, 's' => self::ago(self::ASK_TTL)], 0) >= 8) {
+                throw new RuntimeException('काउन्टरमा भन्नुहोस् · Please ask at the counter');
             }
             $now = date('Y-m-d H:i:s');
             Database::insertIgnore('pos_jobs', ['uuid' => $uuid, 'kind' => 'ask', 'desk' => $desk, 'state' => 'new', 'data' => json_encode($wish, JSON_UNESCAPED_UNICODE), 'ip' => $ip, 'created_at' => $now, 'seen_at' => $now]);
