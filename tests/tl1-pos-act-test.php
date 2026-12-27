@@ -288,6 +288,15 @@ try {
     check('another day: not yet; another bus; cancelled', $r['d']['verdict'] === 'notyet' && !$r['d']['canBoard'] && $r2['d']['verdict'] === 'wrongbus' && $r3['ok'] === false && $r4['d']['verdict'] === 'cancelled', [$r['d'], $r2['d'], $r3, $r4['d']]);
     $r = $chk('desk', $g4 . '|' . $today . '|x'); $r2 = $post('desk', ['action' => 'board', 'pnr' => $g4]); $r3 = $post('desk', ['action' => 'board', 'pnr' => $g4, 'idok' => 1]);
     check('an unsigned screen code: photo ID first', $r['d']['tone'] === 'warn' && $r['d']['needs'] === ['id'] && $r2['ok'] === false && $r3['ok'] === true, [$r['d'], $r2, $r3]);
+    $r = $chk('desk', '4821'); $r2 = $chk('ag', '4821', $s3);
+    check('a 4-digit number needs its bus; an agent guessing one learns nothing', $r['d']['tone'] === 'warn' && !$r['d']['canBoard'] && $r['d']['pnr'] === '' && $r2['http'] === 403, [$r, $r2]);
+    if (is_file(INCLUDE_PATH . '/boardcode.php') && (require_once INCLUDE_PATH . '/boardcode.php') && BoardCode::on()) {      // bc1
+        $g6 = $sell('desk', $s3, $today, ['L29']); $no = BoardCode::forBooking((int) $row($g6)['id']); $free = '1112'; while (BoardCode::find($s3, $free) !== []) { $free++; }
+        $r = $chk('desk', $no, $s3); $r2 = $chk('desk', $no, $sid); $r3 = $chk('desk', (string) $free, $s3); $r4 = $chk('ag', $no, $s3); $r5 = $chk('ag', $g6);
+        check('the boarding number opens its ticket on its own bus only', $no !== '' && $r['d']['pnr'] === $g6 && $r['d']['verdict'] === 'ok' && $r['d']['canBoard'] && $r2['d']['pnr'] === '' && $r3['d']['verdict'] === 'unknown' && !$r3['d']['canBoard'], [$no, $r, $r2, $r3]);
+        check('an agent with a stranger\'s number: the same words as for a PNR', $r4['http'] === 403 && $r4['m'] === $r5['m'], [$r4, $r5]);
+        check('and it boards', $post('desk', ['action' => 'board', 'pnr' => $g6, 'sid' => $s3])['ok'] === true);
+    }
     check('the old checkers agree on the audit: every look and boarding is written', (int) $one("SELECT COUNT(*) FROM audit_logs WHERE action = 'ticket.board' AND entity_id IN ('$g1', '$g2', '$g3', '$g4')") === 4 && Database::exists("SELECT 1 FROM audit_logs WHERE action = 'ticket.board_idcheck' AND entity_id = :p", ['p' => $g4]));
 
     echo "-- the bus\n";

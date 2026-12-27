@@ -770,12 +770,25 @@ final class PosAct
         $say = static fn(string $v, string $tone, string $title, array $lines, ?array $b = null, float $due = 0.0, bool $can = false, array $need = []): array
             => ['verdict' => $v, 'tone' => $tone, 'title' => $title, 'lines' => array_values(array_filter($lines, 'strlen')), 'pnr' => (string) ($b['pnr'] ?? ''), 'due' => $due, 'canBoard' => $can, 'needs' => $need];
         if (self::otherQr($raw)) {
-            return $say('unknown', 'warn', 'यो नक्सा / भुक्तानीको QR हो · This is the map or pay QR', ['टिकटको VERIFY कोड स्क्यान गर्नुहोस् · Scan the VERIFY code on the ticket']);
+            return $say('unknown', 'warn', 'यो नक्सा / भुक्तानीको QR हो · This is the map or pay QR', ['टिकटको ४ अंकको नम्बर वा PNR लेख्नुहोस्, वा VERIFY कोड स्क्यान गर्नुहोस् · Type the 4-digit number or the PNR, or scan the VERIFY code']);
         }
         if (self::liveQr($raw)) {
             return $say('unknown', 'warn', 'यो हाम्रै टिकटको LIVE QR हो · This is our ticket\'s LIVE QR', ['छेउको VERIFY कोड स्क्यान गर्नुहोस्, वा PNR लेख्नुहोस् · Scan the VERIFY code beside it, or type the PNR']);
         }
-        $typed = Security::isValidPnr($raw);
+        /* bc1: the 4-digit boarding number on the paper. It means something on ONE bus only, and typing it proves no more than typing a PNR. */
+        $no = preg_match('/^\d{4}$/', $raw) === 1;
+        if ($no) {
+            if ($sid < 1) {
+                return $say('unknown', 'warn', 'कुन बसको नम्बर? · Which bus?', ['४ अंकको नम्बर एउटै बसभित्र मात्र चल्छ: माथि "यो बसको मात्र" छान्नुहोस्, वा PNR लेख्नुहोस् · The 4-digit number works for one bus: choose this bus above, or type the PNR']);
+            }
+            $hit = is_file(INCLUDE_PATH . '/boardcode.php') && (require_once INCLUDE_PATH . '/boardcode.php') ? BoardCode::find($sid, $raw) : [];
+            if (!Auth::isCounterAgent() && count($hit) !== 1) {
+                return $hit === [] ? $say('unknown', 'bad', 'यो नम्बर यो बसमा छैन · Not on this bus', ['टिकट फेरि हेर्नुहोस्, वा PNR लेख्नुहोस् · Read the ticket again, or type the PNR'])
+                    : $say('unknown', 'warn', 'यो नम्बर दुई टिकटमा छ · Two tickets have it', ['PNR लेख्नुहोस् · Type the PNR']);
+            }
+            $raw = count($hit) === 1 ? $hit[0] : '-';
+        }
+        $typed = $no || Security::isValidPnr($raw);
         [$pnr, $state] = $typed ? [strtoupper($raw), null] : ScanGate::classify($raw);
         $b   = $pnr !== '' && Security::isValidPnr($pnr) && $state !== 'forged' ? BookingService::detail($pnr) : null;
         $who = self::who($staff);
@@ -813,7 +826,7 @@ final class PosAct
         $lines[] = trim((string) ($leg['from_city'] ?? '') . ' → ' . (string) ($leg['to_city'] ?? '')) . ($day !== '' ? ' · ' . formatDate($day) . ' ' . substr((string) ($leg['dep_time'] ?? ''), 0, 5) : '');
         $lines[] = (string) ($leg['boarding_stop'] ?? '') !== '' ? 'चढ्ने · Pickup: ' . Boarding::stopDisplay((string) $leg['boarding_stop'])['name'] : '';
         $lines[] = $due > 0 ? 'बाँकी · Due: ' . Ticket::money($b, $due) : '';
-        $lines[] = $typed ? 'PNR टाइप गरिएको: नाम मिलाउनुहोस् · Typed PNR, match the name' : '';
+        $lines[] = $typed ? ($no ? 'नम्बर' : 'PNR') . ' टाइप गरिएको: नाम मिलाउनुहोस् · Typed ' . ($no ? 'number' : 'PNR') . ', match the name' : '';
         $past = $day !== '' && $day < date('Y-m-d');
         [$v, $tone, $title, $first] = match ($out) {
             'valid'          => ['ok', 'ok', '✅ टिकट ठीक छ · Valid', ''],
