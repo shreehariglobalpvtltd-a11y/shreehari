@@ -19,7 +19,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v387';   // bp1: big dark 80 mm ticket, three printers, chalani counter by counter
+var VERSION = 'shg-v388';   // bp2: darkness sets the RETSOL's own density (app 1.1.1)
 // var VERSION = 'shg-v385';   // app1226: Rs 500 advance in every form, office UPI box, crew pairing
 // var VERSION = 'shg-v362';   // cb1: SHG Sahayak number menu (web widget + WhatsApp "0") + admin/chatbot.php
 // var VERSION = 'shg-v360';   // tc1: one-tap ticket in the logo's colours (navy/blue + orange/yellow/red), ticket shows at once, counter closing time per town
