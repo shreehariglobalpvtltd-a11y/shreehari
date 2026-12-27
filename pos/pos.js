@@ -242,15 +242,25 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
         return html;
       }
       if (r.ok || r.status === 404) throw new Error(t.length < 200 ? t : 'टिकट खुलेन · Ticket did not open');
-    } catch (e) { if (!(e instanceof TypeError) && e.message) { const k = await DB.get('tk:' + key).catch(() => null); if (!k) throw e; return k.html; } }
+    } catch (e) { if (!(e instanceof TypeError) && e.message) { const k = await DB.get('tk:' + key).catch(() => null); if (!k || !k.html) throw e; return k.html; } }
     const k = await DB.get('tk:' + key);
-    if (!k) throw new Error('यो टिकट नेट आएपछि मात्र प्रिन्ट हुन्छ');
+    if (!k || !k.html) throw new Error('यो टिकट नेट आएपछि मात्र प्रिन्ट हुन्छ');      // empty = the ticket changed after it was kept
     return k.html;
   }
   async function printTicket(b, html) {
     if (cfg.out === 'desk' && b.cc) { b.tkp = 1; await save(b); return L.remote(b.pnr, b.cc); }
     if (html && html.includes('class="pnr"')) { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,.np').forEach(x => x.remove()); html = '<!doctype html>' + d.documentElement.outerHTML; DB.put({ id: 'tk:' + b.id, t: 'ticket', day: day(), html }).catch(() => {}); } else html = null;
     await print(html || await ticketHtml(b.pnr, b.id)); b.tkp = 1; await save(b);
+  }
+  /* tl1: a ticket that has changed, or may have: its kept copies say the old seat or the old balance and must not print again */
+  async function forget(pnr) { for (const k of [pnr].concat(bills.filter(b => b.pnr === pnr).map(b => b.id))) await DB.put({ id: 'tk:' + k, t: 'ticket', day: day(), html: '' }).catch(() => {}); }
+  /* the changed ticket's new paper; html = the server's. No html and no net = "not printed", never the kept one */
+  async function printNew(pnr, dc, html, ok) {
+    await forget(pnr);
+    if (!html || !html.includes('class="pnr"') || (cfg.out === 'desk' && dc)) return printPnr(pnr, dc);
+    const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,.np').forEach(x => x.remove()); html = '<!doctype html>' + d.documentElement.outerHTML;
+    DB.put({ id: 'tk:' + pnr, t: 'ticket', day: day(), html }).catch(() => {});
+    try { await print(html); say(ok, 'ok'); } catch (e) { notPrinted(e); }
   }
   async function printPnr(pnr, dc) { try { if (cfg.out === 'desk' && dc) await L.remote(pnr, dc); else { await print(await ticketHtml(pnr, pnr)); say('🖨️ ' + pnr + ' प्रिन्टरमा पठाइयो', 'ok'); } } catch (e) { notPrinted(e); } }
 
@@ -331,6 +341,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   function done(b) {
     if (L) L.fx('ok');
     say('✅ ' + b.name + ' · सिट ' + b.got.join(', ') + ' · ' + b.pnr, 'ok');
+    document.dispatchEvent(new CustomEvent('shg:sold', { detail: b }));      // tl1: its link, while the passenger is here (act.js)
     if (page === 'bills') drawBills();
   }
   /* a passenger's own request, sold like any other ticket; `after` gets the ticket number */
@@ -679,13 +690,13 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     } catch (e) { say('यो फोन / PC मा सेभ खुलेन · Storage did not open: ' + e.message, 'bad', true); return; }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
-    const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, sellAsk, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
+    const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
       wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
       wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
       busy: () => selling, dropAsk: () => { asking = null; },
       /* the money typed stays while the same number of berths of the same bus is chosen */
       pinned: () => { const f = $('f'), k = pin() ? [B.sid, B.date, B.dir, B.sel.length].join() : ''; f.classList.toggle('pinned', !!pin()); if (k !== pinKey) { pinKey = k; B && (B.fix = 0); if (k) touched = { total: false, taken: false }; } if (k) { fillStops(); money('fare'); } segs(); } };
-    L = window.ShgLink(P); asked.forEach(L.load); B = window.ShgBoard(P); B.dir = st.dir; L.fx('boot');
+    L = window.ShgLink(P); asked.forEach(L.load); B = window.ShgBoard(P); if (window.ShgAct) P.act = window.ShgAct(P); B.dir = st.dir; L.fx('boot');
     fillStops(); segs(); money('fare'); state(); go(cfg.code ? 'seat' : 'set');
     fetch('/pos/logo-bw.png').then(r => r.ok ? r.blob() : null).then(b => { if (!b) return; const f = new FileReader(); f.onload = () => { logo = f.result; preview(); }; f.readAsDataURL(b); }).catch(() => {});
     tell();

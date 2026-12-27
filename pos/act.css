@@ -1,0 +1,35 @@
+/* pos/act.css - the buttons, sheets and scanner of pos/act.js (tl1, 27 Dec 2026). Colours and shapes are pos.css's own. */
+#actBox{margin:0 0 12px}#actBox>*:last-child{margin-bottom:0}#actBox .oldn{margin:0 0 8px}
+.agrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;margin:0 0 12px}.agrid:empty{display:none}
+.agrid .btn,.apar .btn,.aph .btn{min-height:50px;padding:4px 10px;white-space:normal;line-height:1.2;overflow-wrap:anywhere}.agrid.sm .btn{font-size:13.5px;border-color:var(--line)}
+.agrid .btn.on{background:var(--ink);color:#fff}.agrid small{display:block;font-weight:500;opacity:.8}
+#sbCard .acts .btn,#actBox .btn{min-height:46px}
+.apay{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:60px!important;margin:0 0 10px;background:var(--org);border-color:var(--org);color:#fff;font-size:17px;white-space:normal}.apay b{font-size:23px;white-space:nowrap}
+.btn.agreen,.btn.zgo{background:var(--ok);border-color:var(--ok);color:#fff}
+.apar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}.apar small{flex:1 1 100%;color:var(--mut);font-weight:700}.apar .btn{min-width:44px;font-size:14px;border-color:var(--line)}.apar span{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:14px}
+.an{background:var(--wrnb);border-radius:12px;padding:9px 12px;margin:0 0 10px;white-space:pre-line;overflow-wrap:anywhere;font-size:14.5px}.aph{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.aph a{display:inline-flex;align-items:center;justify-content:center;min-width:56px;text-decoration:none;color:inherit}
+/* pos.css's big sell button and these two share the class "go": they are not a button */
+.chips .go,.tl.go{position:static;width:auto;min-height:0;box-shadow:none}.tl.go{font-size:16px;font-weight:400;border-radius:14px}
+/* one sheet */
+#actSheet{z-index:14}#actSheet .box{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto}#actSheet .box.busy{opacity:.6;cursor:wait}
+.aw{margin:0 0 10px;color:var(--mut);font-weight:700;overflow-wrap:anywhere}.abig{display:block;text-align:center;font-size:clamp(30px,10vw,44px);line-height:1.15;font-weight:900;margin:4px 0 14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.aq{background:var(--bg);border-radius:14px;padding:12px;margin:0 0 12px;text-align:center;font-weight:700}.aq span{display:block}.aq .abig{font-size:34px;margin:2px 0}
+.ae{background:var(--badb);color:var(--bad);font-weight:700;border-radius:12px;padding:10px 12px;margin:12px 0 0}.btn.abuy{min-height:58px;font-size:17px;white-space:normal;line-height:1.2}.btn.red.abuy:not(:disabled){background:var(--bad);color:#fff}
+.af{display:grid;place-items:center;text-align:center;position:relative;cursor:pointer}.af input{position:absolute;inset:0;min-height:0;height:100%;opacity:0;cursor:pointer}.af:focus-within{outline:3px solid var(--org);outline-offset:2px}
+#actPic{display:block;max-width:100%;max-height:34vh;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line)}.actclip{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0}
+/* the way out of moving, and where the bus is */
+#actMove{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--org);color:#fff;font-weight:700;border-radius:14px;padding:8px 8px 8px 14px;margin:0 0 10px;box-shadow:0 6px 18px #0A2A5E33}#actMove .btn{background:#fff;color:var(--ink);flex:none}
+#actBus{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;margin:0 0 10px}.bw{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}.bwt{flex:1 1 190px;min-width:0}.bwt b{display:block;font-size:16.5px;overflow-wrap:anywhere}.bwt small{display:block;color:var(--mut);font-size:12.5px;font-weight:600}.bwt .lv{color:var(--ok)}
+.bl{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}.blr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.blr>span{flex:1 1 190px;font-weight:700}.blr small{display:block;color:var(--mut);font-weight:500;font-size:12.5px}.actsc{flex:0 1 auto;min-height:48px}
+/* just sold */
+#actSold{position:fixed;right:16px;bottom:16px;width:min(390px,calc(100vw - 32px));z-index:7;margin:0;border:2px solid var(--ok);box-shadow:0 10px 30px #0A2A5E44;animation:in .2s}#actSold .agrid{margin:0}
+/* the ticket check */
+#actScan{position:fixed;inset:0;z-index:11;background:#0B1424;color:#fff;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+.zt{display:flex;align-items:center;justify-content:space-between}.zt h2{margin:0;font-size:19px}#actScan .x{color:#101A2C}#zBus .btn{width:100%;background:#1B2C4A;color:#fff;border-color:#3B5484;white-space:normal}#zBus small{margin-left:8px;opacity:.8}
+.zc{position:relative;border-radius:18px;overflow:hidden;background:#000;min-height:0}.zc video{width:100%;height:100%;object-fit:cover;display:block}.zc i{position:absolute;left:50%;top:50%;width:min(62vw,260px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid #ffffffb0;border-radius:22px;pointer-events:none}
+#zMsg{position:absolute;inset:auto 12px 12px;margin:0;background:#000c;border-radius:12px;padding:12px;text-align:center;font-weight:700}
+#zRes{position:absolute;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:5px;padding:16px;text-align:center;font-size:17px;font-weight:600}#zRes::before,#zRes::after{content:"";flex:1}#zRes.wait{background:#1B2C4A}#zRes.ok{background:#0B7A3B}#zRes.warn{background:#FFC93C;color:#231A00}#zRes.bad{background:#B3261E}
+.zw{font-size:clamp(23px,6.4vw,38px);line-height:1.2;font-weight:900;overflow-wrap:anywhere}.za{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;width:100%;max-width:560px;margin-top:10px}.za .btn{flex:1 1 200px;min-height:58px;font-size:17px;background:#fff;color:#101A2C;border-color:#fff;white-space:normal}.za .btn.dark{background:#101A2C;color:#fff}.za .btn.zgo{background:#fff;color:#0B7A3B;font-weight:900;font-size:19px;outline-offset:-6px}
+#zF{display:grid;grid-template-columns:1fr auto;gap:8px}#zF input{color:#101A2C;min-width:0;font-size:16px}#zF .btn{border-color:#5E7BB3}
+@media (max-width:640px){#actSold{right:8px;left:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom))}#actSheet{padding:0;align-items:end}#actSheet .box{width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}.agrid{grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}}
+@media (max-width:980px){#sbSide.up .card{padding-bottom:14px}}

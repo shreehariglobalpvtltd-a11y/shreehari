@@ -46,6 +46,7 @@ final class LiveTrips
     public const STALE_TRIP_H   = 36;      // a "running" trip silent this long is over
     public const WINDOW_BACK_H  = 30;      // a trip may be started up to 30 h after departure…
     public const WINDOW_AHEAD_H = 12;      // …and up to 12 h before it
+    public const RUN_BACK_H     = 54;      // tl1: a trip ALREADY running goes on this long after departure (Surat -> Rupaidiha is 35 h 39 min on time)
 
     private static ?bool $available = null;
 
@@ -143,7 +144,39 @@ final class LiveTrips
      */
     public static function choosable(?int $now = null): array
     {
-        $now  = $now ?? time();
+        $now = $now ?? time();
+        $out = self::departures($now, self::WINDOW_BACK_H);
+        usort($out, static fn(array $a, array $b): int => abs($a['depTs'] - $now) <=> abs($b['depTs'] - $now));
+        return $out;
+    }
+
+    /**
+     * tl1 (27 Dec 2026): trips past choosable()'s window that are ALREADY running (or paused) and may go on, up to
+     * RUN_BACK_H after departure - the drive is longer than WINDOW_BACK_H, and a tracker went silent for its last hours.
+     * Never on the driver's pick list. Never an ended trip. Never once the same bus's next departure is due (then the
+     * bus is on that one, whatever became of it).
+     *
+     * @return list<array<string,mixed>> choosable() rows
+     */
+    public static function stillRunning(?int $now = null): array
+    {
+        $now = $now ?? time();
+        require_once __DIR__ . '/gpstrackers.php';
+        $all  = self::departures($now, self::RUN_BACK_H, true);
+        $last = [];   // bus => its newest departure that is due
+        foreach ($all as $c) {
+            if ($c['busId'] !== null && $c['depTs'] <= $now + GpsTrackers::LEAD_SEC) {
+                $last[$c['busId']] = max($last[$c['busId']] ?? 0, $c['depTs']);
+            }
+        }
+        return array_values(array_filter($all, static fn(array $c): bool => $c['depTs'] < $now - self::WINDOW_BACK_H * 3600
+            && $c['over'] === false && in_array($c['tripStatus'], ['running', 'paused'], true)
+            && ($c['busId'] === null || $last[$c['busId']] === $c['depTs'])));
+    }
+
+    /** @return list<array<string,mixed>> every departure between $backH ago and WINDOW_AHEAD_H from now, with its live-trip state ($arrived = the finished ones too, 'over') */
+    private static function departures(int $now, int $backH, bool $arrived = false): array
+    {
         $rows = Database::fetchAll(
             "SELECT s.id, s.route_id, s.travel_date, s.slot, s.status, s.delay_minutes, s.bus_id, s.driver_id,
                     COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
@@ -153,16 +186,16 @@ final class LiveTrips
                JOIN routes r ON r.id = s.route_id
                LEFT JOIN buses b ON b.id = s.bus_id
                LEFT JOIN live_trips lt ON lt.trip_ref = CONCAT('S', s.id)
-              WHERE s.status IN ('scheduled','departed')
+              WHERE s.status IN ('scheduled','departed'" . ($arrived ? ",'arrived'" : '') . ")
                 AND s.is_blocked = 0 AND r.is_active = 1
                 AND s.travel_date BETWEEN :a AND :b",
-            ['a' => date('Y-m-d', $now - self::WINDOW_BACK_H * 3600 - 86400),
+            ['a' => date('Y-m-d', $now - $backH * 3600 - 86400),
              'b' => date('Y-m-d', $now + self::WINDOW_AHEAD_H * 3600)]
         );
         $out = [];
         foreach ($rows as $r) {
             $dep = (int) strtotime($r['travel_date'] . ' ' . $r['dep_time']) + (int) $r['delay_minutes'] * 60;
-            if ($dep <= 0 || $dep < $now - self::WINDOW_BACK_H * 3600 || $dep > $now + self::WINDOW_AHEAD_H * 3600) {
+            if ($dep <= 0 || $dep < $now - $backH * 3600 || $dep > $now + self::WINDOW_AHEAD_H * 3600) {
                 continue;
             }
             $out[] = [
@@ -178,10 +211,10 @@ final class LiveTrips
                 'driverId'   => $r['driver_id'] !== null ? (int) $r['driver_id'] : null,  // crew1: the office put this crew member on it
                 'tripId'     => $r['trip_id'] !== null ? (int) $r['trip_id'] : null,
                 'tripStatus' => $r['trip_status'] !== null ? (string) $r['trip_status'] : null,
+                'tripDriverId' => $r['trip_driver_id'] !== null ? (int) $r['trip_driver_id'] : null,   // tl1: who runs it now
                 'lastPingAt' => $r['last_ping_at'] !== null ? (string) $r['last_ping_at'] : null,
-            ];
+            ] + ($arrived ? ['over' => (string) $r['status'] === 'arrived'] : []);
         }
-        usort($out, static fn(array $a, array $b): int => abs($a['depTs'] - $now) <=> abs($b['depTs'] - $now));
         return $out;
     }
 
@@ -197,6 +230,12 @@ final class LiveTrips
         $ok  = null;
         foreach (self::choosable($now) as $c) {
             if ($c['scheduleId'] === $scheduleId) { $ok = $c; break; }
+        }
+        if ($ok === null) {   // tl1: past the window - only the trip that still runs, and only its own crew or bus
+            foreach (self::stillRunning($now) as $c) {
+                if ($c['scheduleId'] === $scheduleId && ($c['tripDriverId'] === $driverId || $c['driverId'] === $driverId
+                    || ($c['busId'] !== null && self::crewBus($driverId) === $c['busId']))) { $ok = $c; break; }
+            }
         }
         if ($ok === null) {
             throw new RuntimeException('This departure cannot be started now. Pick today\'s bus from the list.');
@@ -389,6 +428,18 @@ final class LiveTrips
             if (($c['driverId'] ?? null) === $driverId && $c['depTs'] <= $now + GpsTrackers::LEAD_SEC
                 && ($mine === null || $c['depTs'] > $mine['depTs'])) {
                 $mine = $c;
+            }
+        }
+        if ($mine === null) {   // tl1: no departure of theirs in the window - the long one they are still driving, unless their own bus has moved on
+            foreach (self::stillRunning($now) as $c) {
+                if (($c['driverId'] === $driverId || $c['tripDriverId'] === $driverId) && ($mine === null || $c['depTs'] > $mine['depTs'])) {
+                    $mine = $c;
+                }
+            }
+            if ($mine !== null) {
+                $bus = self::crewBus($driverId);
+                $run = $bus === null ? null : GpsTrackers::tripForBus($bus, $now);
+                return $run !== null && $run['depTs'] > $mine['depTs'] ? $run : $mine;
             }
         }
         /* review: a departure the crew ENDED (yesterday's trip the office put them on) must not hide

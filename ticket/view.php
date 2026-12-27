@@ -12,6 +12,9 @@
  * expired codes all get the same neutral page, so the link never confirms
  * that a PNR exists. Like verify-ticket.php it shows first name + last
  * initial only — the phone number and ID never appear here.
+ *
+ * tl1 (27 Dec 2026): THE one customer link. Where the bus is (our own map, never a guess), the money that is verified, the
+ * counter that cut it and the bus with its photo: includes/ticketpage.php. All of it is readable without JavaScript.
  */
 
 declare(strict_types=1);
@@ -34,13 +37,30 @@ header('Referrer-Policy: no-referrer');
 
 $e = static fn(?string $s): string => htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
+/* tl1: the bus card's own refresh (assets/js/ticket-live.js). Its key is the TRACK key: it opens where the bus is and nothing else. */
+if (($_GET['part'] ?? '') === 'bus') {
+    require_once INCLUDE_PATH . '/ticketpage.php';
+    header('Content-Type: application/json; charset=utf-8');
+    [$pc, $pa] = [429, ['ok' => false]];
+    if (Security::rateLimit('ticket_bus', Security::clientIp(), 120, 60)) {
+        try {
+            [$pc, $pa] = TicketPage::part(strtoupper(Security::clean((string) ($_GET['pnr'] ?? ''), 40)), Security::clean((string) ($_GET['k'] ?? ''), 64));
+        } catch (Throwable $x) {
+            Logger::error('ticket page bus part', ['e' => $x->getMessage()]);
+            [$pc, $pa] = [500, ['ok' => false]];
+        }
+    }
+    http_response_code($pc);
+    exit(json_encode($pa, JSON_UNESCAPED_UNICODE));
+}
+
 $limited = !Security::rateLimit('ticket_short', Security::clientIp(), 40, 60);
 $code    = Security::clean((string) ($_GET['code'] ?? ''), 16);
 $b       = (!$limited && $code !== '') ? TicketLink::resolve($code) : null;
 
 $company = Settings::getString('company_name', APP_NAME);
 $office  = Settings::officePhone();
-require_once INCLUDE_PATH . '/sitefacts.php';
+require_once INCLUDE_PATH . '/ticketpage.php';   // tl1: the bus, money, counter and bus cards (loads sitefacts)
 $metaNo  = SiteFacts::chatDigits();
 
 $facts = null;
@@ -100,14 +120,15 @@ if ($b !== null) {
         // The stored stop carries its map point ("Surat - Departure @ 13:00 [21.17,72.83]"): words only here.
         'boarding' => trim((string) preg_replace('/\s*\[[-\d.,\s]+\]\s*$/', '', (string) ($leg['boarding_stop'] ?? ''))),
         'map'      => $trip['lat'] !== null ? 'https://www.google.com/maps/dir/?api=1&destination=' . $trip['lat'] . ',' . $trip['lng'] : '',
-        'due'      => (string) $b['status'] === 'confirmed' ? $trip['due'] : 0.0,
         'tripOff'  => $trip['off'] && in_array((string) $b['status'], ['confirmed', 'pending'], true),
         'drop'     => trim((string) preg_replace('/\s*\[[-\d.,\s]+\]\s*$/', '', (string) ($leg['drop_stop'] ?? ''))),
         // 29 Oct 2026 audit: the same seat label the ticket prints (A1..F12), never the raw L/U id.
         'pax'      => array_map(static fn(array $p): array => ['name' => $short((string) $p['full_name']),
                           'seat' => Seats::displayLabel((string) $p['seat_no'], 'sleeper', (string) (($b['booking_mode'] ?? '') ?: 'sharing'))], $pax),
-        'img'      => in_array((string) $b['status'], ['confirmed', 'completed'], true) ? Ticket::imageUrl($pnr) : '',
-        'pdf'      => in_array((string) $b['status'], ['confirmed', 'completed'], true) ? Ticket::downloadUrl($pnr) : '',
+        // tl1: only what download-ticket.php really serves - a completed or void ticket showed a broken picture here
+        'img'      => TicketPage::hasFiles($b) ? Ticket::imageUrl($pnr) : '',
+        'pdf'      => TicketPage::hasFiles($b) ? Ticket::downloadUrl($pnr) : '',
+        'back'     => $trip['back'],
         'hi'       => 'https://wa.me/' . $metaNo . '?text=' . rawurlencode('Hi ' . $pnr),
         'agent'    => $agent !== null ? (string) $agent['name'] : '',
         'agentWa'  => $agentWa !== '' ? 'https://wa.me/' . $agentWa . '?text=' . rawurlencode('Namaste, ticket ' . $pnr) : '',
@@ -117,26 +138,37 @@ if ($b !== null) {
     ];
 }
 
-/* sf1 (27 Dec 2026): where this bus is now, in one line (includes/tripnow.php). Only what is known; without the crew's mark
-   or a driver's phone it says so. */
-$now80 = '';
-if ($b !== null && in_array((string) $b['status'], ['confirmed', 'completed'], true)) {
-    try {
-        require_once INCLUDE_PATH . '/tripnow.php';
-        $s80 = Database::fetch('SELECT s.*, r.dep_time, r.arr_time, r.day_offset FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id WHERE l.booking_id = :b ORDER BY l.id LIMIT 1', ['b' => (int) $b['id']]);
-        if ($s80 !== null) {
-            $t80 = TripNow::of($s80);
-            $now80 = match ($t80['state']) {
-                'cancelled' => '',
-                'wait'      => date('Y-m-d', (int) strtotime($t80['dep'])) === todayISO() ? '🕐 छुटेको छैन · Not left yet (' . $e(date('H:i', (int) strtotime($t80['dep']))) . ')' : '',
-                'arrived'   => '🏁 ' . ($t80['sure'] ? 'पुग्यो · Arrived' : 'समय अनुसार पुगिसक्यो · Should have arrived'),
-                default     => '🚌 बाटोमा · On the way' . ($t80['border'] !== '' ? '<br>रुपैडिहा बोर्डर पुग्यो ' . $e(date('H:i', (int) strtotime($t80['border']))) : '')
-                    . ($t80['live'] !== null ? '<br><a href="https://www.google.com/maps?q=' . $e($t80['live']['lat'] . ',' . $t80['live']['lng']) . '" target="_blank" rel="noopener">📍 अहिले यहाँ छ · See it on the map</a> (' . max(1, (int) round($t80['live']['age'] / 60)) . ' min)' : '<br><small>समय अनुसार · by the timetable</small>'),
-            };
+/* tl1 (27 Dec 2026): the cards. sf1's one-line "Bus now" row is the bus card now (TripNow still says its state). Each card is
+   an extra: whatever fails in one, the ticket itself still opens. */
+$cards = ['where' => '', 'money' => '', 'counter' => '', 'bus' => ''];
+$whereBig = false;
+$ctrDesk  = false;
+if ($facts !== null) {
+    $card = static function (string $what, callable $make) use (&$cards, $pnr): void {
+        try {
+            $cards[$what] = (string) $make();
+        } catch (Throwable $x) {
+            Logger::error('ticket page card ' . $what, ['pnr' => $pnr, 'e' => $x->getMessage()]);
         }
-    } catch (Throwable $x80) {
-        $now80 = '';
-    }
+    };
+    $card('where', static function () use ($b, &$whereBig): string {
+        $w = TicketPage::where($b);
+        $whereBig = $w !== null && !$w['small'] && $w['state'] !== 'arrived';   // travelling: it goes first on the page
+        return $w !== null ? TicketPage::whereCard($w) : '';
+    });
+    $card('money', static function () use ($b, $trip): string {
+        $m = TicketPage::money($b, $trip['off']);
+        return $m !== null ? TicketPage::moneyCard($b, $m) : '';
+    });
+    $card('counter', static function () use ($b, $pnr, &$ctrDesk): string {
+        $c = TicketPage::counter($b);
+        $ctrDesk = $c['desk'];
+        return TicketPage::counterCard($c, $pnr);
+    });
+    $card('bus', static function () use ($b, $facts, $pnr): string {
+        $x = TicketPage::bus($b, $facts['bus']);
+        return $x !== null ? TicketPage::busCard($x, $pnr) : '';
+    });
 }
 
 /* 10 Oct 2026 (trust, owner: "government-grade documentation, ticket dekhi
@@ -204,7 +236,8 @@ if ($facts !== null && TicketRequests::ready()) {
 }
 
 $badge = match ($facts['status'] ?? '') {
-    'confirmed', 'completed' => !empty($facts['tripOff']) ? ['bad', '⛔ बस रद्द · BUS CANCELLED'] : ['ok', '✅ CONFIRMED · पक्का'],
+    'completed'              => ['ok', '🏁 यात्रा पूरा · COMPLETED'],
+    'confirmed'              => !empty($facts['tripOff']) ? ['bad', '⛔ बस रद्द · BUS CANCELLED'] : ['ok', '✅ CONFIRMED · पक्का'],
     'pending'                => !empty($facts['tripOff']) ? ['bad', '⛔ बस रद्द · BUS CANCELLED'] : ['wait', '⏳ PAYMENT PENDING · भुक्तानी बाँकी'],
     'cancelled', 'rejected'  => ['bad', '❌ CANCELLED · रद्द'],
     default                  => ['wait', strtoupper((string) ($facts['status'] ?? ''))],
@@ -250,10 +283,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,
 .hint{color:var(--mut);font-size:12.5px;margin:6px 2px 0}
 h1{font-size:19px;margin:4px 0 6px}
 /* 15 Nov 2026 (P6): change-date / cancel-seat requests */
-/* app1 (1 Dec 2026): the "Your bus" line - two buttons side by side, 48 px */
-.row.bus-line b small{display:block;color:var(--mut);font-weight:400;font-size:12px}
-.bus-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 6px}
-.bus-acts .btn{margin:4px 0 0}
 .rq-h{font-size:16px;margin:0 0 6px}
 .rq-note{background:var(--waitbg);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;margin:0 0 4px}
 .rq-note a{color:inherit;font-weight:700}
@@ -282,6 +311,7 @@ details.rq[open]>summary{border-color:var(--brand)}
 .rq-list li b{overflow-wrap:anywhere}
 .rq-list small{flex-basis:100%;color:var(--mut);font-size:12px}
 </style>
+<link rel="stylesheet" href="/assets/css/ticket-live.css?v=<?= (int) @filemtime(ROOT_PATH . '/assets/css/ticket-live.css') ?>">
 </head>
 <body>
 <div class="w">
@@ -295,28 +325,24 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php if ($office !== ''): ?><a class="btn" href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?>
   </div>
 <?php else: ?>
+  <?= $whereBig ? $cards['where'] : '' ?>
   <div class="card">
     <span class="badge <?= $e($badge[0]) ?>"><?= $e($badge[1]) ?></span>
     <div class="pnr"><?= $e($facts['pnr']) ?></div>
     <?php if ($facts['tripOff']): ?><p class="rq-note"><b>यो बस कम्पनीले रद्द गरेको छ।</b> अर्को बसको लागि अफिसमा फोन गर्नुहोस्।<br>This bus was cancelled by the company. Please call the office about another bus.<?php if ($office !== ''): ?> <a href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?></p><?php endif; ?>
     <?php if ($facts['route'] !== ''): ?><div class="row"><span>Route · यात्रा</span><b><?= $e($facts['route']) ?></b></div><?php endif; ?>
     <?php if ($facts['date'] !== ''): ?><div class="row"><span>Date · मिति</span><b><?= $e($facts['date']) ?><?= $facts['time'] !== '' ? ' · ' . $e($facts['time']) : '' ?></b></div><?php endif; ?>
-    <?php if ($now80 !== ''): ?><div class="row" style="background:#EAF3FF;border-radius:10px;padding:10px 12px"><span>बस अहिले · Bus now</span><b><?= $now80 ?></b></div><?php endif; ?>
     <?php if ($facts['boarding'] !== ''): ?><div class="row"><span>Boarding · चढ्ने</span><b><?= $e($facts['boarding']) ?></b></div><?php endif; ?>
     <?php if ($facts['map'] !== '' && !$facts['tripOff']): ?><a class="btn" href="<?= $e($facts['map']) ?>" target="_blank" rel="noopener" style="margin:0 0 8px">🧭 चढ्ने ठाउँको बाटो · Directions to the pickup</a><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>
-    <?php if ($facts['due'] > 0): ?><div class="row"><span>तिर्न बाँकी · Left to pay</span><b><?= $e(Ticket::moneyParts($b, (float) $facts['due'])['main']) ?></b></div><?php endif; ?>
-    <?php if (!empty($facts['bus'])): $bl = $facts['bus']; ?>
-      <div class="row bus-line"><span>तपाईंको बस · Your bus</span><b><?= $e(SiteFacts::busLineLabel($bl)) ?><?= $bl['number'] !== '' ? '<small>' . $e($bl['number']) . '</small>' : '' ?></b></div>
-      <div class="bus-acts">
-        <a class="btn wa" href="https://wa.me/<?= $e($bl['wa']) ?>?text=<?= $e(rawurlencode('Namaste ' . SiteFacts::busLineLabel($bl) . ' bus staff, ticket ' . $facts['pnr'])) ?>" target="_blank" rel="noopener" aria-label="WhatsApp <?= $e(SiteFacts::busLineLabel($bl)) ?>">💬 WhatsApp</a>
-        <a class="btn" href="tel:+<?= $e($bl['tel']) ?>" aria-label="Call <?= $e(SiteFacts::busLineLabel($bl)) ?>">📞 Call · कल</a>
-      </div>
-    <?php endif; ?>
+    <?php if ($facts['back'] !== ''): ?><div class="row"><span>Return · फर्किने</span><b><?= $e($facts['back']) ?></b></div><?php endif; ?>
     <?php foreach ($facts['pax'] as $p): ?>
       <div class="row"><span>Passenger · यात्रु</span><b><?= $e($p['name']) ?><?= $p['seat'] !== '' ? ' · ' . $e($p['seat']) : '' ?></b></div>
     <?php endforeach; ?>
+    <?php if ($facts['status'] === 'completed'): ?><p class="hint">यात्रा सकिएपछि टिकटको फोटो र PDF खुल्दैन · The ticket picture and PDF close after the journey.</p><?php endif; ?>
   </div>
+  <?= $whereBig ? '' : $cards['where'] ?>
+  <?= $cards['money'] ?>
   <?php if ($facts['img'] !== ''): ?>
   <div class="card tkc">
     <a href="<?= $e($facts['img']) ?>" target="_blank" rel="noopener" data-full><img class="tk" src="<?= $e($facts['img']) ?>" alt="Ticket <?= $e($facts['pnr']) ?>" loading="eager" decoding="async"></a>
@@ -339,16 +365,24 @@ details.rq[open]>summary{border-color:var(--brand)}
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { shut(); } });
   })();
   </script>
-  <?= Settings::getBool('ticket_rules_on', true) ? CompanyRules::card('passenger', true) : '' ?>
   <?php endif; ?>
+  <?= $cards['bus'] ?>
+  <?= $cards['counter'] ?>
+  <?= $facts['img'] !== '' && Settings::getBool('ticket_rules_on', true) ? CompanyRules::card('passenger', true) : '' ?>
+  <?php $offHere = $ctrDesk || $cards['counter'] === '';   /* tl1: a sale without a counter has the office in the card above */
+        $askHere = in_array($facts['status'], ['confirmed', 'pending'], true);
+        if ($askHere || $facts['agentWa'] !== '' || ($offHere && $officeWa . $office !== '')): ?>
   <div class="card">
+    <?php if ($askHere): ?>
     <a class="btn wa" href="<?= $e($facts['hi']) ?>" target="_blank" rel="noopener">💬 Get this ticket on WhatsApp · WhatsApp मा टिकट लिनुहोस्</a>
     <p class="hint">Opens WhatsApp with “Hi <?= $e($facts['pnr']) ?>” — press send and the ticket arrives in a few seconds, free. · पठाउनुहोस् थिच्नुहोस्, टिकट केही सेकेन्डमै आउँछ (निःशुल्क)।</p>
+    <?php endif; ?>
     <?php if ($facts['pdf'] !== ''): ?><a class="btn pri" href="<?= $e($facts['pdf']) ?>" target="_blank" rel="noopener">⬇️ Download PDF · PDF डाउनलोड</a><?php endif; ?>
     <?php if ($facts['agentWa'] !== ''): ?><a class="btn" href="<?= $e($facts['agentWa']) ?>" target="_blank" rel="noopener">🧑‍💼 Your agent · तपाईंको एजेन्ट: <?= $e($facts['agent']) ?></a><?php endif; ?>
-    <?php if ($officeWa !== ''): ?><a class="btn" href="<?= $e($officeWa) ?>" target="_blank" rel="noopener">🏢 Office WhatsApp · कार्यालय</a><?php endif; ?>
-    <?php if ($office !== ''): ?><a class="btn" href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?>
+    <?php if ($officeWa !== '' && $offHere): ?><a class="btn" href="<?= $e($officeWa) ?>" target="_blank" rel="noopener">🏢 Office WhatsApp · कार्यालय</a><?php endif; ?>
+    <?php if ($office !== '' && $offHere): ?><a class="btn" href="tel:<?= $e(preg_replace('/[^\d+]/', '', $office)) ?>">📞 <?= $e($office) ?></a><?php endif; ?>
   </div>
+  <?php endif; ?>
   <?php if ($rq !== null): /* 15 Nov 2026 (P6): ask the office for another date / to cancel seats */ ?>
   <div class="card rq" id="treq" data-api="/api/ticket-request.php" data-pnr="<?= $e($facts['pnr']) ?>" data-k="<?= $e($rq['key']) ?>" data-csrf="<?= $e($rq['csrf']) ?>">
     <h2 class="rq-h">परिवर्तन चाहियो? · Need a change?</h2>
@@ -494,5 +528,6 @@ details.rq[open]>summary{border-color:var(--brand)}
   <?php /* 10 Oct 2026 (trust): who issued this document - legal name, CIN / PAN, GSTIN when set, office */ ?>
   <?php if ($coLine !== ''): ?><p class="hint" style="text-align:center;margin-top:14px"><?= $e($coLine) ?><?= $coAddr !== '' ? '<br>' . $e($coAddr) : '' ?></p><?php endif; ?>
 </div>
+<?php if ($cards['where'] !== ''): ?><script src="/assets/js/ticket-live.js?v=<?= (int) @filemtime(ROOT_PATH . '/assets/js/ticket-live.js') ?>" defer></script><?php endif; ?>
 </body>
 </html>

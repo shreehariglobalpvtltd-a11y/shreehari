@@ -19,8 +19,8 @@ function ok(string $l, bool $c): void { global $P, $F; if ($c) { $P++; echo "  \
 
 echo "\n=== TripStatus — 9-state ladder ===\n\n";
 
-// A trip: Aug 30 2026, dep 18:30, arr 06:30 next day.
-$row = ['travel_date' => '2026-08-30', 'dep_time' => '18:30:00', 'arr_time' => '06:30:00', 'day_offset' => 2, 'status' => 'scheduled', 'delay_minutes' => 0];
+// A trip: Aug 30 2026, dep 18:30, arr 06:30 next day (day_offset 1 = the next day - tl1, 27 Dec 2026: 2 encoded the old off-by-one).
+$row = ['travel_date' => '2026-08-30', 'dep_time' => '18:30:00', 'arr_time' => '06:30:00', 'day_offset' => 1, 'status' => 'scheduled', 'delay_minutes' => 0];
 
 // 1. 30 hours before departure → Upcoming (blue-ish grey)
 $s = TripStatus::compute($row, strtotime('2026-08-29 12:30'));
@@ -75,6 +75,18 @@ ok('departed + border → On Route (border detail)',
 $s = TripStatus::compute($rowMark, strtotime('2026-08-31 07:15'));
 ok('30m past arr_time (no arrived mark) → Arrived (auto)',
     $s['state'] === TripStatus::STATE_ARRIVED);
+
+// 10b. tl1: +2 days is two calendar days (Surat 13:00 -> Rupaidiha 00:39), 0 is the same day
+$long = ['dep_time' => '13:00:00', 'arr_time' => '00:39:00', 'day_offset' => 2, 'marks' => ['departed' => '2026-08-30 13:02:00']] + $row;
+ok('+2 days: still On Route the next night, 12 h and 35 h after departure',
+    TripStatus::compute($long, strtotime('2026-08-31 01:20'))['state'] === TripStatus::STATE_ON_ROUTE
+    && TripStatus::compute($long, strtotime('2026-09-01 00:30'))['state'] === TripStatus::STATE_ON_ROUTE);
+ok('+2 days: Arrived (auto) 30m past 00:39 of the second day',
+    TripStatus::compute($long, strtotime('2026-09-01 01:10'))['state'] === TripStatus::STATE_ARRIVED);
+$day = ['dep_time' => '08:00:00', 'arr_time' => '20:00:00', 'day_offset' => 0, 'marks' => ['departed' => '2026-08-30 08:02:00']] + $row;
+ok('same day: Arrived (auto) that evening, not before',
+    TripStatus::compute($day, strtotime('2026-08-30 20:20'))['state'] === TripStatus::STATE_ON_ROUTE
+    && TripStatus::compute($day, strtotime('2026-08-30 20:31'))['state'] === TripStatus::STATE_ARRIVED);
 
 // 11. Explicit arrived mark, recent → Arrived
 $rowMark['marks']['arrived'] = '2026-08-31 06:35:00';

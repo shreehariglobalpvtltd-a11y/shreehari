@@ -77,19 +77,8 @@ try {
     /* ---- which town / area am I in? (the navigator's "current city" line) ---- */
     if ($cityQ !== null) {
         [$cl, $cg] = array_map('floatval', explode(',', $cityQ) + [1 => 0]);
-        $near = static function (array $kinds, float $box) use ($cl, $cg): ?array {
-            $in = implode(',', array_map(static fn ($k) => "'" . $k . "'", $kinds));
-            return Database::fetch(
-                "SELECT name, name_en, (POW(lat - :a, 2) + POW((lng - :b) * 0.92, 2)) AS d2 FROM nav_places
-                  WHERE kind IN ($in) AND lat BETWEEN :a1 AND :a2 AND lng BETWEEN :b1 AND :b2 ORDER BY d2 LIMIT 1",
-                ['a' => $cl, 'b' => $cg, 'a1' => $cl - $box, 'a2' => $cl + $box, 'b1' => $cg - $box, 'b2' => $cg + $box]
-            );
-        };
-        $area = $near(['place:suburb', 'place:neighbourhood', 'place:quarter'], 0.03);
-        $town = $near(['place:city', 'place:town'], 0.25) ?? $near(['place:village'], 0.06);
-        $nm = static fn (?array $r): string => $r !== null ? (string) ($r['name_en'] ?: $r['name']) : '';
-        $parts = array_values(array_unique(array_filter([$nm($area), $nm($town)])));
-        echo json_encode(['name' => $parts !== [] ? implode(' · ', $parts) : null], JSON_UNESCAPED_UNICODE);
+        require_once INCLUDE_PATH . '/placename.php';   // tl1: the same lookup names the place of a bus (find() keeps nothing - this is a visitor's position)
+        echo json_encode(['name' => PlaceName::find($cl, $cg)], JSON_UNESCAPED_UNICODE);
         exit;
     }
 

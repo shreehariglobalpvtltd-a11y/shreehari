@@ -507,14 +507,15 @@ final class GpsTrackers
     /**
      * Bus id => the LiveTrips::choosable() row of the departure it runs now:
      * leaving at most LEAD_SEC from now, the most recent one (a coach does
-     * one trip at a time).
+     * one trip at a time). tl1: also the long trip it is still running past
+     * the driver's window (LiveTrips::stillRunning), until its next one is due.
      *
      * @return array<int, array<string,mixed>>
      */
     public static function tripsByBus(int $now, ?int $onlyBus = null): array
     {
         $cands = [];
-        foreach (LiveTrips::choosable($now) as $c) {
+        foreach (array_merge(LiveTrips::choosable($now), LiveTrips::stillRunning($now)) as $c) {
             if ($c['depTs'] <= $now + self::LEAD_SEC) {
                 $cands[$c['scheduleId']] = $c;
             }

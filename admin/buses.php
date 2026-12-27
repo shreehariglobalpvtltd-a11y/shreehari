@@ -18,6 +18,7 @@ $flash  = null;
 $canEdit = Auth::can('routes.edit') || Auth::can('schedules.manage') || Auth::isSuperadmin();
 require_once INCLUDE_PATH . '/schedulemaker.php';
 require_once INCLUDE_PATH . '/fleet.php';
+require_once INCLUDE_PATH . '/busphoto.php';   // tl1 (27 Dec 2026): the coach's photo on the passenger's ticket page
 
 /**
  * Put one bus on the road for ONE date (owner ask, 1 Oct 2026: "1 tarik kai
@@ -324,6 +325,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 Logger::audit('bus.update', 'admin', $bus['bus_number'], null, $upd, 'by admin#' . $admin['id']);
                 $flash = ['ok', 'Bus "' . $name . '" updated. Upcoming schedules adjusted to ' . $seats . ' seats.'];
 
+            /* ── The coach's photo (tl1, 27 Dec 2026) - shown on the passenger's ticket page ── */
+            } elseif ($act === 'photo') {
+                BusPhoto::save((int) ($_POST['bus_id'] ?? 0), is_array($_FILES['bus_photo'] ?? null) ? $_FILES['bus_photo'] : null, (int) $admin['id']);
+                $flash = ['ok', 'बसको फोटो राखियो · Bus photo saved. यात्रुको टिकट पेजमा देखिन्छ · Passengers see it on their ticket page.'];
+            } elseif ($act === 'photo_remove') {
+                BusPhoto::remove((int) ($_POST['bus_id'] ?? 0), (int) $admin['id']);
+                $flash = ['ok', 'बसको फोटो हटाइयो · Bus photo removed.'];
+
             /* ── Activate / Deactivate ── */
             } elseif ($act === 'toggle') {
                 $busId = (int) ($_POST['bus_id'] ?? 0);
@@ -368,7 +377,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 // Unlink from schedules/routes
                 Database::run("UPDATE schedules SET bus_id=NULL WHERE bus_id=:bid", ['bid' => $busId]);
                 Database::run("UPDATE routes SET bus_id=NULL WHERE bus_id=:bid", ['bid' => $busId]);
+                $oldPhoto = BusPhoto::forBus($busId);
                 Database::run("DELETE FROM buses WHERE id=:id", ['id' => $busId]);
+                if ($oldPhoto !== '') { BusPhoto::dropFile($oldPhoto); }
                 Logger::audit('bus.delete', 'admin', (string)$bus['bus_number'], null, null, 'by admin#' . $admin['id']);
                 $flash = ['ok', 'Bus "' . $bus['bus_name'] . '" removed from fleet.'];
             }
@@ -474,6 +485,14 @@ if ($todayBus === null) {
 .bstat{flex:1;text-align:center}
 .bstat-n{font-size:18px;font-weight:800;color:var(--fg)}
 .bstat-l{font-size:11px;color:var(--mut);margin-top:1px}
+
+/* ── The coach's photo (tl1) ── */
+.bus-photo{padding:0 18px 12px}
+.bus-photo img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:6px}
+.bus-photo summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--blue);min-height:36px;display:flex;align-items:center}
+.bus-photo form{margin:6px 0}
+.bus-photo label{display:block;font-size:12.5px;color:var(--mut);line-height:1.5}
+.bus-photo input[type=file]{display:block;width:100%;margin:6px 0 8px;font-size:13px}
 
 /* ── Actions ── */
 .bus-actions{padding:10px 18px 14px;display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line)}
@@ -696,6 +715,34 @@ if ($todayBus === null) {
     <div class="bstat"><div class="bstat-n"><?= (int)($bus['upcoming_trips'] ?? 0) ?></div><div class="bstat-l">Upcoming trips</div></div>
     <div class="bstat"><div class="bstat-n <?= $isActive?'':'muted' ?>" title="<?= $statusLabel ?>"><?= $statusIcon ?></div><div class="bstat-l"><?= $statusLabel ?></div></div>
   </div>
+
+  <?php /* tl1 (27 Dec 2026): the coach's own photo - the customer's ticket link shows it */
+  if (BusPhoto::ready()): $busPh = BusPhoto::url((string) ($bus['photo'] ?? '')); ?>
+  <div class="bus-photo">
+    <?php if ($busPh !== ''): ?><img src="<?= Security::e($busPh) ?>" alt="<?= Security::e('Photo of ' . $bus['bus_number']) ?>" width="640" height="360" loading="lazy" decoding="async"><?php endif; ?>
+    <?php if ($canEdit): ?>
+    <details<?= $busPh === '' ? '' : ' class="has"' ?>>
+      <summary>📷 <?= $busPh === '' ? 'बसको फोटो राख्नुहोस् · Add a bus photo' : 'फोटो फेर्नुहोस् · Change photo' ?></summary>
+      <form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('[type=submit]').disabled=true">
+        <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>">
+        <input type="hidden" name="action" value="photo">
+        <input type="hidden" name="bus_id" value="<?= (int) $bus['id'] ?>">
+        <label>बाहिरबाट खिचेको सफा फोटो, नम्बर प्लेट देखिने · A clear photo from outside, plate visible (JPG / PNG / WebP, <?= Security::e((string) ini_get('upload_max_filesize')) ?>)
+          <input type="file" name="bus_photo" accept="image/jpeg,image/png,image/webp" required></label>
+        <button type="submit" class="btn btn-ok btn-sm">💾 फोटो सेभ · Save photo</button>
+      </form>
+      <?php if ($busPh !== ''): ?>
+      <form method="post" onsubmit="return confirm('यो बसको फोटो हटाउने? · Remove this bus photo?')">
+        <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>">
+        <input type="hidden" name="action" value="photo_remove">
+        <input type="hidden" name="bus_id" value="<?= (int) $bus['id'] ?>">
+        <button type="submit" class="btn btn-ghost btn-sm">🗑️ फोटो हटाउनुहोस् · Remove photo</button>
+      </form>
+      <?php endif; ?>
+    </details>
+    <?php endif; ?>
+  </div>
+  <?php endif; ?>
 
   <!-- Action buttons -->
   <div class="bus-actions">

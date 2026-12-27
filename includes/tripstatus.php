@@ -501,8 +501,11 @@ final class TripStatus
     }
 
     /**
-     * arr_time can be next-day — routes.day_offset carries a +1 when
-     * the bus arrives the morning after departure. Fall through to
+     * arr_time can be days later — routes.day_offset counts calendar days
+     * from departure: 0 same day, 1 the next day, 2 = +2 (Admin -> Routes,
+     * CrewDuty, Boarding::durationMin). tl1 (27 Dec 2026): one day used to be
+     * taken off here, so Surat 13:00 -> Rupaidiha 00:39 (+2) read "arrived"
+     * twelve hours after it left. Fall through to
      * null when we don't have enough to compute; compute() will simply
      * skip the auto-arrival promotion in that case.
      */
@@ -511,7 +514,7 @@ final class TripStatus
         $date = (string) ($schedule['travel_date'] ?? '');
         $time = (string) ($schedule['arr_time'] ?? '');
         if ($date === '' || $time === '') { return null; }
-        $offset = max(0, (int) ($schedule['day_offset'] ?? 1)) - 1; // routes.day_offset defaults to 1 for same-day
+        $offset = max(0, (int) ($schedule['day_offset'] ?? 1));      // the column's own default: 1 = the next day
         $ts = strtotime($date . ' ' . $time . ' +' . $offset . ' day');
         return $ts === false ? null : $ts;
     }

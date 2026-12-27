@@ -47,8 +47,8 @@ window.ShgBoard = function (P) {
   function trip() {
     const t = B.d.trip, dep = new Date(t.dep), h = (dep - Date.now()) / 36e5;
     if (t.state === 'cancelled') return ['🚫', 'यो बस रद्द छ', 'bad'];
-    if (t.state === 'arrived') return ['🏁', t.sure ? 'बस पुग्यो · Arrived' : 'समय अनुसार पुगिसक्यो · Should have arrived', 'ok'];
-    if (t.state === 'road') return ['🚌', 'बाटोमा · On the way' + (t.border ? ' · रुपैडिहा बोर्डर पुग्यो ' + clock(t.border) : '') + (t.live ? ' — live ' + Math.max(1, Math.round(t.live.age / 60)) + ' मिनेट अघि' + (t.live.kmh ? ', ' + Math.round(t.live.kmh) + ' km/h' : '') : ' (live लोकेसन आएको छैन)'), 'go'];
+    if (t.state === 'arrived') return ['🏁', t.sure ? 'बस पुग्यो · Arrived' : 'समयतालिका अनुसार पुगिसक्यो · Should have arrived, by timetable', 'ok'];
+    if (t.state === 'road') return ['🚌', 'बाटोमा · On the way' + (t.border ? ' · रुपैडिहा बोर्डर पुग्यो ' + clock(t.border) : '') + (t.live ? ' — live ' + Math.max(1, Math.round(t.live.age / 60)) + ' मिनेट अघि' + (t.live.kmh ? ', ' + Math.round(t.live.kmh) + ' km/h' : '') : ' (समयतालिका अनुसार, GPS आएको छैन · by timetable)'), 'go'];
     return ['🕐', clock(t.dep) + ' मा छुट्छ' + (h < 48 ? ' · ' + (h >= 1 ? Math.floor(h) + ' घण्टा' : Math.max(0, Math.round(h * 60)) + ' मिनेट') + ' बाँकी' : ''), ''];
   }
   function paint() {
@@ -93,13 +93,14 @@ window.ShgBoard = function (P) {
       const f = $('f'); if (f.parentNode !== $('sbForm')) $('sbForm').append(f);
       $('sbPick').innerHTML = B.sel.map(s => { const g = B.gens[s] || P.st.gender; return '<span class="pk1"><b>' + esc(seat(s) ? seat(s).l : s) + '</b><button type="button" data-g="' + s + '" class="' + (g === 'Female' ? 'fe' : '') + '" aria-label="पुरुष / महिला">' + (g === 'Female' ? '♀ महिला' : '♂ पुरुष') + '</button><button type="button" data-un="' + s + '" aria-label="हटाउने">✕</button></span>'; }).join('') + '<button type="button" class="btn dark nx" data-next="1">' + (B.sel.length > 1 ? B.sel.length + ' सिट · ' : '') + 'नाम लेख्ने ›</button>';
     }
-    if (!p) return;
+    if (!p) return void (P.act && P.act.card(null));
     const l = SRC[p.by], t = B.d.trip, R = (a, b, c) => b ? '<div class="' + (c || '') + '"><span>' + a + '</span><b>' + b + '</b></div>' : '';
-    const go = t.state === 'arrived' ? ['ok', '🏁 पुग्यो'] : t.state === 'road' ? ['go', '🚌 बाटोमा, पुगेको छैन'] : ['', '🕐 यात्रा बाँकी'];
+    const go = t.state === 'arrived' ? ['ok', t.sure ? '🏁 पुग्यो' : '🏁 समयतालिका अनुसार पुगिसक्यो'] : t.state === 'road' ? ['go', '🚌 बाटोमा, पुगेको छैन'] : ['', '🕐 यात्रा बाँकी'];
     $('sbCard').innerHTML = '<div class="ch"><b class="no">' + esc(p.seat) + '</b><div><h2>' + esc(p.name) + '</h2><small>' + esc(p.pnr) + '</small></div><button type="button" class="x" data-x="1" aria-label="बन्द">✕</button></div>'
       + '<div class="chips"><span class="' + (p.due > 0 ? 'bad' : 'ok') + '">' + (p.due > 0 ? '⏳ बाँकी ' + esc(cash(p.due)) : '✅ ' + esc(p.pay)) + '</span><span class="' + (p.on ? 'ok' : '') + '">' + (p.on ? '🧍 बस चढ्यो' : '🧍 चढेको छैन') + '</span><span class="' + go[0] + '">' + go[1] + '</span></div>'
       + '<div class="facts">' + R('फोन', p.phone ? '<a href="tel:' + (p.cc ? '+' + esc(p.cc) : '') + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '') + R('कसले काट्यो', l[0] + ' ' + esc(p.who || l[1]) + '<small>' + esc(l[1]) + (p.credit && p.credit !== p.who ? ' · खाता ' + esc(p.credit) : '') + '</small>') + R('कहाँ', esc(p.desk)) + R('कहिले', p.when ? nice(p.when.slice(0, 10)) + ' ' + clock(p.when) : '') + R('चढ्ने', esc(p.stop + (p.time ? ' ' + p.time : ''))) + R('ओर्लने', esc(p.drop)) + R('भाडा', esc(cash(p.amt))) + R('नगद', p.cash ? esc(cash(p.cash)) : '') + R('अनलाइन', p.online ? esc(cash(p.online)) : '') + R('कागज', p.slip ? '🖨️ छापियो ' + clock(p.slip.replace(' ', 'T')) : 'छापिएको छैन') + '</div>'
       + '<div class="acts">' + (p.ok ? '<button type="button" class="btn dark" data-tk="' + esc(p.pnr) + '" data-dc="' + esc(p.dc || '') + '">🖨️ टिकट</button><button type="button" class="btn" data-wa="' + esc(p.pnr) + '">WhatsApp</button>' : '') + '<button type="button" class="btn" data-path="/admin/booking-view.php?pnr=' + encodeURIComponent(p.pnr) + '">' + (p.due > 0 ? '💰 बाँकी लिने / रद्द / खोल्ने' : 'रद्द / खोल्ने') + '</button>' + (p.ok && p.sn && t.state !== 'arrived' && t.state !== 'cancelled' ? '<button type="button" class="btn" data-mv="' + p.id + '">↔️ सिट सार्ने</button>' : '') + (t.state === 'road' ? '<button type="button" class="btn" data-path="/admin/map.php?sid=' + B.sid + '">🗺️ बस कहाँ छ</button>' : '') + '</div>';
+    if (P.act) P.act.card(p);      // tl1: money, cancel, links, note, photo (act.js)
   }
   function form() {      // the sale form follows the berths
     if (!B.sel.length) { P.dropAsk(); $('sbSide').classList.remove('full'); }
@@ -123,11 +124,15 @@ window.ShgBoard = function (P) {
   async function moveTo(s, x) {
     const p = pax(B.move); if (x.p === B.move) { B.move = null; P.say(''); return paint(); }
     if (!p || x.s !== 'open') { P.fx('no'); return P.say('खाली सिट थिच्नुहोस्', 'bad', true); }
-    if (!await P.ask(p.name + ': ' + p.seat + ' → ' + x.l, '<p>टिकट नयाँ सिटमा बन्छ र यात्रुलाई खबर जान्छ।</p>', [['होइन', null], ['सार्ने', 1, 'dark']])) return;
-    let r; try { r = await P.api('/api/pos-move.php', { sid: B.sid, pnr: p.pnr, from: p.sn, to: s }); } catch (e) { r = { ok: false, msg: 'नेट छैन' }; }
-    B.move = null; if (!r.ok) { P.fx('no'); P.say(r.msg || 'सिट सरेन', 'bad', true); return load(1); }
+    if (!await P.ask(p.name + ': ' + p.seat + ' → ' + x.l, '<p>टिकट नयाँ सिटमा बन्छ, यात्रुलाई खबर जान्छ र नयाँ कागज आफैँ छापिन्छ। पुरानो कागज फिर्ता लिनुहोस्।</p>', [['होइन', null], ['सार्ने', 1, 'dark']])) return;
+    /* tl1: a lost answer is asked once more - the server knows its own move and answers "already moved" with the new paper */
+    const go = () => P.api('/api/pos-move.php', { sid: B.sid, pnr: p.pnr, from: p.sn, to: s }).catch(() => null), net = P.live().net;
+    let r = await go(), lost = !r && net; if (lost) { await P.sleep(1500); r = await go(); }
+    B.move = null;
+    if (!r) { P.fx('no'); if (lost) await P.forget(p.pnr); P.say(lost ? 'जवाफ आएन — सिट सरेको हुन सक्छ। नेट आएपछि बोर्डमा हेरेर मात्र टिकट दिनुहोस् · No answer, the seat may have moved: look at the board first' : 'नेट छैन, सिट सरेन · No internet, not moved', 'bad', true); return load(1); }
+    if (!r.ok) { P.fx('no'); P.say(r.msg || 'सिट सरेन', 'bad', true); return load(1); }
     P.fx('ok'); flash = s; B.open = p.id; await load(1); setTimeout(() => { flash = ''; }, 2500); P.say('✅ ' + p.name + ' अब सिट ' + x.l, 'ok');
-    if (await P.ask('नयाँ टिकट छाप्ने?', '<p>पुरानो कागज फिर्ता लिनुहोस्।</p>', [['पर्दैन', null], ['🖨️ छाप्ने', 1, 'dark']])) P.printPnr(p.pnr, p.dc);
+    P.printNew(p.pnr, p.dc, r.data.slip, '✅ ' + p.name + ' अब सिट ' + x.l + ', नयाँ टिकट प्रिन्टरमा पठाइयो · New ticket sent to the printer');      // tl1: by itself, the old paper says the old seat
   }
   $('p-seat').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
