@@ -20,7 +20,7 @@ if (PHP_SAPI === 'cli-server') {
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 if (!str_contains(DB_NAME, 'test')) { exit("Refusing to run: not a test database.\n"); }
-foreach (['fare', 'seats', 'qr', 'pdf', 'ticket', 'booking', 'notify', 'quickticket', 'offlinequeue', 'posact'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
+foreach (['fare', 'seats', 'qr', 'pdf', 'ticket', 'booking', 'notify', 'quickticket', 'offlinequeue', 'ticketlink', 'posact'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
 
 /* two presses in the same moment: `--pay PNR ADMIN` runs one of them in its own process */
 if (($argv[1] ?? '') === '--pay') {
