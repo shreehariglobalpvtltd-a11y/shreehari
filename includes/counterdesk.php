@@ -74,6 +74,9 @@ final class CounterDesk
     /** The owner's office list (9 Oct 2026) - used only until the migration adds show_public. */
     private const DEFAULT_PUBLIC = ['MSA' => 'head', 'AMD' => 'branch', 'SRT' => 'branch', 'RJT' => 'branch', 'NPJ' => 'partner'];
 
+    /** @var array<string,bool> sf2: counters that filled in their own name on the POS */
+    private static array $filled = [];
+
     /** @var array<string,array<string,mixed>>|null code => desk */
     private static ?array $cache = null;
 
@@ -113,6 +116,7 @@ final class CounterDesk
         self::$cache = null;
         self::$publicCache = null;
         self::$placeRows = null;
+        self::$filled = [];
     }
 
     /**
@@ -270,6 +274,15 @@ final class CounterDesk
             }
         } catch (Throwable $e) {
             $map = '';
+        }
+
+        /* sf2: the counter's own name ("Ahmedabad — Sharma Travels") is printed once the counter itself has filled it in on the
+           POS (api/pos-desk.php); an older second half may name another place than the address does. */
+        $own = trim(mb_substr((string) $d['name'], mb_strlen($me)), " \t—–-");
+        if ($own !== '' && mb_stripos($addr, $own) === false) {
+
+            self::$filled[(string) $d['code']] ??= Database::exists("SELECT 1 FROM audit_logs WHERE entity_type = 'counter_location' AND entity_id = :c AND action = 'counter.contact' AND detail LIKE '%on the POS%'", ['c' => (string) $d['code']]);
+            $addr = self::$filled[(string) $d['code']] ? implode(' · ', array_filter([$own, $addr], 'strlen')) : $addr;
         }
 
         return ['code' => (string) $d['code'], 'town' => $me, 'name' => (string) $d['name'], 'address' => $addr,

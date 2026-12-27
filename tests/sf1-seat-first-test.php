@@ -13,6 +13,15 @@ if (($argv[1] ?? '') === '--api') {
     require dirname(__DIR__) . '/api/' . $argv[2] . '.php';
     exit;
 }
+if (($argv[1] ?? '') === '--desk') {
+    $_SERVER += ['REQUEST_METHOD' => 'POST', 'HTTP_HOST' => 'localhost', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_USER_AGENT' => 'sf1', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'HTTP_X_CSRF_TOKEN' => 't'];
+    require_once dirname(__DIR__) . '/api/_init.php';
+    if (session_status() !== PHP_SESSION_ACTIVE) { @session_start(); }
+    $u = Database::fetch('SELECT id, username, full_name, role FROM admins WHERE id = :i', ['i' => (int) $argv[2]]);
+    $_SESSION[ADMIN_SESSION_KEY] = $u + ['permissions' => [], 'last_seen' => time(), 'qk_ok' => true]; $_SESSION[CSRF_TOKEN_NAME] = 't'; $_POST = (array) json_decode((string) file_get_contents($argv[3]), true);
+    require dirname(__DIR__) . '/api/pos-desk.php';
+    exit;
+}
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 if (!str_contains(DB_NAME, 'test') && !in_array(DB_NAME, ['shari_pos', 'shari_bp1', 'shari_bp2'], true)) { exit("Refusing to run: not a test database.\n"); }
 foreach (['fare', 'seats', 'qr', 'pdf', 'ticket', 'booking', 'notify', 'quickticket', 'offlinequeue', 'advancepay', 'counterdesk', 'posjobs', 'dayplan', 'slip80', 'rundays', 'tripnow', 'ticketlink'] as $f) { require_once INCLUDE_PATH . '/' . $f . '.php'; }
@@ -136,6 +145,17 @@ try {
     $lk = TicketLink::forBooking((int) $p1b['id']); check('one QR opens the passenger\'s own page with the bus on it', $lk !== '' && str_contains($sl, QrCode::dataUri($lk, 4, 2)), $lk);
     $tn = static fn(array $x, int $now): string => TripNow::of($x + ['id' => $sid, 'travel_date' => '2026-06-10', 'dep_time' => '13:00:00', 'arr_time' => '19:00:00', 'day_offset' => 1, 'dep_time_override' => null, 'delay_minutes' => 0, 'status' => 'scheduled'], $now)['state'];
     check('before, on the road the same evening, arrived the next', $tn([], (int) strtotime('2026-06-10 12:00')) === 'wait' && $tn(['status' => 'departed'], (int) strtotime('2026-06-10 22:00')) === 'road' && $tn(['status' => 'departed'], (int) strtotime('2026-06-11 20:00')) === 'arrived');
+
+    /* sf2: a counter fills in its own details from the app */
+    $post = static function (int $as, array $b): array { $f = tempnam(sys_get_temp_dir(), 'pd'); file_put_contents($f, json_encode($b)); $o = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . " --desk $as " . escapeshellarg($f)); @unlink($f); return (array) json_decode(substr($o, (int) strpos($o, '{')), true); };
+    $dk = Database::fetch("SELECT * FROM counter_locations WHERE code = 'AMD'"); $ck = Database::fetch("SELECT a.id, p.counter_code c FROM admins a JOIN admin_profiles p ON p.admin_id = a.id WHERE a.is_active = 1 AND a.role = 'counter' AND p.counter_code NOT IN ('', 'AMD') LIMIT 1");
+    $w2 = $post((int) $A['id'], ['code' => 'AMD', 'name' => 'Ahmedabad — Sharma Travels', 'address' => 'Kalupur Road', 'phone' => '+91 90000 00000', 'map' => '23.0265,72.6012']); CounterDesk::flush(); $sf = CounterDesk::slipFacts('AMD');
+    check('the office fills in a counter; its tickets print it', ($w2['ok'] ?? false) && $sf['address'] === 'Sharma Travels · Kalupur Road' && str_contains($sf['map'], '23.0265') && str_contains(Slip80::html($p1b, $A), 'Sharma Travels · Kalupur Road'), json_encode([$w2, $sf], 256));
+    check('money and company stay as they were', array_diff_key((array) Database::fetch("SELECT * FROM counter_locations WHERE code = 'AMD'"), array_flip(['name', 'address', 'phone', 'map_url', 'updated_at'])) == array_diff_key($dk, array_flip(['name', 'address', 'phone', 'map_url', 'updated_at'])));
+    check('a bad map link is refused', !($post((int) $A['id'], ['code' => 'AMD', 'name' => 'Ahmedabad', 'map' => 'hello'])['ok'] ?? true));
+    if ($ck !== null) { $k0 = Database::fetch('SELECT * FROM counter_locations WHERE code = :c', ['c' => $ck['c']]); $w3 = $post((int) $ck['id'], ['code' => 'AMD', 'name' => 'Mine now']); $w4 = $post((int) $ck['id'], ['code' => $ck['c'], 'name' => 'My Shop', 'address' => 'X', 'phone' => '', 'map' => '']); check('a clerk: own counter only, and the town stays in front', !($w3['ok'] ?? true) && ($w4['ok'] ?? false) && str_ends_with((string) $w4['data']['name'], ' — My Shop'), json_encode([$w3, $w4], 256)); unset($k0['id']); Database::update('counter_locations', $k0, 'code = :c', ['c' => $ck['c']]); }
+    check('an agent may not', !($post((int) $AG['id'], ['code' => 'AMD', 'name' => 'Agent Shop'])['ok'] ?? true));
+    unset($dk['id']); Database::update('counter_locations', $dk, "code = 'AMD'"); CounterDesk::flush();
 
     /* messages after the paper */
     $id1 = (int) BookingService::findByPnr((string) $r1['pnr'])['id'];

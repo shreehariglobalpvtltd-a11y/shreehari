@@ -9,7 +9,7 @@
 <link rel="manifest" href="/pos/manifest.webmanifest">
 <link rel="icon" href="/pos/icon-192.png">
 <link rel="apple-touch-icon" href="/pos/icon-192.png">
-<link rel="stylesheet" href="/pos/pos.css?v=6">
+<link rel="stylesheet" href="/pos/pos.css?v=7">
 </head>
 <body>
 <!-- /pos/ - the counter's ticket POS (pos2, 26 Dec 2026). One page for the Windows app and the phone.
@@ -100,9 +100,11 @@
     <form class="card" id="sf" autocomplete="off"><h2>यो PC / फोनको काउन्टर · This counter</h2>
       <div class="two"><label class="fld"><span>काउन्टर · Counter</span><select id="sCode"></select></label><label class="fld"><span>PC नम्बर · PC no.</span><select id="sPc"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label></div>
       <label class="fld"><span>बिलमा छापिने नाम · Name on the bill</span><input id="sTitle" maxlength="60"></label>
-      <div class="two"><label class="fld"><span>काउन्टरको नाम · Counter name</span><input id="sName" maxlength="60"></label><label class="fld"><span>बिल काट्ने · Operator</span><input id="sOp" maxlength="40"></label></div>
-      <div class="two"><label class="fld"><span>ठेगाना · Address</span><input id="sAddr" maxlength="120"></label><label class="fld"><span>फोन · Phone</span><input id="sPhone" maxlength="60"></label></div>
+      <div class="two"><label class="fld"><span>काउन्टरको नाम · Counter name</span><input id="sName" maxlength="80"></label><label class="fld"><span>बिल काट्ने · Operator</span><input id="sOp" maxlength="40"></label></div>
+      <div class="two"><label class="fld"><span>ठेगाना · Address</span><input id="sAddr" maxlength="190"></label><label class="fld"><span>फोन · Phone</span><input id="sPhone" maxlength="60"></label></div>
       <div class="two"><label class="fld"><span>PAN / GST / CIN</span><input id="sReg" maxlength="80"></label><label class="fld"><span>बिलको तल · Footer</span><input id="sFoot" maxlength="120"></label></div>
+      <div class="fld" id="sMapF" hidden><span>काउन्टरको नक्सा (टिकटको QR) · Map link</span><input id="sMap" maxlength="255" placeholder="Google Maps को लिंक"><button type="button" class="btn" id="sHere" style="margin-top:6px">📍 म अहिले काउन्टरमै छु</button></div>
+      <p class="hintp" id="sWho"></p>
       <div class="fld"><span>पैसा · Money</span><div class="seg" data-k="sCur"><button type="button" data-v="INR">₹ भारु</button><button type="button" data-v="NPR">रु नेरु</button></div></div>
       <button class="btn dark wide" type="submit">सेभ · Save</button></form>
     <div class="card" id="prn"><h2>प्रिन्टर · Printer</h2>
@@ -133,7 +135,7 @@
 <script src="/assets/js/pos-printer.js?v=20261227d"></script>
 <script src="/pos/qr.js?v=1"></script>
 <script src="/pos/link.js?v=1"></script>
-<script src="/pos/board.js?v=1"></script>
-<script src="/pos/pos.js?v=8"></script>
+<script src="/pos/board.js?v=2"></script>
+<script src="/pos/pos.js?v=9"></script>
 </body>
 </html>

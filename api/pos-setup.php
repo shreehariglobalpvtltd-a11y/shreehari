@@ -37,7 +37,7 @@ try {
         return [
             'town' => $slip['town'], 'qr' => $slip['map'] !== '' ? QrCode::dataUri($slip['map'], 4, 2) : '',   // cs1: the counter's own place, printed with no internet too
             'code' => $code, 'name' => (string) $d['name'], 'currency' => CounterDesk::currency($code), 'rate' => CounterDesk::rate($code),
-            'phone' => (string) ($d['phone'] ?? ''), 'address' => $slip['address'], 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
+            'phone' => (string) ($d['phone'] ?? ''), 'address' => $slip['address'], 'addr' => (string) ($d['address'] ?? ''), 'tel' => (string) ($d['phone'] ?? ''), 'map' => (string) ($d['map_url'] ?? ''), 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
         ];
     };
     $mine  = CounterDesk::forAdmin((int) $staff['id']);
@@ -64,7 +64,10 @@ try {
         }
     }
 
+    $role = (string) $staff['role'];
     Response::success([
+        /* sf2: whose counter details this person may fill in from the POS (api/pos-desk.php) */
+        'mayDesk'  => $role === 'agent' ? '' : (in_array($role, ['superadmin', 'manager'], true) ? '*' : (string) $mine['code']),
         'staff'    => ['id' => (int) $staff['id'], 'name' => (string) ($staff['full_name'] ?: $staff['username']), 'role' => (string) $staff['role']],
         'on'       => OfflineQueue::enabled(),
         'advance'  => ['on' => AdvancePay::deskOn(), 'min' => AdvancePay::deskMin()],
