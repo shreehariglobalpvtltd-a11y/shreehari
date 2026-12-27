@@ -118,10 +118,24 @@ window.ShgAct = function (P) {
   function photo(c) {
     const K = { id: '🆔 परिचयपत्र · ID', pay: '💳 भुक्तानीको फोटो · Payment' }, kinds = (c.photoKinds || ['id', 'pay']).filter(k => K[k]), people = c.party.filter((x, i, a) => a.findIndex(y => y.name === x.name && y.seat === x.seat) === i);
     let kind = kinds.length === 1 ? kinds[0] : '', blob = null, url = '';
+    /* the apps' file button opens the gallery only: there the page's own camera takes the picture. It stops with the sheet. */
+    const inApp = !!(window.__shgAndroid || window.__shariPos) && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); let shot = null;
+    const dark = () => { if (shot) shot.getTracks().forEach(t => t.stop()); shot = null; if ($('actLive')) $('actLive').hidden = true; };
+    const take = async f => { blob = null; draw(); blob = await shrink(f); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); $('actPic').src = url; $('actPic').hidden = false; draw(); };
     const draw = () => { S.querySelectorAll('[data-kind]').forEach(b => { const y = b.dataset.kind === kind; b.classList.toggle('on', y); b.setAttribute('aria-pressed', y); }); if ($('actPax')) $('actPaxF').hidden = kind !== 'id'; S.querySelector('[data-act=photoOk]').disabled = !kind || !blob; };
-    open('फोटो राख्ने · Add a photo', h`<p class="aw">${c.name} · ${c.pnr}</p><div class="agrid" role="group" aria-label="Kind">${kinds.map(k => h`<button type="button" class="btn" data-act="kind" data-kind="${k}" aria-pressed="false">${K[k]}</button>`)}</div>${people.length > 1 ? h`<label class="fld" id="actPaxF"><span>कसको · Whose</span><select id="actPax">${people.map(x => h`<option value="${x.pax}">${x.label} ${x.name}</option>`)}</select></label>` : ''}<div class="agrid"><label class="btn af">📷 खिच्ने · Camera<input type="file" accept="image/*" capture="environment" data-file="1"></label><label class="btn af">🖼️ फोटोबाट · Gallery<input type="file" accept="image/*" data-file="1"></label></div><img id="actPic" alt="" hidden>${bt('photoOk', '⬆️ राख्ने · Save the photo', 'dark wide abuy', 1)}`, {
+    open('फोटो राख्ने · Add a photo', h`<p class="aw">${c.name} · ${c.pnr}</p><div class="agrid" role="group" aria-label="Kind">${kinds.map(k => h`<button type="button" class="btn" data-act="kind" data-kind="${k}" aria-pressed="false">${K[k]}</button>`)}</div>${people.length > 1 ? h`<label class="fld" id="actPaxF"><span>कसको · Whose</span><select id="actPax">${people.map(x => h`<option value="${x.pax}">${x.label} ${x.name}</option>`)}</select></label>` : ''}<div class="agrid">${inApp ? h`<button type="button" class="btn" data-act="live">📷 खिच्ने · Camera</button>` : h`<label class="btn af">📷 खिच्ने · Camera<input type="file" accept="image/*" capture="environment" data-file="1"></label>`}<label class="btn af">🖼️ फोटोबाट · Gallery<input type="file" accept="image/*" data-file="1"></label></div><div id="actLive" hidden><video id="actV" playsinline muted></video>${bt('snap', '📸 अहिले खिच्ने · Take it now', 'dark wide')}</div><img id="actPic" alt="" hidden>${bt('photoOk', '⬆️ राख्ने · Save the photo', 'dark wide abuy', 1)}`, {
       kind: b => { kind = b.dataset.kind; draw(); },
-      file: i => run(async () => { const f = i.files && i.files[0]; i.value = ''; if (!f) return; blob = null; draw(); blob = await shrink(f); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); $('actPic').src = url; $('actPic').hidden = false; draw(); }),
+      file: i => run(async () => { const f = i.files && i.files[0]; i.value = ''; if (!f) return; dark(); await take(f); }),
+      live: () => run(async () => {
+        if (shot) return; let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); } catch (e) { return fail('क्यामेरा खुलेन, "फोटोबाट" थिच्नुहोस् · The camera did not open, use Gallery'); }
+        const v = $('actV'); if (!v) { s.getTracks().forEach(t => t.stop()); return; }      // closed while the app was still asking
+        shot = s; v.srcObject = s; $('actPic').hidden = true; $('actLive').hidden = false; await v.play().catch(() => {});
+        const w = setInterval(() => { if (shot !== s || !v.isConnected || S.hidden || document.hidden) { clearInterval(w); if (shot === s) dark(); else s.getTracks().forEach(t => t.stop()); } }, 400);
+      }),
+      snap: () => run(async () => {
+        const v = $('actV'); if (!shot || !v.videoWidth) return; const k = document.createElement('canvas'); k.width = v.videoWidth; k.height = v.videoHeight; k.getContext('2d').drawImage(v, 0, 0);
+        const b = await new Promise(ok => k.toBlob(ok, 'image/jpeg', .92)); dark(); if (b) await take(b);
+      }),
       photoOk: () => run(async () => {
         if (!kind || !blob) return; const f = new FormData(); f.append('action', 'photo'); f.append('pnr', c.pnr); f.append('kind', kind); if (kind === 'id' && $('actPax')) f.append('pax', $('actPax').value); f.append('file', blob, kind + '.jpg');
         let j, stop = new AbortController(), t = setTimeout(() => stop.abort(), 60000);
