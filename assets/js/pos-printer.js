@@ -21,7 +21,7 @@
   var KEY = 'shg:printer:v1';
   var DEF = { v: 2, paper: 80, size: 'm', auto: 1, close: 0, copies: 1, via: 'dialog', dark: 1, baud: 115200 };
   /* body = what the print head really covers, in mm: about 72 of an 80 mm roll, 48 of a 58 mm roll */
-  var PAPER = { 80: { page: '80mm', body: 72, qr: 34, dots: 576 }, 58: { page: '58mm', body: 48, qr: 28, dots: 384 } };
+  var PAPER = { 80: { page: '80mm', body: 72, qr: 24, dots: 576 }, 58: { page: '58mm', body: 48, qr: 21, dots: 384 } };
   var SIZE = { s: 0.88, m: 1, l: 1.12, x: 1.25 };
   /* bp1 (27 Dec 2026, owner: "print sano ra fikka"): how thick each letter is burned. Only letters get the
      extra line around them - a QR or the logo made fatter would not scan / would fill up. */
@@ -71,7 +71,7 @@
     Array.prototype.forEach.call(doc.querySelectorAll('img.qr'), function (im) {
       var n = im.naturalWidth / 4;
       if (!n || n !== Math.round(n)) return;
-      var mm = n * Math.max(3, Math.ceil(max / n)) / 8 / z;
+      var mm = n * Math.max(3, Math.floor(max / n)) / 8 / z;   /* whole dots, three at least: a phone still reads it */
       im.style.width = im.style.height = mm + 'mm';
     });
   }
@@ -233,7 +233,7 @@
       'body{width:' + (g.body / z).toFixed(2) + 'mm;zoom:' + z + '}@media print{body{margin:0 auto}}' + '.qr{width:' + g.qr + 'mm;height:' + g.qr + 'mm}' +
       inkCss(p) +
       '.np{text-align:center;margin:0 0 6px}@media print{.np{display:none!important}}' +
-      (p.paper === 58 ? 'body{font-size:14px}h1{font-size:18px}.nm,.hero b{font-size:20px}.seat b{font-size:34px}.pnr,.no{font-size:19px}.tot td,.big{font-size:20px}.logo{max-width:30mm}' : '');
+      (p.paper === 58 ? 'body{font-size:13px}h1{font-size:15px}.nm,.bus{font-size:19px}.when b{font-size:18px}.seat{min-width:18mm}.seat b{font-size:28px}.seat.many b{font-size:19px}.rt{font-size:15px}.pnr,.no{font-size:17px}.tot td,.big{font-size:18px}.logo{max-width:14mm}' : '');
     doc.head.appendChild(st);
     doc.documentElement.setAttribute('data-paper', String(p.paper));
     sharpQr(doc, p);

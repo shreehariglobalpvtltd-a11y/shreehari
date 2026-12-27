@@ -71,6 +71,7 @@ try {
         'fares'    => Fare::dirFares(),
         'stops'    => array_map('array_values', $stops),
         'maxSeats' => BookingService::maxSeatsFor(true),
+        'maxDisc'  => max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)),   // mp27: the desk's discount limit in percent (create() enforces it)
         'today'    => todayISO(),
     ]);
 } catch (Throwable $e) {

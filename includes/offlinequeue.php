@@ -129,9 +129,13 @@ final class OfflineQueue
                    show the balance, not PAID. Same rules as every desk sale (AdvancePay::acceptDesk). */
                 'advance'   => !empty($item['part']) && (float) $row['cash_taken'] > 0 ? (string) $row['cash_taken'] : null,
                 'agentCode' => is_scalar($item['agent'] ?? null) ? Security::clean((string) $item['agent'], 20) : '',
+                /* mp27: a lower price the desk agreed to is a DISCOUNT on the books (the usual caps apply inside sell) */
+                'discountType'  => (float) ($item['disc'] ?? 0) > 0 ? 'flat' : '',
+                'discountValue' => max(0.0, round((float) ($item['disc'] ?? 0), 2)),
                 'note'      => trim(self::tag($uuid) . ' · ' . (string) ($row['note'] ?? ''), " ·"),
             ];
-            $res = $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff);
+            require_once __DIR__ . '/counterdesk.php';
+            $res = CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff));
 
             self::stampDesk((int) ($res['bookingId'] ?? 0), $item['desk'] ?? null, $staff);
 

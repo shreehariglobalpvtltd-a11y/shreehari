@@ -18,11 +18,13 @@ $src = static fn(string $f): string => str_replace("\r", '', (string) file_get_c
 /* one look */
 preg_match('/const CSS = `\n(.*?)\n`;/s', $src('pos/pos.js'), $m);
 check('the POS bill and the server slip have the same CSS', trim($m[1] ?? '') === trim(PosPrinter::SLIP_CSS));
-check('body letters are 16 px or more, the name / hero 25+, the seat 40+', preg_match('/body\{[^}]*font:600 16px/', PosPrinter::SLIP_CSS) === 1
-    && preg_match('/\.nm\{font-size:2[5-9]px/', PosPrinter::SLIP_CSS) === 1 && preg_match('/\.seat b\{[^}]*font-size:4\dpx/', PosPrinter::SLIP_CSS) === 1);
+check('small print 12 px or more, the name / date / bus 23+, the seat 38+', !preg_match('/font-size:(\d|1[01])(\.\d+)?px/', PosPrinter::SLIP_CSS)
+    && preg_match('/\.nm\{font-size:2[3-9]px/', PosPrinter::SLIP_CSS) === 1 && preg_match('/\.when b\{[^}]*font-size:2[3-9]px/', PosPrinter::SLIP_CSS) === 1
+    && preg_match('/\.bus\{font-size:2[3-9]px/', PosPrinter::SLIP_CSS) === 1 && preg_match('/\.seat b\{[^}]*font-size:(3[89]|4\d)px/', PosPrinter::SLIP_CSS) === 1);
 check('no page margin (it made the browser shrink the slip)', !str_contains($src('admin/ticket-80mm.php') . $src('admin/printer-setup.php') . $src('pos/pos.js'), 'margin:3mm'));
 $t = $src('admin/ticket-80mm.php');
 foreach (['$pax[0][\'full_name\']', '$bus80', '$time', '$seat80', '$qr)', '$map80', '$iss80', "contact_phone", '$adv80', '$rules80', 'refundPolicyLine', '$logo80', 'total_amount', 'coupon_discount', '$report'] as $k) { check("the ticket still prints $k", str_contains($t, $k)); }
+check('installed apps still know the page as a ticket', str_contains($t, 'class="pnr"') && str_contains($t, '>PAID</') === false && str_contains($src('pos/pos.js'), "includes('class=\"pnr\"')"));
 check('the printer script and the worker carry one stamp', preg_match('/pos-printer\.js\?v=(\w+)/', $t, $a) === 1 && preg_match('/pos-printer\.js\?v=(\w+)/', $src('pos/sw.js'), $b) === 1
     && preg_match('/pos-printer\.js\?v=(\w+)/', $src('pos/index.html'), $c) === 1 && $a[1] === $b[1] && $b[1] === $c[1]);
 check('the logo is the black-and-white one', str_contains(PosPrinter::logoUri(['entity' => 'IN']), substr(base64_encode((string) file_get_contents(ROOT_PATH . '/pos/logo-bw.png')), 0, 200)));

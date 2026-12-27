@@ -46,19 +46,16 @@ if (isset($_GET['test'])) {
 @media screen{body{margin:10px auto;box-shadow:0 0 0 1px #ccc;padding:6px}}
 </style></head>
 <body data-prn="<?= $e($p) ?>">
-<?php if (($logo = PosPrinter::logoUri(['entity' => str_starts_with($p, 'NP') ? 'NP' : 'IN'])) !== ''): ?><img class="logo" src="<?= $e($logo) ?>" alt=""><?php endif; ?>
-<div class="inv">TEST PRINT · नमुना</div>
-<div class="c sm"><?= $e(PosPrinter::PROFILES[$p]) ?></div>
-<hr>
-<div class="pnr">TEST-0000</div>
+<?php $logo = PosPrinter::logoUri(['entity' => str_starts_with($p, 'NP') ? 'NP' : 'IN']); $tq = $e(QrCode::dataUri('SHG TEST PRINT - NOT A TICKET - S HARI GLOBAL PVT LTD', 4, 2)); ?>
+<div class="hd"><?php if ($logo !== ''): ?><img class="logo" src="<?= $e($logo) ?>" alt=""><?php endif; ?><div><h1>TEST PRINT · नमुना</h1><div class="sm b"><?= $e(PosPrinter::PROFILES[$p]) ?></div></div></div>
+<div class="inv pnr">TEST-0000</div>
 <div class="nm c">TEST राम बहादुर थापा</div>
-<div class="seat"><small>सिट · SEAT</small><b>A1 · A2</b></div>
-<div class="hero"><div><small>मिति · DATE</small><b><?= $e(date('D j M Y')) ?></b></div><div><small>समय · TIME</small><b>13:00</b></div><div><small>बस नं. · BUS</small><b>TEST 01 AB 1234</b></div></div>
-<img class="qr" src="<?= $e(QrCode::dataUri('SHG TEST PRINT - NOT A TICKET - S HARI GLOBAL PVT LTD', 4, 2)) ?>" alt="">
-<div style="display:flex;justify-content:space-between"><span>|← बायाँ · left</span><span>दायाँ · right →|</span></div>
-<hr>
-<div class="c sm">दुवै किनारा र तलको लाइन पूरा देखियो भने कागज ठीक छ।<br>Both edges and this line visible = the paper fits.<br>यो टिकट होइन · This is not a ticket.</div>
-<script src="/assets/js/pos-printer.js?v=20261227c"></script>
+<div class="top"><div class="seat"><small>सिट · SEAT</small><b>A1</b></div><div class="when"><small>मिति · DATE</small><b><?= $e(date('j M D')) ?></b><small>समय · TIME</small><b>13:00</b></div></div>
+<div class="bus c">GJ-00-TEST-0000</div>
+<div class="qrs"><div><img class="qr" src="<?= $tq ?>" alt="">LOCATION</div><div><img class="qr" src="<?= $tq ?>" alt="">VERIFY</div></div>
+<div style="display:flex;justify-content:space-between"><span>|←</span><span class="sm">Both edges visible = the paper fits</span><span>→|</span></div>
+<div class="box">यो टिकट होइन · This is not a ticket</div>
+<script src="/assets/js/pos-printer.js?v=20261227d"></script>
 <script>window.addEventListener('load', function () { if (window.ShgPrinter) ShgPrinter.apply(document, document.body.getAttribute('data-prn')); });</script>
 </body></html><?php
     exit;
@@ -156,7 +153,7 @@ admin_header('Printer setup');
   </form>
 <?php endforeach; ?>
 </div>
-<script src="/assets/js/pos-printer.js?v=20261227c"></script>
+<script src="/assets/js/pos-printer.js?v=20261227d"></script>
 <script>
 (function () {
   if (window.__shariSetup && window.chrome && window.chrome.webview) {

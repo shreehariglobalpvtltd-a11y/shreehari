@@ -82,6 +82,31 @@ final class CounterDesk
     /** @var list<array<string,mixed>>|null crew1: CompanyLocations::all() for the office pictures, per request */
     private static ?array $placeRows = null;
 
+    /** @var array{0:int,1:string}|null mp27: the counter the office is selling for right now: [admin id, desk code] */
+    private static ?array $sellFor = null;
+
+    /**
+     * mp27 (27 Dec 2026, owner: "admin le jun counter bata pani ticket katna milos"): run one sale as if this
+     * office login sat at $code - its rate, its company, its allowed payments and its direction all apply, and
+     * the counter is frozen on the ticket. Only superadmin / manager and only a real, open desk; anybody else
+     * sells at their own desk exactly as before.
+     */
+    public static function sellingFor(array $staff, mixed $code, callable $sale): mixed
+    {
+        $c   = is_string($code) ? self::normaliseCode($code) : '';
+        $row = $c !== '' ? self::get($c) : null;
+        if ($row === null || (int) ($row['is_active'] ?? 0) !== 1 || !in_array((string) ($staff['role'] ?? ''), ['superadmin', 'manager'], true)) {
+            return $sale();
+        }
+        $was = self::$sellFor;
+        self::$sellFor = [(int) $staff['id'], $c];
+        try {
+            return $sale();
+        } finally {
+            self::$sellFor = $was;
+        }
+    }
+
     /** Drop the in-memory list — used after a write and by long cron scripts. */
     public static function flush(): void
     {
@@ -484,6 +509,9 @@ final class CounterDesk
     {
         if ($adminId === null || $adminId <= 0) {
             return null;
+        }
+        if (self::$sellFor !== null && self::$sellFor[0] === $adminId) {
+            return self::$sellFor[1];
         }
         $code = self::forAdmin($adminId)['code'];
 

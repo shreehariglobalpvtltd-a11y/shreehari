@@ -6,8 +6,8 @@
   "start_url": "/pos/index.html",
   "scope": "/pos/",
   "display": "standalone",
-  "background_color": "#F1F1F3",
-  "theme_color": "#0E0E10",
+  "background_color": "#0A2A5E",
+  "theme_color": "#0A2A5E",
   "lang": "ne",
   "icons": [
     { "src": "/pos/icon-192.png", "type": "image/png", "sizes": "192x192" },

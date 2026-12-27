@@ -464,7 +464,10 @@ try {
     $p = page('admin/company-rules.php', ['kind' => 'crew', 'text' => 'hack'], [], 'counter', $A);
     check('a counter cannot change the rules', $p['http'] === 403 && Settings::getString('rules_crew', '') === '', (string) $p['http']);
     $pnr1 = (string) Database::scalar('SELECT pnr FROM bookings WHERE id = :b', ['b' => $b1], '');
+    $slipRules = Settings::getBool('slip_rules_on', false);   // mp27 (27 Dec 2026): off by default - the owner wants a short slip
+    Settings::set('slip_rules_on', '1', 'bool');
     $p = page('admin/ticket-80mm.php', [], ['pnr' => $pnr1], 'superadmin', 1);
+    Settings::set('slip_rules_on', $slipRules ? '1' : '0', 'bool');
     check('80 mm receipt: who took the money + the first 4 passenger rules', $p['http'] === 200 && $p['err'] === '' && str_contains($p['body'], 'Received by')
         && str_contains($p['body'], 'नियम · Rules') && substr_count($p['body'], '<br>') >= 4, $p['err'] . mb_substr(strip_tags($p['body']), 0, 400));
     CompanyRules::save('counter', "{office} मा सोध्नुहोस्\nACQ नियम दुई");

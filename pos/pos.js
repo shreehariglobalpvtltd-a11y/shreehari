@@ -56,7 +56,7 @@
   const DEF = { id: 'cfg', t: 'cfg', code: '', pc: '1', op: '', desks: {}, paper: '80', size: 'm', copies: '1', ink: '1', auto: 1, portal: 1, via: 'dialog' };
   let cfg = Object.assign({}, DEF), setup = null, bills = [], moves = [];
   let live = { net: navigator.onLine, staff: undefined, on: null, at: 0 };
-  const st = { dir: 'toNepal', country: 'IN', seats: '1', gender: 'Male', pay: 'cash', ck: 'exp', sCur: 'INR' };
+  const st = { dir: 'toNepal', country: 'IN', seats: '1', gender: 'Male', pay: 'cash', ck: 'exp', sCur: 'INR', bk: 'live' };
   let touched = { total: false, taken: false }, selling = false, page = 'sell';
 
   const deskList = () => { const s = (setup && setup.desks && setup.desks.length ? setup.desks : (setup && setup.desk ? [setup.desk] : [])); const have = new Set(s.map(d => d.code)); return s.length ? s.concat(Object.keys(cfg.desks).filter(c => !have.has(c)).map(c => DESKS.find(d => d.code === c)).filter(Boolean)) : DESKS; };
@@ -86,8 +86,10 @@
     });
   }
   const waiting = () => bills.filter(b => b.st === 'queued' || b.st === 'received' || b.st === 'rejected').length;
+  let seen;
   function state() {
     $('agentF').hidden = !!(live.staff && live.staff.role === 'agent');      // an agent sells as themself
+    const who = live.staff ? live.staff.id : live.staff === null ? 'out' : ''; if (who !== seen) { seen = who; if (page === 'man') drawMan(); if (page === 'book') drawBook(); }   // just signed in or out
     const n = $('net'), w = waiting(), d = desk();
     $('cName').textContent = cfg.code ? d.title : 'S Hari POS';
     $('opName').textContent = cfg.code ? d.name + ' · PC ' + cfg.pc + (cfg.op ? ' · ' + cfg.op : '') : 'पहिले काउन्टर छान्नुहोस्';
@@ -107,7 +109,7 @@
     page = p;
     document.querySelectorAll('.page').forEach(x => { x.hidden = x.id !== 'p-' + p; });
     document.querySelectorAll('#nav button').forEach(b => { const on = b.dataset.go === p; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-    if (p === 'bills') drawBills(); if (p === 'book') drawBook(); if (p === 'set') fillSet();
+    if (p === 'bills') drawBills(); if (p === 'book') drawBook(); if (p === 'set') fillSet(); if (p === 'man') drawMan();
     if (p === 'sell' && matchMedia('(pointer:fine)').matches) $('name').focus();
     document.querySelector('main').scrollTop = 0;
   }
@@ -152,46 +154,49 @@
   let logo = '';
   /* the same lines as PosPrinter::SLIP_CSS on the server (tests/bp1-big-print-test.php) */
   const CSS = `
-body{margin:0;width:72mm;font:600 16px/1.32 "Segoe UI","Nirmala UI","Noto Sans Devanagari",Arial,sans-serif;color:#000;background:#fff}
+body{margin:0;width:72mm;font:600 14.5px/1.22 "Segoe UI","Nirmala UI","Noto Sans Devanagari",Arial,sans-serif;color:#000;background:#fff}
 *{box-sizing:border-box}
-h1{font-size:21px;line-height:1.15;margin:0;text-align:center;font-weight:900}
-.logo{display:block;margin:0 auto 4px;height:17mm;max-width:60mm;image-rendering:auto}
-.c{text-align:center}.sm{font-size:13.5px}.b{font-weight:800}
-hr{border:0;border-top:2px dashed #000;margin:7px 0}
-table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td:last-child{text-align:right;font-weight:800;padding-left:8px;overflow-wrap:anywhere}.n{white-space:nowrap}
-.no,.pnr{font-size:23px;font-weight:900;text-align:center;letter-spacing:.02em;margin:2px 0}
-.inv{background:#000;color:#fff;text-align:center;font-size:18px;font-weight:900;padding:5px;margin:6px 0}
-.nm{font-size:26px;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
-.hero{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;margin:5px 0}.hero div{flex:0 1 auto}.hero small{display:block;font-size:13px;font-weight:700}.hero b{display:block;font-size:25px;line-height:1.15;font-weight:900;overflow-wrap:anywhere}
-.seat{border:3px solid #000;border-radius:6px;padding:3px 4px;margin:6px 0;text-align:center}.seat small{display:block;font-size:14px;font-weight:800}.seat b{display:block;font-size:44px;line-height:1.05;font-weight:900;overflow-wrap:anywhere}
-.tot td,.big{font-size:24px;font-weight:900}
-.box{border:2px solid #000;padding:5px;text-align:center;font-weight:900;font-size:17px;margin:6px 0}.box .sm{font-weight:700}
-.qr{display:block;margin:6px auto;width:34mm;height:34mm;image-rendering:pixelated}
+.hd{display:flex;align-items:center;justify-content:center;gap:7px;margin:0 0 4px}.hd .logo{margin:0}.hd h1{text-align:left}
+h1{font-size:16px;line-height:1.1;margin:0;text-align:center;font-weight:900}
+.logo{display:block;margin:0 auto 3px;height:9mm;max-width:24mm;image-rendering:auto}
+.c{text-align:center}.sm{font-size:12px;line-height:1.15}.b{font-weight:800}
+hr{border:0;border-top:2px dashed #000;margin:4px 0}
+table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseline}td:last-child{text-align:right;font-weight:800;padding-left:6px;overflow-wrap:break-word}.n{white-space:nowrap}.two td{white-space:nowrap}
+.no,.pnr{font-size:20px;line-height:1.15;font-weight:900;text-align:center;letter-spacing:.02em;margin:1px 0}
+.inv{background:#000;color:#fff;text-align:center;font-size:17px;line-height:1.2;font-weight:900;padding:3px;margin:3px 0}
+.nm{font-size:25px;font-weight:900;line-height:1.12;margin:2px 0;overflow-wrap:anywhere}
+.top{display:flex;gap:7px;align-items:stretch;margin:3px 0}.top small{display:block;font-size:12px;line-height:1.1;font-weight:700}.when{flex:1 1 0;min-width:0}.when b{display:block;font-size:24px;line-height:1.08;font-weight:900}
+.seat{border:3px solid #000;border-radius:6px;padding:2px 6px;text-align:center;flex:0 1 auto;min-width:27mm;max-width:40mm}.seat b{display:block;font-size:38px;line-height:1.02;font-weight:900;overflow-wrap:anywhere}.seat.many b{font-size:25px}
+.bus{font-size:23px;line-height:1.12;font-weight:900}.rt{font-size:18px;line-height:1.2;font-weight:900}
+.qrs{display:flex;justify-content:space-around;align-items:flex-start;gap:6px;margin:2px 0 0}.qrs div{text-align:center;font-size:12px;line-height:1.15;font-weight:800;max-width:35mm}
+.qr{display:block;margin:0 auto 1px;width:23mm;height:23mm;max-width:100%;image-rendering:pixelated}
+.tot td,.big{font-size:22px;line-height:1.15;font-weight:900}
+.box{border:2px solid #000;padding:2px 4px;text-align:center;font-weight:900;font-size:14.5px;line-height:1.2;margin:2px 0}.box .sm{font-weight:700}
 `;
   const paperDoc = body => '<!doctype html><html lang="ne"><head><meta charset="utf-8"><style>@page{margin:0}' + CSS + '</style></head><body>' + body + '</body></html>';
-  const headHtml = d => (logo ? '<img class="logo" src="' + logo + '" alt="">' : '') + '<h1>' + esc(d.title) + '</h1><div class="c b">' + esc(d.name) + '</div>' +
-    '<div class="c sm">' + [d.addr, d.phone, d.reg].filter(Boolean).map(esc).join('<br>') + '</div>';
+  const headHtml = d => '<div class="hd">' + (logo ? '<img class="logo" src="' + logo + '" alt="">' : '') + '<div><h1>' + esc(d.title) + '</h1><div class="sm b">' + esc([d.name, d.phone].filter(Boolean).join(' · ')) + '</div></div></div>' +
+    '<div class="c sm">' + [d.addr, d.reg].filter(Boolean).map(esc).join(' · ') + '</div>';
   const tr = (a, b, c) => b === '' || b == null ? '' : '<tr' + (c ? ' class="' + c + '"' : '') + '><td>' + a + '</td><td' + (/\d/.test(b) && String(b).length < 17 ? ' class="n"' : '') + '>' + esc(b) + '</td></tr>';
   function billHtml(b, again) {
     const d = Object.assign(desk(b.cc), { name: b.cn || desk(b.cc).name });
     return paperDoc(headHtml(d) + '<hr><div class="inv">अफलाइन बिल · OFFLINE BILL</div><div class="no">' + esc(b.no || 'नमुना · SAMPLE') + '</div>' +
-      (b.id ? '<div class="c sm">कोड · Code <b>' + esc(b.id.slice(0, 8).toUpperCase()) + '</b></div>' : '') + '<hr><div class="nm">' + esc(b.name || '—') + '</div><table>' +
+      (b.id ? '<div class="c sm">कोड · Code <b>' + esc(b.id.slice(0, 8).toUpperCase()) + '</b></div>' : '') + '<div class="nm c">' + esc(b.name || '—') + '</div><table>' +
       tr('मोबाइल', (b.phone && b.country === 'NP' ? '+977 ' : b.phone ? '+91 ' : '') + b.phone) + tr('यात्रा', b.dir === 'toNepal' ? 'भारत → नेपाल' : 'नेपाल → भारत') + tr('मिति · Date', nice(b.date)) +
       tr('चढ्ने · Pickup', b.stop + (b.time ? ' ' + b.time : '')) + tr('सिट · Seats', b.seats + ' जना') + '</table><hr><table>' + tr('जम्मा · Total', cash(b.total, b.cur), 'tot') +
       tr('लिएको · ' + (PAY[b.pay] || ''), cash(b.taken, b.cur)) + (b.part ? tr('बाँकी · Balance', cash(b.total - b.taken, b.cur)) : '') + '</table>' +
-      '<div class="box">सिट नम्बर र पक्का टिकट<br>नेट आएपछि दिइन्छ<br><span class="sm">Not the final ticket — seat and ticket<br>come when the internet is back</span></div>' +
+      '<div class="box">सिट र पक्का टिकट नेट आएपछि<br><span class="sm">Not the final ticket — the seat comes with internet</span></div>' +
       (b.note ? '<div class="sm">' + esc(b.note) + '</div>' : '') + '<div class="c sm">' + (d.foot ? '<b>' + esc(d.foot) + '</b><br>' : '') + nice(day(0, b.at)) + ' ' + clock(b.at || Date.now()) + (b.op ? ' · ' + esc(b.op) : '') + (again ? ' · दोस्रो प्रति · COPY' : '') + '</div>');
   }
   /* the printer's test: laid out as the real ticket (admin/ticket-80mm.php), TEST all over it, no booking behind it */
   const TESTQR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJQAAACUCAIAAAD6XpeDAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADl0lEQVR4nO2dy27jMAwA14v+/y+nV10EkCUpe5yZY1aRtBmwhN7X5/P5J0z+390B+TvKA6M8MMoDozwwygOjPDA/u3+4rqu9sd2Ycm1rLbPrQ6RMpHy2PxFO/m5GHhjlgVEemG3OW6nMf+5yQCTP7T6vfDfSh0j/I7/JxO+2YuSBUR4Y5YEJ5byV7LgqUmaizkhblXyZpev/uGLkgVEeGOWBSee8u8jOc1Y+39X/NIw8MMoDozwwt+W8iXW1yjiv0s+7MPLAKA+M8sCkc17X3/3KvpJsfybW/7J9mMiXRh4Y5YFRHphQzpvYi9g1D/mEz3dM/G4rRh4Y5YFRHpjrafN1ESrjwiyVedFpjDwwygOjPDDbnDc9Ttq1tVLJZ08457cysX5p5IFRHhjlgQmN807mg0j92Xoq58qzuTNbfwTPpL8Q5YFRHpjQOC9L13pY13ioMsbqyt8T7Rp5YJQHRnlgSmcVJs4YdOXCSvmT+1wq64JGHhjlgVEemLa5zS4m7sDsomtOclen47wvQnlglAcmdMf0yTnGifLT94qtTO/3WTHywCgPjPLApPdtRspM75PclYlwct5yR9f8p5EHRnlglAcmfSZ9/fs7kZOydN3Duauz697qHZU9REYeGOWBUR6Y0ltClbHgxD6Uyjzh9LtFOyrrlEYeGOWBUR6Y9B6WiXPoXXOnE1TanR7jGnlglAdGeWBG9m1W1vZOzoV25fsKlflhIw+M8sAoD0x6bjOSA7ruZT65NpbNN13j1x3u23w5ygOjPDCPGOdl26qsBU7fcxZpt+uchpEHRnlglAcm/a7CybW6t67hde1xNfLAKA+M8sCUct7K9Dxets5s/V1riifv1zbywCgPjPLAtO3b3DGx7lUZF058N1t/F0YeGOWBUR6YtrnN6XcJVu5an+vCe1hEeWSUB+YR76RPr+1N75fpWsPzrMIXoTwwygMTumO6i+l3BrJ1TuyROXlvmZEHRnlglAemdPdYhEouidyHuZI9SzdBtq1Kn408MMoDozww6Tdjn3C+rYuJtxq6ypvzXo7ywCgPTOmd9AoT+xsr90rv6sl+N9KfrjOORh4Y5YFRHpjbcl72HZ+JvSSVfaddYzvfVfhSlAdGeWBKb8aGGhjY35gtP/G+a9dbSLvvOrf5cpQHRnlg0m/GdtG1njc9/psoH8G5zZejPDDKA/OI83nyN4w8MMoDozwwygOjPDDKA6M8ML/UYiIwnM2eNgAAAABJRU5ErkJggg==';
   function testHtml() {
-    const d = desk(), hero = (a, b) => '<div><small>' + a + '</small><b>' + esc(b) + '</b></div>';
-    return paperDoc(headHtml(d) + '<div class="inv">TEST · नमुना टिकट</div><div class="pnr">TEST-0000</div><div class="nm c">TEST राम बहादुर थापा</div>' +
-      '<div class="seat"><small>सिट · SEAT</small><b>A1 · A2</b><small>तल्लो · Lower</small></div>' +
-      '<div class="hero">' + hero('मिति · DATE', new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/,/g, '')) + hero('समय · TIME', '13:00') + hero('बस नं. · BUS', 'TEST 01 AB 1234') + '</div>' +
-      '<table>' + tr('Route', 'Surat → Rupaidiha') + tr('Mobile', '9800000000') + '</table><hr><table>' + tr('Total', cash(2200, d.cur), 'tot') + tr('अग्रिम · Advance', cash(500, d.cur)) + tr('बाँकी · Balance', cash(1700, d.cur)) + '</table>' +
-      '<div class="box">TEST — यो टिकट होइन<br><span class="sm">Not a ticket</span></div><img class="qr" src="' + TESTQR + '" alt="">' +
-      '<div style="display:flex;justify-content:space-between"><span>|←</span><span>दुवै किनारा देखिनुपर्छ</span><span>→|</span></div><div class="c sm">' + nice(day()) + ' ' + clock(Date.now()) + '</div>');
+    const d = desk(), now = new Date();
+    return paperDoc(headHtml(d) + '<div class="inv">TEST-0000 · नमुना</div><div class="nm c">TEST राम बहादुर थापा</div>' +
+      '<div class="top"><div class="seat"><small>सिट · SEAT</small><b>A1</b><small>तल्लो · Lower</small></div><div class="when"><small>मिति · DATE</small><b>' + esc(now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + now.toLocaleDateString('en-GB', { weekday: 'short' })) + '</b><small>समय · TIME</small><b>13:00</b></div></div>' +
+      '<div class="bus c">GJ-00-TEST-0000</div><div class="rt c">Surat → Rupaidiha</div><table>' + tr('चढ्ने · Pickup', 'Surat 13:00') + '<tr class="two"><td>आइपुग्ने · Report <b>12:00</b></td><td>☎ 9800000000</td></tr></table>' +
+      '<div class="qrs"><div><img class="qr" src="' + TESTQR + '" alt="">चढ्ने ठाउँ · LOCATION</div><div><img class="qr" src="' + TESTQR + '" alt="">जाँच · VERIFY</div></div>' +
+      '<table>' + tr('Total', cash(2200, d.cur), 'tot') + tr('नगद · Cash', cash(500, d.cur)) + tr('बाँकी · Balance', cash(1700, d.cur), 'tot') + '</table><div class="box">TEST — यो टिकट होइन</div>' +
+      '<div style="display:flex;justify-content:space-between"><span>|←</span><span class="sm">दुवै किनारा देखिनुपर्छ · ' + nice(day()) + ' ' + clock(now) + '</span><span>→|</span></div>');
   }
   const prof = () => ({ paper: cfg.paper === '58' ? 58 : 80, size: cfg.size, v: 2, dark: +cfg.ink, copies: +cfg.copies, via: cfg.via, auto: 0, close: 0, baud: 115200 });
   let line = Promise.resolve();
@@ -241,6 +246,12 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
   async function save(b) { await DB.put(b); }
   function nextNo(d) { const pre = d.code + cfg.pc + '-' + day().slice(2).replace(/-/g, '') + '-'; let m = 0; bills.forEach(b => { if (b.no && b.no.startsWith(pre)) m = Math.max(m, +b.no.slice(pre.length) || 0); }); return pre + String(m + 1).padStart(3, '0'); }
   function mark(id, bad) { $(id).classList.toggle('bad', bad); if (bad) $(id).focus(); return bad; }
+  /* the price typed is not the fare: put it right, or (lower, inside the office's limit) give it as a discount */
+  function price(right, b, fare) {
+    const off = fare - b.totalInr, max = fare * ((setup && setup.maxDisc) || 0) / 100, may = off > 1 && off <= max + 1, a = [['रद्द', null], ['ठीक पार्ने', 1, may ? '' : 'dark']];
+    if (may) a.push([cash(Math.round(off * b.rate), b.cur) + ' छुट दिने', 'disc', 'dark']);
+    return ask('भाडा ' + cash(right, b.cur) + ' हो', '<p>तपाईंले ' + esc(cash(b.total, b.cur)) + ' लेख्नुभएको छ।' + (off > 1 && !may ? ' छुट ' + esc(cash(Math.round(max * b.rate), b.cur)) + ' सम्म मात्र मिल्छ।' : '') + '</p>', a);
+  }
   async function sell() {
     if (selling) return;
     if (!cfg.code) { go('set'); say('पहिले यो PC को काउन्टर छानेर सेभ गर्नुहोस्।', 'bad'); return; }
@@ -262,11 +273,14 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
         const p = await plan(b);
         if (p && p.err) { say(p.err, 'bad'); return; }
         if (p && Math.abs(p.total - b.totalInr) > 1) {
-          const right = Math.round(p.total * b.rate);
-          const ok = await ask('भाडा ' + cash(right, b.cur) + ' हो', '<p>तपाईंले ' + esc(cash(b.total, b.cur)) + ' लेख्नुभएको छ। Server को भाडा ' + esc(cash(right, b.cur)) + ' हो।</p>', [['रद्द', null], ['ठीक पार्ने', 1, 'dark']]);
-          if (ok) { $('total').value = right; touched.total = true; if (!b.part) { $('taken').value = right; } money(); say('भाडा मिलाइयो — अब फेरि थिच्नुहोस्।', 'ok'); } else state();
-          return;
+          const right = Math.round(p.total * b.rate), ok = await price(right, b, p.total);
+          if (ok === 'disc') b.disc = Math.round((p.total - b.totalInr) * 100) / 100;
+          else if (ok) { $('total').value = right; touched.total = true; if (!b.part) { $('taken').value = right; } money(); say('भाडा मिलाइयो — अब फेरि थिच्नुहोस्।', 'ok'); return; } else { state(); return; }
         }
+      } else if (fareInr() - b.totalInr > 1) {
+        const ok = await price(Math.round(fareInr() * b.rate), b, fareInr());
+        if (ok !== 'disc') { if (ok) { touched.total = false; money('fare'); } return; }
+        b.disc = Math.round((fareInr() - b.totalInr) * 100) / 100;
       }
       b.id = uuid(); b.at = new Date().toISOString(); b.day = day(); b.no = nextNo(desk()); b.st = 'queued'; b.tries = 0;
       try { await save(b); } catch (e) { say('बिल सेभ भएन — कागजमा लेख्नुहोस्: ' + e.message, 'bad', true); return; }
@@ -292,13 +306,18 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
   function clearForm() { ['name', 'phone', 'note', 'agent'].forEach(i => { $(i).value = ''; }); st.seats = '1'; st.gender = 'Male'; touched = { total: false, taken: false }; segs(); money('fare'); if (matchMedia('(pointer:fine)').matches && page === 'sell') $('name').focus(); }
 
   /* ---------- the server ---------- */
+  let token = '';
   async function api(path, body) {
     const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
     try {
       const o = { credentials: 'same-origin', cache: 'no-store', signal: c.signal };
       if (body) {
-        const k = await (await fetch('/api/csrf.php', o)).json();
-        Object.assign(o, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (k.data && k.data.csrf) || '' }, body: JSON.stringify(body) });
+        const fresh = !token; if (fresh) { const k = await (await fetch('/api/csrf.php', o)).json(); token = (k.data && k.data.csrf) || ''; }
+        Object.assign(o, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token }, body: JSON.stringify(body) });
+        const r1 = await fetch(path, o);
+        if (r1.ok || fresh || ![400, 401, 403, 419].includes(r1.status)) { live.net = true; const j = await r1.json(); if (!r1.ok) token = ''; return { http: r1.status, ok: !!j.ok, data: j.data || {}, msg: j.message || j.error || '' }; }
+        token = '';                                   // an old token (signed in again since): once more with a new one
+        clearTimeout(t); return api(path, body);
       }
       const r = await fetch(path, o), j = await r.json();
       live.net = true;
@@ -344,7 +363,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
       for (const b of q) await save(b);                                        // and written first: a lost answer still counts as sent
       let r;
       try {
-        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, agent: b.agent, note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
+        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, agent: b.agent, note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
       } catch (e) { live.net = false; break; }
       if (!r.ok) { if (r.http === 401 || r.http === 403) live.staff = null; else if (r.http === 409) live.on = false; else say(r.msg || 'Server ले लिएन, फेरि पठाइन्छ', 'bad'); break; }
       for (const x of r.data.results || []) {
@@ -365,7 +384,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
     const l = bills.filter(b => !q || [b.name, b.phone, b.no, b.pnr].some(x => String(x || '').toLowerCase().includes(q))).sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 150);
     $('list').innerHTML = l.length ? l.map(b => {
       const a = [], B = (k, t, c) => a.push('<button type="button" class="btn ' + (c || '') + '" data-a="' + k + '" data-id="' + b.id + '">' + t + '</button>');
-      if (b.st === 'ticketed') { B('tk', '🖨️ टिकट', 'dark'); if (b.phone) B('wa', 'WhatsApp'); B('open', 'खोल्ने'); }
+      if (b.st === 'ticketed') { B('tk', '🖨️ टिकट', 'dark'); B('wa', 'WhatsApp'); B('open', 'खोल्ने'); }
       else if (b.st !== 'void' && b.st !== 'returned') B('bill', '🖨️ बिल', 'dark');
       if (b.st === 'queued' && !b.tries) B('void', 'रद्द', 'red');
       if (b.st === 'rejected') B('retry', '⟳ फेरि पठाउने');
@@ -374,11 +393,17 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
       return '<div class="bill ' + b.st + '"><div><b>' + esc(b.name) + '</b> <span class="tag">' + LBL[b.st] + '</span><small>' + esc(b.no) + ' · ' + nice(b.day) + ' ' + clock(b.at) + (b.phone ? ' · ' + esc(b.phone) : '') + '</small><small>' + (b.dir === 'toNepal' ? '→ नेपाल' : '→ भारत') + ' · ' + nice(b.date) + ' · ' + esc(b.stop) + ' · ' + b.seats + ' सिट' + (b.pnr ? ' · <b style="font-size:14px">' + esc(b.pnr) + ' · ' + esc((b.got || []).join(', ')) + '</b>' : '') + '</small></div><div class="amt">' + esc(cash(b.taken, b.cur)) + (b.part ? '<small>जम्मा ' + esc(cash(b.total, b.cur)) + '</small>' : '') + '<small>' + esc(PAY[b.pay] || '') + '</small></div>' + (b.reason && b.st !== 'ticketed' ? '<div class="why">' + esc(b.reason) + '</div>' : '') + diff + '<div class="acts">' + a.join('') + '</div></div>';
     }).join('') : '<p class="none">' + (q ? 'भेटिएन · Nothing found' : 'अझै बिल छैन। "टिकट" बाट काट्नुहोस्।') + '</p>';
   }
+  async function whats(b) {
+    const d = (b.phone || '').replace(/\D/g, '');
+    let url = 'https://wa.me/' + (d.length === 10 ? (b.country === 'NP' ? '977' : '91') + d : d) + '?text=' + encodeURIComponent('S Hari Global: ' + b.name + '\nPNR ' + b.pnr + '\nSeat ' + (b.got || []).join(', ') + '\n' + nice(b.date) + ' · ' + b.stop + (b.time ? ' ' + b.time : ''));
+    try { const r = await api('/api/pos-report.php?wa=' + encodeURIComponent(b.pnr)); if (r.ok && r.data.wa) url = r.data.wa; } catch (e) { /* no internet: the short message */ }
+    window.open(url, '_blank', 'noopener');
+  }
   async function act(k, b) {
     if (k === 'tk') await printTicket(b).then(() => say('🖨️ टिकट प्रिन्टरमा पठाइयो', 'ok'), notPrinted);
     if (k === 'bill') await print(billHtml(b, b.printed)).then(() => { b.printed = 1; save(b); say('🖨️ बिल प्रिन्टरमा पठाइयो', 'ok'); }, notPrinted);
     if (k === 'open') site('/admin/booking-view.php?pnr=' + encodeURIComponent(b.pnr));
-    if (k === 'wa') { const d = b.phone.replace(/\D/g, ''); window.open('https://wa.me/' + (d.length === 10 ? (b.country === 'NP' ? '977' : '91') + d : d) + '?text=' + encodeURIComponent('S Hari Global: ' + b.name + '\nPNR ' + b.pnr + '\nSeat ' + (b.got || []).join(', ') + '\n' + nice(b.date) + ' · ' + b.stop + (b.time ? ' ' + b.time : '')), '_blank', 'noopener'); }
+    if (k === 'wa') await whats(b);
     if (k === 'void' && b.st === 'queued' && !b.tries && await ask('यो बिल रद्द गर्ने?', '<p>' + esc(b.no + ' · ' + b.name + ' · ' + cash(b.taken, b.cur)) + '</p><p>पैसा यात्रुलाई फिर्ता दिनुहोस्।</p>', [['होइन', null], ['रद्द गर्ने', 1, 'red']]) && !b.tries) { b.st = 'void'; await save(b); }
     if (k === 'ret' && await ask('पैसा फिर्ता दिनुभयो?', '<p>' + esc(b.name + ' · ' + cash(b.taken, b.cur)) + '</p>', [['अझै होइन', null], ['दिएँ', 1, 'dark']])) { b.st = 'returned'; await save(b); }
     if (k === 'retry') { b.st = 'queued'; await save(b); await sync(); }
@@ -405,6 +430,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
   }
   function drawBook() {
     const cs = new Map(bills.concat(moves).map(x => [x.cc, x.cn])); if (cfg.code) cs.set(cfg.code, desk().name);
+    const isLive = st.bk === 'live'; $('live').hidden = !isLive; $('thisPc').hidden = isLive; $('bcF').hidden = isLive; if (isLive) drawLive();
     const v = $('bc').value; $('bc').innerHTML = '<option value="">सबै · All</option>' + [...cs].map(([k, n]) => '<option value="' + esc(k) + '">' + esc(n) + '</option>').join(''); $('bc').value = cs.has(v) ? v : '';
     const s = sums(), T = (l, x, h) => '<div' + (h ? ' class="hero"' : '') + '><span>' + l + '</span><b>' + esc(x) + '</b></div>';
     $('sum').innerHTML = s.g.length ? s.g.map(x => '<h2 class="cn">📍 ' + esc(x.name) + ' <small>(' + x.cur + ')</small></h2><div class="sum">' + T('हातमा नगद · Cash in hand', cash(x.hand, x.cur), 1) + T('बिल / सिट', x.n + ' / ' + x.seats) + T('नगद बिक्री', cash(x.cash, x.cur)) + T('UPI / eSewa / Bank', cash(x.online, x.cur)) + T('खर्च', cash(x.exp, x.cur)) + (x.inc ? T('अरू आम्दानी', cash(x.inc, x.cur)) : '') + (x.open ? T('सुरुको नगद', cash(x.open, x.cur)) : '') + (x.due ? T('यात्रुसँग बाँकी', cash(x.due, x.cur)) : '') + (x.wait ? T('पठाउन बाँकी', x.wait + ' बिल') : '') + (x.bad ? T('सिट नभएको', x.bad + ' बिल') : '') + '</div>').join('') : '<p class="none">यो मितिमा हिसाब छैन।</p>';
@@ -420,10 +446,59 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
     const rows = [['Bill', 'Date', 'Time', 'Counter', 'Operator', 'Name', 'Mobile', 'Travel date', 'Direction', 'Pickup', 'Seats', 'Pay', 'Currency', 'Total', 'Taken', 'Balance', 'Status', 'PNR', 'Seat no']]
       .concat(s.B.map(b => [b.no, b.day, clock(b.at), b.cn, b.op, b.name, b.phone, b.date, b.dir === 'toNepal' ? 'To Nepal' : 'To India', b.stop, b.seats, b.pay, b.cur, b.total, b.taken, b.total - b.taken, b.st, b.pnr, (b.got || []).join(' ')]))
       .concat(s.M.map(m => ['', m.day, clock(m.at), m.cn, m.op, m.note, '', '', '', '', '', m.k, m.cur, '', m.k === 'exp' ? -m.amt : m.amt, '', '', '', '']));
+    if (st.bk === 'live') rows.splice(0, rows.length, ['PNR', 'Date', 'Time', 'Counter', 'Seller', 'Name', 'Mobile', 'Travel date', 'Seats', 'Total', 'Cash', 'Online', 'Discount', 'Balance'], ...rep.list.map(x => [x.pnr, x.at.slice(0, 10), clock(x.at), x.desk, x.by, x.name, x.phone, x.trip, x.seats, x.total, x.cash, x.online, x.disc, x.due]));
     const text = '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), name = 'hisab-' + $('d1').value + '_' + $('d2').value + '.csv';
     if (W) return W.call('csv', { name, text }).then(p => say('✅ सेभ भयो: ' + p, 'ok'), notPrinted);
     const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); l.download = name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 9000);
   }
+
+  /* ---------- every counter, from the server ---------- */
+  let rep = { rows: [], list: [] }, repN = 0;
+  const SUM = [['tickets', 'टिकट'], ['seats', 'सिट'], ['total', 'जम्मा'], ['cash', 'नगद'], ['online', 'अनलाइन'], ['disc', 'छुट'], ['due', 'बाँकी']], RS = f => f !== 'tickets' && f !== 'seats';
+  async function drawLive() {
+    const n = ++repN, L = $('live');
+    if (!live.net || !live.staff) { L.innerHTML = '<p class="none">' + (live.staff === null ? 'सबै काउन्टरको हिसाब हेर्न एक पटक लगइन गर्नुहोस्।' : 'नेट आएपछि सबै काउन्टरको हिसाब देखिन्छ।') + '</p>'; return; }
+    L.classList.add('busy');
+    let r; try { r = await api('/api/pos-report.php?from=' + $('d1').value + '&to=' + $('d2').value); } catch (e) { r = { ok: false, msg: 'नेट टुट्यो, फेरि हेर्नुहोस्' }; }
+    if (n !== repN) return;
+    L.classList.remove('busy');
+    if (!r.ok) { L.innerHTML = '<p class="none">' + esc(r.msg || 'खुलेन') + '</p>'; return; }
+    rep = r.data; paintLive();
+  }
+  const repSum = f => rep.rows.reduce((a, x) => a + x[f], 0);
+  function paintLive() {
+    const q = ($('lq') ? $('lq').value : '').trim().toLowerCase(), T = (l, x, h) => '<div' + (h ? ' class="hero"' : '') + '><span>' + l + '</span><b>' + esc(x) + '</b></div>';
+    const cell = (x, f) => '<td>' + (RS(f) ? esc(cash(x[f])) : x[f]) + (f === 'cash' && x.cur !== 'INR' && x.cashLocal ? '<small>' + esc(cash(x.cashLocal, x.cur)) + '</small>' : '') + '</td>';
+    const hit = rep.list.filter(x => !q || [x.pnr, x.name, x.phone, x.desk, x.by].some(y => String(y || '').toLowerCase().includes(q)));
+    $('live').innerHTML = '<div class="sum">' + T('जम्मा बिक्री · Total', cash(repSum('total')), 1) + T('टिकट / सिट', repSum('tickets') + ' / ' + repSum('seats')) + T('नगद · Cash', cash(repSum('cash'))) + T('अनलाइन · UPI', cash(repSum('online'))) + T('छुट · Discount', cash(repSum('disc'))) + T('बाँकी · Due', cash(repSum('due'))) + '</div>' +
+      (rep.rows.length ? '<div class="card tb"><table><thead><tr><th>' + (rep.scope === 'own' ? 'मेरो बिक्री' : 'काउन्टर · Counter') + '</th>' + SUM.map(x => '<th>' + x[1] + '</th>').join('') + '</tr></thead><tbody>' + rep.rows.map(x => '<tr><th>' + esc(x.label) + '</th>' + SUM.map(y => cell(x, y[0])).join('') + '</tr>').join('') + '</tbody></table></div>' : '') +
+      '<div class="card tools"><input id="lq" type="search" placeholder="नाम, PNR, काउन्टर खोज्नुहोस्" aria-label="Search tickets" value="' + esc(q) + '"></div>' +
+      (hit.slice(0, 200).map(x => '<div class="bill ' + (x.due > 0 ? '' : 'ticketed') + '"><div><b>' + esc(x.name) + '</b><small>' + esc(x.pnr) + ' · ' + nice(x.at.slice(0, 10)) + ' ' + clock(x.at) + ' · ' + x.seats + ' सिट · यात्रा ' + nice(x.trip) + '</small><small>📍 ' + esc(x.desk || 'काउन्टर छैन') + (x.by ? ' · ' + esc(x.by) : '') + '</small></div><div class="amt">' + esc(cash(x.total)) + '<small>' + [x.cash ? 'नगद ' + cash(x.cash) : '', x.online ? 'अनलाइन ' + cash(x.online) : '', x.disc ? 'छुट ' + cash(x.disc) : '', x.due ? 'बाँकी ' + cash(x.due) : ''].filter(Boolean).map(esc).join('<br>') + '</small></div><div class="acts"><button type="button" class="btn dark" data-lt="' + esc(x.pnr) + '">🖨️ टिकट</button><button type="button" class="btn" data-lw="' + esc(x.pnr) + '">WhatsApp</button><button type="button" class="btn" data-path="/admin/booking-view.php?pnr=' + encodeURIComponent(x.pnr) + '">खोल्ने</button></div></div>').join('') || '<p class="none">यो मितिमा टिकट छैन।</p>') +
+      (hit.length > 200 || rep.more ? '<p class="none">पहिलो 200 मात्र देखाइयो। खोज्नुहोस् वा मिति छोटो पार्नुहोस्।</p>' : '');
+    if (q) { const e = $('lq'); e.focus(); e.setSelectionRange(e.value.length, e.value.length); }
+  }
+  function liveHtml() {
+    const a = $('d1').value, z = $('d2').value;
+    return paperDoc(headHtml(desk()) + '<div class="inv">काउन्टर रिपोर्ट · REPORT</div><div class="c b">' + nice(a) + (z !== a ? ' – ' + nice(z) : '') + '</div>' + rep.rows.map(x => '<hr><div class="rt">' + esc(x.label) + '</div><table>' + tr('टिकट / सिट', x.tickets + ' / ' + x.seats) + tr('जम्मा', cash(x.total)) + tr('नगद', cash(x.cash)) + tr('अनलाइन', cash(x.online)) + (x.disc ? tr('छुट', cash(x.disc)) : '') + (x.due ? tr('बाँकी', cash(x.due)) : '') + '</table>').join('') + '<hr><table>' + tr('सबै जम्मा', cash(repSum('total')), 'tot') + tr('नगद', cash(repSum('cash'))) + tr('अनलाइन', cash(repSum('online'))) + '</table><div class="sm c">' + nice(day()) + ' ' + clock(Date.now()) + '</div>');
+  }
+
+  /* ---------- manage: the website's own pages; the server decides who may open each ---------- */
+  const MAN = {
+    all: [['📋', 'बुकिङ · Bookings', 'bookings.php'], ['🚌', 'चलानी · Chalani', 'chalan.php'], ['🔎', 'टिकट खोज्ने', 'ticket-find.php'], ['🖨️', 'प्रिन्टर', '#set']],
+    office: [['💺', 'सिट नक्सा', 'seatmap.php'], ['💰', 'अफिस अनुसार पैसा', 'office-box.php'], ['✅', 'Payment जाँच', 'payments.php'], ['📊', 'रिपोर्ट', 'ops-reports.php'], ['🗓️', 'बस / मिति', 'bus-control.php'], ['🏢', 'काउन्टर', 'counters.php'], ['📍', 'ठाउँ र QR लोकेसन', 'locations.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'GPS', 'gps-center.php'], ['👥', 'कर्मचारी · Users', 'staff.php'], ['🤝', 'एजेन्ट', 'agents.php'], ['🙂', 'ग्राहक · Customers', 'customers.php'], ['💬', 'WhatsApp', 'wa-inbox.php'], ['🔐', 'अनुमति', 'permissions.php'], ['⚙️', 'सेटिङ', 'settings.php']]
+  };
+  const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);
+  function drawMan() {
+    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
+    $('man').innerHTML = L ? '<div class="card me"><b>' + esc(L.name) + '</b><span>' + (isOffice() ? 'एडमिन — सबै मिलाउन मिल्छ' : 'टिकट, बिल र आफ्नो हिसाब') + '</span></div><div class="tiles">' + MAN.all.concat(isOffice() ? MAN.office : []).map(tile).join('') + '</div>'
+      : '<div class="card login"><h2>लगइन एक पटक मात्र</h2><p>मोबाइल नम्बर र WhatsApp बाट खुल्छ, password चाहिँदैन। यो PC / फोनले सम्झिन्छ।</p><button type="button" class="btn dark wide" data-path="/admin/login.php?app=1">लगइन · Sign in</button><button type="button" class="btn wide" data-go="sell">Skip — लगइन बिना बिल काट्ने</button></div>';
+  }
+  async function pickDesk() {
+    const l = deskList(); if (l.length < 2 || (live.staff && !isOffice())) return go('set');
+    const c = await ask('कुन काउन्टरबाट काट्ने?', '', l.map(d => [d.name, d.code, d.code === cfg.code ? 'dark' : '']));
+    if (c && c !== cfg.code) { cfg.code = c; await DB.put(cfg); atDesk(); say('✅ ' + desk().name, 'ok'); }
+  }
+  function atDesk() { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; fillStops(); touched = { total: false, taken: false }; segs(); money('fare'); state(); }
 
   /* ---------- setup ---------- */
   function fillSet(code) {
@@ -446,6 +521,13 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
     const rest = p.list.filter(x => !mine.some(y => y.id === x.id));
     $('prnList').innerHTML = mine.length >= 3 ? '' : rest.map(x => '<button type="button" class="prn-i" data-p="' + esc(x.id) + '"><span aria-hidden="true">＋</span><span>' + esc(x.name) + '<small>' + esc(x.how) + '</small></span></button>').join('') || (mine.length ? '' : '<p class="none">प्रिन्टर भेटिएन। तार र बत्ती हेर्नुहोस्।</p>');
   }
+  /* a new PC: no printer chosen and just one thermal printer on the WiFi / LAN - it is taken by itself, once */
+  async function autoPrinter() {
+    if (cfg.looked) return; const p = await W.call('printers', {}); if (p.now) return;
+    cfg.looked = 1; await DB.put(cfg);
+    const l = (await W.call('printers', { scan: true })).list.filter(x => x.id.startsWith('lan:'));
+    if (l.length === 1) { await W.call('choose', { id: l[0].id }); say('✅ प्रिन्टर आफैँ जोडियो: ' + l[0].name, 'ok'); if (page === 'set') drawPrinters(); }
+  }
   /* the Windows app prints the portal's tickets with these same choices */
   function tell() { if (W) W.call('prefs', { portal: !!+cfg.portal, ink: +cfg.ink, paper: cfg.paper, size: cfg.size }).catch(notPrinted); }
   function site(path) { if (W) W.call('site', { path }); else location.href = path; }
@@ -458,8 +540,11 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
       const k = g.dataset.k; if (k in st) st[k] = b.dataset.v; else { cfg[k] = b.dataset.v; DB.put(cfg); tell(); }
       if (k === 'dir') { fillStops(); touched = { total: false, taken: false }; } if (k === 'seats') touched = { total: false, taken: false };
       if (k === 'via') $('pair').hidden = cfg.via !== 'usb' && cfg.via !== 'serial';
-      segs(); money('fare');
+      segs(); money('fare'); if (k === 'bk') drawBook();
     }
+    if (b.dataset.path) site(b.dataset.path);
+    if (b.dataset.lt) { b.disabled = true; ticketHtml(b.dataset.lt, b.dataset.lt).then(h => print(h)).then(() => say('🖨️ ' + b.dataset.lt + ' प्रिन्टरमा पठाइयो', 'ok'), notPrinted).then(() => { b.disabled = false; }); }
+    if (b.dataset.lw) whats(rep.list.find(x => x.pnr === b.dataset.lw));
     if (b.dataset.go) go(b.dataset.go);
     if (b.dataset.d) { $('date').value = day(+b.dataset.d); segs(); preview(); }
     if (b.dataset.a) { const x = bills.find(y => y.id === b.dataset.id); b.disabled = true; if (x) act(b.dataset.a, x).catch(notPrinted).then(() => { b.disabled = false; }); }
@@ -482,10 +567,12 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
   $('date').addEventListener('change', () => { segs(); preview(); });
   $('stop').addEventListener('change', () => { other(); touched = { total: false, taken: false }; money('fare'); });
   $('q').addEventListener('input', drawBills);
+  $('live').addEventListener('input', e => { if (e.target.id === 'lq') paintLive(); });
+  $('who').addEventListener('click', pickDesk);
   $('syncBtn').addEventListener('click', async () => { $('syncBtn').disabled = true; await hello(); await sync(); $('syncBtn').disabled = false; });
   $('net').addEventListener('click', async () => { await hello(); state(); if (live.net && live.staff === null) return site('/admin/login.php?app=1'); sync(); });
   ['d1', 'd2', 'bc'].forEach(i => $(i).addEventListener('change', drawBook));
-  $('dayPrint').addEventListener('click', () => print(bookHtml()).then(() => say('🖨️ हिसाब प्रिन्टरमा पठाइयो', 'ok'), notPrinted)); $('csv').addEventListener('click', csv);
+  $('dayPrint').addEventListener('click', () => print(st.bk === 'live' ? liveHtml() : bookHtml()).then(() => say('🖨️ हिसाब प्रिन्टरमा पठाइयो', 'ok'), notPrinted)); $('csv').addEventListener('click', csv);
   $('cf').addEventListener('submit', async e => {
     e.preventDefault(); const amt = num($('cAmt').value); if (mark('cAmt', amt <= 0)) return; const d = desk();
     const m = { id: uuid(), t: 'move', k: st.ck, amt, note: $('cNote').value.trim(), cur: d.cur, cc: d.code, cn: d.name, op: cfg.op, day: day(), at: new Date().toISOString() };
@@ -500,7 +587,7 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
     const o = desk(c), own = { title: $('sTitle').value.trim(), name: $('sName').value.trim(), addr: $('sAddr').value.trim(), phone: $('sPhone').value.trim(), reg: $('sReg').value.trim(), foot: $('sFoot').value.trim(), cur: st.sCur };
     Object.keys(own).forEach(k => { if (own[k] === o[k]) delete own[k]; });
     cfg.desks[c] = own;
-    await DB.put(cfg); st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; fillStops(); touched = { total: false, taken: false }; segs(); money('fare'); state(); say('✅ सेभ भयो · Saved', 'ok');
+    await DB.put(cfg); atDesk(); say('✅ सेभ भयो · Saved', 'ok');
   });
   [['oAuto', 'auto'], ['oPortal', 'portal']].forEach(([i, k]) => $(i).addEventListener('change', () => { cfg[k] = $(i).checked ? 1 : 0; DB.put(cfg); tell(); }));
   $('oStart').addEventListener('change', () => W.call('start', { on: $('oStart').checked }).catch(notPrinted));
@@ -533,6 +620,9 @@ table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td
     tell();
     const had = cfg.code; await hello(); state(); if (!had && cfg.code) { fillSet(); st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; fillStops(); segs(); money('fare'); }
     document.documentElement.dataset.ready = '1'; sync();
+    setTimeout(() => { $('boot').classList.add('off'); setTimeout(() => $('boot').remove(), 400); }, Math.max(0, 700 - performance.now()));
+    if (W) autoPrinter().catch(() => {});
+    if (live.net && live.staff === null && !cfg.asked) { cfg.asked = 1; DB.put(cfg); if (await ask('एक पटक लगइन गर्नुहोस्', '<p>लगइन गरेपछि सिट र टिकट तुरुन्त आउँछ। Password चाहिँदैन, यो PC / फोनले सम्झिन्छ।</p><p>अहिले छोड्न पनि मिल्छ, बिल काट्न रोकिँदैन।</p>', [['Skip', null], ['लगइन', 1, 'dark']])) site('/admin/login.php?app=1'); }
   })();
   if (!W && 'serviceWorker' in navigator) navigator.serviceWorker.register('/pos/sw.js', { scope: '/pos/' }).catch(() => {});
 })();
