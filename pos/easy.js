@@ -83,16 +83,49 @@ window.ShgEasy = function (P) {
   const fill = w => { $('name').value = w.name; $('name').classList.remove('bad'); const b = document.querySelector('.seg[data-k=gender] [data-v="' + (w.gender === 'Female' ? 'Female' : 'Male') + '"]'); if (b && !b.classList.contains('on')) b.click(); };
   P.onClear(() => { asked = ''; HINT.hidden = true; });
 
-  /* ---------- the ticket's picture, to forward from any WhatsApp ---------- */
-  async function picture(pnr, url) {
-    P.say('फोटो बनाउँदैछ…', '', true);
+  /* ---------- the ticket's picture to the passenger's own WhatsApp (wa2, 28 Dec 2026) ----------
+   * phone app    straight into that chat, the message under the picture
+   * Windows app  WhatsApp's page in a window of the app, signed in once; the picture is ready to paste
+   * a browser    a phone shares the picture; a computer opens that chat and has the picture on its clipboard
+   * The person always presses WhatsApp's own Send. With no internet the picture is made here from the paper this device kept. */
+  const later = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('late')), ms))]);
+  async function drawn(html) {
+    const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:-3000px;top:0;width:340px;height:1200px;border:0'; f.tabIndex = -1; document.body.append(f);
     try {
-      const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }), b = await r.blob(); if (!r.ok || !b.type.startsWith('image/')) throw new Error('फोटो आएन');
-      const f = new File([b], pnr + '.png', { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer:coarse)').matches) { P.say(''); await navigator.share({ files: [f] }).catch(() => {}); return; }
-      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); P.fx('ok'); P.say('✅ फोटो कपी भयो — WhatsApp खोलेर Ctrl+V थिच्नुहोस्', 'ok'); }
-      catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = pnr + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); P.say('✅ फोटो सेभ भयो: ' + pnr + '.png', 'ok'); }
-    } catch (e) { P.fx('no'); P.say('फोटो बनेन — नेट हेरेर फेरि थिच्नुहोस्', 'bad'); }
+      await new Promise(ok => { f.onload = ok; f.srcdoc = html; }); const d = f.contentDocument; await Promise.all([...d.images].map(i => i.decode().catch(() => {})));
+      ShgPrinter.set('PIC', { v: 2, paper: 80, size: 'm', dark: 1 }); ShgPrinter.apply(d, 'PIC', { print: false }); const r = await ShgPrinter.raster(d, ShgPrinter.get('PIC')), M = 28;
+      const c = document.createElement('canvas'); c.width = r.w + 2 * M; c.height = r.h + 2 * M; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); const m = x.getImageData(M, M, r.w, r.h);
+      for (let y = 0; y < r.h; y++) for (let q = 0; q < r.w; q++) if (r.bits[y * r.row + (q >> 3)] & (128 >> (q & 7))) { const i = (y * r.w + q) * 4; m.data[i] = m.data[i + 1] = m.data[i + 2] = 0; }
+      x.putImageData(m, M, M); return await new Promise(ok => c.toBlob(ok, 'image/png'));
+    } finally { f.remove(); }
+  }
+  let warm = { pnr: '', p: null };
+  const fetched = async url => { const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }), b = await r.blob(); if (!r.ok || !b.type.startsWith('image/')) throw new Error('png'); return b; };
+  /* asked for as soon as the ticket is made, so the press does not wait for it */
+  function ready(pnr, png) { if (png) { const p = fetched(png); p.catch(() => {}); warm = { pnr, p }; } }
+  async function photo(o) {
+    if (o.png) try { return await later(warm.pnr === o.pnr ? warm.p : fetched(o.png), 12000); } catch (e) { warm = { pnr: '', p: null }; }
+    return drawn(await o.html());
+  }
+  const b64 = async b => { const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
+  let waBusy = false;
+  /* o = { pnr, name, phone: digits with the country, text, png, html: () => the kept paper } */
+  async function whatsapp(o) {
+    if (waBusy) return; waBusy = true; P.say('ticket को फोटो तयार हुँदैछ…', '', true);
+    try {
+      const phone = String(o.phone || '').replace(/\D/g, ''); if (phone.length < 11) return void (P.fx('no'), P.say('यात्रुको WhatsApp नम्बर मिलेन — "सच्याउने" बाट मिलाउनुहोस्', 'bad'));
+      let b; try { b = await photo(o); } catch (e) { return void (P.fx('no'), P.say('फोटो बनेन — ' + (e.message || 'फेरि थिच्नुहोस्'), 'bad')); }
+      const f = new File([b], o.pnr + '.png', { type: 'image/png' }), touch = matchMedia('(pointer:coarse)').matches;
+      if (P.W) {
+        const how = await P.W.call('wa', { phone, name: o.name || o.pnr, text: o.text, img: await b64(b) });
+        P.fx('ok'); return P.say(how === 'window' ? '💬 WhatsApp खुल्यो — "फोटो टाँस्ने" थिचेर Send गर्नुहोस्' : '💬 ' + o.name + ' को chat मा फोटो राखियो — Send थिच्नुहोस्', 'ok');
+      }
+      if (touch && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], text: o.text }); P.say(''); return; } catch (e) { if (e.name === 'AbortError') return P.say(''); } }
+      let copied = false; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); copied = true; } catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = o.pnr + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
+      const url = (touch ? 'https://wa.me/' + phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + phone + '&text=') + encodeURIComponent(o.text), tell = copied ? '📋 फोटो कपी भयो — WhatsApp मा Ctrl+V थिचेर Send गर्नुहोस्' : 'फोटो सेभ भयो (' + o.pnr + '.png) — WhatsApp मा जोडेर पठाउनुहोस्';
+      if (await P.ask('💬 ' + (o.name || o.pnr) + ' · +' + phone, '<p>' + esc(tell) + '</p>', [['रद्द', null], ['WhatsApp खोल्ने', 1, 'dark']])) window.open(url, '_blank', 'noopener');
+      P.say(tell, 'ok');
+    } catch (e) { P.fx('no'); P.say((e && e.message) || 'WhatsApp खुलेन', 'bad'); } finally { waBusy = false; }
   }
 
   /* ---------- the paper ticket's design: the office chooses, sees it at once, saves it for every counter ---------- */
@@ -136,5 +169,5 @@ window.ShgEasy = function (P) {
   D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
   document.addEventListener('keydown', e => { if (D.hidden) return; if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } }, true);
-  return { door, money, picture, printer, design, rates };
+  return { door, money, whatsapp, ready, printer, design, rates };
 };

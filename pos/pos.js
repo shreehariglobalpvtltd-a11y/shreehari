@@ -475,8 +475,8 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     const l = bills.filter(b => !b.code && (!q || [b.name, b.phone, b.no, b.pnr].some(x => String(x || '').toLowerCase().includes(q)))).sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 150);
     $('list').innerHTML = l.length ? l.map(b => {
       const a = [], B = (k, t, c) => a.push('<button type="button" class="btn ' + (c || '') + '" data-a="' + k + '" data-id="' + b.id + '">' + t + '</button>');
-      if (b.st === 'ticketed') { B('tk', '🖨️ टिकट', 'dark'); B('wa', 'WhatsApp'); B('open', 'खोल्ने'); }
-      else if (b.st !== 'void' && b.st !== 'returned') B('bill', '🖨️ ticket', 'dark');
+      if (b.st === 'ticketed') { B('tk', '🖨️ टिकट', 'dark'); B('wa', '💬 WhatsApp फोटो', 'agreen'); B('wl', '🔗 लिङ्क मात्र'); B('open', 'खोल्ने'); }
+      else if (b.st !== 'void' && b.st !== 'returned') { B('bill', '🖨️ ticket', 'dark'); if (b.phone) B('wa', '💬 WhatsApp फोटो', 'agreen'); }
       if (b.st === 'queued' && !b.tries) B('void', 'रद्द', 'red');
       if (b.st === 'rejected') B('retry', '⟳ फेरि पठाउने');
       if (b.st === 'failed' || b.st === 'rejected') { B('redo', 'अर्को मितिमा काट्ने'); B('ret', 'पैसा फिर्ता दिएँ', 'red'); }
@@ -484,7 +484,15 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       return '<div class="bill ' + b.st + '"><div><b>' + esc(b.name) + '</b> <span class="tag">' + LBL[b.st] + '</span><small>' + esc(b.no) + ' · ' + nice(b.day) + ' ' + clock(b.at) + (b.phone ? ' · ' + esc(b.phone) : '') + '</small><small>' + (b.dir === 'toNepal' ? '→ नेपाल' : '→ भारत') + ' · ' + nice(b.date) + ' · ' + esc(b.stop) + ' · ' + b.seats + ' सिट' + (b.pnr ? ' · <b style="font-size:14px">' + esc(b.pnr) + ' · ' + esc((b.got || []).join(', ')) + '</b>' : '') + '</small></div><div class="amt">' + esc(cash(b.taken, b.cur)) + (b.part ? '<small>जम्मा ' + esc(cash(b.total, b.cur)) + '</small>' : '') + '<small>' + esc(PAY[b.pay] || '') + '</small></div>' + (b.reason && b.st !== 'ticketed' ? '<div class="why">' + esc(b.reason) + '</div>' : '') + diff + '<div class="acts">' + a.join('') + '</div></div>';
     }).join('') : '<p class="none">' + (q ? 'भेटिएन · Nothing found' : 'अझै ticket छैन। "सिट" बाट काट्नुहोस्।') + '</p>';
   }
-  async function whats(b) {
+  /* wa2: the picture of the ticket to the passenger's own number; the paper this device kept when there is no internet, and for one not sent yet */
+  async function whats(b, s) {
+    const d = (b.phone || '').replace(/\D/g, ''), full = d.length === 10 ? (b.country === 'NP' ? '977' : '91') + d : d, no = b.pnr || b.no;
+    if (!s && b.pnr && live.net) try { const r = await api('/api/pos-act.php?pnr=' + encodeURIComponent(b.pnr)); if (r.ok) s = r.data.share; } catch (e) { /* no internet */ }
+    s = s || {}; const to = (/wa\.me\/(\d{11,15})/.exec(s.wa || '') || [])[1] || full;
+    const own = 'S Hari Global: ' + b.name + (b.pnr ? '\nPNR ' + b.pnr + '\nSeat ' + (b.got || []).join(', ') : '\n' + b.no + '\nसिट र पक्का ticket पछि आउँछ') + '\n' + nice(b.date || b.trip) + (b.stop ? ' · ' + b.stop : '') + (b.time ? ' ' + b.time : '');
+    return E.whatsapp({ pnr: no, name: b.name, phone: to, text: s.text || own, png: s.png || '', html: async () => b.pnr ? ticketHtml(b.pnr, b.id || b.pnr) : billHtml(b, 1) });
+  }
+  async function link(b) {
     const d = (b.phone || '').replace(/\D/g, '');
     let url = 'https://wa.me/' + (d.length === 10 ? (b.country === 'NP' ? '977' : '91') + d : d) + '?text=' + encodeURIComponent('S Hari Global: ' + b.name + '\nPNR ' + b.pnr + '\nSeat ' + (b.got || []).join(', ') + '\n' + nice(b.date) + ' · ' + b.stop + (b.time ? ' ' + b.time : ''));
     try { const r = await api('/api/pos-report.php?wa=' + encodeURIComponent(b.pnr)); if (r.ok && r.data.wa) url = r.data.wa; } catch (e) { /* no internet: the short message */ }
@@ -494,7 +502,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (k === 'tk') await printTicket(b).then(() => say('🖨️ टिकट प्रिन्टरमा पठाइयो', 'ok'), notPrinted);
     if (k === 'bill') await print(billHtml(b, b.printed)).then(() => { b.printed = 1; save(b); say('🖨️ ticket प्रिन्टरमा पठाइयो', 'ok'); }, notPrinted);
     if (k === 'open') site('/admin/booking-view.php?pnr=' + encodeURIComponent(b.pnr));
-    if (k === 'wa') await whats(b);
+    if (k === 'wa') await whats(b); if (k === 'wl') await link(b);
     if (k === 'void' && b.st === 'queued' && !b.tries && await ask('यो ticket रद्द गर्ने?', '<p>' + esc(b.no + ' · ' + b.name + ' · ' + cash(b.taken, b.cur)) + '</p><p>पैसा यात्रुलाई फिर्ता दिनुहोस्।</p>', [['होइन', null], ['रद्द गर्ने', 1, 'red']]) && !b.tries) { b.st = 'void'; await save(b); if (b.ask) L.back(b); }
     if (k === 'ret' && await ask('पैसा फिर्ता दिनुभयो?', '<p>' + esc(b.name + ' · ' + cash(b.taken, b.cur)) + '</p>', [['अझै होइन', null], ['दिएँ', 1, 'dark']])) { b.st = 'returned'; await save(b); }
     if (k === 'retry') { b.st = 'queued'; await save(b); await sync(); }
@@ -596,7 +604,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (c && c !== cfg.code) { cfg.code = c; atDesk(); await DB.put(cfg); say('✅ ' + desk().name, 'ok'); }
   }
   /* signed in: the office without a counter chooses once, then everybody is on the seats */
-  async function settle() { if (live.staff && !cfg.code && isOffice()) await pickDesk(); if (live.staff && cfg.code && page === 'set') go('seat'); }
+  async function settle() { if (live.staff && !cfg.code && isOffice() && $('ask').hidden) await pickDesk(); if (live.staff && cfg.code && page === 'set') go('seat'); }
   function atDesk() { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; fillStops(); touched = { total: false, taken: false }; segs(); money('fare'); state(); if (B) B.at(null, st.dir); if (L) { L.start(); if (page === 'set') L.drawSet(); } }
 
   /* ---------- setup ---------- */
@@ -707,7 +715,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   $('live').addEventListener('input', e => { if (e.target.id === 'lq') paintLive(); });
   $('who').addEventListener('click', pickDesk);
   $('syncBtn').addEventListener('click', async () => { $('syncBtn').disabled = true; await hello(); await sync(); $('syncBtn').disabled = false; });
-  $('net').addEventListener('click', async () => { await hello(); state(); if (live.net && live.staff === null) return E.door(); sync(); });
+  $('net').addEventListener('click', async () => { await hello(); state(); if (live.net && live.staff === null) return E.door(); await settle(); sync(); });
   ['d1', 'd2', 'bc'].forEach(i => $(i).addEventListener('change', drawBook));
   $('dayPrint').addEventListener('click', () => print(st.bk === 'live' ? liveHtml() : bookHtml()).then(() => say('🖨️ हिसाब प्रिन्टरमा पठाइयो', 'ok'), notPrinted)); $('csv').addEventListener('click', csv);
   $('cf').addEventListener('submit', async e => {
@@ -741,7 +749,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   document.addEventListener('visibilitychange', async () => { if (!document.hidden) { if (!live.staff) await hello(); state(); sync(); } });
   setInterval(async () => { if (!live.net || !live.staff || !live.on || Date.now() - live.at > 600000) { await hello(); state(); } if (bills.some(b => b.st === 'queued' || b.st === 'received')) sync(); }, 20000);
   if (W) {
-    W.on.shown = async () => { if (!live.staff) await hello(); state(); sync(); if (page === 'seat' && B) B.load(1); };     // back from the website, perhaps just signed in
+    W.on.shown = async () => { if (!live.staff) await hello(); state(); await settle(); sync(); if (page === 'seat' && B) B.load(1); };     // back from the website, perhaps just signed in
     W.on.setup = () => go('set');     // Admin -> Printer setup, opened inside this app
     W.on.sold = async x => { try { await print(await ticketHtml(x.pnr, x.pnr)); say('🖨️ ' + x.pnr + ' आफैँ प्रिन्ट भयो', 'ok'); } catch (e) { notPrinted(e); } };
   }
@@ -756,7 +764,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
     const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
-      wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
+      photo: whats, wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
       wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
       W, go, site, test: () => $('test').click(), onClear: f => { wipe = f; }, again: () => hello(),
       /* just signed in here: a new session, so a new key, and the counter that signed in is this device's counter */
