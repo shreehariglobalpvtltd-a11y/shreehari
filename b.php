@@ -87,7 +87,7 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
 (function () {
   'use strict';
   var B = <?= json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>, $ = function (i) { return document.getElementById(i); };
-  var S = { dir: B.dir, date: '', n: 1, cc: B.cc, stop: B.town, more: '' }, P = null, turn = 0, busy = false, W = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिही', 'शुक्र', 'शनि'];
+  var S = { dir: B.dir, date: '', n: 1, cc: B.cc, stop: B.town, own: true, more: '' }, P = null, turn = 0, busy = false, W = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिही', 'शुक्र', 'शनि'];
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, rs = function (v) { return '₹' + Math.round(+v || 0).toLocaleString('en-IN'); };
   function post(o, again) {
     return fetch('/api/quick-ticket.php', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': B.csrf }, body: JSON.stringify(o) }).then(function (r) {
@@ -100,16 +100,19 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
   function adv() { return P && P.advance && +P.advance.min > 0 && S.cc !== 'NP' && P.direction !== 'toIndia' && P.fare && +P.fare.total > +P.advance.min ? +P.advance.min : 0; }
   function draw() {
     seg('dir', S.dir); seg('days', P ? P.date : S.date); seg('num', S.n); seg('cc', S.cc); var a = adv(), b = $('send');
-    $('trip').innerHTML = P ? '<b style="font-size:18px">' + esc(P.from + ' → ' + P.to) + '</b><br><small>' + esc(P.dateLabel) + ' · ' + esc(P.boardingName) + ' ' + esc(P.boardingTime || P.depTime) + '</small>' : '';
+    $('trip').innerHTML = P ? '<b style="font-size:18px">' + esc(P.from + ' → ' + P.to) + '</b><br><small>' + esc(P.dateLabel) + ' · ' + esc(P.boardingName) + ' ' + esc(P.boardingTime || P.depTime) + '</small>' + (S.far && P.direction === 'toNepal' ? '<br><b style="font-size:15px;color:#9E1C14">' + esc(S.far) + ' बाट ' + at() + ' आएर बस चढ्नुहोस् · Come to ' + at() + ' to board</b>' : '') : '';
     $('fare').textContent = P && P.fare ? rs(P.fare.total) : ''; $('rule').textContent = !P ? '' : a ? 'अहिले ' + rs(a) + ' मात्र तिर्नुहोस्, बाँकी ' + rs(P.fare.total - a) + ' बस चढ्दा · Pay ' + rs(a) + ' now, the rest when you board' : 'पैसा बस चढ्दा वा काउन्टरमा तिर्नुहोस् · Pay at the counter or when you board';
     b.disabled = busy || !P; b.textContent = busy ? 'एकछिन…' : a ? 'सिट राख्ने · ' + rs(a) + ' तिर्ने' : 'टिकट काट्ने · Get ticket';
   }
+  function at() { return esc((/chiloda/i.test(P.boardingName) ? 'Ahmedabad, ' : '') + P.boardingName); }
   function plan(keep) {
     var me = ++turn; if (!keep) P = null; draw();
     return post({ action: 'customer_plan', direction: S.dir, date: S.date, boarding: S.stop, seats: S.n, agentCode: B.agent }).then(function (r) {
       if (me !== turn) return; if (!r.ok) { P = null; draw(); return err(esc(r.error || r.message || 'बस भेटिएन · No bus')); }
+      /* the counter's town is no pickup of this bus now: never another town without a word - the bus is met at Ahmedabad */
+      if (S.own && S.stop && r.data.matchedDesk === false && r.data.direction === 'toNepal') { S.own = false; S.far = B.town; S.stop = 'S Hari Parking'; return plan(keep); }
       if (!keep) err(''); P = r.data; S.dir = P.direction; var h = '', now = String(P.boarding || '').split(' @ ')[0];
-      (P.stops || []).forEach(function (s) { h += '<option value="' + esc(s.name) + '"' + (s.name === now ? ' selected' : '') + '>' + esc(s.short || s.name) + (s.time ? ' · ' + esc(s.time) : '') + '</option>'; }); $('stop').innerHTML = h; S.stop = now; days(); draw();
+      (P.stops || []).forEach(function (s) { h += '<option value="' + esc(s.name) + '"' + (s.name === now ? ' selected' : s.ahead === false ? ' disabled' : '') + '>' + esc(s.short || s.name) + (s.time ? ' · ' + esc(s.time) : '') + (s.ahead === false ? ' (गइसक्यो)' : '') + '</option>'; }); $('stop').innerHTML = h; S.stop = now; days(); draw();
     }, function () { if (me === turn) { P = null; draw(); err('नेट छैन, फेरि थिच्नुहोस् · No network'); } });
   }
   function days() { var l = B.days.slice(); if (P && l.indexOf(P.date) < 0) l.unshift(P.date); $('days').innerHTML = l.map(function (d) { var x = new Date(d + 'T12:00'); return '<button type="button" data-v="' + d + '">' + (d === B.today ? 'आज' : (x - new Date(B.today + 'T12:00')) === 864e5 ? 'भोलि' : W[x.getDay()] + ' ' + x.getDate()) + '</button>'; }).join(''); }
@@ -141,9 +144,9 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button[data-v]'); if (!b || busy) return; var p = b.parentNode.id, v = b.dataset.v;
-    if (p === 'cc') { S.cc = v; return draw(); } if (p === 'dir') { S.dir = v; S.stop = v === B.dir ? B.town : ''; } if (p === 'days') S.date = v; if (p === 'num') S.n = +v; plan();
+    if (p === 'cc') { S.cc = v; return draw(); } if (p === 'dir') { S.dir = v; S.own = v === B.dir; S.far = ''; S.stop = S.own ? B.town : ''; } if (p === 'days') { S.date = v; if (S.far) { S.own = true; S.far = ''; S.stop = B.town; } } if (p === 'num') S.n = +v; plan();
   });
-  $('stop').onchange = function () { S.stop = this.value; plan(); }; $('send').onclick = sell; $('f').onsubmit = function (e) { e.preventDefault(); sell(); };
+  $('stop').onchange = function () { S.own = false; S.far = ''; S.stop = this.value; plan(); }; $('send').onclick = sell; $('f').onsubmit = function (e) { e.preventDefault(); sell(); };
   /* a number with its country in front picks the country at once, so the button already says how it is paid */
   $('phone').oninput = function () { var v = this.value.replace(/\D/g, ''), c = v.length === 13 && v.slice(0, 3) === '977' ? 'NP' : v.length === 12 && v.slice(0, 2) === '91' ? 'IN' : ''; if (c && c !== S.cc) { S.cc = c; draw(); } }; $('phone').onchange = $('phone').oninput;
   $('phone').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } }; $('name').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('phone').focus(); } };

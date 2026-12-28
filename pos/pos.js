@@ -128,7 +128,7 @@
   function fillStops() {
     const s = $('stop'), old = s.value, list = stops();
     s.innerHTML = list.map(x => '<option value="' + esc(x.name) + '">' + esc(x.name) + (x.time ? ' · ' + esc(x.time) : '') + '</option>').join('') + '<option value="__o">अर्को ठाउँ · Other…</option>';
-    const town = desk().name.split(/[\s—-]/)[0].toLowerCase(), mine = list.find(x => town && x.name.toLowerCase().includes(town));
+    const town = desk().name.split(/[\s—-]/)[0].toLowerCase(), has = re => list.find(x => re.test(x.name)), mine = list.find(x => town && x.name.toLowerCase().includes(town)) || (/^barod/.test(town) && has(/vadodara/i)) || (/^ambli/.test(town) && has(/emli/i)) || (st.dir === 'toNepal' && has(/chiloda|ahmedabad/i));
     s.value = old === '__o' && $('stopOther').value.trim() ? old : list.some(x => x.name === old) ? old : mine ? mine.name : list.length ? list[0].name : '__o';
     other();
   }
