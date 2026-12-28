@@ -72,13 +72,18 @@ window.ShgBoard = function (P) {
 
   /* ---------- the day's passengers and chalani ---------- */
   function groups(d) { const g = new Map(); (d || B.d).pax.forEach(p => { const k = p.stop || '—'; if (!g.has(k)) g.set(k, []); g.get(k).push(p); }); return [...g]; }
+  /* every rupee of the bus in one of four boxes; a difference is shown, never hidden */
+  const tally = d => { const s = d.sum, x = Math.round((s.amt - s.cash - s.online - (s.other || 0) - s.due) * 100) / 100, p = Math.round((s.amt - d.pax.reduce((a, q) => a + q.amt, 0)) * 100) / 100; return Math.abs(x) < 1 && Math.abs(p) < 1 ? 0 : x || p; };
+  let owe = false;
   function list() {
     const d = B.d, s = d.sum, T = (a, b) => '<div><span>' + a + '</span><b>' + esc(b) + '</b></div>';
     $('sbList').innerHTML = '<div class="acts"><button type="button" class="btn dark" data-ch="slip">🖨️ चलानी प्रिन्ट</button>' + (d.chalani ? '<button type="button" class="btn" data-path="/admin/manifest.php?format=chalanipdf&sid=' + B.sid + '&date=' + B.date + '">📄 PDF</button><button type="button" class="btn" data-path="/admin/manifest.php?format=chalanishare&sid=' + B.sid + '&date=' + B.date + '">WhatsApp</button>' : '') + '</div>'
       + '<div class="sum">' + T('यात्रु', s.n) + T('जम्मा', cash(s.amt)) + T('नगद', cash(s.cash)) + T('अनलाइन', cash(s.online)) + (s.other ? T('एजेन्टसँग / अन्य', cash(s.other)) : '') + T('बाँकी', cash(s.due)) + '</div>'
       + (d.desks.length ? '<div class="card tb"><table><thead><tr><th>काउन्टर</th><th>टिकट</th><th>नगद</th><th>अनलाइन</th><th>बाँकी</th></tr></thead><tbody>' + d.desks.map(x => '<tr><th>' + esc(x.label) + '</th><td>' + x.tickets + '</td><td>' + esc(cash(x.cash)) + '</td><td>' + esc(cash(x.online)) + '</td><td>' + esc(cash(x.due)) + '</td></tr>').join('') + '</tbody></table></div>' : '')
       + inner(d)
-      + (d.pax.length ? groups().map(([k, l]) => '<h3 class="pk">📍 ' + esc(k) + (l[0].time ? ' · ' + esc(l[0].time) : '') + ' <small>' + l.length + ' जना</small></h3>' + l.map(p => '<button type="button" class="px' + (p.due > 0 ? ' owe' : '') + '" data-px1="' + p.id + '"><b class="no">' + esc(p.seat) + '</b><span><b>' + esc(p.name) + '</b><small>' + esc([p.when ? clock(p.when) : '', p.phone, p.addr, SRC[p.by][0] + ' ' + (p.who || SRC[p.by][1]), p.desk].filter(Boolean).join(' · ')) + '</small></span><span class="am">' + esc(cash(p.amt)) + '<small>' + esc(p.pay) + '</small></span></button>').join('')).join('') : '<p class="none">अझै यात्रु छैन।</p>');
+      + '<p class="' + (tally(d) ? 'oldn' : 'tok') + '">' + (tally(d) ? '⚠️ हिसाब मिलेन, फरक ' + esc(cash(tally(d))) : '✅ हिसाब मिल्यो: नगद + अनलाइन' + (s.other ? ' + एजेन्ट' : '') + ' + बाँकी = जम्मा') + '</p>'
+      + (s.due > 0 || owe ? '<div class="seg"><button type="button" data-ow="0" class="' + (owe ? '' : 'on') + '">सबै यात्रु</button><button type="button" data-ow="1" class="' + (owe ? 'on' : '') + '">पैसा बाँकी मात्र (' + d.pax.filter(p => p.due > 0).length + ')</button></div>' : '')
+      + (d.pax.length ? groups().map(([k, all]) => [k, owe ? all.filter(p => p.due > 0) : all, all]).filter(g => g[1].length).map(([k, l, all]) => '<h3 class="pk">📍 ' + esc(k) + (all[0].time ? ' · ' + esc(all[0].time) : '') + ' <small>' + all.length + ' जना · चढे ' + all.filter(p => p.on).length + '</small></h3>' + l.map(p => '<button type="button" class="px' + (p.due > 0 ? ' owe' : '') + '" data-px1="' + p.id + '"><b class="no">' + esc(p.seat) + '</b><span><b>' + (p.on ? '✅ ' : '') + esc(p.name) + '</b><small>' + esc([p.phone, SRC[p.by][0] + ' ' + (p.who || SRC[p.by][1]), p.desk, p.drop ? '→ ' + p.drop : '', p.addr].filter(Boolean).join(' · ')) + '</small></span><span class="am">' + (p.due > 0 ? 'उठाउने ' + esc(cash(p.due)) : esc(cash(p.amt))) + '<small>' + esc(p.pay) + '</small></span></button>').join('')).join('') : '<p class="none">अझै यात्रु छैन।</p>');
   }
   /* pe1: the office's own chalani - the price, the agent's part, the company's part. The server sends `cm` only to who may see it. */
   const inRows = d => { const m = new Map(); d.pax.filter(p => p.cm !== null && p.cm !== undefined).forEach(p => { const k = p.cm > 0 ? p.credit || p.who || 'एजेन्ट' : '— काउन्टर / अनलाइन'; const r = m.get(k) || { n: 0, amt: 0, cm: 0 }; r.n++; r.amt += p.amt; r.cm += p.cm; m.set(k, r); }); return [...m].sort((a, b) => b[1].cm - a[1].cm); };
@@ -90,11 +95,16 @@ window.ShgBoard = function (P) {
     const d = B.d, bus = d.buses.find(x => x.sid === d.sid) || {}, l = inRows(d), t = l.reduce((a, [, r]) => ({ amt: a.amt + r.amt, cm: a.cm + r.cm }), { amt: 0, cm: 0 });
     return P.paperDoc(P.headHtml(P.desk()) + '<div class="inv">भित्री चलानी · OFFICE ONLY</div><div class="no">' + esc(d.no || '') + '</div><div class="rt c">' + esc(bus.from + ' → ' + bus.to) + '</div><div class="c b">' + nice(d.date) + ' · ' + esc(bus.dep || '') + '</div><hr><table>' + d.pax.map(p => '<tr><td><b>' + esc(p.seat) + '</b> ' + esc(p.name) + '<br><span class="sm">' + esc(p.cm > 0 ? p.credit || p.who : p.desk || 'अनलाइन') + '</span></td><td class="n">' + esc(cash(p.amt)) + (p.cm > 0 ? '<br><span class="sm">− ' + esc(cash(p.cm)) + ' = ' + esc(cash(p.amt - p.cm)) + '</span>' : '') + '</td></tr>').join('') + '</table><hr><table>' + P.tr('ग्राहकको भाडा', cash(t.amt)) + P.tr('एजेन्टको', '− ' + cash(t.cm)) + P.tr('कम्पनीको', cash(t.amt - t.cm), 'tot') + '</table><div class="sm c">' + nice(day()) + ' ' + clock(Date.now()) + '</div>');
   }
+  /* cs2: the crew's chalani. A box to tick, the berth big, and in black only what must be collected. Seat order inside each pickup. */
+  const CH = '.cn{display:flex;gap:4px;margin:4px 0}.cn div{flex:1;border:2px solid #000;border-radius:6px;text-align:center;font-size:12px;font-weight:800;line-height:1.15;padding:2px}.cn b{display:block;font-size:25px;line-height:1.05}.pk{background:#000;color:#fff;font-weight:900;font-size:16px;padding:3px 6px;margin:5px 0 0;display:flex;justify-content:space-between}.pr{display:flex;gap:6px;align-items:center;border-bottom:1px solid #000;padding:3px 0;break-inside:avoid}.pr i{flex:0 0 17px;height:17px;border:2px solid #000;border-radius:3px}.pr .s{flex:0 0 40px;font-size:21px;font-weight:900;text-align:center;line-height:1}.pr .w{flex:1;min-width:0;font-size:15px;font-weight:800;line-height:1.15;overflow-wrap:anywhere}.pr .w small{display:block;font-size:12.5px;font-weight:600}.pr .d{flex:0 0 auto;font-size:13px;font-weight:800;text-align:right}.pr .d.o{background:#000;color:#fff;border-radius:4px;padding:2px 5px;font-size:15px}.sg{display:flex;gap:12px;margin:26px 0 4px}.sg div{flex:1;border-top:2px solid #000;text-align:center;font-size:12px;font-weight:700}';
   function slip(of) {
-    const d = of || B.d, bus = d.buses.find(x => x.sid === d.sid) || {}, s = d.sum, tr = P.tr;
-    return P.paperDoc(P.headHtml(P.desk()) + '<div class="inv">चलानी · CHALANI</div><div class="no">' + esc(d.no || '') + '</div><div class="rt c">' + esc(bus.from + ' → ' + bus.to) + '</div><div class="c b">' + nice(d.date) + ' · ' + esc(bus.dep || '') + (bus.bus ? ' · ' + esc(bus.bus) : '') + '</div>'
-      + groups(d).map(([k, l]) => '<hr><div class="b">' + esc(k) + (l[0].time ? ' ' + esc(l[0].time) : '') + ' (' + l.length + ')</div><table>' + l.map(p => '<tr><td><b>' + esc(p.seat) + '</b> ' + esc(p.name) + (p.phone ? '<br><span class="sm">' + esc(p.phone) + ' · ' + esc(p.desk) + '</span>' : '') + '</td><td class="n">' + (p.due > 0 ? 'बाँकी ' + esc(cash(p.due)) : p.cash > 0 ? 'नगद' : p.online > 0 ? 'अनलाइन' : 'एजेन्ट') + '</td></tr>').join('') + '</table>').join('')
-      + '<hr><table>' + tr('यात्रु', String(s.n)) + tr('जम्मा', cash(s.amt), 'tot') + tr('नगद', cash(s.cash)) + tr('अनलाइन', cash(s.online)) + (s.other ? tr('एजेन्टसँग / अन्य', cash(s.other)) : '') + tr('बाँकी', cash(s.due), 'tot') + '</table>' + (d.own ? '<div class="box">मेरो बिक्री मात्र · Own sales only</div>' : '') + '<div class="sm c">' + nice(day()) + ' ' + clock(Date.now()) + '</div>');
+    const d = of || B.d, bus = d.buses.find(x => x.sid === d.sid) || {}, s = d.sum, tr = P.tr, bad = tally(d), key = p => (p.sn || p.seat).replace(/\d+/, n => n.padStart(3, '0'));
+    return P.paperDoc('<style>' + CH + '</style>' + P.headHtml(P.desk()) + '<div class="inv">चलानी · CHALANI</div><div class="no">' + esc(d.no || '') + '</div><div class="rt c">' + esc(bus.from + ' → ' + bus.to) + '</div><div class="bus c">' + nice(d.date) + ' · ' + esc(bus.dep || '') + '</div>' + (bus.bus ? '<div class="c b">🚌 ' + esc(bus.bus) + '</div>' : '')
+      + '<div class="cn"><div><b>' + s.n + '</b>यात्रु</div><div><b>' + d.pax.filter(p => p.due > 0).length + '</b>पैसा बाँकी</div><div><b>' + d.free + '</b>खाली</div></div>'
+      + groups(d).map(([k, l]) => '<div class="pk"><span>' + esc(k) + (l[0].time ? ' ' + esc(l[0].time) : '') + '</span><span>' + l.length + ' जना</span></div>' + l.slice().sort((a, b) => key(a) < key(b) ? -1 : 1).map(p => '<div class="pr"><i></i><span class="s">' + esc(p.seat) + '</span><span class="w">' + esc(p.name) + '<small>' + esc([p.phone, p.drop ? '→ ' + p.drop : '', p.desk].filter(Boolean).join(' · ')) + '</small></span><span class="d' + (p.due > 0 ? ' o' : '') + '">' + (p.due > 0 ? esc(cash(p.due)) : '✓ ' + (p.cash > 0 ? 'नगद' : p.online > 0 ? 'अनलाइन' : 'एजेन्ट')) + '</span></div>').join('')).join('')
+      + (d.desks.length ? '<hr><table><tr><td><b>काउन्टर</b></td><td><b>उठेको</b></td></tr>' + d.desks.map(x => '<tr><td>' + esc(x.label.split(/\s+[—–-]\s+/)[0]) + ' (' + x.tickets + ')</td><td class="n">' + esc(cash(x.cash + x.online + (x.other || 0))) + (x.due > 0 ? '<br><span class="sm">बाँकी ' + esc(cash(x.due)) + '</span>' : '') + '</td></tr>').join('') + '</table>' : '')
+      + '<hr><table>' + tr('जम्मा', cash(s.amt), 'tot') + tr('नगद', cash(s.cash)) + tr('अनलाइन', cash(s.online)) + (s.other ? tr('एजेन्टसँग / अन्य', cash(s.other)) : '') + '</table>' + (s.due > 0 ? '<div class="inv">बसमा उठाउने ' + esc(cash(s.due)) + '</div>' : '<div class="box">सबैको पैसा आइसक्यो</div>') + '<div class="sm c b">' + (bad ? '⚠ हिसाब मिलेन, फरक ' + esc(cash(bad)) : '✓ हिसाब मिल्यो') + '</div>' + (d.own ? '<div class="box">मेरो बिक्री मात्र · Own sales only</div>' : '')
+      + '<div class="sg"><div>काउन्टर</div><div>ड्राइभर / सहयोगी</div></div><div class="sm c">' + nice(day()) + ' ' + clock(Date.now()) + '</div>');
   }
 
   /* ---------- the side: a passenger, or the sale ---------- */
@@ -135,6 +145,7 @@ window.ShgBoard = function (P) {
   /* another berth on the same bus: the passenger's ticket, its QR and the message are the server's own (Seats::transferSeat) */
   async function moveTo(s, x) {
     const p = pax(B.move); if (x.p === B.move) { B.move = null; P.say(''); return paint(); }
+    if (p && x.p && pax(x.p)) return swapWith(p, pax(x.p));
     if (!p || x.s !== 'open') { P.fx('no'); return P.say('खाली सिट थिच्नुहोस्', 'bad', true); }
     if (!await P.ask(p.name + ': ' + p.seat + ' → ' + x.l, '<p>टिकट नयाँ सिटमा बन्छ, यात्रुलाई खबर जान्छ र नयाँ कागज आफैँ छापिन्छ। पुरानो कागज फिर्ता लिनुहोस्।</p>', [['होइन', null], ['सार्ने', 1, 'dark']])) return;
     /* tl1: a lost answer is asked once more - the server knows its own move and answers "already moved" with the new paper */
@@ -146,6 +157,16 @@ window.ShgBoard = function (P) {
     P.fx('ok'); flash = s; B.open = p.id; await load(1); setTimeout(() => { flash = ''; }, 2500); P.say('✅ ' + p.name + ' अब सिट ' + x.l, 'ok');
     P.printNew(p.pnr, p.dc, r.data.slip, '✅ ' + p.name + ' अब सिट ' + x.l + ', नयाँ टिकट प्रिन्टरमा पठाइयो · New ticket sent to the printer');      // tl1: by itself, the old paper says the old seat
   }
+  /* cs2: two passengers change places in one step (Seats::swapSeats); both get a new ticket */
+  async function swapWith(p, q) {
+    if (!p.sn || !q.sn) { P.fx('no'); return P.say('यो सिट साट्न मिल्दैन (निजी क्याबिन) — बुकिङ पेजबाट सार्नुहोस्', 'bad', true); }
+    if (!await P.ask('🔁 सिट साट्ने?', '<p><b>' + esc(p.name) + '</b>: ' + esc(p.seat) + ' → ' + esc(q.seat) + '</p><p><b>' + esc(q.name) + '</b>: ' + esc(q.seat) + ' → ' + esc(p.seat) + '</p><p>दुवैको नयाँ ticket छापिन्छ। पुरानो कागज फिर्ता लिनुहोस्।</p>', [['होइन', null], ['साट्ने', 1, 'dark']])) return;
+    const go = () => P.api('/api/pos-act.php', { action: 'swap', sid: B.sid, pnr: p.pnr, pnr2: q.pnr, paxA: p.id, seatA: p.sn, paxB: q.id, seatB: q.sn }).catch(() => null), net = P.live().net;
+    let r = await go(), lost = !r && net; if (lost) { await P.sleep(1500); r = await go(); } B.move = null;
+    if (!r) { P.fx('no'); if (lost) { await P.forget(p.pnr); await P.forget(q.pnr); } P.say(lost ? 'जवाफ आएन — बोर्डमा हेरेर मात्र ticket दिनुहोस् · No answer, look at the board first' : 'नेट छैन, सिट साटिएन · Not swapped', 'bad', true); return load(1); }
+    if (!r.ok) { P.fx('no'); P.say(r.msg || 'सिट साटिएन', 'bad', true); return load(1); }
+    P.fx('ok'); B.open = 0; await load(1); P.say(r.msg, 'ok'); for (const t of r.data.tickets) await P.printNew(t.pnr, t.pnr === p.pnr ? p.dc : q.dc, t.slip, r.msg);
+  }
   $('p-seat').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
     if (D.s) return tap(D.s);
@@ -153,8 +174,9 @@ window.ShgBoard = function (P) {
     if (D.dir) at(null, D.dir); if (D.step) { const x = new Date(B.date + 'T12:00'); at(day(+D.step, x)); }
     if (D.today) at(day());
     if (D.view) { B.view = D.view; paint(); }
+    if (D.ow) { owe = D.ow === '1'; paint(); }
     if (D.px1) { B.open = +D.px1; B.sel = []; form(); paint(); }
-    if (D.mv) { B.move = +D.mv; B.open = 0; paint(); P.say('↔️ कुन खाली सिटमा सार्ने? थिच्नुहोस् (रद्द गर्न उही यात्रुको सिट थिच्नुहोस्)', '', true); }
+    if (D.mv) { B.move = +D.mv; B.open = 0; paint(); P.say('↔️ खाली सिट थिचे सर्छ, अर्को यात्रुको सिट थिचे दुवै साटिन्छ (रद्द गर्न उही सिट)', '', true); }
     if (D.next) $('sbSide').classList.add('full');
     if (D.x && matchMedia('(max-width:980px)').matches && $('sbSide').classList.contains('full')) { $('sbSide').classList.remove('full'); return; }
     if (D.x) { B.open = 0; B.sel = []; form(); paint(); }

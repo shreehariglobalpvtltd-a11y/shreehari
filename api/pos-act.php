@@ -58,6 +58,9 @@ try {
         case 'move':
             $r = PosAct::move(PosAct::booking($in['pnr'] ?? ''), (int) $str('sid'), $str('from'), $str('to'), $staff);
             $send($r, ['slip' => PosAct::slip($r['booking'], $staff)]);
+        case 'swap':
+            $r = PosAct::swap(PosAct::booking($in['pnr'] ?? ''), PosAct::booking($in['pnr2'] ?? ''), (int) $str('sid'), $in, $staff);
+            $send($r);
         case 'quote':
             $send(PosAct::quote(PosAct::booking($in['pnr'] ?? ''), $in['seats'] ?? null));
         case 'cancel':

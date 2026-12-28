@@ -192,7 +192,7 @@ window.ShgAct = function (P) {
   function moving() {
     if (B.move && !((B.d && B.d.pax) || []).some(x => x.id === B.move)) { B.move = null; P.say(''); }
     if (B.move && B.view !== 'seat') { B.view = 'seat'; B.paint(); return; }
-    const p = B.move && B.d.pax.find(x => x.id === B.move); MOVE.hidden = !p; if (p) put(MOVE, h`<span>↔️ <b>${p.seat}</b> ${p.name}: नयाँ खाली सिट थिच्नुहोस् · Tap the new seat</span><button type="button" class="btn" data-act="mvx">‹ फर्कने · Back <small>Esc</small></button>`);
+    const p = B.move && B.d.pax.find(x => x.id === B.move); MOVE.hidden = !p; if (p) put(MOVE, h`<span>↔️ <b>${p.seat}</b> ${p.name}: खाली सिट थिचे सर्छ, यात्रुको सिट थिचे साटिन्छ · Free seat = move, taken seat = swap</span><button type="button" class="btn" data-act="mvx">‹ फर्कने · Back <small>Esc</small></button>`);
   }
   function leave() { const id = B.move; B.move = null; P.say(''); B.open = id; B.paint(); }
 

@@ -404,6 +404,37 @@ final class PosAct
         return ($t['editable'] ?? false) || Auth::isSuperadmin() ? '' : 'बस ' . ($t['label'] ?? 'closed') . ', अब सिट सार्न मिल्दैन · The trip is closed for seat changes';
     }
 
+    /** cs2: two sold berths change places (Seats::swapSeats). Both tickets must be ones this person may move. */
+    public static function swap(array $a, array $b, int $sid, array $in, array $staff): array
+    {
+        foreach ([$a, $b] as $t) {
+            if (!in_array($sid, array_map(static fn(array $l): int => (int) $l['sid'], self::legs($t)), true)) {
+                throw new PosActRefused('यो टिकट त्यो बसको होइन · This ticket is not on that bus');
+            }
+            $why = self::moveStop($t, $sid);
+            if ($why !== '') {
+                throw new PosActRefused($why, Auth::mayEditField($t, 'seat') ? 422 : 403);
+            }
+        }
+        foreach ([['paxA', $a], ['paxB', $b]] as [$k, $t]) {
+            if (!Database::exists('SELECT 1 FROM booking_passengers WHERE id = :p AND booking_id = :b', ['p' => (int) ($in[$k] ?? 0), 'b' => (int) $t['id']])) {
+                throw new PosActRefused('यात्रु मिलेन, फेरि छान्नुहोस् · Choose the passengers again');
+            }
+        }
+        $coach = Seats::coachForSchedule($sid);
+        try {
+            $r = Seats::swapSeats($sid, (int) $in['paxA'], (string) ($in['seatA'] ?? ''), (int) $in['paxB'], (string) ($in['seatB'] ?? ''), $coach, (int) $staff['id']);
+        } catch (PDOException $e) {
+            throw $e;
+        } catch (RuntimeException $e) {
+            $m = explode(' / ', $e->getMessage(), 2);
+            throw new PosActRefused(trim($m[1] ?? $m[0]));
+        }
+        $l = static fn(string $s): string => Seats::displayLabel($s, $coach, 'sharing');
+        return ['already' => $r['already'], 'tickets' => array_map(static fn(array $t): array => ['pnr' => (string) $t['pnr'], 'slip' => self::slip(self::fresh($t), $staff)], $a['id'] === $b['id'] ? [$a] : [$a, $b]),
+            'message' => '✅ ' . $r['a']['name'] . ' → ' . $l($r['a']['to']) . ', ' . $r['b']['name'] . ' → ' . $l($r['b']['to'])];
+    }
+
     /** The one seat move of the POS: api/pos-move.php (the board) and api/pos-act.php both come here. */
     public static function move(array $b, int $sid, string $from, string $to, array $staff): array
     {

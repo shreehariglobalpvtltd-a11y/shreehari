@@ -2944,6 +2944,106 @@ final class Seats
         });
     }
 
+    /**
+     * cs2 (28 Dec 2026): two sold berths of one bus change places in one step. The cabin rules are read on the state AFTER the swap:
+     * a women's berth keeps a woman, and nobody ends up beside a stranger of the other (or an unknown) gender. No money moves.
+     * Berths of sharing tickets only; a private cabin is moved on the booking page.
+     *
+     * @return array{already:bool, a:array{pnr:string,name:string,to:string}, b:array{pnr:string,name:string,to:string}}
+     * @throws RuntimeException (user-safe)
+     */
+    public static function swapSeats(int $scheduleId, int $paxA, string $seatA, int $paxB, string $seatB, string $coachType, int $adminId): array
+    {
+        $seatA = strtoupper(Security::clean($seatA, 10));
+        $seatB = strtoupper(Security::clean($seatB, 10));
+        if ($paxA <= 0 || $paxB <= 0 || $paxA === $paxB || $seatA === $seatB || !Security::isValidSeat($seatA) || !Security::isValidSeat($seatB)) {
+            throw new RuntimeException('Choose two different passengers. / दुई फरक यात्रु छान्नुहोस्।');
+        }
+        return Database::transaction(static function () use ($scheduleId, $paxA, $seatA, $paxB, $seatB, $coachType, $adminId): array {
+            Database::fetch('SELECT id FROM schedules WHERE id = :s FOR UPDATE', ['s' => $scheduleId]);
+            $rows = [];
+            foreach (Database::fetchAll(
+                "SELECT bs.id AS sid, bs.seat_no, bs.booking_id, b.pnr, b.booking_mode, b.status, b.sold_by_admin_id, p.id AS pax, p.full_name, p.gender
+                   FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
+                   JOIN booking_passengers p ON p.leg_id = bs.leg_id AND p.seat_no = bs.seat_no
+                  WHERE bs.schedule_id = :s AND bs.released_at IS NULL FOR UPDATE", ['s' => $scheduleId]) as $r) {
+                $rows[(int) $r['pax']] = $r;
+            }
+            $a = $rows[$paxA] ?? null;
+            $b = $rows[$paxB] ?? null;
+            if ($a === null || $b === null) {
+                throw new RuntimeException('One of the two is no longer on this bus. / दुईमध्ये एक यात्रु यो बसमा छैन।');
+            }
+            $out = static fn(bool $was): array => ['already' => $was, 'a' => ['pnr' => (string) $a['pnr'], 'name' => (string) $a['full_name'], 'to' => $seatB], 'b' => ['pnr' => (string) $b['pnr'], 'name' => (string) $b['full_name'], 'to' => $seatA]];
+            if ($a['seat_no'] === $seatB && $b['seat_no'] === $seatA) {
+                return $out(true);      // the first press went through and its answer was lost
+            }
+            if ($a['seat_no'] !== $seatA || $b['seat_no'] !== $seatB) {
+                throw new RuntimeException('A seat has changed meanwhile, look again. / सिट फेरिइसकेछ, फेरि हेर्नुहोस्।');
+            }
+            $scope = Auth::bookingScopeAdminId();
+            foreach ([$a, $b] as $r) {
+                if ($scope !== null && (int) ($r['sold_by_admin_id'] ?? 0) !== $scope) {
+                    throw new RuntimeException('You can only move passengers you sold. / आफूले काटेको ticket मात्र साट्न मिल्छ।');
+                }
+                if (!in_array((string) $r['status'], ['pending', 'confirmed'], true)) {
+                    throw new RuntimeException('Ticket ' . $r['pnr'] . ' is not active. / यो ticket चालु छैन।');
+                }
+                if ($coachType === 'sleeper' && !self::isSharedBooking($coachType, $r['booking_mode'] ?? null)) {
+                    throw new RuntimeException('A private cabin moves on the booking page. / निजी क्याबिन बुकिङ पेजबाट सार्नुहोस्।');
+                }
+            }
+            /* who is where after the swap */
+            $after = [];
+            foreach ($rows as $id => $r) {
+                $seat = $id === $paxA ? $seatB : ($id === $paxB ? $seatA : (string) $r['seat_no']);
+                foreach (self::physicalSeats($seat, (string) ($r['booking_mode'] ?: 'sharing'), $coachType) as $bed) {
+                    $after[strtoupper((string) $bed)] = ['bk' => (int) $r['booking_id'], 'g' => self::normaliseGender($r['gender'] ?? null)];
+                }
+            }
+            if ($coachType === 'sleeper') {
+                $women = array_flip(array_map('strtoupper', self::femaleSeats($coachType)));
+                $pair  = self::womenPartnerMap($coachType);
+                foreach ([[$seatB, $a], [$seatA, $b]] as [$seat, $r]) {
+                    $g  = self::normaliseGender($r['gender'] ?? null);
+                    $l  = self::displayLabel($seat, $coachType, 'sharing');
+                    if (isset($women[$seat]) && $g !== 'Female') {
+                        throw new RuntimeException('Berth ' . $l . ' is for a woman. / सिट ' . $l . ' महिलाको मात्र हो।');
+                    }
+                    foreach ($g === 'Male' ? ($pair[$seat] ?? []) : [] as $w) {
+                        if (!isset($after[strtoupper((string) $w)])) {
+                            throw new RuntimeException('Berth ' . $l . ' is beside a free women\'s berth. / सिट ' . $l . ' खाली महिला सिटसँगै छ।');
+                        }
+                    }
+                    if (self::isExtraSeat($seat)) { continue; }
+                    foreach ($after as $bed => $o) {
+                        if ($bed !== $seat && self::unitKey((string) $bed, $coachType) === self::unitKey($seat, $coachType) && $o['bk'] !== (int) $r['booking_id'] && ($o['g'] === null || $g === null || $o['g'] !== $g)) {
+                            throw new RuntimeException('A man and a woman of different tickets would share the cabin of ' . $l . '. / ' . $l . ' को क्याबिनमा फरक ticket का पुरुष र महिला सँगै पर्छन्।');
+                        }
+                    }
+                }
+            }
+            Database::update('booking_seats', ['seat_no' => '~' . ($a['sid'] % 100000000)], 'id = :i', ['i' => (int) $a['sid']]);      // one name per bus: A steps aside first
+            Database::update('booking_seats', ['seat_no' => $seatA], 'id = :i', ['i' => (int) $b['sid']]);
+            Database::update('booking_seats', ['seat_no' => $seatB], 'id = :i', ['i' => (int) $a['sid']]);
+            Database::update('booking_passengers', ['seat_no' => $seatB], 'id = :i', ['i' => $paxA]);
+            Database::update('booking_passengers', ['seat_no' => $seatA], 'id = :i', ['i' => $paxB]);
+            foreach ([$seatA, $seatB] as $seat) {
+                self::recomputeUnitLock($scheduleId, self::unitKey($seat, $coachType, 'sharing'), $coachType);
+            }
+            if (!class_exists('TicketSync')) { require_once __DIR__ . '/ticketsync.php'; }
+            $lbl = static fn(string $x): string => self::displayLabel($x, $coachType, 'sharing');
+            foreach ([[$a, $seatA, $seatB], [$b, $seatB, $seatA]] as [$r, $from, $to]) {
+                Logger::audit('seat.swap', 'booking', (string) $r['pnr'], ['seat' => $from], ['seat' => $to], 'swap of two passengers: ' . $r['full_name'] . ' by admin #' . $adminId);
+            }
+            $say = (int) $a['booking_id'] === (int) $b['booking_id'] ? [[$a, $lbl($seatA) . ', ' . $lbl($seatB), $lbl($seatB) . ', ' . $lbl($seatA)]] : [[$a, $lbl($seatA), $lbl($seatB)], [$b, $lbl($seatB), $lbl($seatA)]];      // one ticket, one message
+            foreach ($say as [$r, $old, $new]) {
+                TicketSync::afterBookingChange((int) $r['booking_id'], 'seat', ['old' => $old, 'new' => $new], ['reason' => 'swap']);
+            }
+            return $out(false);
+        });
+    }
+
     /* =================================================================
      *  Per-seat cancel  (Admin Panel Upgrade · Section C)
      *

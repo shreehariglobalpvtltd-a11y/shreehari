@@ -81,6 +81,7 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
   <section aria-live="polite"><div class="sum"><div id="trip"><small>बस हेर्दैछु… · Loading</small></div><b id="fare"></b></div><p class="hint" id="rule"></p></section>
 </form>
 <section id="done" class="ok" hidden></section>
+<p style="text-align:center"><a href="/route-map.php" style="color:#0A2A5E;font-weight:700">🗺️ बस चढ्ने ठाउँ आउने बाटो · Map</a></p>
 <?php if ($tel !== ''): ?><p style="text-align:center"><a href="tel:<?= $e(preg_replace('/[^\d+]/', '', $tel)) ?>" style="color:#0A2A5E;font-weight:700">📞 <?= $e($town . ' ' . $tel) ?></a></p><?php endif; ?></main>
 <div class="go" id="go"><button type="button" id="send" disabled>टिकट काट्ने</button></div>
 <script>

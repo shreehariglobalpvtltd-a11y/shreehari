@@ -596,15 +596,15 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
 
   /* ---------- manage: the website's own pages; the server decides who may open each ---------- */
   const MAN = [
-    ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['🔗', 'यात्रुले आफैँ काट्ने लिङ्क', '#blink'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🎫', 'पुरानो ticket पाना', 'smartbook.php', 1]]],
+    ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['🔗', 'यात्रुले आफैँ काट्ने लिङ्क', '#blink'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🤖', 'AI लाई सोध्ने', '#ai'], ['🎫', 'पुरानो ticket पाना', 'smartbook.php', 1]]],
     ['पैसा', 0, [['🧮', 'आजको नगद मिलान', 'day-close.php'], ['✅', 'Payment जाँच', 'payments.php', 1], ['💰', 'अफिस अनुसार पैसा', 'office-box.php', 1], ['🏦', 'सबै काउन्टरको मिलान', 'branch-cash.php', 1], ['📊', 'रिपोर्ट', 'ops-reports.php', 1]]],
     ['मान्छे र काउन्टर', 1, [['👥', 'कर्मचारी', 'staff.php'], ['💸', 'एजेन्टको दर', '#rate'], ['🤝', 'एजेन्टको सूची', 'agents.php'], ['🏢', 'काउन्टर: नाम, ठेगाना', 'counters.php'], ['🔢', 'काउन्टरको PIN', 'counter-pins.php'], ['🪑', 'कसको कुन काउन्टर', 'people.php'], ['📍', 'चढ्ने ठाउँको नक्सा', 'locations.php']]],
-    ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'बसमा फोन जोड्ने (GPS)', 'gps-center.php']]],
+    ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🧭', 'अहमदाबाद आउने बाटो', '#map'], ['🛰️', 'बसमा फोन जोड्ने (GPS)', 'gps-center.php']]],
     ['यो PC / फोन', 0, [['🖨️', 'प्रिन्टर र काउन्टर', '#set'], ['⚙️', 'अरू सेटिङ', 'easy-settings.php', 1]]]
   ];
   const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);
   function drawMan() {
-    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : x[2] === '#rate' ? 'data-rate="1"' : x[2] === '#blink' ? 'data-blink="1"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
+    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : x[2] === '#rate' ? 'data-rate="1"' : x[2] === '#blink' ? 'data-blink="1"' : x[2] === '#ai' ? 'data-ai="1"' : x[2] === '#map' ? 'data-path="/route-map.php"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
     $('man').innerHTML = L ? '<div class="card me"><b>' + esc(L.name) + '</b><span>' + (isOffice() ? 'एडमिन — सबै मिलाउन मिल्छ' : 'टिकट, ticket र आफ्नो हिसाब') + '</span></div>' + MAN.filter(g => !g[1] || isOffice()).map(g => '<h2 class="cn">' + g[0] + '</h2><div class="tiles">' + g[2].filter(x => !x[3] || isOffice()).map(tile).join('') + '</div>').join('')
       : '<div class="card login"><h2>लगइन एक पटक मात्र</h2><p>काउन्टर PIN ले, एजेन्ट ID र password ले खुल्छ।</p><button type="button" class="btn dark wide" data-door="1">लगइन · Sign in</button><button type="button" class="btn wide" data-go="sell">Skip — लगइन बिना ticket काट्ने</button></div>';
   }
@@ -689,7 +689,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       if (k === 'via') $('pair').hidden = cfg.via !== 'usb' && cfg.via !== 'serial';
       segs(); money('fare'); if (k === 'bk') drawBook();
     }
-    if (b.dataset.path) site(b.dataset.path); if (b.dataset.door) E.door(); if (b.dataset.rate) E.rates(); if (b.dataset.blink) E.bookLink();
+    if (b.dataset.path) site(b.dataset.path); if (b.dataset.door) E.door(); if (b.dataset.rate) E.rates(); if (b.dataset.blink) E.bookLink(); if (b.dataset.ai) E.ai();
     if (b.dataset.way !== undefined) { way = b.dataset.way; paintLive(); return; }
     if (b.dataset.lt) { b.disabled = true; ticketHtml(b.dataset.lt, b.dataset.lt).then(h => print(h)).then(() => { say('🖨️ ' + b.dataset.lt + ' प्रिन्टरमा पठाइयो', 'ok'); if (page === 'book' && st.bk === 'live') drawLive(); }, notPrinted).then(() => { b.disabled = false; }); }
     if (b.dataset.lw) whats(rep.list.find(x => x.pnr === b.dataset.lw));

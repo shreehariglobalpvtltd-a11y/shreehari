@@ -156,3 +156,6 @@ button,a,select,label.chk{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .nx{display:none}
 @media (max-width:980px){.nx{display:block;flex:1 1 150px}#sbSide:not(.full) #sbForm{display:none}#sbSide:not(.full) #sbSale{padding:10px 12px}#sbSide:not(.full) .ch{margin:0}#sbSide.full .nx{display:none}#sbSide.up~*,.sbg:has(#sbSide.up){padding-bottom:110px}.bar{position:sticky;top:0;z-index:9}.ask{z-index:12}}
 .bt.bill{border-style:dashed;border-color:var(--wrn)}.bt.bill::after{background:var(--wrnb)}.bt.bill b,.bt.bill span{color:var(--wrn)}
+.tok{margin:8px 0;padding:9px 12px;border-radius:11px;background:#DDF3E4;color:#0B6B34;font-weight:700}
+.aib{max-height:46vh;overflow:auto;display:grid;gap:8px;margin:8px 0}.aib p{margin:0;padding:10px 12px;border-radius:13px;background:#EEF2F8;white-space:pre-wrap;overflow-wrap:anywhere}.aib p.me{background:#0A2A5E;color:#fff;justify-self:end}
+#aiF{display:flex;gap:8px}#aiF input{flex:1;min-width:0}

@@ -195,5 +195,19 @@ window.ShgEasy = function (P) {
     P.fx('no'); P.say('यो भरिएन, आफैँ हेर्नुहोस्: ' + left.join(', '), 'bad', true); return false;
   }
 
-  return { door, money, bookLink, line, whatsapp, ready, printer, design, rates };
+  /* ---------- ask the assistant (cs2): the same one as in the office (api/ai-chat.php); it knows who asks and answers only that much ---------- */
+  const talk = [];
+  function ai() {
+    if (!P.live().net || !P.live().staff) return P.say('AI लाई नेट र लगइन चाहिन्छ', 'bad');
+    const show = () => talk.map(x => '<p class="' + (x.me ? 'me' : '') + '">' + esc(x.t) + '</p>').join('') || '<p>सोध्नुहोस्: आज कति सिट खाली छ? बस कहाँ पुग्यो? आजको बिक्री कति?</p>'; let busy = false;
+    P.ask('🤖 AI लाई सोध्नुहोस्', '<div class="aib" id="aiB" aria-live="polite">' + show() + '</div><form id="aiF"><input id="aiQ" maxlength="400" autocomplete="off" aria-label="प्रश्न" placeholder="यहाँ लेख्नुहोस्"><button type="submit" class="btn dark">सोध्ने</button></form>', [['बन्द', null]]);
+    const b = $('aiB'), q = $('aiQ'), put = () => { if (b.isConnected) { b.innerHTML = show(); b.scrollTop = b.scrollHeight; } }; q.focus();
+    $('aiF').addEventListener('submit', async e => {
+      e.preventDefault(); const t = q.value.trim(); if (!t || busy) return; busy = true; q.value = ''; talk.push({ me: 1, t }, { t: '…' }); if (talk.length > 40) talk.splice(0, 2); put();
+      let r; try { r = await P.api('/api/ai-chat.php', { message: t, lang: 'ne' }); } catch (x) { r = { ok: false, msg: '' }; }
+      talk[talk.length - 1] = { t: r.ok && r.data.text ? String(r.data.text).replace(/\*+/g, '') : r.http === 503 ? 'AI अहिले बन्द छ, अफिसलाई भन्नुहोस्।' : r.msg || 'जवाफ आएन, फेरि सोध्नुहोस्।' }; busy = false; put(); if (q.isConnected) q.focus();
+    });
+  }
+
+  return { door, money, ai, bookLink, line, whatsapp, ready, printer, design, rates };
 };
