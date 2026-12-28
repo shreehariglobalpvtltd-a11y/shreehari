@@ -605,7 +605,7 @@ try {
        booking screen. Counter mode links it, and the old desk URL forwards there
        with the customer filled in (?legacy=1 keeps the old page, unlinked). */
     check('counter mode links the desk (SmartBook, the one booking screen)', str_contains($src('assets/js/14-counter.js'), 'href="/admin/smartbook.php" id="cbQuick"'));
-    check('  …and the old Quick Ticket desk URL forwards to SmartBook with the customer', str_contains($src('admin/quick-ticket.php'), "header('Location: /admin/smartbook.php'") && str_contains($src('admin/quick-ticket.php'), "\$go['cphone']"));
+    check('  …and the old Quick Ticket desk URL forwards to SmartBook with the customer', str_contains($src('admin/quick-ticket.php'), "'/admin/smartbook.php?' . http_build_query(\$go) : Auth::sellUrl()") && str_contains($src('admin/quick-ticket.php'), "\$go['cphone']"));
     check('run-all lists this suite', str_contains($src('tests/run-all.php'), 'quick-ticket-test.php'));
     check('role-gates walks the desk page + API', str_contains($src('tests/role-gates-test.php'), '/admin/quick-ticket.php') && str_contains($src('tests/role-gates-test.php'), '/api/quick-ticket.php'));
     check('Notify keeps the WhatsApp journal the desk reads', str_contains($src('includes/notify.php'), 'function whatsappJournal') && str_contains($src('includes/notify.php'), 'function whatsappNumberFor'));
