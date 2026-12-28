@@ -268,6 +268,18 @@ $phone   = Settings::officePhone();
    forwarded link can watch the bus and cannot download the ticket. */
 $tok     = $authed ? Ticket::trackToken($pnr) : $token;
 $self    = appUrl('track.php?pnr=' . urlencode($pnr) . '&k=' . urlencode($tok));
+$going = ['n' => 0, 'seats' => ''];
+if ($authed && !empty($booking['id'])) {
+    try {
+        require_once INCLUDE_PATH . '/seats.php';
+        $gl = Database::fetchAll('SELECT p.seat_no, l.schedule_id FROM booking_passengers p JOIN booking_legs l ON l.id = p.leg_id WHERE p.booking_id = :b ORDER BY p.leg_id, p.id', ['b' => (int) $booking['id']]);
+        $gl = array_filter($gl, static fn(array $r): bool => $r['schedule_id'] === $gl[0]['schedule_id']);
+        $coach = $gl !== [] ? Seats::coachForSchedule((int) $gl[0]['schedule_id']) : 'sleeper';
+        $going = ['n' => count($gl), 'seats' => implode(', ', array_filter(array_map(static fn(array $r): string => (string) $r['seat_no'] !== '' ? Seats::displayLabel((string) $r['seat_no'], $coach, (string) (($booking['booking_mode'] ?? '') ?: ($coach === 'seater' ? 'seater' : 'sharing'))) : '', $gl)))];
+    } catch (Throwable $x) {
+        Logger::warning('track: party not read', ['e' => $x->getMessage()]);
+    }
+}
 $shareUrl = 'https://wa.me/?text=' . rawurlencode($T['shareText'] . ' ' . $self);
 
 /* One headline per state, decided here so the page and its refresh agree.
@@ -663,6 +675,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple
       <div><small><?= $e($T['route']) ?></small><b><?= $e((string) ($status['route'] ?? '')) ?></b></div>
       <div><small><?= $e($T['date']) ?></small><b><?= $e(formatDate((string) ($status['date'] ?? ''))) ?></b></div>
       <div><small><?= $e($T['stop']) ?></small><b><?= $e((string) ($status['stop'] ?? '')) ?><?= ($status['stopTime'] ?? '') !== '' ? ' · ' . $e(substr((string) $status['stopTime'], 0, 5)) : '' ?></b></div>
+<?php if ($authed && $going['n'] > 0): /* st1: how many of this ticket travel, and on which berths; no name on a forwarded page */ ?>
+      <div><small><?= $e(['en' => 'Travelling', 'hi' => 'यात्री'][$lang] ?? 'जाने यात्रु') ?></small><b><?= $e($going['n'] . ' ' . (['en' => $going['n'] === 1 ? 'person' : 'people', 'hi' => 'लोग'][$lang] ?? 'जना') . ($going['seats'] !== '' ? ' · ' . $going['seats'] : '')) ?></b></div>
+<?php endif; ?>
       <div><small><?= $e($T['pnr']) ?></small><b><?= $e($pnr) ?><?= ($status['bus'] ?? '') !== '' ? ' · ' . $e((string) $status['bus']) : '' ?></b></div>
     </div>
   </section>

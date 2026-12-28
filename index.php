@@ -85,6 +85,12 @@ if ($legalPath === '/counter' || str_starts_with($legalPath, '/counter/')) {
     CounterPortalPage::dispatch($legalPath);
 }
 
+/* 28 Dec 2026 (st1): the ticket link of the company, a counter or an agent - /b, /b/MSA, /b/SHG-0008 (b.php). */
+if ($legalPath === '/b' || preg_match('#^/b/[A-Za-z0-9-]{2,16}$#', $legalPath) === 1) {
+    require __DIR__ . '/b.php';
+    exit;
+}
+
 $user = Auth::user();
 
 /* The country the signed-in customer chose at sign-in (users.country_code),

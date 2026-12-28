@@ -1400,6 +1400,43 @@ final class CounterDesk
         self::syncSettingsMirror();
     }
 
+    /**
+     * st1 (28 Dec 2026): the counter's guest WiFi and the key of its own passenger QR, kept once for the counter and not for one PC.
+     * kv_store scope 'counter_wifi' (api/kv.php serves 'global' only). Given to that counter, the office, and a passenger who holds the key.
+     * @return array{s:string,p:string,k:string}
+     */
+    public static function wifi(string $code): array
+    {
+        $v = null;
+        try {
+            $v = json_decode((string) Database::scalar("SELECT kvalue FROM kv_store WHERE kscope = 'counter_wifi' AND kkey = :k LIMIT 1", ['k' => self::normaliseCode($code)], ''), true);
+        } catch (Throwable $e) {
+            Logger::warning('counter wifi not read', ['e' => $e->getMessage()]);
+        }
+        return ['s' => (string) ($v['s'] ?? ''), 'p' => (string) ($v['p'] ?? ''), 'k' => (string) ($v['k'] ?? '')];
+    }
+
+    /** @throws RuntimeException a WiFi no phone could join, or a key that is not one */
+    public static function saveWifi(string $code, string $ssid, string $pass, string $key, int $by): array
+    {
+        $code = self::normaliseCode($code);
+        $ssid = trim($ssid);
+        if (preg_match('/[\x00-\x1f\x7f]/', $ssid . $pass) === 1 || strlen($ssid) > 32 || ($pass !== '' && (strlen($pass) < 8 || strlen($pass) > 63)) || ($ssid === '' && $pass !== '')) {
+            throw new RuntimeException('WiFi को नाम ३२ अक्षरसम्म, password ८ देखि ६३ अक्षरको हुन्छ · Check the WiFi name and password');
+        }
+        if (preg_match('/^[a-z0-9]{10,24}$/', $key) !== 1) {
+            throw new RuntimeException('QR बनेन, फेरि गर्नुहोस् · Try again');
+        }
+        $old = self::wifi($code);
+        $new = ['s' => $ssid, 'p' => $pass, 'k' => $key];
+        if ($old !== $new) {
+            Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('counter_wifi', :k, :v, :b) ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue), updated_by = VALUES(updated_by)",
+                ['k' => $code, 'v' => json_encode($new, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'b' => $by]);
+            Logger::audit('counter.wifi', 'counter_location', $code, null, ['name' => $ssid, 'password' => $pass !== '' ? 'set' : 'none', 'newQr' => $old['k'] !== $key], 'passenger WiFi / QR changed on the POS by admin #' . $by);
+        }
+        return $new;
+    }
+
     /** Rewrite the old settings row from the table, so both always agree. */
     public static function syncSettingsMirror(): void
     {

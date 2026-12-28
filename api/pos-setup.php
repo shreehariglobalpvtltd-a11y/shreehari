@@ -31,10 +31,13 @@ try {
     }
     Security::requireRateLimit('pos_setup', 'admin:' . (int) $staff['id'], 60, 300);
 
-    $deskOut = static function (array $d): array {
+    $mine0 = (string) CounterDesk::forAdmin((int) $staff['id'])['code'];
+    $offc  = in_array((string) $staff['role'], ['superadmin', 'manager'], true);
+    $deskOut = static function (array $d) use ($staff, $mine0, $offc): array {
         $code = (string) $d['code'];
+        $wifi = (string) $staff['role'] !== 'agent' && ($offc || $code === $mine0) ? ['wifi' => CounterDesk::wifi($code)] : [];   // st1: its own counter's only
         $slip = CounterDesk::slipFacts($code) ?? ['town' => '', 'address' => '', 'map' => ''];
-        return [
+        return $wifi + [
             'town' => $slip['town'], 'qr' => $slip['map'] !== '' ? QrCode::dataUri($slip['map'], 4, 2) : '',   // cs1: the counter's own place, printed with no internet too
             'code' => $code, 'name' => (string) $d['name'], 'currency' => CounterDesk::currency($code), 'rate' => CounterDesk::rate($code),
             'phone' => (string) ($d['phone'] ?? ''), 'address' => $slip['address'], 'addr' => (string) ($d['address'] ?? ''), 'tel' => (string) ($d['phone'] ?? ''), 'map' => (string) ($d['map_url'] ?? ''), 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
@@ -83,6 +86,7 @@ try {
         /* sf2: whose counter details this person may fill in from the POS (api/pos-desk.php) */
         'mayDesk'  => $role === 'agent' ? '' : (in_array($role, ['superadmin', 'manager'], true) ? '*' : (string) $mine['code']),
         'staff'    => ['id' => (int) $staff['id'], 'name' => (string) ($staff['full_name'] ?: $staff['username']), 'role' => (string) $staff['role']],
+        'agentCode' => $role === 'agent' ? (string) (AgentWallet::agentCodeLabel((int) $staff['id']) ?: '') : '',   // st1: the agent's own ticket link
         'on'       => OfflineQueue::enabled(),
         'advance'  => ['on' => AdvancePay::deskOn(), 'min' => AdvancePay::deskMin()],
         'desk'     => $row !== null ? $deskOut($row) : null,

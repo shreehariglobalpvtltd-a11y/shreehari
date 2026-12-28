@@ -22,6 +22,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $input['bus_number'] = Security::clean($input['bus_number'] ?? '', 30);
             $connected = GpsCenter::connect($input, (int) $admin['id'], $canCreate, $canPublish);
             $flash = ['ok', 'Bus GPS ready. Open its OwnTracks setup link on that bus phone; location permission and Import are completed on the phone.'];
+        } elseif ($action === 'detach') {      // st1: this phone stops at once (api/gps.php answers 403); the bus can take another one
+            $tid = (int) ($_POST['tracker_id'] ?? 0);
+            $row = Database::fetch('SELECT g.id, g.bus_id, g.label, b.bus_number FROM gps_trackers g JOIN buses b ON b.id = g.bus_id WHERE g.id = :i AND g.is_active = 1', ['i' => $tid]);
+            if ($row === null) { throw new RuntimeException('यो फोन पहिल्यै छुटाइसकेको छ · Already detached.'); }
+            GpsTrackers::setActive($tid, false);
+            Logger::audit('gps_center.detach', 'bus', (string) $row['bus_id'], ['tracker' => $tid], null, 'phone taken off ' . $row['bus_number'] . ' by admin #' . $admin['id']);
+            $flash = ['ok', $row['bus_number'] . ' बाट फोन छुटाइयो · Phone detached. अर्को फोन जोड्न माथि बस छान्नुहोस्।'];
         } elseif ($action === 'public_map') {
             if (!$canPublish) { throw new RuntimeException('Public sharing requires settings-management permission.'); }
             $busId = (int) ($_POST['bus_id'] ?? 0);

@@ -1979,6 +1979,10 @@ final class QuickTicket
             $out['instant']    = !$confirmed && PayPage::instantReady($booking);
             $out['verifyTime'] = Settings::getString('verify_time_text', '1–3 minutes');
             $out['adminUrl']   = null;
+            /* st1: for the ticket link's page (b.php): the ticket's own page, and the one to forward to the family (no download key) */
+            require_once __DIR__ . '/ticketlink.php';
+            $out['ticketPage'] = $confirmed ? TicketLink::forBooking($bid) : '';
+            $out['familyLink'] = $confirmed ? Ticket::trackUrl($pnr) : '';
             $out['acts']       = null;   // tkt: the desk's print / share links are staff only
             /* The passenger is told only whether their ticket went and to
                which number. Which provider the office uses, whether it is

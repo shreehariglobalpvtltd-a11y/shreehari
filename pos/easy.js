@@ -169,5 +169,26 @@ window.ShgEasy = function (P) {
   D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
   document.addEventListener('keydown', e => { if (D.hidden) return; if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } }, true);
-  return { door, money, whatsapp, ready, printer, design, rates };
+  /* ---------- the ticket link: name and number, on any phone (st1, b.php) ---------- */
+  async function bookLink() {
+    const s = P.setup() || {}, L = P.live().staff, code = L && L.role === 'agent' ? s.agentCode || '' : P.cfg().code || '', url = 'https://www.shreehariglobal.in/b' + (code ? '/' + encodeURIComponent(code) : ''), text = '🎫 S Hari Global — भारत ⇄ नेपाल बस\nनाम र नम्बर हालेर टिकट काट्नुहोस्:\n' + url;
+    const k = await P.ask('🔗 यात्रुले आफैँ ticket काट्ने लिङ्क', '<div class="kq"><figure>' + window.ShgQr.svg(url) + '<figcaption>' + esc(url.replace('https://www.', '')) + '</figcaption></figure></div><p>यो लिङ्कबाट काटेको ticket यहीँ सिट नक्सामा आउँछ।' + (L && L.role === 'agent' && code ? ' Ticket तपाईंकै नाममा हुन्छ।' : '') + '</p>', [['बन्द', null], ['🔗 कपी', 'copy'], ['Facebook', 'fb', 'dark'], ['💬 WhatsApp', 'wa', 'dark']]);
+    if (k === 'copy') { try { await navigator.clipboard.writeText(url); P.fx('ok'); P.say('✅ लिङ्क कपी भयो', 'ok'); } catch (e) { P.say(url, '', true); } }
+    if (k === 'fb') window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), '_blank', 'noopener');
+    if (k === 'wa') window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  }
+  /* ---------- one line for the whole form: "राम थापा 9812345678 2 seat Surat bholi" ----------
+   * Read by the same reader as the WhatsApp bot and the quick ticket desk (TicketBot, api/quick-ticket.php bot). It only fills the form;
+   * what the line did not say stays as it was. Without internet the number and the name are taken out here. */
+  async function line(t) {
+    t = String(t || '').trim(); if (t.length < 3) return; const has = P.live(); let f = null; const eng = t.replace(/[०-९]/g, c => c.charCodeAt(0) - 0x966);
+    const ph = (/(?:\+?(977|91)[\s-]?)?([6-9]\d{4}[\s-]?\d{5})(?!\d)/.exec(eng) || []), own = { phone: (ph[2] || '').replace(/\D/g, ''), country: ph[1] === '977' ? 'NP' : ph[1] ? 'IN' : '', name: (eng.replace(ph[0] || '\0', ' ').match(/^[\s,]*([\p{L}\p{M}.' ]{2,60})/u) || [])[1] || '' };
+    if (has.net && has.staff) try {
+      const r = await later(P.api('/api/quick-ticket.php', { action: 'bot', text: eng, direction: P.st.dir }), 9000);
+      if (r.ok && r.data.parsed) { const p = r.data.parsed, x = r.data.fields || {}, said = k => ((x[k] || {}).source === 'text' ? x[k].value : ''); f = { name: said('name') || p.name || '', phone: own.phone || p.phone || '', country: own.country, gender: said('gender'), seats: said('seats'), dir: said('direction'), date: said('date'), stop: said('boarding') }; }
+    } catch (e) { /* the simple way */ }
+    P.fill(f || own); P.fx('ok'); return !!f;
+  }
+
+  return { door, money, bookLink, line, whatsapp, ready, printer, design, rates };
 };

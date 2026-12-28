@@ -342,6 +342,7 @@ details.rq[open]>summary{border-color:var(--brand)}
     <?php if ($facts['map'] !== '' && !$facts['tripOff']): ?><a class="btn" href="<?= $e($facts['map']) ?>" target="_blank" rel="noopener" style="margin:0 0 8px">🧭 चढ्ने ठाउँको बाटो · Directions to the pickup</a><?php endif; ?>
     <?php if ($facts['drop'] !== ''): ?><div class="row"><span>Drop · झर्ने</span><b><?= $e($facts['drop']) ?></b></div><?php endif; ?>
     <?php if ($facts['back'] !== ''): ?><div class="row"><span>Return · फर्किने</span><b><?= $e($facts['back']) ?></b></div><?php endif; ?>
+    <?php if (count($facts['pax']) > 1): ?><div class="row"><span>Travelling · जाने</span><b><?= count($facts['pax']) ?> जना</b></div><?php endif; ?>
     <?php foreach ($facts['pax'] as $p): ?>
       <div class="row"><span>Passenger · यात्रु</span><b><?= $e($p['name']) ?><?= $p['seat'] !== '' ? ' · ' . $e($p['seat']) : '' ?></b></div>
     <?php endforeach; ?>

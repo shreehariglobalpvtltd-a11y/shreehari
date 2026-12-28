@@ -25,7 +25,17 @@ try {
     Security::requireRateLimit($post ? 'pos_ask_w' : 'pos_ask', Security::clientIp() . '|' . $desk, $post ? 20 : 240, 300);
     if (!$post && isset($in['id'])) {
         $r = Database::fetch("SELECT state, pnr FROM pos_jobs WHERE uuid = :u AND kind = 'ask' AND desk = :d", ['u' => PosJobs::uuid($in['id']), 'd' => $desk]);
-        $r === null ? Response::error('?', 404) : Response::success(['state' => $r['state'] === 'taken' ? 'new' : (string) $r['state'], 'pnr' => $r['state'] === 'done' ? (string) ($r['pnr'] ?? '') : '']);
+        if ($r === null) {
+            Response::error('?', 404);
+        }
+        $pnr = $r['state'] === 'done' ? (string) ($r['pnr'] ?? '') : '';
+        $url = '';
+        if ($pnr !== '') {      // st1: paid at the counter - the ticket on the same phone (the request's id is known to that phone only)
+            require_once INCLUDE_PATH . '/ticketlink.php';
+            $bid = (int) Database::scalar("SELECT id FROM bookings WHERE pnr = :p AND status IN ('confirmed', 'completed') LIMIT 1", ['p' => $pnr], 0);
+            $url = $bid > 0 ? TicketLink::forBooking($bid) : '';
+        }
+        Response::success(['state' => $r['state'] === 'taken' ? 'new' : (string) $r['state'], 'pnr' => $pnr, 'url' => $url]);
     }
     if (!PosJobs::kioskOpen($desk, is_string($in['k'] ?? null) ? $in['k'] : '')) {
         Response::error('अहिले बन्द छ, काउन्टरमा सोध्नुहोस् · Closed now, please ask at the counter', 503);
@@ -49,7 +59,8 @@ try {
     if (isset($in['date'])) {
         Response::success(QuickTicket::freeBerths((string) $in['date'], ($in['dir'] ?? '') === 'toIndia' ? 'toIndia' : 'toNepal'));
     }
-    Response::success(['name' => (string) (CounterDesk::slipFacts($desk)['town'] ?? $d['name']), 'side' => CounterDesk::side($desk) === 'nepal' ? 'NP' : 'IN', 'today' => todayISO(), 'cur' => CounterDesk::currency($desk), 'rate' => CounterDesk::rate($desk)]);
+    $wifi = CounterDesk::wifi($desk);
+    Response::success(['wifi' => $wifi['s'] !== '' ? ['s' => $wifi['s'], 'p' => $wifi['p']] : null, 'name' => (string) (CounterDesk::slipFacts($desk)['town'] ?? $d['name']), 'side' => CounterDesk::side($desk) === 'nepal' ? 'NP' : 'IN', 'today' => todayISO(), 'cur' => CounterDesk::currency($desk), 'rate' => CounterDesk::rate($desk)]);
 } catch (Throwable $e) {
     Response::serverError($e);
 }

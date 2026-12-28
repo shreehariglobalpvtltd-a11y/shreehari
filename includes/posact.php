@@ -142,6 +142,10 @@ final class PosAct
         if ($l !== null && $first !== null && class_exists('BusLink') && self::familyLink()) {
             $share['track'] = BusLink::url((int) $first['sid'], 'p');
         }
+        /* st1: for the family: the bus, how many travel and the news of the journey, never the ticket's own files */
+        if ($share['track'] !== '' && in_array((string) $b['status'], self::LIVE, true)) {
+            $share['family'] = implode("\n", ['🚌 ' . Settings::getString('company_name', APP_NAME), $name . (count($party) > 1 ? ' +' . (count($party) - 1) : '') . ' को बस कहाँ पुग्यो, यहाँ हेर्नुहोस् · Follow the journey', Ticket::trackUrl((string) $b['pnr'])]);
+        }
         $stop  = self::moveStop($b, (int) ($first['sid'] ?? 0));
         $kinds = self::photoKinds();
         return [

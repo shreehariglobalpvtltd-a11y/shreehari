@@ -389,7 +389,14 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (pay) await sell(true);
   }
   let asking = null;
-  function clearForm() { asking = null; agRate = null; wipe(); ['name', 'phone', 'note', 'agent', 'addr', 'stopOther'].forEach(i => { $(i).value = ''; }); st.seats = '1'; st.gender = 'Male'; touched = { total: false, taken: false }; segs(); money('fare'); if (matchMedia('(pointer:fine)').matches && page === 'sell') $('name').focus(); }
+  /* st1: what one line said goes into the form; on tapped berths the bus, the day and the number of seats are already chosen */
+  function fill(x) {
+    if (x.name) $('name').value = x.name.trim(); if (x.phone) $('phone').value = x.phone; if (x.country) st.country = x.country; if (['Male', 'Female'].includes(x.gender)) st.gender = x.gender;
+    if (!pin()) { if (x.dir === 'toNepal' || x.dir === 'toIndia') st.dir = x.dir; if (+x.seats >= 1 && +x.seats <= 6) st.seats = String(+x.seats); if (/^\d{4}-\d\d-\d\d$/.test(x.date || '') && x.date >= day()) $('date').value = x.date; }
+    fillStops(); const s = x.stop && stops().find(y => y.name === x.stop || y.name.toLowerCase().startsWith(String(x.stop).split(' @ ')[0].toLowerCase())); if (s) { $('stop').value = s.name; other(); }
+    ['name', 'phone'].forEach(i => $(i).classList.remove('bad')); touched = { total: false, taken: false }; segs(); money('fare'); (!$('name').value ? $('name') : !$('phone').value ? $('phone') : $('sellBtn')).focus();
+  }
+  function clearForm() { asking = null; agRate = null; wipe(); ['name', 'phone', 'note', 'agent', 'addr', 'stopOther', 'line'].forEach(i => { $(i).value = ''; }); st.seats = '1'; st.gender = 'Male'; touched = { total: false, taken: false }; segs(); money('fare'); if (matchMedia('(pointer:fine)').matches && page === 'sell') $('name').focus(); }
 
   /* ---------- the server ---------- */
   let token = '';
@@ -585,15 +592,15 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
 
   /* ---------- manage: the website's own pages; the server decides who may open each ---------- */
   const MAN = [
-    ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🎫', 'पुरानो ticket पाना', 'smartbook.php', 1]]],
+    ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['🔗', 'यात्रुले आफैँ काट्ने लिङ्क', '#blink'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🎫', 'पुरानो ticket पाना', 'smartbook.php', 1]]],
     ['पैसा', 0, [['🧮', 'आजको नगद मिलान', 'day-close.php'], ['✅', 'Payment जाँच', 'payments.php', 1], ['💰', 'अफिस अनुसार पैसा', 'office-box.php', 1], ['🏦', 'सबै काउन्टरको मिलान', 'branch-cash.php', 1], ['📊', 'रिपोर्ट', 'ops-reports.php', 1]]],
     ['मान्छे र काउन्टर', 1, [['👥', 'कर्मचारी', 'staff.php'], ['💸', 'एजेन्टको दर', '#rate'], ['🤝', 'एजेन्टको सूची', 'agents.php'], ['🏢', 'काउन्टर: नाम, ठेगाना', 'counters.php'], ['🔢', 'काउन्टरको PIN', 'counter-pins.php'], ['🪑', 'कसको कुन काउन्टर', 'people.php'], ['📍', 'चढ्ने ठाउँको नक्सा', 'locations.php']]],
-    ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'GPS', 'gps-center.php']]],
+    ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🛰️', 'बसमा फोन जोड्ने (GPS)', 'gps-center.php']]],
     ['यो PC / फोन', 0, [['🖨️', 'प्रिन्टर र काउन्टर', '#set'], ['⚙️', 'अरू सेटिङ', 'easy-settings.php', 1]]]
   ];
   const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);
   function drawMan() {
-    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : x[2] === '#rate' ? 'data-rate="1"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
+    const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : x[2] === '#rate' ? 'data-rate="1"' : x[2] === '#blink' ? 'data-blink="1"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
     $('man').innerHTML = L ? '<div class="card me"><b>' + esc(L.name) + '</b><span>' + (isOffice() ? 'एडमिन — सबै मिलाउन मिल्छ' : 'टिकट, ticket र आफ्नो हिसाब') + '</span></div>' + MAN.filter(g => !g[1] || isOffice()).map(g => '<h2 class="cn">' + g[0] + '</h2><div class="tiles">' + g[2].filter(x => !x[3] || isOffice()).map(tile).join('') + '</div>').join('')
       : '<div class="card login"><h2>लगइन एक पटक मात्र</h2><p>काउन्टर PIN ले, एजेन्ट ID र password ले खुल्छ।</p><button type="button" class="btn dark wide" data-door="1">लगइन · Sign in</button><button type="button" class="btn wide" data-go="sell">Skip — लगइन बिना ticket काट्ने</button></div>';
   }
@@ -678,7 +685,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       if (k === 'via') $('pair').hidden = cfg.via !== 'usb' && cfg.via !== 'serial';
       segs(); money('fare'); if (k === 'bk') drawBook();
     }
-    if (b.dataset.path) site(b.dataset.path); if (b.dataset.door) E.door(); if (b.dataset.rate) E.rates();
+    if (b.dataset.path) site(b.dataset.path); if (b.dataset.door) E.door(); if (b.dataset.rate) E.rates(); if (b.dataset.blink) E.bookLink();
     if (b.dataset.way !== undefined) { way = b.dataset.way; paintLive(); return; }
     if (b.dataset.lt) { b.disabled = true; ticketHtml(b.dataset.lt, b.dataset.lt).then(h => print(h)).then(() => { say('🖨️ ' + b.dataset.lt + ' प्रिन्टरमा पठाइयो', 'ok'); if (page === 'book' && st.bk === 'live') drawLive(); }, notPrinted).then(() => { b.disabled = false; }); }
     if (b.dataset.lw) whats(rep.list.find(x => x.pnr === b.dataset.lw));
@@ -693,6 +700,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   });
   $('f').addEventListener('submit', e => { e.preventDefault(); });
   $('sellBtn').addEventListener('click', e => { e.preventDefault(); sell(); });
+  $('line').addEventListener('keydown', async e => { if (e.key !== 'Enter') return; e.preventDefault(); e.stopPropagation(); const i = $('line'); if (i.readOnly || !i.value.trim()) return; i.readOnly = true; try { await E.line(i.value); i.value = ''; } finally { i.readOnly = false; } });
   $('f').addEventListener('keydown', e => {      // Enter walks down the form; it sells only on the button itself
     if (e.key !== 'Enter' || !/^(INPUT|SELECT)$/.test(e.target.tagName)) return;
     e.preventDefault(); const l = [...$('f').querySelectorAll('input,select,#sellBtn')].filter(x => x.offsetParent); (l[l.indexOf(e.target) + 1] || $('sellBtn')).focus();
@@ -763,7 +771,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     } catch (e) { say('यो फोन / PC मा सेभ खुलेन · Storage did not open: ' + e.message, 'bad', true); return; }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
-    const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
+    const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, fill, bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
       photo: whats, wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
       wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
       W, go, site, test: () => $('test').click(), onClear: f => { wipe = f; }, again: () => hello(),

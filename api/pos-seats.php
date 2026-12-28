@@ -98,6 +98,12 @@ try {
         foreach (Database::fetchAll("SELECT b.id, b.confirmed_at, b.contact_country_code, b.contact_address, COALESCE(NULLIF(a.full_name, ''), a.username, '') AS who, a.role FROM bookings b LEFT JOIN admins a ON a.id = $by WHERE b.id IN ($in)") as $c) {
             $cut[(int) $c['id']] = $c;
         }
+        /* st1: which ticket link brought a website ticket (b.php) */
+        try {
+            foreach (Database::fetchAll("SELECT booking_id, src FROM booking_ad_source WHERE booking_id IN ($in) AND src LIKE 'link:%'") as $c) {
+                $cut[(int) $c['booking_id']]['lnk'] = strtoupper(substr((string) $c['src'], 5));
+            }
+        } catch (Throwable $e) { /* table not made yet: no link has sold */ }
         foreach (Database::fetchAll("SELECT entity_id, MAX(created_at) AS at FROM audit_logs WHERE entity_type = 'booking' AND action = 'ticket.print' AND entity_id IN (" . implode(',', array_map(static fn(string $p): string => Database::pdo()->quote($p), array_values(array_unique(array_map(static fn(array $r): string => (string) $r['pnr'], $dm['rows']))))) . ') GROUP BY entity_id') as $a) {
             $slip[(string) $a['entity_id']] = (string) $a['at'];
         }
@@ -137,7 +143,7 @@ try {
             'sn' => $mode === 'sharing' && preg_match('/^[LU]\d+$/', (string) $r['seat_no']) === 1 ? (string) $r['seat_no'] : '',
             /* who cut it: the website, an agent, the office, or a counter's own clerk */
             'by' => empty($r['sold_by_admin_id']) && $role === '' ? 'online' : ($role === 'agent' ? 'agent' : (in_array($role, ['superadmin', 'manager'], true) ? 'admin' : 'counter')),
-            'who' => (string) ($c['who'] ?? ''), 'credit' => (string) ($r['agent_name'] ?: $r['agent_user']), 'desk' => ChalaniStrip::counterOf($r), 'dc' => (string) ($r['counter_code'] ?? ''), 'when' => !empty($c['confirmed_at']) ? date('c', (int) strtotime((string) $c['confirmed_at'])) : '',
+            'who' => (string) ($c['who'] ?? ''), 'lnk' => (string) ($c['lnk'] ?? ''), 'credit' => (string) ($r['agent_name'] ?: $r['agent_user']), 'desk' => ChalaniStrip::counterOf($r), 'dc' => (string) ($r['counter_code'] ?? ''), 'when' => !empty($c['confirmed_at']) ? date('c', (int) strtotime((string) $c['confirmed_at'])) : '',
             'amt' => $line['amount'], 'cash' => $line['cash'], 'online' => $line['online'], 'other' => $line['other'], 'due' => $line['due'],
             'pay' => ChalaniStrip::badge($line['mode'], $line['paid'], $line['markedCash'] + $line['markedOnline'] > 0)['ne'],
             'stop' => (string) $d['name'], 'time' => (string) ($d['time'] ?? ''), 'place' => $places[$key]['no'] ?? 0, 'drop' => (string) Boarding::stopDisplay((string) $r['drop_stop'])['name'],
