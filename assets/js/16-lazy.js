@@ -1407,7 +1407,7 @@ document.addEventListener('click', function(e) {
     { k: ['lucknow', 'लखनऊ', 'लखनउ'], name: 'Lucknow', city: 'Nepalgunj', km: 180, h: 3.5,
       opts: '🚌 The bus has a Lucknow (Alambagh) stop — board there instead of travelling to the border.' },
     { k: ['mehsana', 'मेहसाणा', 'महेसाणा', 'મહેસાણા'], name: 'Mehsana', city: 'Ahmedabad', km: 75, h: 1.5,
-      opts: '🚌 The bus has a Mehsana boarding point (SHG office) — no need to go to Ahmedabad.' },
+      opts: '🚌 Mehsana का यात्रुले अहमदाबाद (Nana Chiloda) आएर बस चढ्नुपर्छ · Board at Ahmedabad (S Hari Parking, Nana Chiloda), about 64 km. Map: www.shreehariglobal.in/route-map.php' },
   ];
 
   function answerIntent(text) {
