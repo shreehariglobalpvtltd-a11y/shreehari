@@ -596,10 +596,11 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
 
   /* ---------- manage: the website's own pages; the server decides who may open each ---------- */
   const MAN = [
-    ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['🔗', 'यात्रुले आफैँ काट्ने लिङ्क', '#blink'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🤖', 'AI लाई सोध्ने', '#ai'], ['🎫', 'पुरानो ticket पाना', 'smartbook.php', 1]]],
+    ['ticket र चलानी', 0, [['🚌', 'चलानी', 'chalan.php'], ['📋', 'सबै बुकिङ', 'bookings.php'], ['🔎', 'ticket खोज्ने', 'ticket-find.php'], ['🔗', 'यात्रुले आफैँ काट्ने लिङ्क', '#blink'], ['↩️', 'रद्द र फिर्ता', 'refunds.php', 1], ['🙂', 'ग्राहक', 'customers.php', 1], ['🤖', 'AI लाई सोध्ने', '#ai']]],
     ['पैसा', 0, [['🧮', 'आजको नगद मिलान', 'day-close.php'], ['✅', 'Payment जाँच', 'payments.php', 1], ['💰', 'अफिस अनुसार पैसा', 'office-box.php', 1], ['🏦', 'सबै काउन्टरको मिलान', 'branch-cash.php', 1], ['📊', 'रिपोर्ट', 'ops-reports.php', 1]]],
     ['मान्छे र काउन्टर', 1, [['👥', 'कर्मचारी', 'staff.php'], ['💸', 'एजेन्टको दर', '#rate'], ['🤝', 'एजेन्टको सूची', 'agents.php'], ['🏢', 'काउन्टर: नाम, ठेगाना', 'counters.php'], ['🔢', 'काउन्टरको PIN', 'counter-pins.php'], ['🪑', 'कसको कुन काउन्टर', 'people.php'], ['📍', 'चढ्ने ठाउँको नक्सा', 'locations.php']]],
     ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🧭', 'अहमदाबाद आउने बाटो', '#map'], ['🛰️', 'बसमा फोन जोड्ने (GPS)', 'gps-center.php']]],
+    ['पुराना पाना', 0, [['🎫', 'पुरानो ticket पाना', 'smartbook.php'], ['🪑', 'पुरानो काउन्टर नक्सा', 'new-booking.php?counter=1'], ['🧾', 'धेरै ticket एकै पटक', 'bulk-tickets.php']]],
     ['यो PC / फोन', 0, [['🖨️', 'प्रिन्टर र काउन्टर', '#set'], ['⚙️', 'अरू सेटिङ', 'easy-settings.php', 1]]]
   ];
   const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);

@@ -31,14 +31,14 @@ final class HomeBoard
     // 16 Nov 2026 (v2.0): 'ai' (AI सहायक, admin/ai-copilot.php) after the shift tile
     // ops2 (owner 30 Nov): 'calls' (the 30-minute pickup call list) third - it is the field's own job
     private const FIELD = ['sell', 'counter', 'calls', 'mytix', 'cut', 'mychalani', 'chalani', 'seat', 'wallet', 'desk', 'id', 'shift', 'ai',
-                           'scan', 'bus', 'pay', 'support', 'register', 'statement', 'cashbook', 'reschedule', 'map', 'refunds', 'papers'];
+                           'scan', 'bus', 'pay', 'support', 'register', 'statement', 'cashbook', 'reschedule', 'map', 'refunds', 'papers', 'oldsell'];
 
     /** The order for the office (anyone holding dashboard.view). */
     // 31 Oct 2026 (owner: "admin le form bharna milnu paryo"): "Add a member" (the office form) up front, next to the team
     // ops2 (owner 30 Nov): 'calls' first under "More" (the hero row of eight stays as it was); its open count is on the strip
     private const OFFICE = ['sell', 'counter', 'approvals', 'pay', 'team', 'addmember', 'reports', 'admin', 'calls', 'support', 'ai', 'refunds', 'cut',
                             'register', 'chalani', 'seat', 'scan', 'map', 'statement', 'cashbook', 'reschedule', 'shift', 'desk',
-                            'id', 'papers', 'bus', 'alltools'];
+                            'id', 'papers', 'bus', 'oldsell', 'alltools'];
 
     private function __construct() {}
 
@@ -77,7 +77,8 @@ final class HomeBoard
         $calls = self::pickupCount();   // ops2: this person's OWN open call lists (never a company figure to a field role)
 
         $all = [
-            'sell'      => ['🎫', 'टिकट काट्नुहोस्', 'Sell a ticket', Settings::getBool('sell_one_door_on', true) ? '/pos/index.html' : '/admin/smartbook.php', $selling && $bv],
+            'sell'      => ['🎫', 'टिकट काट्नुहोस्', 'Sell a ticket', Auth::sellUrl(), $selling && $bv],
+            'oldsell'   => ['🗂️', 'पुरानो ticket पाना', 'Old ticket page', '/admin/smartbook.php', $selling && $bv && Auth::sellUrl() !== '/admin/smartbook.php'],   // op1: kept, apart
             'counter'   => ['🖥', 'काउन्टर मोड (सिट नक्सा)', 'Counter mode (seat map)', '/index.php?counter=1#/', $selling],
             // ops2 (owner 30 Nov): pickups.call + a list to open (agent: own sales, counter: own desk, office: all)
             'calls'     => ['📞', 'फोन गर्नुपर्ने यात्रु', 'Pickup calls', '/admin/pickup-calls.php', $calls !== null, max(0, (int) $calls)],

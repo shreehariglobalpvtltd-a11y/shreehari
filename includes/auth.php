@@ -51,6 +51,17 @@ final class Auth
     }
 
     /**
+     * op1 (28 Dec 2026, owner: one place to cut a ticket): the POS. The old page (SmartBook) stays and is linked as "old page".
+     * It is the answer when sell_one_door_on or the POS's own switch is off, and for a Windows app before 1.8.1, whose Portal tab
+     * would show the POS without its printer (admin/login.php?app=1 marks that session).
+     */
+    public static function sellUrl(): string
+    {
+        return Settings::getBool('sell_one_door_on', true) && Settings::getBool('offline_queue_on', false) && empty($_SESSION['shg_old_desk_app']) && is_file(ROOT_PATH . '/pos/index.html')
+            ? '/pos/index.html' : '/admin/smartbook.php';
+    }
+
+    /**
      * Where a signed-in staff member's day starts. One door on: everybody lands on
      * /admin/home.php (big tiles by role). Off: the old per-role map, exactly as before.
      */
@@ -68,7 +79,7 @@ final class Auth
             Settings::getString('sell_first_roles', 'agent,counter,superadmin,manager')))));
         if (Settings::getBool('sell_first_home', true) && in_array((string) ($admin['role'] ?? ''), $sellRoles, true)
             && is_file(ROOT_PATH . '/admin/smartbook.php')) {
-            return '/admin/smartbook.php';
+            return self::sellUrl();
         }
         if (self::oneDoorOn()) {
             return '/admin/home.php';

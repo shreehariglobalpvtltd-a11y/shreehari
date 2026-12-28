@@ -58,6 +58,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !isset($_GET['legacy'])) 
        customer's mobile + name ride along. A link for an EXACT bus (route +
        date + sid - Quick Edit "Add passenger") keeps the counter seat map. */
     if (!isset($_GET['counter']) && !isset($qs['date']) && !isset($qs['from'])) {
+        if (!isset($qs['cphone'])) { Response::redirect(ltrim(Auth::sellUrl(), '/')); }   // op1
         Response::redirect('admin/smartbook.php' . (isset($qs['cphone']) ? '?' . http_build_query(['cphone' => $qs['cphone'], 'cname' => $qs['cname'] ?? '']) : ''));
     }
     Response::redirect('index.php?' . http_build_query($qs) . '#/');

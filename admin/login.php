@@ -181,6 +181,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && CounterPortal::takesLogin
    held device step keep every older door exactly as it was.
    ===================================================================== */
 require_once INCLUDE_PATH . '/easylogin.php';
+if (isset($_GET['app'])) { $_SESSION['shg_old_desk_app'] = $_GET['app'] === '1'; }   // op1: Auth::sellUrl()
 if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold() && !Auth::passwordFree()) {   // otp4: password-free opens the number door   // 30 Nov 2026 (otp1): a held code step shows first
     $easyPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['door'] ?? '') === 'easy';
     $easyGet  = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && array_intersect(array_keys($_GET), ['classic', 'step', 'other', 'code', 'forget', 'relock', 'portal_old']) === [];

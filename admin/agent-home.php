@@ -180,7 +180,7 @@ if (!$isOwn) { echo AgentCredit::bannerHtml($viewId); }
   </p>
 
   <?php if ($canBook && !$blocked): ?>
-    <a class="ah-book" id="ahBook" href="/admin/smartbook.php">🎟️ टिकट काट्नुहोस् <small>Book ticket</small></a>
+    <a class="ah-book" id="ahBook" href="<?= Security::e(Auth::sellUrl()) ?>">🎟️ टिकट काट्नुहोस् <small>Book ticket</small></a>
   <?php elseif ($canBook): ?>
     <div class="ah-book off" id="ahBook" role="status">⛔ अहिले टिकट काट्न मिल्दैन <small>Selling is stopped</small></div>
     <div class="ah-row">

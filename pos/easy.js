@@ -164,7 +164,7 @@ window.ShgEasy = function (P) {
   }
   D.addEventListener('change', e => { const i = e.target.dataset && e.target.dataset.rid; if (!i) return; const v = e.target.value.replace(/\D/g, ''); if (v === '') return; if (+v > 1000) return bad(D, 'दर ₹1,000 भन्दा माथि मिल्दैन'); setRate(i + ':' + (+v)); });
 
-  const DO = { rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=1'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र password दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
+  const DO = { rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र password दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
     prn: async v => { try { await P.W.call('choose', { id: v }); P.fx('ok'); } catch (e) { return bad(D, e.message === 'PAIR' ? 'यो फोन जोड्न सेटिङमा जानुहोस्' : e.message); } printer(); }, find: () => printer(true), other: async () => { shut(D); P.go('set'); }, test: () => P.test(), done: () => { shut(D); P.go('seat'); } };
   D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer

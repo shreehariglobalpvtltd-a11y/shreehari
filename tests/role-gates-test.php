@@ -378,7 +378,7 @@ $agentJar = jar('agent');
 check('agent signs in with username + password (fallback path)', login($RG_AGENT, $agentJar));
 $idx = req('GET', '/admin/index.php', ['jar' => $agentJar]);
 check('agent is bounced off the finance dashboard to ' . ($oneDoor ? 'the one home' : 'agent.php'),
-    $idx['code'] === 302 && (str_contains($idx['location'], 'smartbook.php') || str_contains($idx['location'], $oneDoor ? 'home.php' : 'agent.php')),   // 19 Nov: sell_first_home sends an agent to the ticket screen
+    $idx['code'] === 302 && (str_contains($idx['location'], 'smartbook.php') || str_contains($idx['location'], '/pos/') || str_contains($idx['location'], $oneDoor ? 'home.php' : 'agent.php')),   // 19 Nov: sell_first_home sends an agent to the ticket screen
     'HTTP ' . $idx['code'] . ' → ' . $idx['location']);
 $agHome = req('GET', '/admin/agent.php', ['jar' => $agentJar]);
 check('agent dashboard opens', $agHome['code'] === 200, 'HTTP ' . $agHome['code']);
@@ -468,7 +468,7 @@ check('signed-out /admin/quick-ticket.php bounces to the login door',
    the agent, and the legacy desk (whose CSRF token the API calls below use). */
 $qtGo = req('GET', '/admin/quick-ticket.php', ['jar' => $agentJar]);
 check('an agent opening /admin/quick-ticket.php is sent to SmartBook (the one booking screen)',
-    $qtGo['code'] === 302 && str_contains($qtGo['location'], '/admin/smartbook.php'), 'HTTP ' . $qtGo['code'] . ' → ' . $qtGo['location']);
+    $qtGo['code'] === 302 && (str_contains($qtGo['location'], '/admin/smartbook.php') || str_contains($qtGo['location'], '/pos/')), 'HTTP ' . $qtGo['code'] . ' → ' . $qtGo['location']);
 $sbAgent = req('GET', '/admin/smartbook.php', ['jar' => $agentJar]);
 check('…and SmartBook opens for the agent', $sbAgent['code'] === 200, 'HTTP ' . $sbAgent['code'] . ($sbAgent['location'] !== '' ? ' → ' . $sbAgent['location'] : ''));
 $qtAgent = req('GET', '/admin/quick-ticket.php?legacy=1', ['jar' => $agentJar]);

@@ -532,7 +532,7 @@ final class RoleMenu
     /** "/admin/x.php" for a menu href ("x.php" or a root-relative "/me/"). */
     public static function url(string $href): string
     {
-        if ($href === 'quick-ticket.php') { return Settings::getBool('sell_one_door_on', true) ? '/pos/index.html' : '/admin/smartbook.php'; }   // pe1: one place to cut a ticket - Windows, phone and portal; the old page is a tile there
+        if ($href === 'quick-ticket.php') { return Auth::sellUrl(); }   // pe1: one place to cut a ticket - Windows, phone and portal; the old page is a tile there
         return str_starts_with($href, '/') ? $href : '/admin/' . $href;
     }
 }

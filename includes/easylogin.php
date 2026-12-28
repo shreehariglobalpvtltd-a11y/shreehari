@@ -421,7 +421,7 @@ final class EasyLogin
         Logger::audit('admin.easy_login', 'admin', (string) $a['id'], null, ['mode' => $mode], 'easy login');
         $home = Auth::homeUrl($a);
         if ($mode === 'counter' && (string) ($a['role'] ?? '') === 'counter') {
-            $home = '/admin/smartbook.php?mode=counter';
+            $home = Auth::sellUrl() === '/admin/smartbook.php' ? '/admin/smartbook.php?mode=counter' : Auth::sellUrl();
         }
         return ['ok' => true, 'redirect' => $home];
     }

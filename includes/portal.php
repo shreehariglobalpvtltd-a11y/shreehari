@@ -381,7 +381,7 @@ final class CounterPortal
     public static function home(string $role): string
     {
         return match ($role) {
-            'counter' => '/admin/smartbook.php?mode=counter',
+            'counter' => Auth::sellUrl() === '/admin/smartbook.php' ? '/admin/smartbook.php?mode=counter' : Auth::sellUrl(),
             'scanner' => '/admin/scan.php',
             default   => Auth::homeUrl(['role' => $role]),
         };

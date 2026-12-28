@@ -37,7 +37,7 @@ if (($_GET['legacy'] ?? '') !== '1') {
             $go['cname'] = $nm;
         }
     }
-    header('Location: /admin/smartbook.php' . ($go !== [] ? '?' . http_build_query($go) : ''), true, 302);
+    header('Location: ' . ($go !== [] ? '/admin/smartbook.php?' . http_build_query($go) : Auth::sellUrl()), true, 302);   // op1: a customer filled in needs the old page, the POS takes no names from an address
     exit;
 }
 

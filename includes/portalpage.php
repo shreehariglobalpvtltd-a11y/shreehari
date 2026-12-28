@@ -109,7 +109,7 @@ final class CounterPortalPage
             'launch_handler' => ['client_mode' => 'navigate-existing'],
             'icons' => [$icon('mgmt-192.png', '192x192', 'any'), $icon('mgmt-512.png', '512x512', 'any'), $icon('mgmt-maskable-512.png', '512x512', 'maskable')],
             'shortcuts' => [
-                ['name' => 'टिकट काट्ने · New ticket', 'short_name' => 'Ticket', 'url' => '/admin/smartbook.php'],
+                ['name' => 'टिकट काट्ने · New ticket', 'short_name' => 'Ticket', 'url' => Auth::sellUrl()],
                 ['name' => 'QR स्क्यान · Scan', 'short_name' => 'Scan', 'url' => '/admin/scan.php'],
                 ['name' => 'आजका टिकट · Tickets', 'short_name' => 'Tickets', 'url' => '/admin/bookings.php'],
             ],
