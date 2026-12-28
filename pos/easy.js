@@ -181,13 +181,18 @@ window.ShgEasy = function (P) {
    * Read by the same reader as the WhatsApp bot and the quick ticket desk (TicketBot, api/quick-ticket.php bot). It only fills the form;
    * what the line did not say stays as it was. Without internet the number and the name are taken out here. */
   async function line(t) {
-    t = String(t || '').trim(); if (t.length < 3) return; const has = P.live(); let f = null; const eng = t.replace(/[०-९]/g, c => c.charCodeAt(0) - 0x966);
-    const ph = (/(?:\+?(977|91)[\s-]?)?([6-9]\d{4}[\s-]?\d{5})(?!\d)/.exec(eng) || []), own = { phone: (ph[2] || '').replace(/\D/g, ''), country: ph[1] === '977' ? 'NP' : ph[1] ? 'IN' : '', name: (eng.replace(ph[0] || '\0', ' ').match(/^[\s,]*([\p{L}\p{M}.' ]{2,60})/u) || [])[1] || '' };
-    if (has.net && has.staff) try {
-      const r = await later(P.api('/api/quick-ticket.php', { action: 'bot', text: eng, direction: P.st.dir }), 9000);
-      if (r.ok && r.data.parsed) { const p = r.data.parsed, x = r.data.fields || {}, said = k => ((x[k] || {}).source === 'text' ? x[k].value : ''); f = { name: said('name') || p.name || '', phone: own.phone || p.phone || '', country: own.country, gender: said('gender'), seats: said('seats'), dir: said('direction'), date: said('date'), stop: said('boarding') }; }
+    t = String(t || '').trim(); if (t.length < 3) return false; const L = P.live(), eng = t.replace(/[०-९]/g, c => c.charCodeAt(0) - 0x966);
+    /* ten digits standing alone: a number with one digit too many is no number */
+    const m = /(^|[^\d])((?:\+?(977|91)[\s-]?)?([6-9]\d{4}[\s-]?\d{5}))(?!\d)/.exec(eng), a = m ? m.index + m[1].length : -1, front = m ? eng.slice(0, a) : eng, tail = m ? eng.slice(a + m[2].length) : '', nm = x => ((/^[\s,]*([\p{L}\p{M}.' ]{2,60})/u.exec(x) || [])[1] || '').trim();
+    const own = { phone: m ? m[4].replace(/\D/g, '') : '', country: m && m[3] ? (m[3] === '977' ? 'NP' : 'IN') : '', name: nm(front) || nm(tail) }; let f = null;
+    if (L.net && L.staff) try {
+      /* the way is sent only when berths are tapped: asked for, it would win over the way the line says */
+      const pin = P.pin(), r = await later(P.api('/api/quick-ticket.php', Object.assign({ action: 'bot', text: eng }, pin ? { direction: P.st.dir } : {})), 9000);
+      if (r.ok && r.data.parsed) { const p = r.data.parsed, x = r.data.fields || {}, said = k => ((x[k] || {}).source === 'text' ? x[k].value : p[k]) || ''; f = { name: said('name'), phone: p.phone || own.phone, country: own.country, gender: said('gender'), seats: said('seats'), dir: p.direction || '', date: said('date'), stop: said('boarding') }; }
     } catch (e) { /* the simple way */ }
-    P.fill(f || own); P.fx('ok'); return !!f;
+    const left = P.fill(f || own); if (!f && /[\p{L}\p{N}]/u.test((nm(front) ? front.replace(nm(front), '') + tail : tail.replace(nm(tail), '')))) left.push('मिति, सिट, ठाउँ');
+    if (!left.length) { P.fx('ok'); return true; }
+    P.fx('no'); P.say('यो भरिएन, आफैँ हेर्नुहोस्: ' + left.join(', '), 'bad', true); return false;
   }
 
   return { door, money, bookLink, line, whatsapp, ready, printer, design, rates };

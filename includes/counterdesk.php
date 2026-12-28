@@ -1416,8 +1416,14 @@ final class CounterDesk
         return ['s' => (string) ($v['s'] ?? ''), 'p' => (string) ($v['p'] ?? ''), 'k' => (string) ($v['k'] ?? '')];
     }
 
-    /** @throws RuntimeException a WiFi no phone could join, or a key that is not one */
-    public static function saveWifi(string $code, string $ssid, string $pass, string $key, int $by): array
+    /**
+     * Several devices of one counter hold a copy that may be minutes old, so each request says what it is for:
+     *   first = this device's own values, only while the counter has none (the first one wins); edit = the WiFi, never the key;
+     *   new = a new key (every older poster stops), never the WiFi.
+     * @return array{s:string,p:string,k:string} what is kept now
+     * @throws RuntimeException a WiFi no phone could join, or a key that is not one
+     */
+    public static function saveWifi(string $code, string $what, string $ssid, string $pass, string $key, int $by): array
     {
         $code = self::normaliseCode($code);
         $ssid = trim($ssid);
@@ -1427,14 +1433,21 @@ final class CounterDesk
         if (preg_match('/^[a-z0-9]{10,24}$/', $key) !== 1) {
             throw new RuntimeException('QR बनेन, फेरि गर्नुहोस् · Try again');
         }
-        $old = self::wifi($code);
-        $new = ['s' => $ssid, 'p' => $pass, 'k' => $key];
-        if ($old !== $new) {
-            Database::run("INSERT INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('counter_wifi', :k, :v, :b) ON DUPLICATE KEY UPDATE kvalue = VALUES(kvalue), updated_by = VALUES(updated_by)",
-                ['k' => $code, 'v' => json_encode($new, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'b' => $by]);
-            Logger::audit('counter.wifi', 'counter_location', $code, null, ['name' => $ssid, 'password' => $pass !== '' ? 'set' : 'none', 'newQr' => $old['k'] !== $key], 'passenger WiFi / QR changed on the POS by admin #' . $by);
-        }
-        return $new;
+        return Database::transaction(static function () use ($code, $what, $ssid, $pass, $key, $by): array {
+            Database::run("INSERT IGNORE INTO kv_store (kscope, kkey, kvalue, updated_by) VALUES ('counter_wifi', :k, '{}', :b)", ['k' => $code, 'b' => $by]);
+            Database::scalar("SELECT kvalue FROM kv_store WHERE kscope = 'counter_wifi' AND kkey = :k FOR UPDATE", ['k' => $code], '');
+            $old = self::wifi($code);
+            $new = $old['k'] === '' ? ['s' => $ssid, 'p' => $pass, 'k' => $key] : match ($what) {
+                'edit'  => ['s' => $ssid, 'p' => $pass, 'k' => $old['k']],
+                'new'   => ['s' => $old['s'], 'p' => $old['p'], 'k' => $key],
+                default => $old,
+            };
+            if ($old !== $new) {
+                Database::run("UPDATE kv_store SET kvalue = :v, updated_by = :b WHERE kscope = 'counter_wifi' AND kkey = :k", ['k' => $code, 'v' => json_encode($new, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'b' => $by]);
+                Logger::audit('counter.wifi', 'counter_location', $code, null, ['name' => $new['s'], 'password' => $new['p'] !== '' ? 'set' : 'none', 'newQr' => $old['k'] !== $new['k']], 'passenger WiFi / QR changed on the POS by admin #' . $by);
+            }
+            return $new;
+        });
     }
 
     /** Rewrite the old settings row from the table, so both always agree. */

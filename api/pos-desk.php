@@ -31,10 +31,10 @@ try {
     if ((string) $staff['role'] === 'agent' || (!$office && CounterDesk::forAdmin($me)['code'] !== (string) $desk['code'])) {
         Response::error('यो काउन्टर फेर्न अफिसलाई भन्नुहोस् · Ask the office to change this counter', 403);
     }
-    /* st1: the passengers' WiFi and QR key of this counter {code, wifi: {s, p, k}}: nothing else of the counter changes */
+    /* st1: the passengers' WiFi and QR key of this counter {code, wifi: {do: first|edit|new, s, p, k}}: nothing else of the counter changes */
     if (is_array($in['wifi'] ?? null)) {
         $w = static fn(string $k): string => is_string($in['wifi'][$k] ?? null) ? (string) $in['wifi'][$k] : '';
-        Response::success(['wifi' => CounterDesk::saveWifi((string) $desk['code'], $w('s'), $w('p'), $w('k'), $me)]);
+        Response::success(['wifi' => CounterDesk::saveWifi((string) $desk['code'], $w('do'), $w('s'), $w('p'), $w('k'), $me)]);
     }
     $name = $t('name', 80);
     $town = static fn(string $n): string => trim((string) (preg_split('/\s+[\x{2014}\x{2013}-]\s+/u', $n)[0] ?? ''));

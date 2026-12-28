@@ -28,7 +28,7 @@ input:focus,select:focus{outline:3px solid #0A2A5E33;border-color:#0A2A5E}.s{dis
 <script>
 (function () {
   'use strict';
-  var $ = function (i) { return document.getElementById(i); }, q = new URLSearchParams(location.search), C = q.get('c') || '', K = q.get('k') || '', WEB = !!C, S = { dir: '', date: '', n: 1, cc: 'IN', gen: 'Male', sel: [] }, info = {}, D = null, turn = 0, sent = null;
+  var $ = function (i) { return document.getElementById(i); }, q = new URLSearchParams(location.search), C = q.get('c') || '', K = q.get('k') || '', WEB = !!C, S = { dir: '', date: '', n: 1, cc: 'IN', gen: 'Male', sel: [] }, info = {}, D = null, turn = 0, sent = null, late = 0;
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, W = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिही', 'शुक्र', 'शनि'];
   function id() { var b = crypto.getRandomValues(new Uint8Array(16)), h = ''; b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; for (var i = 0; i < 16; i++) h += (b[i] + 256).toString(16).slice(1) + (i === 3 || i === 5 || i === 7 || i === 9 ? '-' : ''); return h; }
   /* the counter's own PC, or the website: the same questions */
@@ -68,8 +68,8 @@ input:focus,select:focus{outline:3px solid #0A2A5E33;border-color:#0A2A5E}.s{dis
       $('f').hidden = $('go').hidden = true; $('done').hidden = false; $('web').hidden = false; $('no').textContent = r.data.no; $('who').textContent = name + ' · ' + (lab.join(', ') || S.n + ' जना'); $('pay').textContent = fare() ? 'तिर्नुपर्ने ' + fare() : ''; $('st').innerHTML = '<p class="p">👉 काउन्टरमा पैसा दिनुहोस्<br>Pay at the counter</p>'; scrollTo(0, 0); watch(sent, 0);
     });
   };
-  function watch(i, n) { if (n > 120 || i !== sent) return; setTimeout(function () { ask({ op: 'state', id: i }).then(function (r) { if (i !== sent) return; if (r.ok && r.data.state === 'done') { $('st').innerHTML = '<div class="ok">✅ टिकट बन्यो' + (r.data.pnr ? '<br>' + esc(r.data.pnr) : '') + '</div>' + (/^https:\/\//.test(r.data.url || '') ? '<p><a href="' + esc(r.data.url) + '" style="display:block;background:#0A2A5E;color:#fff;border-radius:14px;padding:15px;font-weight:800;text-decoration:none">🎫 टिकट खोल्ने · Open my ticket</a></p>' : ''); $('pay').textContent = ''; return; } if (r.ok && r.data.state === 'failed') { $('st').innerHTML = '<p class="p">काउन्टरमा सोध्नुहोस् · Please ask at the counter</p>'; return; } watch(i, n + 1); }); }, 15000); }
-  $('more').onclick = function () { sent = null; $('name').value = $('phone').value = ''; S.sel = []; S.n = 1; $('done').hidden = $('web').hidden = true; $('f').hidden = $('go').hidden = false; load(); };
+  function watch(i, n) { if (n > 120 || i !== sent) return; setTimeout(function () { ask({ op: 'state', id: i }).then(function (r) { if (i !== sent) return; if (r.ok && r.data.state === 'done') { $('st').innerHTML = '<div class="ok">✅ टिकट बन्यो' + (r.data.pnr ? '<br>' + esc(r.data.pnr) : '') + '</div>' + (/^https:\/\//.test(r.data.url || '') ? '<p><a href="' + esc(r.data.url) + '" style="display:block;background:#0A2A5E;color:#fff;border-radius:14px;padding:15px;font-weight:800;text-decoration:none">🎫 टिकट खोल्ने · Open my ticket</a></p>' : ''); $('pay').textContent = ''; if (!r.data.url && n < 116) { late = late || n; if (n - late < 6) watch(i, n + 1); } return; } if (r.ok && r.data.state === 'failed') { $('st').innerHTML = '<p class="p">काउन्टरमा सोध्नुहोस् · Please ask at the counter</p>'; return; } watch(i, n + 1); }); }, 15000); }
+  $('more').onclick = function () { sent = null; late = 0; $('name').value = $('phone').value = ''; S.sel = []; S.n = 1; $('done').hidden = $('web').hidden = true; $('f').hidden = $('go').hidden = false; load(); };
   $('num').innerHTML = [1, 2, 3, 4, 5, 6].map(function (n) { return '<button type="button" data-v="' + n + '">' + n + '</button>'; }).join('');
   /* st1: the counter's own WiFi, told to whoever scanned its code */
   function wifi(w) {

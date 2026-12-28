@@ -108,30 +108,35 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
     var me = ++turn; if (!keep) P = null; draw();
     return post({ action: 'customer_plan', direction: S.dir, date: S.date, boarding: S.stop, seats: S.n, agentCode: B.agent }).then(function (r) {
       if (me !== turn) return; if (!r.ok) { P = null; draw(); return err(esc(r.error || r.message || 'बस भेटिएन · No bus')); }
-      err(''); P = r.data; S.dir = P.direction; var h = '', now = String(P.boarding || '').split(' @ ')[0];
+      if (!keep) err(''); P = r.data; S.dir = P.direction; var h = '', now = String(P.boarding || '').split(' @ ')[0];
       (P.stops || []).forEach(function (s) { h += '<option value="' + esc(s.name) + '"' + (s.name === now ? ' selected' : '') + '>' + esc(s.short || s.name) + (s.time ? ' · ' + esc(s.time) : '') + '</option>'; }); $('stop').innerHTML = h; S.stop = now; days(); draw();
     }, function () { if (me === turn) { P = null; draw(); err('नेट छैन, फेरि थिच्नुहोस् · No network'); } });
   }
   function days() { var l = B.days.slice(); if (P && l.indexOf(P.date) < 0) l.unshift(P.date); $('days').innerHTML = l.map(function (d) { var x = new Date(d + 'T12:00'); return '<button type="button" data-v="' + d + '">' + (d === B.today ? 'आज' : (x - new Date(B.today + 'T12:00')) === 864e5 ? 'भोलि' : W[x.getDay()] + ' ' + x.getDate()) + '</button>'; }).join(''); }
-  function link(u) { try { var x = new URL(u, location.href); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (e) { return ''; } }
+  function link(u) { if (!u) return ''; try { var x = new URL(u, location.href); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (e) { return ''; } }
   function done(x) {
     var paid = x.status === 'confirmed', pay = x.customer && x.customer.pay && x.customer.pay.url ? link(x.customer.pay.url) : ''; $('f').hidden = $('go').hidden = true; $('done').hidden = false; err('');
     if (!paid && pay) { $('done').innerHTML = '<p class="n">⏳ सिट राखियो</p><div class="seat">' + esc((x.seatLabels || []).join(', ')) + '</div><p><b>' + esc(x.pnr) + '</b></p><p>' + (x.expiresIn > 0 ? Math.floor(x.expiresIn / 60) + ' मिनेटभित्र तिर्नुहोस्, नत्र सिट छुट्छ · Pay in time to keep the seat' : 'पैसा तिरेपछि टिकट पक्का हुन्छ') + '</p><a class="b" href="' + esc(pay) + '">💳 ' + rs(x.advance && x.advance.now ? x.advance.now : x.total) + ' तिर्ने · Pay now</a>'; scrollTo(0, 0); return setTimeout(function () { location.href = pay; }, 1800); }
-    $('done').innerHTML = '<p class="n">' + (paid ? '✅ टिकट बन्यो' : '⏳ सिट राखियो') + '</p><p>' + esc(x.name) + '</p><div class="seat">' + esc((x.seatLabels || []).join(', ')) + '</div><p><b>' + esc(x.pnr) + '</b></p><p>' + esc(x.route) + '<br>' + esc(x.dateLabel) + ' · ' + esc(x.boardingName) + ' ' + esc(x.boardingTime) + '</p><p><b>' + rs(x.total) + '</b> ' + (x.isCod ? 'काउन्टरमा वा बस चढ्दा तिर्नुहोस् · Pay at the counter or on boarding' : '') + '</p>'
+    $('done').innerHTML = '<p class="n">' + (paid ? '✅ टिकट बन्यो' : '⏳ सिट राखियो') + '</p><p>' + esc(x.name) + ' · ' + (S.cc === 'NP' ? '+977 ' : '+91 ') + esc(x.phone) + '</p><div class="seat">' + esc((x.seatLabels || []).join(', ')) + '</div><p><b>' + esc(x.pnr) + '</b></p><p>' + esc(x.route) + '<br>' + esc(x.dateLabel) + ' · ' + esc(x.boardingName) + ' ' + esc(x.boardingTime) + '</p><p><b>' + rs(x.total) + '</b> ' + (x.isCod ? 'काउन्टरमा वा बस चढ्दा तिर्नुहोस् · Pay at the counter or on boarding' : '') + '</p>'
       + (x.ticketPage ? '<a class="b" href="' + esc(link(x.ticketPage)) + '">🎫 टिकट खोल्ने · Open ticket</a>' : '') + (x.familyLink ? '<a class="b w" href="https://wa.me/?text=' + encodeURIComponent('मेरो बस यहाँ हेर्नुहोस् · Follow my bus: ' + x.familyLink) + '" target="_blank" rel="noopener">👨‍👩‍👧 परिवारलाई पठाउने · Family</a>' : '')
       + (B.hi.length > 9 && !(x.whatsapp && x.whatsapp.sent) ? '<a class="b g" href="https://wa.me/' + B.hi + '?text=' + encodeURIComponent('Hi ' + x.pnr) + '" target="_blank" rel="noopener">💬 WhatsApp मा टिकट लिने</a>' : '') + '<button type="button" class="b w" id="more">➕ अर्को यात्रु</button>'; scrollTo(0, 0);
     $('more').onclick = function () { $('name').value = $('phone').value = ''; S.more = ''; $('done').hidden = true; $('f').hidden = $('go').hidden = false; plan(); };
   }
   function sell() {
-    if (busy || !P) return; var nm = $('name').value.trim(), ph = $('phone').value.replace(/\D/g, ''); if (ph.length === 13 && ph.slice(0, 3) === '977') { ph = ph.slice(3); S.cc = 'NP'; } if (ph.length === 12 && ph.slice(0, 2) === '91') { ph = ph.slice(2); S.cc = 'IN'; } if (ph.length === 11 && ph[0] === '0') ph = ph.slice(1);
+    if (busy || !P) return; var nm = $('name').value.trim(), ph = $('phone').value.replace(/\D/g, ''); if (ph.length === 13 && ph.slice(0, 3) === '977') ph = ph.slice(3); if (ph.length === 12 && ph.slice(0, 2) === '91') ph = ph.slice(2); if (ph.length === 11 && ph[0] === '0') ph = ph.slice(1);
     if (nm.length < 2) { err('नाम लेख्नुहोस् · Enter your name'); return $('name').focus(); } if (ph.length !== 10) { err('मोबाइल नम्बर १० अंकको लेख्नुहोस् · 10-digit mobile'); return $('phone').focus(); }
-    err(''); busy = true; draw(); var a = adv(), o = { action: 'customer_sell', name: nm, phone: ph, country: S.cc, seats: S.n, direction: P.direction, date: P.date, boarding: S.stop, prefer: P.seats || [], agentCode: B.agent, ad: { src: B.src }, expect: { date: P.date, direction: P.direction, boardingCode: P.boardingCode, seats: P.seatCount, total: P.fare ? P.fare.total : 0 } }; if (a) o.advance = String(a); if (S.more) o.more = S.more;
+    err(''); busy = true; draw(); var a = adv(), o = { action: 'customer_sell', name: nm, phone: ph, country: S.cc, seats: S.n, direction: P.direction, date: P.date, boarding: S.stop, prefer: P.seats || [], forOther: true, agentCode: B.agent, ad: { src: B.src }, expect: { date: P.date, direction: P.direction, boardingCode: P.boardingCode, seats: P.seatCount, total: P.fare ? P.fare.total : 0 } }; if (a) o.advance = String(a); if (S.more) o.more = S.more;
     post(o).then(function (r) {
       busy = false; if (r.ok && r.data) return done(r.data); var f = r.fields || {};
       if (f.code === 'plan_changed' && f.plan) { var old = P; P = f.plan; if (P.advance === undefined) P.advance = old.advance; draw(); return err('विवरण बदलियो — तल हेरेर फेरि थिच्नुहोस् · Details changed, check and tap again'); }
-      if (f.code === 'yours' && f.pnr) { S.more = f.pnr; draw(); var u = f.customer && f.customer.pay && f.customer.pay.url ? link(f.customer.pay.url) : ''; return err('तपाईंको टिकट पहिल्यै बनेको छ: ' + esc(f.pnr) + (u && f.status !== 'confirmed' ? '<a class="b" href="' + esc(u) + '">💳 पैसा तिर्ने · Pay</a>' : '') + '<br><small>अर्को टिकट चाहिए फेरि थिच्नुहोस् · Tap again for one more</small>'); }
+      /* the first tap did sell and its answer was lost: open that ticket. One more only by its own button */
+      if (f.code === 'yours' && f.pnr) {
+        draw(); var c = f.customer || {}, wait = f.status !== 'confirmed', u = link((wait ? c.pay && c.pay.url : c.ticketPage) || ''); $('send').disabled = true;
+        err('तपाईंको टिकट पहिल्यै बनेको छ: ' + esc(f.pnr) + (u ? '<a class="b" href="' + esc(u) + '">' + (wait ? '💳 पैसा तिर्ने · Pay' : '🎫 टिकट खोल्ने · Open ticket') + '</a>' : '') + '<button type="button" class="b w" id="one">➕ अर्को टिकट पनि चाहियो · One more</button>');
+        $('one').onclick = function () { S.more = f.pnr; err(''); draw(); sell(); }; return;
+      }
       if (f.need_otp || r.http === 428) { draw(); return err('WhatsApp code चाहिन्छ — <a href="/">यहाँबाट काट्नुहोस् · Book here</a>'); }
-      draw(); err(esc(r.error || r.message || 'टिकट बनेन · Not issued')); if (r.http === 409) plan(true);
+      draw(); err(esc(r.error || r.message || 'टिकट बनेन · Not issued')); S.more = ''; if (r.http === 409) plan(true);
     }, function () { busy = false; draw(); err('नेट छैन — फेरि थिच्नुहोस् · No network, tap again'); });
   }
   document.addEventListener('click', function (e) {
@@ -139,6 +144,8 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
     if (p === 'cc') { S.cc = v; return draw(); } if (p === 'dir') { S.dir = v; S.stop = v === B.dir ? B.town : ''; } if (p === 'days') S.date = v; if (p === 'num') S.n = +v; plan();
   });
   $('stop').onchange = function () { S.stop = this.value; plan(); }; $('send').onclick = sell; $('f').onsubmit = function (e) { e.preventDefault(); sell(); };
+  /* a number with its country in front picks the country at once, so the button already says how it is paid */
+  $('phone').oninput = function () { var v = this.value.replace(/\D/g, ''), c = v.length === 13 && v.slice(0, 3) === '977' ? 'NP' : v.length === 12 && v.slice(0, 2) === '91' ? 'IN' : ''; if (c && c !== S.cc) { S.cc = c; draw(); } }; $('phone').onchange = $('phone').oninput;
   $('phone').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } }; $('name').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('phone').focus(); } };
   $('num').innerHTML = [1, 2, 3, 4, 5, 6].map(function (n) { return '<button type="button" data-v="' + n + '">' + n + '</button>'; }).join(''); days(); plan();
 })();

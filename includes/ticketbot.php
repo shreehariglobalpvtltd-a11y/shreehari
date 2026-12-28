@@ -717,7 +717,7 @@ final class TicketBot
             'tomorrow' => 1, 'tmrw' => 1, 'tmr' => 1, 'kal' => 1, 'bholi' => 1, 'bhole' => 1,
             'भोलि' => 1, 'भोली' => 1, 'कल' => 1, 'કાલે' => 1, 'કાલ' => 1,
             'आज' => 0, 'आजै' => 0, 'अभी' => 0, 'अहिले' => 0, 'આજે' => 0, 'આજ' => 0, 'અત્યારે' => 0, 'હમણાં' => 0,
-            'today' => 0, 'aaj' => 0, 'aja' => 0, 'ajai' => 0, 'aj' => 0, 'tonight' => 0, 'now' => 0, 'abhi' => 0, 'ahile' => 0,
+            'today' => 0, 'aaj' => 0, 'aaja' => 0, 'aajai' => 0, 'aja' => 0, 'ajai' => 0, 'aj' => 0, 'tonight' => 0, 'now' => 0, 'abhi' => 0, 'ahile' => 0,
         ];
         /* \b is ASCII-only in PCRE — it is defined off \w, and the /u flag
            alone does not switch that to Unicode — so a Devanagari date word

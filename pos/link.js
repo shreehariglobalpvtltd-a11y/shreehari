@@ -84,7 +84,11 @@ window.ShgLink = function (P) {
   /* in the code on the counter only: a phone far away cannot make this counter print */
   /* st1: one QR for the whole counter. The server keeps it with the WiFi, so a new PC, or a second one, shows the same poster */
   const net = () => ((((P.setup() || {}).desks || []).concat((P.setup() || {}).desk || [])).find(d => d && d.code === cfg().code) || {}).wifi || null;
-  const key = () => { const w = net(); if (w && w.k && w.k !== cfg().kk) { cfg().kk = w.k; DB.put(cfg()); } if (!cfg().kk) { cfg().kk = P.uuid().replace(/-/g, '').slice(0, 16); DB.put(cfg()); } return cfg().kk; };
+  /* what this device knows of the counter it stands at: { s, p, k, pend } - pend = not on the server yet ('first' | 'edit' | 'new').
+     Per counter: a device that moves to another counter must not take the last one's WiFi or poster along. */
+  const own = () => { const c = cfg(), n = c.nets = c.nets || {}, k = c.code || '-'; if (!n[k]) { n[k] = { s: '', p: '', k: '', pend: '' }; if (c.kk || c.ws) { n[k] = { s: c.ws || '', p: c.wp || '', k: c.kk || '', pend: 'first' }; delete c.kk; delete c.ws; delete c.wp; } DB.put(c); } return n[k]; };
+  const now = () => { const o = own(), w = net(); return (o.pend && o.pend !== 'first') || !w || !w.k || (o.k && !P.live().staff) ? o : w; };
+  const key = () => { const n = now(); if (n.k) return n.k; const o = own(); o.k = P.uuid().replace(/-/g, '').slice(0, 16); o.pend = o.pend || 'first'; DB.put(cfg()); return o.k; };
   /* an agent sells; the counter's printer and its passengers are the counter's own */
   const may = () => !(P.live().staff && P.live().staff.role === 'agent');
   const station = () => may() && (+cfg().stn || +cfg().kiosk);
@@ -132,12 +136,23 @@ window.ShgLink = function (P) {
 
   /* ---------- setup ---------- */
   const lanUrl = () => 'http://' + lan.ips[0] + ':' + lan.port + '/';
-  const ssid = () => { const w = net(); return w && (w.s || w.k) ? { s: w.s, p: w.p } : { s: cfg().ws || '', p: cfg().wp || '' }; };
-  /* the counter's WiFi and QR to the server; false = only this device knows it (no internet, or not this counter's own login) */
-  async function saveNet(s, p) {
-    cfg().ws = s; cfg().wp = p; await DB.put(cfg()); const w = net(); if (!w || !P.live().net) return false;
-    const r = await P.api('/api/pos-desk.php', { code: cfg().code, wifi: { s, p, k: cfg().kk || key() } }).catch(() => null); if (r && r.ok) Object.assign(w, r.data.wifi); else if (r && r.msg) P.say(r.msg, 'bad'); return !!(r && r.ok);
+  const ssid = () => { const n = now(); return { s: n.s, p: n.p }; };
+  /* to the server: 'edit' = the WiFi, 'new' = a new QR, 'first' = this device's own, if the counter has none yet. false = kept here, sent when it can be */
+  let sending = false;
+  async function saveNet(what, x) {
+    const code = cfg().code, o = own(); Object.assign(o, now(), x || {}, { pend: o.pend === 'new' ? 'new' : what }); if (!o.k) key(); await DB.put(cfg()); return pushNet(code, o);
   }
+  async function pushNet(code, o) {
+    const w = net(); if (!w || !P.live().net || !P.live().staff || sending || !o.k) return false; sending = true; const was = o.pend;
+    try {
+      const say = k => P.api('/api/pos-desk.php', { code, wifi: { do: k, s: o.s, p: o.p, k: o.k } }).catch(() => null); let r = await say(was || 'first'); if (r && r.ok && was === 'new' && (r.data.wifi.s !== o.s || r.data.wifi.p !== o.p)) r = await say('edit');
+      if (!r || !r.ok) { if (r && r.msg) P.say(r.msg, 'bad'); return false; }
+      Object.assign(o, r.data.wifi, { pend: '' }); Object.assign(w, r.data.wifi); await DB.put(cfg()); return true;
+    } finally { sending = false; }
+  }
+  /* a switch turned on before this version, or without internet: the counter's QR reaches the server by itself */
+  const settleNet = async () => { if (+cfg().kiosk && may() && cfg().code && net() && (own().pend || !net().k)) { key(); if (await pushNet(cfg().code, own()) && P.page() === 'set') drawSet(); } };
+  setInterval(() => { settleNet().catch(() => {}); }, 3e4);
   const webUrl = () => 'https://www.shreehariglobal.in/pos/kiosk.html?c=' + encodeURIComponent(cfg().code) + '&k=' + key(), lanOn = () => !!(lan && lan.on && lan.ips[0]);
   const wifi = () => { const q = s => String(s).replace(/([\\;,:"])/g, '\\$1'); const w = ssid(); return w.s ? 'WIFI:T:' + (w.p ? 'WPA' : 'nopass') + ';S:' + q(w.s) + ';' + (w.p ? 'P:' + q(w.p) + ';' : '') + ';' : ''; };
   /* st1: one QR on top (the website: it shows the WiFi's name and password, then the form); with this PC's WiFi door open, the way without internet below it */
@@ -147,8 +162,9 @@ window.ShgLink = function (P) {
       + (w.s ? '<div class="c b">WiFi: ' + esc(w.s) + '</div>' + (w.p ? '<div class="c b">Password: ' + esc(w.p) + '</div>' : '') : '')
       + (lanOn() ? '<hr><div class="c b">इन्टरनेट नचल्दा · No internet</div><div class="qrs">' + (wifi() ? qr(wifi(), '1. WiFi') : '') + qr(lanUrl(), (wifi() ? '2. ' : '') + 'टिकट') + '</div>' : '')).replace('</style>', '.qrs svg.qr{width:30mm;height:30mm}.qrs.one svg.qr{width:46mm;height:46mm}.qrs div{max-width:60mm}</style>');
   };
+  let typed = null;      // half-typed WiFi outlives a redraw of the box
   async function drawSet() {
-    const box = $('lnk'); if (!box) return; const android = !!window.__shgAndroid;
+    const box = $('lnk'); if (!box) return; if ($('lws')) typed = $('lws').value !== $('lws').defaultValue || $('lwp').value !== $('lwp').defaultValue ? [cfg().code, $('lws').value, $('lwp').value] : null; const android = !!window.__shgAndroid;
     if (W && !android) lan = await W.call('lan', {}).catch(() => null);
     const T = (k, on, a, b) => '<label class="chk"><input type="checkbox" data-lk="' + k + '"' + (on ? ' checked' : '') + '><span>' + a + '<small>' + b + '</small></span></label>';
     box.innerHTML = '<h2>काउन्टर जोड्ने · Counter link</h2>'
@@ -157,24 +173,28 @@ window.ShgLink = function (P) {
       + (lan ? T('lan', lan.on, 'काउन्टरको WiFi: फोनले यो PC को printer चलाउने', lan.on ? 'खुला छ: ' + esc(lan.ips.join(', ')) + ' : ' + lan.port : 'पहिलो पटक Windows ले "Yes" सोध्छ। नेट नहुँदा पनि चल्छ।') + (lan.err ? '<p class="oldn">' + esc(lan.err) + '</p>' : '') + (lan.on ? '<div class="acts"><button type="button" class="btn dark" data-lp="pin">📱 फोन जोड्ने नम्बर</button></div>' + lan.phones.map(f => '<div class="prn-i"><span class="g">📱 ' + esc(f.name) + '</span><button type="button" class="btn red" data-lx="' + esc(f.id) + '">✕</button></div>').join('') : '') : '')
       + (android ? '<p class="hintp">काउन्टरको PC सँग जोड्न: माथिको "WiFi / LAN प्रिन्टर खोज्ने" थिच्नुहोस्, 🖥️ PC छान्नुहोस्, PC मा देखिएको ६ अंक हाल्नुहोस्।</p>' : '')
       + (!may() ? '' : T('kiosk', +cfg().kiosk, 'यात्रुले आफैँ नाम लेख्ने', 'Scan → नाम → कागज निस्कन्छ (पैसा तिरेको छैन) → तपाईंले पैसा लिएर पक्का गर्ने।'))
-      + (may() && +cfg().kiosk ? '<div class="two"><label class="fld"><span>WiFi को नाम</span><input id="lws" maxlength="32" autocomplete="off" value="' + esc(ssid().s) + '"></label><label class="fld"><span>WiFi को password</span><input id="lwp" maxlength="63" autocomplete="off" value="' + esc(ssid().p) + '"></label></div><p class="hintp">यात्रुले scan गरेपछि यही WiFi को नाम र password देख्छ। यात्रुको छुट्टै (Guest) WiFi राख्नु राम्रो।</p><div class="kq"><figure>' + window.ShgQr.svg(webUrl()) + '<figcaption>यात्रुको QR</figcaption></figure>' + (lanOn() ? (wifi() ? '<figure>' + window.ShgQr.svg(wifi()) + '<figcaption>नेट नचल्दा: 1. WiFi</figcaption></figure>' : '') + '<figure>' + window.ShgQr.svg(lanUrl()) + '<figcaption>नेट नचल्दा: ' + (wifi() ? '2. ' : '') + 'टिकट</figcaption></figure>' : '') + '</div><button type="button" class="btn dark" data-lp="poster">🖨️ यो QR छाप्ने</button> <button type="button" class="btn" data-lp="newkey">नयाँ QR</button>' : '')
+      + (may() && +cfg().kiosk ? '<div class="two"><label class="fld"><span>WiFi को नाम</span><input id="lws" maxlength="32" autocomplete="off" value="' + esc(ssid().s) + '"></label><label class="fld"><span>WiFi को password</span><input id="lwp" maxlength="63" autocomplete="off" value="' + esc(ssid().p) + '"></label></div><button type="button" class="btn dark" data-lp="wifi">WiFi सेभ · Save</button><p class="hintp">यात्रुले scan गरेपछि यही WiFi को नाम र password देख्छ। यात्रुको छुट्टै (Guest) WiFi राख्नु राम्रो।</p><div class="kq"><figure>' + window.ShgQr.svg(webUrl()) + '<figcaption>यात्रुको QR</figcaption></figure>' + (lanOn() ? (wifi() ? '<figure>' + window.ShgQr.svg(wifi()) + '<figcaption>नेट नचल्दा: 1. WiFi</figcaption></figure>' : '') + '<figure>' + window.ShgQr.svg(lanUrl()) + '<figcaption>नेट नचल्दा: ' + (wifi() ? '2. ' : '') + 'टिकट</figcaption></figure>' : '') + '</div><button type="button" class="btn dark" data-lp="poster">🖨️ यो QR छाप्ने</button> <button type="button" class="btn" data-lp="newkey">नयाँ QR</button>' : '')
       + T('snd', +cfg().snd, 'आवाज · Sound', 'क्लिक, टिकट काटेको र यात्रु आएको आवाज');
+    if (typed && typed[0] === cfg().code && $('lws')) { $('lws').value = typed[1]; $('lwp').value = typed[2]; }
     P.segs();
   }
   document.addEventListener('change', async e => {
     const i = e.target, k = i.dataset && i.dataset.lk;
-    if (i.id === 'lws' || i.id === 'lwp') { const s = $('lws').value.trim(), p = $('lwp').value; if (p && p.length < 8) return P.say('WiFi को password कम्तीमा ८ अक्षर हुन्छ', 'bad'); if (await saveNet(s, p)) P.say('✅ WiFi सेभ भयो', 'ok'); return drawSet(); }
     if (!k) return;
     if (k === 'lan') { i.disabled = true; await W.call('lan', { on: i.checked }).then(() => W.call('lanStart', { desk: P.desk().name })).then(() => info(), x => P.say(x.message, 'bad')); return drawSet(); }
     if (k === 'kiosk' && i.checked && !cfg().code) { i.checked = false; return P.say('पहिले काउन्टर छानेर सेभ गर्नुहोस्', 'bad'); }
-    cfg()[k] = i.checked ? 1 : 0; await DB.put(cfg()); awake(); info(); if (k === 'snd') fx('ok'); if (k === 'kiosk' && i.checked) { const w = net(); if (w && !w.k) await saveNet(cfg().ws || '', cfg().wp || ''); } if (k === 'stn' || k === 'kiosk') poll(); drawSet();
+    cfg()[k] = i.checked ? 1 : 0; await DB.put(cfg()); awake(); info(); if (k === 'snd') fx('ok'); if (k === 'kiosk' && i.checked) await settleNet(); if (k === 'stn' || k === 'kiosk') poll(); drawSet();
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
     if (D.ask) { const a = asks.find(x => x.id === D.ask); if (a) serve(a); }
     if (D.lp === 'pin') { const p = await W.call('lanPin'); pinOpen = true; P.ask('फोनमा यो नम्बर हाल्नुहोस्', '<p class="seat">' + esc(p) + '</p><p>फोनको S Hari Global Private Limited → सेटिङ → "WiFi / LAN प्रिन्टर खोज्ने" → 🖥️ यो PC। फोन यही WiFi मा हुनुपर्छ। ५ मिनेट चल्छ।</p>', [['बन्द', 1, 'dark']]).then(() => { pinOpen = false; }); }
+    if (D.lp === 'wifi') {
+      const n = $('lws').value.trim(), w = $('lwp').value; if (w && w.length < 8) return P.say('WiFi को password कम्तीमा ८ अक्षर हुन्छ', 'bad'); if (w && !n) return P.say('WiFi को नाम लेख्नुहोस्', 'bad');
+      b.disabled = true; const ok = await saveNet('edit', { s: n, p: w }); typed = null; drawSet(); P.say(ok ? '✅ WiFi सेभ भयो' : 'यो device मा सेभ भयो — नेट आएपछि सबैतिर मिल्छ', ok ? 'ok' : 'bad');
+    }
     if (D.lp === 'poster') P.print(poster()).then(() => P.say('🖨️ QR पठाइयो', 'ok'), P.bad);
-    if (D.lp === 'newkey' && await P.ask('नयाँ QR बनाउने?', '<p>पुरानो छापेको QR (इन्टरनेटबाट खुल्ने) चल्न छोड्छ।</p>', [['होइन', null], ['बनाउने', 1, 'dark']])) { const w = ssid(); if (net()) net().k = ''; cfg().kk = ''; key(); if (net() && !await saveNet(w.s, w.p)) P.say('नयाँ QR नेट आएपछि मात्र मिल्छ', 'bad'); drawSet(); for (const a of open().filter(x => x.srv)) await close(a, 'void'); poll(); }
+    if (D.lp === 'newkey' && await P.ask('नयाँ QR बनाउने?', '<p>पुरानो छापेको QR (इन्टरनेटबाट खुल्ने) चल्न छोड्छ।</p>', [['होइन', null], ['बनाउने', 1, 'dark']])) { if (!await saveNet('new', { k: P.uuid().replace(/-/g, '').slice(0, 16) })) P.say('नयाँ QR यहाँ बन्यो — नेट आएपछि आफैँ मिल्छ', 'bad'); drawSet(); for (const a of open().filter(x => x.srv)) await close(a, 'void'); poll(); }
     if (D.lx) { await W.call('lanDrop', { id: D.lx }); drawSet(); }
   });
   const awake = () => { if (W) W.call('awake', { on: !!(+cfg().stn || +cfg().kiosk || (lan && lan.on)) }).catch(() => {}); };

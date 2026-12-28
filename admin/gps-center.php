@@ -24,7 +24,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $flash = ['ok', 'Bus GPS ready. Open its OwnTracks setup link on that bus phone; location permission and Import are completed on the phone.'];
         } elseif ($action === 'detach') {      // st1: this phone stops at once (api/gps.php answers 403); the bus can take another one
             $tid = (int) ($_POST['tracker_id'] ?? 0);
-            $row = Database::fetch('SELECT g.id, g.bus_id, g.label, b.bus_number FROM gps_trackers g JOIN buses b ON b.id = g.bus_id WHERE g.id = :i AND g.is_active = 1', ['i' => $tid]);
+            $row = Database::fetch('SELECT g.id, g.bus_id, g.label, b.bus_number FROM gps_trackers g JOIN buses b ON b.id = g.bus_id WHERE g.id = :i AND g.is_active = 1 AND g.kind = \'phone\'', ['i' => $tid]);
             if ($row === null) { throw new RuntimeException('यो फोन पहिल्यै छुटाइसकेको छ · Already detached.'); }
             GpsTrackers::setActive($tid, false);
             Logger::audit('gps_center.detach', 'bus', (string) $row['bus_id'], ['tracker' => $tid], null, 'phone taken off ' . $row['bus_number'] . ' by admin #' . $admin['id']);
