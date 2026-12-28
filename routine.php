@@ -19,6 +19,7 @@ declare(strict_types=1);
 define('SHG_APP', true);
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/busroutine.php';
+require_once INCLUDE_PATH . '/rundays.php';
 require_once INCLUDE_PATH . '/fare.php';
 
 Security::requireRateLimit('routine_page', Security::clientIp(), 60, 60);
@@ -165,7 +166,7 @@ footer{background:var(--navy);color:#cbd5e1;padding:16px 0;font-size:13px}
 
 <main class="wrap">
   <h1>Bus Routine <span class="live">LIVE</span></h1>
-  <p class="sub">3 buses · one departure every day · Gujarat ⇄ Rupaidiha (Nepal border). बस रुटिन — हरेक दिन एउटा बस।</p>
+  <p class="sub">Gujarat ⇄ Rupaidiha (Nepal border) · <?= Security::e(RunDays::say('en')) ?>. बस रुटिन — <?= Security::e(RunDays::say('ne')) ?>।</p>
 
 <?php if (!$on): ?>
   <div class="card"><h2>The routine is being updated</h2><p style="padding:0 16px">Please call <?= $e($phone) ?> for today's departure.</p></div>
@@ -250,7 +251,7 @@ footer{background:var(--navy);color:#cbd5e1;padding:16px 0;font-size:13px}
     <p class="pk-n">नेपाल → भारत: रुपैडिहाबाट बेलुका <?= $nextNp !== null ? $e($nextNp['depTime']) : '18:00' ?> · Nepal → India leaves Rupaidiha at <?= $nextNp !== null ? $e($nextNp['depTime']) : '18:00' ?>.</p>
   </section>
   <?php endif; ?>
-  <p class="how">हरेक दिन एउटा बस जान्छ र एउटा फर्कन्छ। ३ वटा बस पालैपालो चल्छन् · One bus leaves each way every day; our 3 buses take turns.</p>
+  <p class="how">बस <?= Security::e(RunDays::say('ne')) ?> दुवैतिरबाट छुट्छ · A bus leaves each way <?= Security::e(RunDays::say('en')) ?>.</p>
 <?php endif; ?>
 </main>
 

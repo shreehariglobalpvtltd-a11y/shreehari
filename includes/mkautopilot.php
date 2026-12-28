@@ -48,6 +48,7 @@ if (!defined('SHG_APP')) {
 }
 
 require_once __DIR__ . '/campaigns.php';
+require_once __DIR__ . '/rundays.php';
 require_once __DIR__ . '/customerdirectory.php';
 
 final class MkAutopilot
@@ -791,7 +792,7 @@ final class MkAutopilot
                  . ", coming back (Rupaidiha → Gujarat) from ₹" . $facts['fare_back']
                  . ((int) ($facts['fare_back_max'] ?? 0) > (int) $facts['fare_back'] ? ' up to ₹' . (int) $facts['fare_back_max'] : '') . "\n"
              . '- Departures: ' . implode('; ', array_merge($facts['deps']['toNepal'], $facts['deps']['toIndia'])) . "\n"
-             . ($facts['daily'] ? "- A bus runs every day.\n" : '')
+             . ($facts['daily'] ? '- A bus runs ' . RunDays::say('en') . ".\n" : '')
              . ($facts['offer'] !== ''
                  ? '- The owner\'s current offer — the line MUST mention it: ' . $facts['offer']
                    . (($facts['offer_go'] ?? 0) > 0 && $facts['offer_go'] < $facts['fare_go'] ? ' (after the offer: home ₹' . $facts['offer_go'] . ', back ₹' . $facts['offer_back'] . ')' : '') . "\n"

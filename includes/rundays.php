@@ -42,6 +42,31 @@ final class RunDays
         return match ($mode) { 'odd' => $d % 2 === 1, 'even' => $d % 2 === 0, 'none' => false, default => true };
     }
 
+    /**
+     * The rule in words for a passenger: "हरेक दिन" / "every day", or "बिजोर मितिमा (1, 3, 5…)" / "on odd dates (1, 3, 5…)".
+     * Every public text that says how often the bus runs asks here (rw1, 28 Dec 2026), so it follows the calendar.
+     */
+    public static function say(string $lang = 'ne'): string
+    {
+        $w = [
+            'all'  => ['ne' => 'हरेक दिन', 'hi' => 'हर दिन', 'en' => 'every day'],
+            'odd'  => ['ne' => 'बिजोर मितिमा (1, 3, 5…)', 'hi' => 'विषम तारीख़ों को (1, 3, 5…)', 'en' => 'on odd dates (1, 3, 5…)'],
+            'even' => ['ne' => 'जोर मितिमा (2, 4, 6…)', 'hi' => 'सम तारीख़ों को (2, 4, 6…)', 'en' => 'on even dates (2, 4, 6…)'],
+            'none' => ['ne' => 'तोकिएको मितिमा', 'hi' => 'तय तारीख़ों को', 'en' => 'on set dates'],
+        ];
+        try {
+            $m = self::rule()['mode'];
+        } catch (Throwable $e) {
+            $m = 'all';
+        }
+        return $w[$m][$lang] ?? $w[$m]['en'];
+    }
+
+    public static function daily(): bool
+    {
+        return self::say('en') === 'every day';
+    }
+
     /** Does the daily bus run on this date? @param array<string,mixed>|null $rule rule() (null = the saved one) */
     public static function runs(string $date, ?array $rule = null): bool
     {

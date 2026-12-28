@@ -404,7 +404,8 @@ final class SocialPosts
     {
         require_once INCLUDE_PATH . '/offercard.php';
         [$phone, $site] = self::contact();
-        $lines = ['🕒 हरेक दिन बस — समय तालिका · Daily bus timetable'];
+        require_once INCLUDE_PATH . '/rundays.php';
+        $lines = ['🕒 बस ' . RunDays::say('ne') . ' — समय तालिका · Bus timetable, ' . RunDays::say('en')];
         $n = 0;
         $seen = [];
         foreach (Database::fetchAll('SELECT id, from_city, to_city, dep_time, arr_time, day_offset FROM routes WHERE is_active = 1 ORDER BY sort_order, dep_time, id') as $r) {

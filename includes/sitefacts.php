@@ -179,6 +179,18 @@ final class SiteFacts
      */
     public static function all(): array
     {
+        return self::facts();
+    }
+
+    /** rw1 (28 Dec 2026): how often the bus runs, in words ({{f:run.ne}} …); css hides the old "one daily service" note. @return array<string,string> */
+    private static function runWords(): array
+    {
+        require_once __DIR__ . '/rundays.php';
+        return ['ne' => RunDays::say('ne'), 'hi' => RunDays::say('hi'), 'en' => RunDays::say('en'), 'css' => RunDays::daily() ? '' : '.daily-service-note{display:none}'];
+    }
+
+    private static function facts(): array
+    {
         if (self::$memo !== null) {
             return self::$memo;
         }
@@ -352,6 +364,7 @@ final class SiteFacts
             'places'    => ImgSmall::rows(self::pickupPlaces(), 'photo', 160),   // 25 Nov 2026 (wx1-c1): home "main pickup points" map links
             'expanding' => true,
             'nepal'     => $nepal,
+            'run'       => self::runWords(),
             'support'   => $support,
             'npr'       => round(Settings::getFloat('npr_per_inr', defined('NPR_PER_INR') ? (float) NPR_PER_INR : 1.6), 4),
             'fares'     => $fares,

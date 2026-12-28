@@ -632,10 +632,11 @@ final class WaFaq
                     if ($want === $name || str_contains($name, $want) || str_contains($want, $name)
                         || Boarding::stopDisplay($want)['code'] === Boarding::stopDisplay($s['name'])['code']) {
                         $at = self::short($s['name']);
+                        require_once __DIR__ . '/rundays.php';
                         return self::t($lang,
-                            $at . ' बाट ' . $r['to'] . ' जाने बस हरेक दिन ' . self::clock($s['time']) . ' मा छुट्छ। ' . $early,
-                            $at . ' से ' . $r['to'] . ' जाने वाली बस रोज़ ' . self::clock($s['time']) . ' पर निकलती है। ' . $early,
-                            'The bus from ' . $at . ' to ' . $r['to'] . ' leaves daily at ' . self::clock($s['time']) . '. ' . $early)
+                            $at . ' बाट ' . $r['to'] . ' जाने बस ' . RunDays::say('ne') . ' ' . self::clock($s['time']) . ' मा छुट्छ। ' . $early,
+                            $at . ' से ' . $r['to'] . ' जाने वाली बस ' . RunDays::say('hi') . ' ' . self::clock($s['time']) . ' पर निकलती है। ' . $early,
+                            'The bus from ' . $at . ' to ' . $r['to'] . ' leaves ' . RunDays::say('en') . ' at ' . self::clock($s['time']) . '. ' . $early)
                             . "\n" . self::bookLine($lang);
                     }
                 }

@@ -145,7 +145,9 @@ function ai_system_prompt(bool $chat = false): string
     }
     $bagTxt = "1 suitcase ({$bag['free']} kg) + 1 cabin bag" . ($bag['cabin'] > 0 ? " ({$bag['cabin']} kg)" : '');
 
-    return "You are {$me}, the assistant of {$company}: the daily AC sleeper bus between Gujarat (India) and the Rupaidiha–Jamunaha border (Nepal). Now: {$now} IST.\n\n"
+    require_once __DIR__ . '/rundays.php';
+    $runs = RunDays::say('en');
+    return "You are {$me}, the assistant of {$company}: the AC sleeper bus between Gujarat (India) and the Rupaidiha–Jamunaha border (Nepal). It runs {$runs}; never promise another date. Now: {$now} IST.\n\n"
         . ($asked
             ? "ANSWER EXACTLY WHAT WAS ASKED, in the person's own language, using the conversation so far. Our topics are booking, seats and cabins, fares, timings and pickups, the border crossing, luggage, payments, cancellations and refunds, tracking, offices and contacts. Offer a ticket ONLY when they asked to travel or to book - never answer a question with a booking prompt. If you are not sure, say so plainly and give the office number.\n\n"
             : "ANSWER ONLY about this bus service: booking, seats and cabins, fares, timings and pickups, the border crossing, luggage, payments, cancellations and refunds, tracking, offices. For anything else say politely, in the user's language, that you only help with the bus service, and give the office number.\n\n")

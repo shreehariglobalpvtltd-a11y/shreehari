@@ -302,8 +302,8 @@ final class RoutePages
             'en' => [
                 'title'   => '%s to %s Bus — AC Sleeper | %s',
                 'h1'      => '%s to %s bus',
-                'lead'    => 'Direct AC sleeper coach, every day. Departs %s at %s, reaches %s at %s (+%d day). %d km on one ticket — no change of bus at the border.',
-                'timetable' => 'Timetable', 'dep' => 'Departure', 'arr' => 'Arrival', 'daily' => 'Every day', 'distance' => 'Distance',
+                'lead'    => 'Direct AC sleeper coach, {run}. Departs %s at %s, reaches %s at %s (+%d day). %d km on one ticket — no change of bus at the border.',
+                'timetable' => 'Timetable', 'dep' => 'Departure', 'arr' => 'Arrival', 'daily' => '{run}', 'distance' => 'Distance',
                 'boarding' => 'Boarding points', 'drop' => 'Drop points', 'time' => 'Time', 'stop' => 'Stop',
                 'fare'    => 'Fare', 'sharing' => 'Sharing sleeper, per person', 'single' => 'Private single cabin', 'double' => 'Private double cabin (2 people)',
                 'fareNote' => 'Same fare online and at the counter. Pay by UPI, eSewa QR, or cash on the bus.',
@@ -323,8 +323,8 @@ final class RoutePages
             'hi' => [
                 'title'   => '%s से %s बस — AC स्लीपर | %s',
                 'h1'      => '%s से %s बस',
-                'lead'    => 'सीधी AC स्लीपर बस, हर दिन। %s से %s बजे रवाना, %s पर %s बजे (+%d दिन) पहुँच। एक ही टिकट पर %d किमी — बॉर्डर पर बस बदलनी नहीं पड़ती।',
-                'timetable' => 'समय सारणी', 'dep' => 'रवानगी', 'arr' => 'पहुँच', 'daily' => 'रोज़', 'distance' => 'दूरी',
+                'lead'    => 'सीधी AC स्लीपर बस, {run}। %s से %s बजे रवाना, %s पर %s बजे (+%d दिन) पहुँच। एक ही टिकट पर %d किमी — बॉर्डर पर बस बदलनी नहीं पड़ती।',
+                'timetable' => 'समय सारणी', 'dep' => 'रवानगी', 'arr' => 'पहुँच', 'daily' => '{run}', 'distance' => 'दूरी',
                 'boarding' => 'बोर्डिंग पॉइंट', 'drop' => 'उतरने की जगह', 'time' => 'समय', 'stop' => 'स्टॉप',
                 'fare'    => 'किराया', 'sharing' => 'शेयरिंग स्लीपर, प्रति व्यक्ति', 'single' => 'प्राइवेट सिंगल केबिन', 'double' => 'प्राइवेट डबल केबिन (2 लोग)',
                 'fareNote' => 'ऑनलाइन और काउंटर पर एक ही किराया। UPI, eSewa QR या बस में नकद।',
@@ -344,8 +344,8 @@ final class RoutePages
             'ne' => [
                 'title'   => '%s देखि %s बस — AC स्लिपर | %s',
                 'h1'      => '%s देखि %s बस',
-                'lead'    => 'सिधा AC स्लिपर बस, हरेक दिन। %s बाट %s बजे छुट्छ, %s मा %s बजे (+%d दिन) पुग्छ। एउटै टिकटमा %d किमी — बोर्डरमा बस फेर्नु पर्दैन।',
-                'timetable' => 'समय तालिका', 'dep' => 'छुट्ने', 'arr' => 'पुग्ने', 'daily' => 'हरेक दिन', 'distance' => 'दूरी',
+                'lead'    => 'सिधा AC स्लिपर बस, {run}। %s बाट %s बजे छुट्छ, %s मा %s बजे (+%d दिन) पुग्छ। एउटै टिकटमा %d किमी — बोर्डरमा बस फेर्नु पर्दैन।',
+                'timetable' => 'समय तालिका', 'dep' => 'छुट्ने', 'arr' => 'पुग्ने', 'daily' => '{run}', 'distance' => 'दूरी',
                 'boarding' => 'चढ्ने ठाउँ', 'drop' => 'ओर्लने ठाउँ', 'time' => 'समय', 'stop' => 'स्टप',
                 'fare'    => 'भाडा', 'sharing' => 'सेयरिङ स्लिपर, प्रति व्यक्ति', 'single' => 'प्राइभेट सिंगल केबिन', 'double' => 'प्राइभेट डबल केबिन (२ जना)',
                 'fareNote' => 'अनलाइन र काउन्टरमा एउटै भाडा। UPI, eSewa QR वा बसमै नगद।',
@@ -369,6 +369,10 @@ final class RoutePages
         $lug = TravelGuide::luggage();
         $kg  = static fn(int $n): string => $lang === 'ne' ? strtr((string) $n, ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९']) : (string) $n;
         $out['a6'] = str_replace(['{FREE}', '{CABIN}'], [$kg($lug['free']), $kg($lug['cabin'])], (string) $out['a6']);
+        require_once INCLUDE_PATH . '/rundays.php';      // rw1: how often it runs = the bus calendar's rule
+        $run = RunDays::say($lang);
+        $out['lead']  = str_replace('{run}', $run, (string) $out['lead']);
+        $out['daily'] = str_replace('{run}', $run, (string) $out['daily']);
         return $out;
     }
 

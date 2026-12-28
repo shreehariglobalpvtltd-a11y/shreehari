@@ -169,7 +169,7 @@ final class ApBrain
         $intents = $customer
             ? "book | status | resend | cancel | edit | bus | company | join | question | other"
             : implode(' | ', self::INTENTS);
-        $s = "You are the WhatsApp desk of " . $co['name'] . ", a bus company running daily AC sleeper coaches between Gujarat (India) "
+        $s = "You are the WhatsApp desk of " . $co['name'] . ", a bus company running AC sleeper coaches between Gujarat (India) "
            . "and Rupaidiha / Nepalgunj (Nepal). Read ONE WhatsApp message and return JSON saying what the sender wants. Messages arrive in "
            . "Nepali, Hindi, English, romanised Nepali or Hindi, or a mix.\n\n"
            . "intent is one of: " . $intents . ".\n"
@@ -216,7 +216,8 @@ final class ApBrain
             return '';
         }
         $l = array_map(static fn(array $r): string => $r['from_city'] . ' → ' . $r['to_city'] . ' ' . substr((string) $r['dep_time'], 0, 5), $rows);
-        return 'Daily buses: ' . implode('; ', $l) . "\n";
+        require_once __DIR__ . '/rundays.php';
+        return 'Buses (they run ' . RunDays::say('en') . ', no other date): ' . implode('; ', $l) . "\n";
     }
 
     /** What the deterministic parser already saw, so a small model need not re-derive it. */
