@@ -404,6 +404,12 @@ $iss = Auth::issueOtp('admin:' . $X, 'login', 'whatsapp');
 check('…the owner\'s code still opens it', Auth::adminLogin2faVerify((string) $iss['code'])['ok'] && sid() === $X);
 
 section('review: the WhatsApp door works on the WHOLE number (+91 vs +977)');
+/* 28 Dec 2026: with otp_on a login code leaves through OtpService, not Notify's journal; the last line there was an older message. The whole number is caught where it is handed to the sender. */
+require_once INCLUDE_PATH . '/otpservice.php';
+$sentTo = [];
+OtpService::$sendHook = static function (string $ch, string $intl, string $code) use (&$sentTo): array { $sentTo[] = $intl; return ['success' => true, 'error' => '']; };
+$lastTo = static function () use (&$sentTo): string { $j = Notify::whatsappJournal(); return $sentTo !== [] ? (string) end($sentTo) : (Settings::getBool('otp_on', false) ? '' : (string) (end($j)['to'] ?? '')); };
+$quiet = static function () use (&$sentTo): void { $sentTo = []; Database::run("DELETE FROM rate_limits WHERE bucket LIKE 'otp%' OR bucket LIKE 'agent_otp%'"); };
 $NP  = $mk('od1_np_agent', 'agent', $PHNP, 'NpAgent#2026', 'OD1 Nepal Agent');
 $IN2 = $mk('od1_in_agent2', 'agent', $PHT, 'InAgent#2026', 'OD1 India Twin');
 $NP2 = $mk('od1_np_counter2', 'counter', $PHT, 'NpCounter#2026', 'OD1 Nepal Twin');
@@ -414,9 +420,8 @@ Database::update('admins', ['phone' => $PHU], 'id = :i', ['i' => $UNK]);
 check('setup: +977 on file / no country on file', TeamPortal::intlFor($PHNP, ['id' => $NP, 'phone' => '+977 ' . $PHNP]) === '977' . $PHNP
     && TeamPortal::intlFor($PHU, ['id' => $UNK, 'phone' => $PHU]) === '');
 fresh(); OneDoor::who($PHNP, '91');   // the +977 member's digits typed with the default +91
-OneDoor::codeSend();
-$j = Notify::whatsappJournal();
-$to = (string) (end($j)['to'] ?? '');
+$quiet(); OneDoor::codeSend();
+$to = $lastTo();
 check('a +977 member\'s login code goes to +977, never to the +91 twin', $to === '977' . $PHNP, $to);
 fresh(); OneDoor::who($PHNP, '91');
 $twin = Auth::issueOtp('agent:' . $PHNP, 'login', 'whatsapp');   // a code the +91 holder got for himself
@@ -438,9 +443,9 @@ $_SESSION['ap_login_pick'] = ['phone' => $PHT, 'ids' => [$IN2], 't' => time()]; 
 check('…nor a list from before the fix', !Auth::agentLoginPick($IN2)['ok'] && sid() === 0);
 check('…Switch ID does not count the other country\'s twin', HomeBoard::otherIds($IN2) === 0 && HomeBoard::otherIds($NP2) === 0);
 fresh(); OneDoor::who($PHU, '91');
-$n0 = count(Notify::whatsappJournal());
+$quiet(); $n0 = count(Notify::whatsappJournal());
 OneDoor::codeSend();
-check('no country on file: no login code is sent anywhere', count(Notify::whatsappJournal()) === $n0);
+check('no country on file: no login code is sent anywhere', count(Notify::whatsappJournal()) === $n0 && $sentTo === []);
 foreach (['91', '977'] as $cc) {
     fresh(); OneDoor::who($PHU, $cc);
     OneDoor::waStart();
@@ -451,15 +456,13 @@ foreach (['91', '977'] as $cc) {
     check("…nor does a hi + YES from +$cc open it", sid() === 0 && empty($r['go']), json_encode($r, JSON_UNESCAPED_UNICODE));
 }
 fresh();
-$ok = Auth::agentLoginStart('', '+977 ' . $PHNP)['ok'];
-$j = Notify::whatsappJournal();
-check('…the /me/ API door (mobile typed with +977) sends to +977 too', $ok && (string) (end($j)['to'] ?? '') === '977' . $PHNP);
+$quiet(); $ok = Auth::agentLoginStart('', '+977 ' . $PHNP)['ok'];
+check('…the /me/ API door (mobile typed with +977) sends to +977 too', $ok && $lastTo() === '977' . $PHNP);
 $codeNP = (int) AgentWallet::nextFreeAgentCode();
 AgentWallet::setAgentCode($NP, $codeNP);
 fresh();
-$ok = Auth::agentLoginStart((string) $codeNP, $PHNP)['ok'];
-$j = Notify::whatsappJournal();
-check('…and the older agent code + mobile door sends to the agent\'s own +977', $ok && (string) (end($j)['to'] ?? '') === '977' . $PHNP);
+$quiet(); $ok = Auth::agentLoginStart((string) $codeNP, $PHNP)['ok'];
+check('…and the older agent code + mobile door sends to the agent\'s own +977', $ok && $lastTo() === '977' . $PHNP);
 fresh();
 $own = Auth::issueOtp('agent:977' . $PHNP, 'login', 'whatsapp');
 $v = Auth::agentLoginVerify((string) $codeNP, $PHNP, (string) $own['code']);
@@ -470,9 +473,10 @@ check('…and the +91 one does not', !Auth::agentLoginVerify((string) $codeNP, $
 $codeUNK = (int) AgentWallet::nextFreeAgentCode();
 AgentWallet::setAgentCode($UNK, $codeUNK);
 fresh();
-$ok = Auth::agentLoginStart((string) $codeUNK, $PHU)['ok'];
-$j = Notify::whatsappJournal();
-check('…the agent code + mobile door keeps the old +91 for a number with no country (unchanged, needs the agent code)', $ok && (string) (end($j)['to'] ?? '') === '91' . $PHU);
+$quiet(); $ok = Auth::agentLoginStart((string) $codeUNK, $PHU)['ok'];
+check('…the agent code + mobile door keeps the old +91 for a number with no country (unchanged, needs the agent code)', $ok && $lastTo() === '91' . $PHU);
+
+OtpService::$sendHook = null;
 
 section('review: no half-done step outlives Start again, a sign-in or a sign-out');
 fresh(); OneDoor::who($PH, '91');
