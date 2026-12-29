@@ -78,7 +78,8 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
     <div class="s d" id="days" style="margin:10px 0 12px"></div>
     <label>चढ्ने ठाउँ · Pickup<select id="stop"></select></label>
     <label style="margin-bottom:4px">कति जना · People</label><div class="s" id="num"></div></section>
-  <section aria-live="polite"><div class="sum"><div id="trip"><small>बस हेर्दैछु… · Loading</small></div><b id="fare"></b></div><p class="hint" id="rule"></p></section>
+  <section aria-live="polite"><div class="sum"><div id="trip"><small>बस हेर्दैछु… · Loading</small></div><b id="fare"></b></div>
+    <div id="advB" hidden><label style="margin:12px 0 6px">अहिले कति तिर्ने? · Pay now<input id="adv" inputmode="numeric" maxlength="6" autocomplete="off"></label><div class="s" id="advS"></div></div><p class="hint" id="rule"></p></section>
 </form>
 <section id="done" class="ok" hidden></section>
 <p style="text-align:center"><a href="/route-map.php" style="color:#0A2A5E;font-weight:700">🗺️ बस चढ्ने ठाउँ आउने बाटो · Map</a></p>
@@ -88,7 +89,7 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
 (function () {
   'use strict';
   var B = <?= json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>, $ = function (i) { return document.getElementById(i); };
-  var S = { dir: B.dir, date: '', n: 1, cc: B.cc, stop: B.town, own: true, more: '' }, P = null, turn = 0, busy = false, W = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिही', 'शुक्र', 'शनि'];
+  var S = { dir: B.dir, date: '', n: 1, cc: B.cc, stop: B.town, own: true, more: '', adv: null, full: false }, P = null, turn = 0, busy = false, W = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिही', 'शुक्र', 'शनि'];
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, rs = function (v) { return '₹' + Math.round(+v || 0).toLocaleString('en-IN'); };
   function post(o, again) {
     return fetch('/api/quick-ticket.php', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': B.csrf }, body: JSON.stringify(o) }).then(function (r) {
@@ -98,11 +99,17 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
   }
   function err(t) { $('m').innerHTML = t || ''; $('m').hidden = !t; if (t) $('m').scrollIntoView({ block: 'center' }); }
   function seg(i, v) { [].forEach.call($(i).children, function (b) { b.setAttribute('aria-pressed', b.dataset.v === String(v)); }); }
-  function adv() { return P && P.advance && +P.advance.min > 0 && S.cc !== 'NP' && P.direction !== 'toIndia' && P.fare && +P.fare.total > +P.advance.min ? +P.advance.min : 0; }
+  /* the smallest advance of this sale (0 = no advance here: paid at the counter or on boarding), and what the passenger chose: any sum up to the fare */
+  function low() { return P && P.advance && +P.advance.min > 0 && S.cc !== 'NP' && P.direction !== 'toIndia' && P.fare && +P.fare.total > +P.advance.min ? +P.advance.min : 0; }
+  function adv() { var m = low(); return !m ? 0 : S.full ? +P.fare.total : Math.min(+P.fare.total, S.adv === null ? m : S.adv); }
+  function chips() {
+    var m = low(), t = m ? +P.fare.total : 0, l = m ? [m, 1000, Math.round(t / 2)].filter(function (v, i, x) { return v >= m && v < t && x.indexOf(v) === i; }).sort(function (a, b) { return a - b; }) : []; $('advB').hidden = !m; if (!m) return;
+    if (document.activeElement !== $('adv')) $('adv').value = adv(); var now = adv(); $('advS').innerHTML = l.map(function (v) { return '<button type="button" data-v="' + v + '" aria-pressed="' + (!S.full && v === now) + '">' + rs(v) + '</button>'; }).join('') + '<button type="button" data-v="full" aria-pressed="' + (now >= t) + '">पूरा ' + rs(t) + '</button>';
+  }
   function draw() {
-    seg('dir', S.dir); seg('days', P ? P.date : S.date); seg('num', S.n); seg('cc', S.cc); var a = adv(), b = $('send');
+    seg('dir', S.dir); seg('days', P ? P.date : S.date); seg('num', S.n); seg('cc', S.cc); var a = adv(), m = low(), b = $('send'); chips();
     $('trip').innerHTML = P ? '<b style="font-size:18px">' + esc(P.from + ' → ' + P.to) + '</b><br><small>' + esc(P.dateLabel) + ' · ' + esc(P.boardingName) + ' ' + esc(P.boardingTime || P.depTime) + '</small>' + (S.far && P.direction === 'toNepal' ? '<br><b style="font-size:15px;color:#9E1C14">' + esc(S.far) + ' बाट ' + at() + ' आएर बस चढ्नुहोस् · Come to ' + at() + ' to board</b>' : '') : '';
-    $('fare').textContent = P && P.fare ? rs(P.fare.total) : ''; $('rule').textContent = !P ? '' : a ? 'अहिले ' + rs(a) + ' मात्र तिर्नुहोस्, बाँकी ' + rs(P.fare.total - a) + ' बस चढ्दा · Pay ' + rs(a) + ' now, the rest when you board' : 'पैसा बस चढ्दा वा काउन्टरमा तिर्नुहोस् · Pay at the counter or when you board';
+    $('fare').textContent = P && P.fare ? rs(P.fare.total) : ''; $('rule').textContent = !P ? '' : m && a < m ? '⚠️ कम्तीमा ' + rs(m) + ' · At least ' + rs(m) : m && a >= P.fare.total ? 'पूरा भाडा अहिले · The whole fare now' : a ? 'अहिले ' + rs(a) + ', बाँकी ' + rs(P.fare.total - a) + ' बस चढ्दा वा त्यसअघि अनलाइन · The rest on boarding, or online before. ' + ((P.advance && P.advance.note) || '') : 'पैसा बस चढ्दा वा काउन्टरमा तिर्नुहोस् · Pay at the counter or when you board';
     b.disabled = busy || !P; b.textContent = busy ? 'एकछिन…' : a ? 'सिट राख्ने · ' + rs(a) + ' तिर्ने' : 'टिकट काट्ने · Get ticket';
   }
   function at() { return esc((/chiloda/i.test(P.boardingName) ? 'Ahmedabad, ' : '') + P.boardingName); }
@@ -124,11 +131,12 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
     $('done').innerHTML = '<p class="n">' + (paid ? '✅ टिकट बन्यो' : '⏳ सिट राखियो') + '</p><p>' + esc(x.name) + ' · ' + (S.cc === 'NP' ? '+977 ' : '+91 ') + esc(x.phone) + '</p><div class="seat">' + esc((x.seatLabels || []).join(', ')) + '</div><p><b>' + esc(x.pnr) + '</b></p><p>' + esc(x.route) + '<br>' + esc(x.dateLabel) + ' · ' + esc(x.boardingName) + ' ' + esc(x.boardingTime) + '</p><p><b>' + rs(x.total) + '</b> ' + (x.isCod ? 'काउन्टरमा वा बस चढ्दा तिर्नुहोस् · Pay at the counter or on boarding' : '') + '</p>'
       + (x.ticketPage ? '<a class="b" href="' + esc(link(x.ticketPage)) + '">🎫 टिकट खोल्ने · Open ticket</a>' : '') + (x.familyLink ? '<a class="b w" href="https://wa.me/?text=' + encodeURIComponent('मेरो बस यहाँ हेर्नुहोस् · Follow my bus: ' + x.familyLink) + '" target="_blank" rel="noopener">👨‍👩‍👧 परिवारलाई पठाउने · Family</a>' : '')
       + (B.hi.length > 9 && !(x.whatsapp && x.whatsapp.sent) ? '<a class="b g" href="https://wa.me/' + B.hi + '?text=' + encodeURIComponent('Hi ' + x.pnr) + '" target="_blank" rel="noopener">💬 WhatsApp मा टिकट लिने</a>' : '') + '<button type="button" class="b w" id="more">➕ अर्को यात्रु</button>'; scrollTo(0, 0);
-    $('more').onclick = function () { $('name').value = $('phone').value = ''; S.more = ''; $('done').hidden = true; $('f').hidden = $('go').hidden = false; plan(); };
+    $('more').onclick = function () { $('name').value = $('phone').value = ''; S.more = ''; S.adv = null; S.full = false; $('done').hidden = true; $('f').hidden = $('go').hidden = false; plan(); };
   }
   function sell() {
     if (busy || !P) return; var nm = $('name').value.trim(), ph = $('phone').value.replace(/\D/g, ''); if (ph.length === 13 && ph.slice(0, 3) === '977') ph = ph.slice(3); if (ph.length === 12 && ph.slice(0, 2) === '91') ph = ph.slice(2); if (ph.length === 11 && ph[0] === '0') ph = ph.slice(1);
     if (nm.length < 2) { err('नाम लेख्नुहोस् · Enter your name'); return $('name').focus(); } if (ph.length !== 10) { err('मोबाइल नम्बर १० अंकको लेख्नुहोस् · 10-digit mobile'); return $('phone').focus(); }
+    if (low() && adv() < low()) { err('कम्तीमा ' + rs(low()) + ' तिर्नुहोस् · Pay at least ' + rs(low())); return $('adv').focus(); }
     err(''); busy = true; draw(); var a = adv(), o = { action: 'customer_sell', name: nm, phone: ph, country: S.cc, seats: S.n, direction: P.direction, date: P.date, boarding: S.stop, prefer: P.seats || [], forOther: true, agentCode: B.agent, ad: { src: B.src }, expect: { date: P.date, direction: P.direction, boardingCode: P.boardingCode, seats: P.seatCount, total: P.fare ? P.fare.total : 0 } }; if (a) o.advance = String(a); if (S.more) o.more = S.more;
     post(o).then(function (r) {
       busy = false; if (r.ok && r.data) return done(r.data); var f = r.fields || {};
@@ -145,12 +153,14 @@ label{display:block;margin:0 0 11px;font-weight:700;font-size:14.5px;color:#4A56
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button[data-v]'); if (!b || busy) return; var p = b.parentNode.id, v = b.dataset.v;
+    if (p === 'advS') { S.full = v === 'full'; S.adv = S.full ? null : +v; $('adv').value = S.full ? P.fare.total : v; return draw(); }
     if (p === 'cc') { S.cc = v; return draw(); } if (p === 'dir') { S.dir = v; S.own = v === B.dir; S.far = ''; S.stop = S.own ? B.town : ''; } if (p === 'days') { S.date = v; if (S.far) { S.own = true; S.far = ''; S.stop = B.town; } } if (p === 'num') S.n = +v; plan();
   });
   $('stop').onchange = function () { S.own = false; S.far = ''; S.stop = this.value; plan(); }; $('send').onclick = sell; $('f').onsubmit = function (e) { e.preventDefault(); sell(); };
   /* a number with its country in front picks the country at once, so the button already says how it is paid */
   $('phone').oninput = function () { var v = this.value.replace(/\D/g, ''), c = v.length === 13 && v.slice(0, 3) === '977' ? 'NP' : v.length === 12 && v.slice(0, 2) === '91' ? 'IN' : ''; if (c && c !== S.cc) { S.cc = c; draw(); } }; $('phone').onchange = $('phone').oninput;
   $('phone').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); sell(); } }; $('name').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('phone').focus(); } };
+  $('adv').oninput = function () { var v = this.value.replace(/\D/g, ''); this.value = v; S.full = false; S.adv = +v || 0; draw(); }; $('adv').onblur = function () { draw(); };
   $('num').innerHTML = [1, 2, 3, 4, 5, 6].map(function (n) { return '<button type="button" data-v="' + n + '">' + n + '</button>'; }).join(''); days(); plan();
 })();
 </script></body></html>
