@@ -552,7 +552,10 @@ function upiLinkPlain(string $vpa, string $name, float $amount, string $note = '
         $params['tn'] = $note;
     }
 
-    return 'upi://pay?' . http_build_query($params);
+    // UPI apps need a literal @ in the VPA; http_build_query encodes it
+    // as %40 which GPay / PhonePe / Paytm cannot parse.
+    $qs = http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    return 'upi://pay?' . str_replace('%40', '@', $qs);
 }
 
 /**

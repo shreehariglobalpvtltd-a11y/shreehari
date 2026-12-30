@@ -529,7 +529,7 @@ function setPayMethod(m) {
     const upiId = (DB.settings && DB.settings.upiId) || '9104801507.eazypay@icici';
     const lt = Flow.checkoutTotals ? Flow.checkoutTotals() : null;
     const amt = lt && !lt.fareBad ? lt.total : 0;
-    const linkUrl = 'upi://pay?pa=' + encodeURIComponent(upiId) + '&pn=S+Hari+Global' + (amt ? '&am=' + amt : '') + '&cu=INR';
+    const linkUrl = 'upi://pay?pa=' + encodeURIComponent(upiId).replace(/%40/g,'@') + '&pn=' + encodeURIComponent('S Hari Global') + (amt ? '&am=' + amt : '') + '&cu=INR';
     const el = $('#linkPayUrl'); if (el) el.textContent = linkUrl;
     const wa = $('#linkPayWa');
     if (wa) wa.href = 'https://wa.me/?text=' + encodeURIComponent('S Hari Global Bus Booking Payment\nAmount: ' + (amt ? inr(amt) : '—') + '\nPay via UPI: ' + linkUrl);
@@ -1428,7 +1428,7 @@ function renderCheckout() {
 
     /* — UPI panel — */
     $('#upiIdText').textContent = st.upiId;
-    const upiUrl = 'upi://pay?pa=' + encodeURIComponent(st.upiId) + '&pn=' + encodeURIComponent(st.upiName) + '&am=' + x.total + '&cu=INR&tn=' + encodeURIComponent('Bus ' + Flow.draftId);
+    const upiUrl = 'upi://pay?pa=' + encodeURIComponent(st.upiId).replace(/%40/g,'@') + '&pn=' + encodeURIComponent(st.upiName) + '&am=' + x.total + '&cu=INR&tn=' + encodeURIComponent('Bus ' + Flow.draftId);
     const dl = $('#upiDeepLink'); if (dl) dl.href = upiUrl;
     /* UPI app buttons (13 Sep 2026): an iPhone has no system handler for
        upi://, so the generic link often does nothing there; each app's own
