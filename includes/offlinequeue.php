@@ -84,6 +84,12 @@ final class OfflineQueue
         ), static fn(string $s): bool => preg_match('/^[A-Z0-9]{1,6}$/', $s) === 1))), 0, 20);
         $sid    = (int) (is_scalar($item['scheduleId'] ?? null) ? $item['scheduleId'] : 0);
         $must   = !empty($item['must']) && $sid > 0 && $tapped !== [];
+        /* os1 (30 Dec 2026): the counter's own berths, promised on the paper with no internet. Exactly these; if one is gone all the
+           same, the request stays on the office's list (a person decides) and is never quietly put on another berth. */
+        require_once __DIR__ . '/offlineseats.php';
+        $promised = !empty($item['own']) && $sid > 0 && $tapped !== [];
+        $ownDesk  = $sid > 0 && $tapped !== [] ? OfflineSeats::deskFor($staff, $item['desk'] ?? null) : '';
+        $ownDesk  = $ownDesk !== '' && OfflineSeats::holds($sid, $ownDesk, OfflineSeats::station($item['station'] ?? null)) ? $ownDesk : '';
         $people = [];
         foreach (is_array($item['people'] ?? null) ? array_slice(array_values($item['people']), 0, 20) : [] as $p) {
             $people[] = ['name' => is_scalar($p['name'] ?? null) ? (string) $p['name'] : '', 'gender' => is_scalar($p['gender'] ?? null) ? (string) $p['gender'] : ''];
@@ -138,7 +144,7 @@ final class OfflineQueue
                 'pay'       => (string) ($row['pay'] ?? 'cash'),
                 'prefer'    => $tapped,
                 'passengers' => $people,
-                'pin'       => $must ? ['scheduleId' => $sid, 'seats' => $tapped, 'genders' => array_map(static fn(int $i): ?string => ($people[$i]['gender'] ?? '') ?: ($i === 0 ? (string) ($row['gender'] ?? '') : null), array_keys($tapped))] : null,
+                'pin'       => $must || $promised ? ['scheduleId' => $sid, 'seats' => $tapped, 'genders' => array_map(static fn(int $i): ?string => ($people[$i]['gender'] ?? '') ?: ($i === 0 ? (string) ($row['gender'] ?? '') : null), array_keys($tapped))] : null,
                 'expectTotal' => $must && is_numeric($item['expect'] ?? null) ? (float) $item['expect'] : null,
                 'fast'      => true,
                 /* pos2 (26 Dec 2026): the desk took only a part (the POS says so in `part`): the ticket must
@@ -155,7 +161,8 @@ final class OfflineQueue
             require_once __DIR__ . '/agentwallet.php';
             $rate  = is_numeric($item['agentRate'] ?? null) && $input['agentCode'] !== '' && AgentWallet::maySetRate() ? (float) $item['agentRate'] : null;
             $rated = $rate !== null ? (int) AgentWallet::resolveDeskCode($input['agentCode']) : 0;
-            $res = AgentWallet::sellingAt($rated, $rate, $adminId, static fn(): mixed => CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff)));
+            $res = OfflineSeats::as($ownDesk, static fn(): mixed => AgentWallet::sellingAt($rated, $rate, $adminId, static fn(): mixed => CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff))));
+            if ($ownDesk !== '') { OfflineSeats::sold($sid, $ownDesk); }
             if ($rated > 0 && $rate >= 0 && $rate <= AgentWallet::RATE_MAX && (int) ($res['bookingId'] ?? 0) > 0) {      // an advance earns only with its balance: the agreed rate waits with the ticket
                 AgentWallet::keepTicketRate((int) $res['bookingId'], $rated, round($rate, 2), $adminId);
             }
@@ -193,7 +200,7 @@ final class OfflineQueue
             }
             Database::update('offline_requests', [
                 'status'      => 'failed',
-                'fail_reason' => mb_substr($plain ? $e->getMessage() : 'The server could not issue this ticket.', 0, 255),
+                'fail_reason' => mb_substr(($promised ? '⚠️ कागजमा दिएको सिट ' . implode(', ', $tapped) . ' मिलेन: ' : '') . ($plain ? $e->getMessage() : 'The server could not issue this ticket.'), 0, 255),
             ], 'id = :i', ['i' => (int) $row['id']]);
             if (!$plain) {
                 Logger::error('offline request crashed', ['uuid' => $uuid, 'e' => $e->getMessage()]);

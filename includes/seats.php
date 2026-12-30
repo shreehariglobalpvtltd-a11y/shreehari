@@ -2302,11 +2302,18 @@ final class Seats
      */
     public static function blockedSeats(int $scheduleId): array
     {
+        /* os1 (30 Dec 2026): a counter's own offline berths are blocked for everybody but that counter (OfflineSeats::as) */
+        $own = self::$ownDesk;
         return array_map('strval', pluck(
-            Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s', ['s' => $scheduleId]),
+            $own === null
+                ? Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s', ['s' => $scheduleId])
+                : Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s AND (desk_code IS NULL OR desk_code <> :d)', ['s' => $scheduleId, 'd' => $own]),
             'seat_no'
         ));
     }
+
+    /** os1: set only by OfflineSeats::as() */
+    public static ?string $ownDesk = null;
 
     /**
      * Take a seat out of service. Refuses a seat that is currently sold —

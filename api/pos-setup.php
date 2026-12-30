@@ -22,6 +22,7 @@ require_once INCLUDE_PATH . '/quickticket.php';
 require_once INCLUDE_PATH . '/offlinequeue.php';
 require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/qr.php';
+require_once INCLUDE_PATH . '/offlineseats.php';
 
 try {
     header('Cache-Control: no-store');
@@ -67,6 +68,14 @@ try {
         }
     }
 
+    /* fb1 (30 Dec 2026): a bus with a fare of its own (admin/fare-book.php) costs that with no internet too */
+    $dayFares = [];
+    foreach (QuickTicket::routes() as $r) {
+        foreach (Database::fetchAll("SELECT travel_date, fare_override FROM schedules WHERE route_id = :r AND slot = 1 AND fare_override > 0 AND travel_date BETWEEN :a AND :b", ['r' => (int) $r['id'], 'a' => todayISO(), 'b' => addDaysISO(todayISO(), 60)]) as $x) {
+            $dayFares[$x['travel_date'] . $r['direction']] ??= round((float) $x['fare_override'], 2);
+        }
+    }
+
     $role = (string) $staff['role'];
     /* pe1 (28 Dec 2026): who brought the passenger, chosen from a list; what that agent earns per seat only for who may see it */
     require_once INCLUDE_PATH . '/agentwallet.php';
@@ -93,6 +102,8 @@ try {
         'desks'    => $desks,
         'company'  => ['IN' => $co('IN'), 'NP' => $co('NP')],
         'fares'    => Fare::dirFares(),
+        'dayFares' => (object) $dayFares,
+        'own'      => OfflineSeats::daysFor(OfflineSeats::deskFor($staff, $_GET['desk'] ?? null), OfflineSeats::station($_GET['st'] ?? null)),      // os1: buses with berths this device may sell with no internet
         'stops'    => array_map('array_values', $stops),
         'maxSeats' => BookingService::maxSeatsFor(true),
         'maxDisc'  => max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)),   // mp27: the desk's discount limit in percent (create() enforces it)

@@ -12,7 +12,7 @@
  */
 declare(strict_types=1);
 require_once __DIR__ . '/_init.php';
-foreach (['counterdesk', 'advancepay', 'boarding', 'quickticket', 'ticketactions', 'chalanipng', 'chalanistrip', 'tripnow'] as $f) {
+foreach (['offlineseats', 'counterdesk', 'advancepay', 'boarding', 'quickticket', 'ticketactions', 'chalanipng', 'chalanistrip', 'tripnow'] as $f) {
     require_once INCLUDE_PATH . '/' . $f . '.php';
 }
 
@@ -82,8 +82,12 @@ try {
     $sid   = (int) $pick['id'];
     $route = $byId[(int) $pick['route_id']];
     $coach = Seats::effectiveCoach($pick, $route);
-    $map   = Seats::adminSeatMap($sid, $coach);
-    $av    = Seats::availabilityForSchedule($sid, $coach === 'sleeper' ? 'sharing' : 'seater');
+    /* os1: this counter's own berths, for the one device that holds them: free here, blocked everywhere else */
+    $dk   = $date >= todayISO() ? OfflineSeats::deskFor($staff, $_GET['desk'] ?? null) : '';
+    $mine = $dk !== '' ? OfflineSeats::held($sid, $dk) : [];
+    $dk   = $mine !== [] && OfflineSeats::take($sid, $dk, OfflineSeats::station($_GET['st'] ?? null)) ? $dk : '';
+    [$map, $av] = OfflineSeats::as($dk, static fn(): array => [Seats::adminSeatMap($sid, $coach), Seats::availabilityForSchedule($sid, $coach === 'sleeper' ? 'sharing' : 'seater')]);
+    $mine = $dk !== '' ? array_flip($mine) : [];
     $women = array_flip(array_map('strval', $av['female'] ?? []));
     $lay   = Seats::layoutFor($coach, $coach === 'sleeper' ? 'sharing' : null);
     $decks = array_map(static fn(array $d): array => ['name' => (string) $d['label'], 'rows' => array_map(static fn(array $r): array => ['left' => array_values($r['left']), 'right' => array_values($r['right'])], $d['rows'])], $lay['decks']);
@@ -156,7 +160,7 @@ try {
     foreach ($map as $s => $c) {
         $s = (string) $s;
         $seats[$s] = ['l' => Seats::displayLabel($s, $coach, $coach === 'sleeper' ? 'sharing' : 'seater'), 's' => (string) $c['status'], 'u' => (string) $c['unit'], 'g' => substr((string) ($c['gender'] ?? ''), 0, 1)]
-            + (isset($women[$s]) ? ['w' => 1] : []) + (isset($bed[$s]) ? ['p' => $bed[$s]] : []) + ((int) $c['stopHue'] >= 0 ? ['c' => (int) $c['stopHue'] + 1] : []);
+            + (isset($mine[$s]) && (string) $c['status'] === 'open' ? ['o' => 1] : []) + (isset($women[$s]) ? ['w' => 1] : []) + (isset($bed[$s]) ? ['p' => $bed[$s]] : []) + ((int) $c['stopHue'] >= 0 ? ['c' => (int) $c['stopHue'] + 1] : []);
     }
 
     /* ---- what a free berth costs from each pickup, and whether the desk may still sell ---- */

@@ -55,7 +55,7 @@
     { code: 'NPJ', name: 'Nepalgunj', currency: 'NPR', rate: 1.6, side: 'NP' }, { code: 'AMD', name: 'Ahmedabad', currency: 'INR', rate: 1, side: 'IN' },
     { code: 'SRT', name: 'Surat', currency: 'INR', rate: 1, side: 'IN' }, { code: 'MSA', name: 'Mehsana', currency: 'INR', rate: 1, side: 'IN' }, { code: 'RJT', name: 'Rajkot', currency: 'INR', rate: 1, side: 'IN' }
   ];
-  const DEF = { id: 'cfg', t: 'cfg', code: '', pc: '1', op: '', desks: {}, paper: 'auto', pv: 2, size: 'm', copies: '1', ink: '1', auto: 1, portal: 1, via: 'dialog', snd: '1', out: 'here', stn: 0, kiosk: 0, ach: 1, d3: 0 };
+  const DEF = { id: 'cfg', t: 'cfg', code: '', pc: '1', op: '', desks: {}, paper: 'auto', pv: 2, size: 'm', copies: '1', ink: '1', auto: 1, portal: 1, via: 'dialog', snd: '1', out: 'here', stn: 0, kiosk: 0, own: 0, ach: 1, d3: 0 };
   let cfg = Object.assign({}, DEF), setup = null, bills = [], moves = [];
   let live = { net: navigator.onLine, staff: undefined, on: null, at: 0 };
   const st = { dir: 'toNepal', country: 'IN', seats: '1', gender: 'Male', pay: 'cash', ck: 'exp', sCur: 'INR', bk: 'live' };
@@ -146,7 +146,7 @@
   }
   function other() { $('stopOther').hidden = $('stop').value !== '__o'; }
   const stopName = () => $('stop').value === '__o' ? $('stopOther').value.trim() : $('stop').value;
-  function fareInr() { if (pin() && B.fix) return B.fix; const x = stops().find(s => s.name === $('stop').value); return ((x && x.fare) || (setup && setup.fares && setup.fares[st.dir]) || 0) * +st.seats; }
+  function fareInr() { if (pin() && B.fix) return B.fix; const x = stops().find(s => s.name === $('stop').value), dy = !(pin() && B.stops().length) && setup && setup.dayFares && setup.dayFares[$('date').value + st.dir]; return (dy || (x && x.fare) || (setup && setup.fares && setup.fares[st.dir]) || 0) * +st.seats; }
   function money(why) {
     const d = desk();
     if (why === 'fare' && !touched.total) { const f = fareInr(); $('total').value = f ? Math.round(f * d.rate) : ''; }
@@ -168,7 +168,7 @@
     const d = desk(), t = num($('total').value), k = Math.min(num($('taken').value), t), full = k >= t, inr = d.cur === 'INR' ? t : (t === Math.round(fareInr() * d.rate) ? fareInr() : Math.round(t / d.rate * 100) / 100);
     return { t: 'bill', cc: d.code, cn: d.name, op: cfg.op, name: $('name').value.trim(), phone: $('phone').value.replace(/[^0-9+]/g, ''), country: st.country, gender: st.gender, seats: +st.seats, dir: st.dir,
       date: $('date').value, stop: stopName(), time: (stops().find(s => s.name === $('stop').value) || {}).time || '', pay: st.pay, cur: d.cur, rate: d.rate, total: t, taken: k, totalInr: inr,
-      takenInr: full ? inr : Math.round(k / d.rate * 100) / 100, part: full ? 0 : 1, note: $('note').value.trim(), addr: $('addr').value.trim(), agent: $('agent').value.trim().toUpperCase(), ...(agRate !== null && $('agent').value ? { agRate } : {}), ...(pin() ? { sid: B.sid, seatNos: B.sel.slice(), seatL: B.labels(), people: B.people(), expect: fareInr(), must: B.old ? 0 : 1 } : {}) };
+      takenInr: full ? inr : Math.round(k / d.rate * 100) / 100, part: full ? 0 : 1, note: $('note').value.trim(), addr: $('addr').value.trim(), agent: $('agent').value.trim().toUpperCase(), ...(agRate !== null && $('agent').value ? { agRate } : {}), ...(pin() ? { sid: B.sid, seatNos: B.sel.slice(), seatL: B.labels(), people: B.people(), expect: fareInr(), must: B.old ? 0 : 1, ...(B.mine() ? { own: 1, stn: cfg.sid } : {}) } : {}) };
   }
 
   /* ---------- the paper ---------- */
@@ -204,11 +204,11 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   function billHtml(b, again) {
     const d = Object.assign(desk(b.cc), { name: b.cn || desk(b.cc).name }), pq = placeQr(d);
     return paperDoc(headHtml(d) + '<hr><div class="inv">अफलाइन ticket · OFFLINE TICKET</div><div class="no">' + esc(b.no || 'नमुना · SAMPLE') + '</div>' +
-      (b.id ? '<div class="c sm">कोड · Code <b>' + esc(b.id.slice(0, 8).toUpperCase()) + '</b></div>' : '') + '<div class="nm c">' + esc(b.name || '—') + '</div><table>' +
+      (b.id ? '<div class="c sm">कोड · Code <b>' + esc(b.id.slice(0, 8).toUpperCase()) + '</b></div>' : '') + '<div class="nm c">' + esc(b.name || '—') + '</div>' + (b.own ? '<div class="top"><div class="seat many" style="max-width:none;flex:1"><small>सिट · SEAT</small><b>' + esc(b.seatL.join(', ')) + '</b></div></div>' : '') + '<table>' +
       tr('मोबाइल', (b.phone && b.country === 'NP' ? '+977 ' : b.phone ? '+91 ' : '') + b.phone) + tr('यात्रा', b.dir === 'toNepal' ? 'भारत → नेपाल' : 'नेपाल → भारत') + tr('मिति · Date', nice(b.date)) +
-      tr('चढ्ने · Pickup', b.stop + (b.time ? ' ' + b.time : '')) + tr('सिट · Seats', b.seats + ' जना') + (b.seatL && b.seatL.length ? tr('मागेको सिट (पक्का होइन)', b.seatL.join(', ')) : '') + '</table><hr><table>' + tr('जम्मा · Total', cash(b.total, b.cur), 'tot') +
+      tr('चढ्ने · Pickup', b.stop + (b.time ? ' ' + b.time : '')) + tr('सिट · Seats', b.seats + ' जना') + (b.seatL && b.seatL.length && !b.own ? tr('मागेको सिट (पक्का होइन)', b.seatL.join(', ')) : '') + '</table><hr><table>' + tr('जम्मा · Total', cash(b.total, b.cur), 'tot') +
       tr('लिएको · ' + (PAY[b.pay] || ''), cash(b.taken, b.cur)) + (b.part ? tr('बाँकी · Balance', cash(b.total - b.taken, b.cur)) : '') + '</table>' +
-      '<div class="box">सिट र पक्का टिकट नेट आएपछि<br><span class="sm">Not the final ticket — the seat comes with internet</span></div>' +
+      (b.own ? '<div class="box">यो सिट पक्का छ<br><span class="sm">Seat reserved by this counter · PNR नेट आएपछि</span></div>' : '<div class="box">सिट र पक्का टिकट नेट आएपछि<br><span class="sm">Not the final ticket — the seat comes with internet</span></div>') +
       (pq ? '<div class="qrs">' + pq + '</div>' : '') + (b.note ? '<div class="sm">' + esc(b.note) + '</div>' : '') + '<div class="c sm">' + (d.foot ? '<b>' + esc(d.foot) + '</b><br>' : '') + nice(day(0, b.at)) + ' ' + clock(b.at || Date.now()) + (b.op ? ' · ' + esc(b.op) : '') + (again ? ' · दोस्रो प्रति · COPY' : '') + '</div>' + lawHtml(d));
   }
   /* the printer's test: laid out as the real ticket (admin/ticket-80mm.php), TEST all over it, no booking behind it */
@@ -317,6 +317,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     const adv = setup && setup.advance;
     if (b.part && adv && !adv.on && mark('taken', true)) return say('अग्रिम मात्र लिने सुविधा बन्द छ — पूरा पैसा लिनुहोस्', 'bad');
     if (b.part && adv && mark('taken', b.takenInr < adv.min)) return say('कम्तीमा ₹' + adv.min + ' अग्रिम लिनुहोस्', 'bad');
+    if (b.own) { const w = B.stranger(b); if (w) return say(w, 'bad', true); }
     if (b.seatNos) b.must = live.net && live.staff && live.on ? 1 : 0;      // the line decides, not the age of the picture: the server says if a berth is gone
     if (forAsk && (forAsk.a.phone === digits || forAsk.a.name.trim().toLowerCase() === b.name.toLowerCase())) b.ask = forAsk.a.id;
     selling = true; $('sellBtn').disabled = true;
@@ -423,9 +424,12 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   }
   /* ready before the first ticket, so it does not wait for it */
   async function csrf() { try { if (!token) token = ((await (await fetch('/api/csrf.php', { credentials: 'same-origin', cache: 'no-store' })).json()).data || {}).csrf || ''; } catch (e) { /* asked again at the sale */ } }
+  /* os1: this device keeps its counter's own berths (switched on in the setup, one device per counter) */
+  const ownQ = () => +cfg.own && cfg.code && cfg.sid ? 'desk=' + encodeURIComponent(cfg.code) + '&st=' + cfg.sid : '';
   async function hello() {
     try {
-      const r = await api('/api/pos-setup.php');
+      if (+cfg.own && !cfg.sid) { cfg.sid = uuid(); await DB.put(cfg); }
+      const r = await api('/api/pos-setup.php' + (ownQ() ? '?' + ownQ() : ''));
       if (!r.ok) return;
       live.at = Date.now();
       if (!r.data.staff) { live.staff = null; live.on = null; return; }
@@ -435,6 +439,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       if ((!cfg.code && mine) || (setup.staff.role === 'agent' && cfg.code !== mine)) { cfg.code = mine; await DB.put(cfg); atDesk(); }
       if (!cfg.op) { cfg.op = setup.staff.name; await DB.put(cfg); }
       await DB.put(setup); fillStops(); fillAgents(); money('fare');
+      if (B && setup.own && setup.own.length) B.keep(setup.own);
     } catch (e) { live.net = false; live.staff = live.staff || undefined; }
   }
   /* what the server would sell right now: the true fare, or why not. null = could not ask */
@@ -463,7 +468,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       for (const b of q) await save(b);                                        // and written first: a lost answer still counts as sent
       let r;
       try {
-        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
+        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1, station: b.stn } : {}) } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
       } catch (e) { live.net = false; break; }
       if (!r.ok) { if (r.http === 401 || r.http === 403) live.staff = null; else if (r.http === 409) live.on = false; else say(r.msg || 'Server ले लिएन, फेरि पठाइन्छ', 'bad'); break; }
       for (const x of r.data.results || []) {
@@ -778,6 +783,10 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
     const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, fill, pin: () => !!pin(), bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
       photo: whats, wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
+      ownQ,
+      /* os1: with no internet the kept picture is old - what this device sold since then is known here only */
+      soldHere: sid => new Set(bills.filter(b => b.sid === sid && b.st !== 'void' && b.st !== 'returned' && b.st !== 'rejected').flatMap(b => b.seatNos || [])),
+      bedOf: (sid, s) => bills.find(b => b.sid === sid && b.st !== 'void' && b.st !== 'returned' && b.st !== 'rejected' && (b.seatNos || []).includes(s)),
       wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
       W, go, site, test: () => $('test').click(), onClear: f => { wipe = f; }, again: () => hello(),
       /* just signed in here: a new session, so a new key, and the counter that signed in is this device's counter */

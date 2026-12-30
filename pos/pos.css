@@ -159,3 +159,5 @@ button,a,select,label.chk{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .tok{margin:8px 0;padding:9px 12px;border-radius:11px;background:#DDF3E4;color:#0B6B34;font-weight:700}
 .aib{max-height:46vh;overflow:auto;display:grid;gap:8px;margin:8px 0}.aib p{margin:0;padding:10px 12px;border-radius:13px;background:#EEF2F8;white-space:pre-wrap;overflow-wrap:anywhere}.aib p.me{background:#0A2A5E;color:#fff;justify-self:end}
 #aiF{display:flex;gap:8px}#aiF input{flex:1;min-width:0}
+/* os1: this counter's own berths */
+.bt.own{border-color:var(--ok);border-width:2.5px}.bt.own span{color:var(--ok);font-weight:800}

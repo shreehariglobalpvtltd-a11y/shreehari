@@ -103,7 +103,7 @@ final class RoleMenu
             ]],
             'settings' => ['icon' => 'cog', 'ne' => 'सेटिङ', 'en' => 'Settings', 'tabs' => [
                 'easy'     => ['सजिलो सेटिङ', 'Easy settings', ['easy-settings.php', 'settings.php', 'owner-setup.php', 'menu-setup.php']],
-                'places'   => ['कार्यालय र रुट', 'Offices & routes', ['fare-book.php', 'new-counter.php', 'locations.php', 'routes.php', 'places.php']],
+                'places'   => ['कार्यालय र रुट', 'Offices & routes', ['fare-book.php', 'new-counter.php', 'offline-seats.php', 'locations.php', 'routes.php', 'places.php']],
                 'offers'   => ['अफर', 'Offers', ['offers.php', 'promo-strip.php', 'friend-refs.php', 'festivals.php']],
                 'messages' => ['सन्देश', 'Messages', ['wa-manager.php', 'wa-inbox.php', 'wa-outbox.php', 'wa-templates.php', 'messages-log.php', 'messenger-inbox.php', 'facebook.php', 'social-posts.php', 'fb-comments.php', 'chatbot.php']],
                 'ai'       => ['AI', 'AI', ['wa-ai-agent.php', 'ai-center.php', 'ai-hub.php', 'ai-brain.php', 'ai-activity.php', 'ai-local.php', 'ai-copilot.php', 'travel-places.php']],
@@ -163,7 +163,7 @@ final class RoleMenu
             'ticket-statement.php' => ['कसले कति टिकट', 'Ticket statement'], 'analytics.php' => ['विश्लेषण', 'Analytics'],
             'easy-settings.php' => ['सजिलो सेटिङ (बोलेर)', 'Easy settings'], 'settings.php' => ['सबै सेटिङ', 'System settings'], 'owner-setup.php' => ['बाँकी भर्ने ठाउँ', 'Owner setup'],
             'menu-setup.php' => ['मेनु मिलाउने', 'Menu setup'],
-            'locations.php' => ['हाम्रा कार्यालय', 'Our locations'], 'routes.php' => ['स्टप र भाडा', 'Stops & fares'], 'fare-book.php' => ['भाडा घटाउने, बढाउने', 'Fare book'], 'new-counter.php' => ['नयाँ काउन्टर', 'New counter'], 'places.php' => ['घुम्ने ठाउँ', 'Places to visit'],
+            'locations.php' => ['हाम्रा कार्यालय', 'Our locations'], 'routes.php' => ['स्टप र भाडा', 'Stops & fares'], 'fare-book.php' => ['भाडा घटाउने, बढाउने', 'Fare book'], 'new-counter.php' => ['नयाँ काउन्टर', 'New counter'], 'offline-seats.php' => ['अफलाइन सिट', 'Offline seats'], 'places.php' => ['घुम्ने ठाउँ', 'Places to visit'],
             'offers.php' => ['अफर र छुट', 'Offers & discounts'],
             'promo-strip.php' => ['एप अफर पट्टी', 'In-app offers'], 'friend-refs.php' => ['साथी ल्याउनुहोस्', 'Refer a friend'],
             'festivals.php' => ['चाडपर्व पात्रो', 'Festival calendar'], 'voice-reminders.php' => ['बोल्ने सहायक', 'Voice reminders'],

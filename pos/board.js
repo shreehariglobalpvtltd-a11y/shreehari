@@ -14,7 +14,7 @@ window.ShgBoard = function (P) {
   async function load(quiet) {
     const me = ++n, want = B.date + B.dir + B.sid; last = Date.now();
     if (!quiet) { $('sbMap').classList.add('busy'); }
-    let r = null; try { r = await P.api('/api/pos-seats.php?date=' + B.date + '&dir=' + B.dir + (B.sid ? '&sid=' + B.sid : '') + (B.st !== want ? '&stops=1' : '')); } catch (e) { r = null; }
+    let r = null; try { r = await P.api('/api/pos-seats.php?date=' + B.date + '&dir=' + B.dir + (B.sid ? '&sid=' + B.sid : '') + (B.st !== want ? '&stops=1' : '') + (P.ownQ() ? '&' + P.ownQ() : '')); } catch (e) { r = null; }
     if (me !== n) return;
     $('sbMap').classList.remove('busy');
     if (r && r.ok && B.sid && r.data.sid !== B.sid) {      // that bus is closed: its berths and fares are not another bus's
@@ -38,11 +38,28 @@ window.ShgBoard = function (P) {
   /* ---------- the bus ---------- */
   function tile(s) {
     const x = seat(s); if (!x) return '<span></span>';
-    const mine = x.s === 'open' && P.wished(B.sid).has(s);      // a bill of this device asked for it and is not sent yet
+    const mine = x.s === 'open' && gone(s);      // a bill of this device asked for it and is not sent yet
     const p = x.p ? pax(x.p) : null, on = B.sel.includes(s), h = hue(x.c), cl = ['bt', x.s === 'open' ? 'free' : x.s === 'booked' ? 'sold' : x.s];
-    if (mine) cl.push('bill'); if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
-    const who = mine ? 'ticket काटेको' : x.s === 'open' ? (x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
+    if (mine) cl.push('bill'); else if (x.o) cl.push('own'); if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
+    const who = mine ? 'ticket काटेको' : x.s === 'open' ? (x.o ? 'हाम्रो' : x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
     return '<button type="button" class="' + cl.join(' ') + '" data-s="' + esc(s) + '"' + (x.s === 'booked' ? ' style="--h:' + h[0] + ';--l:' + h[1] + '"' : '') + ' aria-pressed="' + on + '" aria-label="' + esc('Seat ' + x.l + ' ' + (p ? p.name : x.s)) + '"><i></i><b>' + esc(x.l) + '</b><span>' + esc(who) + '</span>' + (p ? '<em>' + SRC[p.by][0] + '</em>' : '') + '</button>';
+  }
+  /* os1: a berth this device has sold already, sent or not */
+  const gone = s => (B.old ? P.soldHere(B.sid) : P.wished(B.sid)).has(s);
+  /* all the chosen berths are this counter's own: the paper may promise them */
+  const mine = () => B.sel.length > 0 && B.sel.every(s => seat(s) && seat(s).o);
+  /* with no internet nobody else checks it: no man in a cabin beside a woman of another ticket, and the other way round */
+  function stranger(b) {
+    for (const s of b.seatNos) { const g = (B.gens[s] || b.gender)[0]; for (const [k, x] of Object.entries(B.d.seats)) {
+      if (x.u !== seat(s).u || b.seatNos.includes(k)) continue; const o = P.bedOf(B.sid, k), og = o ? ((o.people || [])[(o.seatNos || []).indexOf(k)] || {}).gender || o.gender : x.s === 'booked' ? x.g : '';
+      if (og && og[0] !== g) return 'सिट ' + x.l + ' मा ' + (og[0] === 'F' ? 'महिला' : 'पुरुष') + ' छ — त्यही क्याबिनमा ' + (g === 'F' ? 'महिला' : 'पुरुष') + ' राख्न मिल्दैन, अर्को सिट छान्नुहोस्'; } }
+    return '';
+  }
+  /* the coming buses with our own berths, kept for a day without internet; one after the other, at most every 5 minutes */
+  let kept = 0;
+  async function keep(days) {
+    if (Date.now() - kept < 300000) return; kept = Date.now();
+    for (const d of days) try { const r = await P.api('/api/pos-seats.php?date=' + d.date + '&dir=' + d.dir + '&sid=' + d.sid + '&stops=1&' + P.ownQ()); if (!r.ok) continue; await P.DB.put({ id: 'sb:' + d.date + ':' + d.dir, t: 'ticket', d: r.data }); } catch (e) { kept = 0; return; }
   }
   function trip() {
     const t = B.d.trip, dep = new Date(t.dep), h = (dep - Date.now()) / 36e5;
@@ -134,7 +151,7 @@ window.ShgBoard = function (P) {
     if (B.move) return moveTo(s, x);
     if (x.p) { P.fx('open'); B.sel = []; form(); B.open = x.p; paint(); return; }
     if (x.s !== 'open') { P.fx('no'); P.say(x.s === 'booked' ? 'सिट ' + x.l + ' बिकिसक्यो — अरूले काटेको, विवरण देखिँदैन' : x.s === 'staff' ? 'सिट ' + x.l + ' स्टाफको हो' : x.s === 'held' ? 'सिट ' + x.l + ' अहिले अर्कोले छान्दैछ' : 'सिट ' + x.l + ' बन्द छ', 'bad'); return; }
-    if (P.wished(B.sid).has(s)) { P.fx('no'); P.say('सिट ' + x.l + ' को अफलाइन ticket यहीँबाट काटिसकेको छ — अर्को सिट छान्नुहोस्', 'bad'); return; }
+    if (gone(s)) { P.fx('no'); P.say('सिट ' + x.l + ' को अफलाइन ticket यहीँबाट काटिसकेको छ — अर्को सिट छान्नुहोस्', 'bad'); return; }
     if (B.d.off) { P.fx('no'); P.say('यो मितिको बिक्री बन्द छ', 'bad'); return; }
     B.open = 0; const had = B.sel.includes(s);
     if (!had && B.sel.length >= ((P.setup() || {}).maxSeats || 6)) { P.fx('no'); return; }
@@ -191,7 +208,7 @@ window.ShgBoard = function (P) {
   setInterval(() => { if (P.page() === 'seat' && !document.hidden && P.live().net && P.live().staff && Date.now() - last > 19000) load(1); }, 5000);
 
   return Object.assign(B, {
-    slip, load, at, paint, form, seat, stops: () => (B.d && B.d.stops) || [], labels: () => B.sel.map(s => (seat(s) || {}).l || s),
+    keep, mine, stranger, slip, load, at, paint, form, seat, stops: () => (B.d && B.d.stops) || [], labels: () => B.sel.map(s => (seat(s) || {}).l || s),
     people: () => B.sel.map(s => ({ name: '', gender: B.gens[s] || P.st.gender })),
     sold() { flash = B.sel[0] || ''; B.sel = []; B.gens = {}; B.open = 0; form(); paint(); load(1).then(() => setTimeout(() => { flash = ''; }, 2500)); }
   });
