@@ -19,7 +19,7 @@
  *  Bump VERSION to invalidate old caches on the next deploy.
  * ===================================================================== */
 
-var VERSION = 'shg-v403';   // la1: the ticket link takes any advance from Rs 500 up to the fare
+var VERSION = 'shg-v404';   // fb1: fare book, new counter page, a counter's own offline berths
 // var VERSION = 'shg-v385';   // app1226: Rs 500 advance in every form, office UPI box, crew pairing
 // var VERSION = 'shg-v362';   // cb1: SHG Sahayak number menu (web widget + WhatsApp "0") + admin/chatbot.php
 // var VERSION = 'shg-v360';   // tc1: one-tap ticket in the logo's colours (navy/blue + orange/yellow/red), ticket shows at once, counter closing time per town
