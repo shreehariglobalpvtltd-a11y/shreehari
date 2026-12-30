@@ -286,7 +286,8 @@ final class CounterDesk
         }
 
         return ['code' => (string) $d['code'], 'town' => $me, 'name' => (string) $d['name'], 'address' => $addr,
-                'phone' => trim((string) ($d['phone'] ?? '')), 'map' => $map];
+                'phone' => trim((string) ($d['phone'] ?? '')), 'map' => $map,
+                'book' => rtrim((string) APP_URL, '/') . '/b/' . rawurlencode((string) $d['code'])];      // nc1 (30 Dec 2026): the counter's own ticket link (b.php) - its QR while the map is not filled in
     }
 
     /** cs1: do two map links point at the same place (within about 150 m)? */

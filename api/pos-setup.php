@@ -37,9 +37,9 @@ try {
     $deskOut = static function (array $d) use ($staff, $mine0, $offc): array {
         $code = (string) $d['code'];
         $wifi = (string) $staff['role'] !== 'agent' && ($offc || $code === $mine0) ? ['wifi' => CounterDesk::wifi($code)] : [];   // st1: its own counter's only
-        $slip = CounterDesk::slipFacts($code) ?? ['town' => '', 'address' => '', 'map' => ''];
+        $slip = CounterDesk::slipFacts($code) ?? ['town' => '', 'address' => '', 'map' => '', 'book' => ''];
         return $wifi + [
-            'town' => $slip['town'], 'qr' => $slip['map'] !== '' ? QrCode::dataUri($slip['map'], 4, 2) : '',   // cs1: the counter's own place, printed with no internet too
+            'town' => $slip['town'], 'qr' => ($slip['map'] ?: $slip['book']) !== '' ? QrCode::dataUri($slip['map'] ?: $slip['book'], 4, 2) : '', 'qrb' => $slip['map'] === '' ? 1 : 0,   // cs1: the counter's own place, printed with no internet too
             'code' => $code, 'name' => (string) $d['name'], 'currency' => CounterDesk::currency($code), 'rate' => CounterDesk::rate($code),
             'phone' => (string) ($d['phone'] ?? ''), 'address' => $slip['address'], 'addr' => (string) ($d['address'] ?? ''), 'tel' => (string) ($d['phone'] ?? ''), 'map' => (string) ($d['map_url'] ?? ''), 'side' => CounterDesk::side($code) === 'nepal' ? 'NP' : 'IN',
         ];

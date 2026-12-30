@@ -73,7 +73,7 @@
     const own = cfg.desks[c] || {}, co = (setup && setup.company && setup.company[o.side]) || {};
     const pick = (k, d) => (own[k] !== undefined && own[k] !== '' ? own[k] : d) || '';
     const cur = pick('cur', o.currency);
-    return { code: o.code, side: o.side, cur, rate: cur === 'NPR' ? (+o.rate > 1 ? +o.rate : 1.6) : 1, name: pick('name', o.name), town: own.name || o.town || o.name, qr: o.qr || '', title: pick('title', co.name || 'S Hari Global Pvt Ltd'), addr: pick('addr', o.address), phone: pick('phone', o.phone || co.phone), reg: pick('reg', co.reg), foot: own.foot || '' };
+    return { code: o.code, side: o.side, cur, rate: cur === 'NPR' ? (+o.rate > 1 ? +o.rate : 1.6) : 1, name: pick('name', o.name), town: own.name || o.town || o.name, qr: o.qr || '', qrb: +o.qrb || 0, title: pick('title', co.name || 'S Hari Global Pvt Ltd'), addr: pick('addr', o.address), phone: pick('phone', o.phone || co.phone), reg: pick('reg', co.reg), foot: own.foot || '' };
   }
 
   /* ---------- small screen helpers ---------- */
@@ -199,7 +199,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   /* owner, 28 Dec 2026: only the logo (the one with TM) on top, no company name beside it. The legal line is at the foot. */
   const headHtml = d => (logo ? '<div class="c"><img src="' + logo + '" alt="" style="height:17mm;max-width:52mm"></div>' : '<h1>' + esc(d.title) + '</h1>') + '<div class="c b">' + esc([d.town, d.phone].filter(Boolean).join(' · ')) + '</div>' + (d.addr ? '<div class="c sm b">' + esc(d.addr) + '</div>' : '');
   const lawHtml = d => '<div class="c sm">' + esc([d.title, d.reg].filter(Boolean).join(' · ')) + '</div>';
-  const placeQr = d => d.qr ? '<div><img class="qr" src="' + d.qr + '" alt="">काउन्टर<br>' + esc(d.town) + '</div>' : '';
+  const placeQr = d => d.qr ? '<div><img class="qr" src="' + d.qr + '" alt="">' + (d.qrb ? 'फेरि टिकट' : 'काउन्टर') + '<br>' + esc(d.town) + '</div>' : '';
   const tr = (a, b, c) => b === '' || b == null ? '' : '<tr' + (c ? ' class="' + c + '"' : '') + '><td>' + a + '</td><td' + (/\d/.test(b) && String(b).length < 17 ? ' class="n"' : '') + '>' + esc(b) + '</td></tr>';
   function billHtml(b, again) {
     const d = Object.assign(desk(b.cc), { name: b.cn || desk(b.cc).name }), pq = placeQr(d);
@@ -218,7 +218,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     return paperDoc(headHtml(d) + '<div class="inv">TEST-0000 · नमुना</div><div class="nm c">TEST राम बहादुर थापा</div>' +
       '<div class="top"><div class="seat"><small>सिट · SEAT</small><b>A1</b><small>तल्लो · Lower</small></div><div class="when"><small>मिति · DATE</small><b>' + esc(now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + now.toLocaleDateString('en-GB', { weekday: 'short' })) + '</b><small>समय · TIME</small><b>13:00</b></div></div>' +
       '<div class="bus c">GJ-00-TEST-0000</div><div class="rt c">Surat → Rupaidiha</div><table>' + tr('चढ्ने · Pickup', 'Surat 13:00') + tr('ओर्लने · Drop', 'Rupaidiha') + '<tr class="two"><td>आइपुग्ने · Report <b>12:00</b></td><td>☎ 9800000000</td></tr></table>' +
-      '<style>' + GO + '</style><div class="go"><div class="no"><small>चढ्ने नम्बर · BOARDING</small><b>4827</b><small>बस चढ्दा यो नम्बर भन्नुहोस्</small></div><div class="q"><img class="qr" src="' + q + '" alt="">चढ्ने ठाउँ<br>' + esc(d.qr ? d.town : 'TEST') + '</div></div>' +
+      '<style>' + GO + '</style><div class="go"><div class="no"><small>चढ्ने नम्बर · BOARDING</small><b>4827</b><small>बस चढ्दा यो नम्बर भन्नुहोस्</small></div><div class="q"><img class="qr" src="' + q + '" alt="">' + (d.qrb ? 'फेरि टिकट' : 'चढ्ने ठाउँ') + '<br>' + esc(d.qr ? d.town : 'TEST') + '</div></div>' +
       '<table>' + tr('जम्मा · Total', cash(2200, d.cur), 'tot') + tr('नगद · Cash', cash(2200, d.cur)) + '</table><div class="box">TEST — यो टिकट होइन</div>' +
       '<div style="display:flex;justify-content:space-between"><span>|←</span><span class="sm">दुवै किनारा देखिनुपर्छ · ' + nice(day()) + ' ' + clock(now) + '</span><span>→|</span></div>' + lawHtml(d));
   }
