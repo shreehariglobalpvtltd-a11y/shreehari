@@ -8,7 +8,7 @@ window.ShgBoard = function (P) {
   const B = { date: day(), dir: 'toNepal', sid: 0, d: null, sel: [], gens: {}, view: 'seat', open: 0, err: '' };
   let n = 0, last = 0, flash = '';
   const hue = c => HUE[c ? (c - 1) % 8 + 1 : 0], pax = id => ((B.d && B.d.pax) || []).find(p => p.id === id), seat = s => B.d && B.d.seats && B.d.seats[s];
-  const key = () => 'sb:' + B.date + ':' + B.dir;
+  const key = sid => 'sb:' + B.date + ':' + B.dir + (sid ? ':' + sid : '');
 
   /* ---------- data ---------- */
   async function load(quiet) {
@@ -24,11 +24,11 @@ window.ShgBoard = function (P) {
     if (r && r.ok) {
       if (r.data.stops) B.fares = r.data.stops; r.data.stops = B.fares || []; B.st = B.date + B.dir + r.data.sid;
       B.d = r.data; B.sid = r.data.sid; B.err = ''; B.old = 0;
-      P.DB.put({ id: key(), t: 'ticket', d: r.data }).catch(() => {});      // kept for a time without internet, not in the bill list
+      for (const k of [key(), key(r.data.sid)]) P.DB.put({ id: k, t: 'ticket', d: r.data }).catch(() => {});      // kept for a time without internet, not in the bill list
       const gone = B.sel.filter(s => !seat(s) || seat(s).s !== 'open');
       if (gone.length) { P.say('सिट ' + gone.map(s => (seat(s) || {}).l || s).join(', ') + ' भर्खर गयो · just taken', 'bad'); B.sel = B.sel.filter(s => !gone.includes(s)); form(); }
-    } else if (!B.d || B.d.date !== B.date || B.d.dir !== B.dir) {
-      const k = await P.DB.get(key()).catch(() => null); if (me !== n) return;
+    } else if (!B.d || B.d.date !== B.date || B.d.dir !== B.dir || (B.sid && B.d.sid !== B.sid)) {
+      const k = (B.sid && await P.DB.get(key(B.sid)).catch(() => null)) || await P.DB.get(key()).catch(() => null); if (me !== n) return;
       B.d = k ? k.d : null; B.sid = k ? k.d.sid : 0; B.old = k ? 1 : 0; B.err = r && r.msg ? r.msg : '';
     } else B.old = 1;
     paint();
@@ -40,17 +40,20 @@ window.ShgBoard = function (P) {
     const x = seat(s); if (!x) return '<span></span>';
     const mine = x.s === 'open' && gone(s);      // a bill of this device asked for it and is not sent yet
     const p = x.p ? pax(x.p) : null, on = B.sel.includes(s), h = hue(x.c), cl = ['bt', x.s === 'open' ? 'free' : x.s === 'booked' ? 'sold' : x.s];
-    if (mine) cl.push('bill'); else if (x.o) cl.push('own'); if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
-    const who = mine ? 'ticket काटेको' : x.s === 'open' ? (x.o ? 'हाम्रो' : x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
+    if (mine) cl.push('bill'); else if (ours(s)) cl.push('own'); if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
+    const who = mine ? 'ticket काटेको' : x.s === 'open' ? (ours(s) ? 'हाम्रो' : x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
     return '<button type="button" class="' + cl.join(' ') + '" data-s="' + esc(s) + '"' + (x.s === 'booked' ? ' style="--h:' + h[0] + ';--l:' + h[1] + '"' : '') + ' aria-pressed="' + on + '" aria-label="' + esc('Seat ' + x.l + ' ' + (p ? p.name : x.s)) + '"><i></i><b>' + esc(x.l) + '</b><span>' + esc(who) + '</span>' + (p ? '<em>' + SRC[p.by][0] + '</em>' : '') + '</button>';
   }
   /* os1: a berth this device has sold already, sent or not */
   const gone = s => (B.old ? P.soldHere(B.sid) : P.wished(B.sid)).has(s);
   /* all the chosen berths are this counter's own: the paper may promise them */
-  const mine = () => B.sel.length > 0 && B.sel.every(s => seat(s) && seat(s).o);
+  const ours = s => !!(seat(s) && seat(s).o && P.ownOk(B.sid)), mine = () => B.sel.length > 0 && B.sel.every(ours), anyMine = () => B.sel.some(ours);
   /* with no internet nobody else checks it: no man in a cabin beside a woman of another ticket, and the other way round */
   function stranger(b) {
-    for (const s of b.seatNos) { const g = (B.gens[s] || b.gender)[0]; for (const [k, x] of Object.entries(B.d.seats)) {
+    const sex = s => (B.gens[s] || b.gender)[0];
+    for (const s of b.seatNos) { const g = sex(s), cab = Object.keys(B.d.seats).filter(k => B.d.seats[k].u === seat(s).u);
+      if (seat(s).w && g !== 'F' && !(cab.every(k => b.seatNos.includes(k)) && cab.some(k => sex(k) === 'F'))) return 'सिट ' + seat(s).l + ' महिलाको मात्र हो — अर्को सिट छान्नुहोस्';
+      for (const [k, x] of Object.entries(B.d.seats)) {
       if (x.u !== seat(s).u || b.seatNos.includes(k)) continue; const o = P.bedOf(B.sid, k), og = o ? ((o.people || [])[(o.seatNos || []).indexOf(k)] || {}).gender || o.gender : x.s === 'booked' ? x.g : '';
       if (og && og[0] !== g) return 'सिट ' + x.l + ' मा ' + (og[0] === 'F' ? 'महिला' : 'पुरुष') + ' छ — त्यही क्याबिनमा ' + (g === 'F' ? 'महिला' : 'पुरुष') + ' राख्न मिल्दैन, अर्को सिट छान्नुहोस्'; } }
     return '';
@@ -59,7 +62,7 @@ window.ShgBoard = function (P) {
   let kept = 0;
   async function keep(days) {
     if (Date.now() - kept < 300000) return; kept = Date.now();
-    for (const d of days) try { const r = await P.api('/api/pos-seats.php?date=' + d.date + '&dir=' + d.dir + '&sid=' + d.sid + '&stops=1&' + P.ownQ()); if (!r.ok) continue; await P.DB.put({ id: 'sb:' + d.date + ':' + d.dir, t: 'ticket', d: r.data }); } catch (e) { kept = 0; return; }
+    for (const d of days) try { const r = await P.api('/api/pos-seats.php?date=' + d.date + '&dir=' + d.dir + '&sid=' + d.sid + '&stops=1&' + P.ownQ()); if (!r.ok) continue; const id = 'sb:' + d.date + ':' + d.dir; await P.DB.put({ id: id + ':' + d.sid, t: 'ticket', d: r.data }); if (days.find(x => x.date === d.date && x.dir === d.dir) === d) await P.DB.put({ id, t: 'ticket', d: r.data }); } catch (e) { kept = 0; return; }
   }
   function trip() {
     const t = B.d.trip, dep = new Date(t.dep), h = (dep - Date.now()) / 36e5;
@@ -208,7 +211,7 @@ window.ShgBoard = function (P) {
   setInterval(() => { if (P.page() === 'seat' && !document.hidden && P.live().net && P.live().staff && Date.now() - last > 19000) load(1); }, 5000);
 
   return Object.assign(B, {
-    keep, mine, stranger, slip, load, at, paint, form, seat, stops: () => (B.d && B.d.stops) || [], labels: () => B.sel.map(s => (seat(s) || {}).l || s),
+    keep, mine, anyMine, stranger, slip, load, at, paint, form, seat, stops: () => (B.d && B.d.stops) || [], labels: () => B.sel.map(s => (seat(s) || {}).l || s),
     people: () => B.sel.map(s => ({ name: '', gender: B.gens[s] || P.st.gender })),
     sold() { flash = B.sel[0] || ''; B.sel = []; B.gens = {}; B.open = 0; form(); paint(); load(1).then(() => setTimeout(() => { flash = ''; }, 2500)); }
   });

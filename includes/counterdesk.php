@@ -711,6 +711,11 @@ final class CounterDesk
         } else {
             unset($row['code']);
             Database::update('counter_locations', $row, 'code = :c', ['c' => $code]);
+            if ($row['is_active'] === 0) {      // os1
+                require_once __DIR__ . '/quickticket.php';
+                require_once __DIR__ . '/offlineseats.php';
+                OfflineSeats::closeDesk($code);
+            }
         }
 
         /* The profile carries a copy of the name (it predates the table);
@@ -1396,6 +1401,9 @@ final class CounterDesk
             return;
         }
         Database::update('counter_locations', ['is_active' => 0], 'code = :c', ['c' => $code]);
+        require_once __DIR__ . '/quickticket.php';
+        require_once __DIR__ . '/offlineseats.php';
+        OfflineSeats::closeDesk($code);      // os1: no berth stays kept for a closed counter
         self::flush();
         self::syncSettingsMirror();
     }

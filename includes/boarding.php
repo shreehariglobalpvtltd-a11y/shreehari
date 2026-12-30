@@ -30,6 +30,9 @@ if (!defined('SHG_APP')) {
 
 final class Boarding
 {
+    /** os1 (30 Dec 2026): when a paper with a kept berth was cut with no internet; the closing clocks are judged then (OfflineQueue::sync only) */
+    public static ?int $soldAt = null;
+
     /**
      * How the pickups the trade runs read on a ticket: short code + short
      * name, matched by substring against the lowercased stop label. A null
@@ -1271,7 +1274,7 @@ final class Boarding
             }
             $zone = $tz->getName() === 'Asia/Kathmandu' ? 'नेपाल समय · Nepal time' : 'भारत समय · India time';
             return [
-                'closed'   => ($now ?? time()) >= $closesAt,
+                'closed'   => ($now ?? self::$soldAt ?? time()) >= $closesAt,
                 'at'       => $rule['at'],
                 'tz'       => $tz->getName(),
                 'closesAt' => $closesAt,
@@ -1329,7 +1332,7 @@ final class Boarding
             if ($capTs !== null && $capTs < $closesAt) {
                 $hm = date('H:i', $capTs);
                 return [
-                    'closed'   => ($now ?? time()) >= $capTs,
+                    'closed'   => ($now ?? self::$soldAt ?? time()) >= $capTs,
                     'at'       => $hm,
                     'tz'       => date_default_timezone_get(),
                     'closesAt' => $capTs,
@@ -1339,7 +1342,7 @@ final class Boarding
             }
             $zone = $tz->getName() === 'Asia/Kathmandu' ? 'नेपाल समय · Nepal time' : 'भारत समय · India time';
             return [
-                'closed'   => ($now ?? time()) >= $closesAt,
+                'closed'   => ($now ?? self::$soldAt ?? time()) >= $closesAt,
                 'at'       => $rule['at'],
                 'tz'       => $tz->getName(),
                 'closesAt' => $closesAt,
@@ -1465,7 +1468,7 @@ final class Boarding
         $run   = $from !== '' && $to !== '' ? ' (' . $from . ' → ' . $to . ')' : '';
 
         return [
-            'closed'   => ($now ?? time()) >= $closesAt,
+            'closed'   => ($now ?? self::$soldAt ?? time()) >= $closesAt,
             'at'       => $at,
             'tz'       => $tz->getName(),
             'closesAt' => $closesAt,

@@ -388,7 +388,7 @@ final class QuickTicket
         $clockSoon = null;   // wx6: today's bus is still on sale - when its clock closes (shown before it does)
         $routeId  = (int) $route['id'];
         $today    = todayISO();
-        $now      = time();
+        $now      = Boarding::$soldAt ?? time();
         $stops    = Boarding::stopsFor($routeId);
         $openFrom = Settings::getString('booking_open_from', '2026-09-02');
 

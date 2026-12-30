@@ -40,7 +40,7 @@ $box  = static fn(string $k, string $id, ?float $v, string $ph = ''): string => 
 <?php foreach (['toNepal' => ['🇳🇵 भारत → नेपाल', 'चढ्ने ठाउँ'], 'toIndia' => ['🇮🇳 नेपाल → भारत', 'ओर्लने ठाउँ']] as $d => [$t, $w]): ?>
 <div class="c" data-dir="<?= $d ?>"><h3><?= $t ?></h3>
 <div class="r"><b>सामान्य भाडा<br><small>आफ्नो भाडा नभएका सबै ठाउँ</small></b><?= $box('dir', $d, $now['dir'][$d]) ?></div>
-<?php foreach ($now['stops'][$d] as $s): ?><div class="r"><span><?= $e($s['name']) ?> <small><?= $w ?></small></span><?= $box('stops', (string) $s['id'], $s['fare'], (string) (0 + $now['dir'][$d])) ?></div><?php endforeach; ?>
+<?php if ($d === 'toIndia'): ?><p><small>काउन्टरको app ले यो दिशामा सामान्य भाडा लिन्छ। ओर्लने ठाउँको भाडा website मा लाग्छ।</small></p><?php endif; ?><?php foreach ($now['stops'][$d] as $s): ?><div class="r"><span><?= $e($s['name']) ?> <small><?= $w ?></small></span><?= $box('stops', (string) $s['id'], $s['fare'], (string) (0 + $now['dir'][$d])) ?></div><?php endforeach; ?>
 <div class="q"><?php foreach ([-200, -100, 100, 200] as $n): ?><button type="button" data-add="<?= $n ?>">सबै <?= $n > 0 ? '+' : '−' ?>₹<?= abs($n) ?></button><?php endforeach; ?></div></div>
 <?php endforeach; ?>
 <div class="c"><h3>🔒 पूरा क्याबिन</h3><div class="r"><span>एक जनाको</span><?= $box('cabin', 'single', $now['cabin']['single']) ?></div><div class="r"><span>दुई जनाको</span><?= $box('cabin', 'double', $now['cabin']['double']) ?></div></div>

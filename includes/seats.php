@@ -1691,7 +1691,7 @@ final class Seats
 
         // Out-of-service berths (Feature C) — blocks are stored canonically, so
         // compare in physical space too.
-        $blockedPhys = array_values(array_intersect($reqPhysical, self::blockedSeats($scheduleId)));
+        $blockedPhys = array_values(array_intersect($reqPhysical, self::blockedSeats($scheduleId, true)));
         if ($blockedPhys !== []) {
             $shown = self::physicalSetToMode($blockedPhys, $mode, $coach);
             throw new RuntimeException(
@@ -2300,14 +2300,15 @@ final class Seats
      *
      * @return array<int, string>
      */
-    public static function blockedSeats(int $scheduleId): array
+    public static function blockedSeats(int $scheduleId, bool $locking = false): array
     {
         /* os1 (30 Dec 2026): a counter's own offline berths are blocked for everybody but that counter (OfflineSeats::as) */
-        $own = self::$ownDesk;
+        $own  = self::$ownDesk;
+        $lock = $locking ? ' LOCK IN SHARE MODE' : '';      // as in bookedPhysical(): the sale must see a berth kept a moment ago
         return array_map('strval', pluck(
             $own === null
-                ? Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s', ['s' => $scheduleId])
-                : Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s AND (desk_code IS NULL OR desk_code <> :d)', ['s' => $scheduleId, 'd' => $own]),
+                ? Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s' . $lock, ['s' => $scheduleId])
+                : Database::fetchAll('SELECT seat_no FROM seat_blocks WHERE schedule_id = :s AND (desk_code IS NULL OR desk_code <> :d)' . $lock, ['s' => $scheduleId, 'd' => $own]),
             'seat_no'
         ));
     }
@@ -2362,6 +2363,10 @@ final class Seats
     public static function unblockSeat(int $scheduleId, string $seat, int $adminId): void
     {
         $seat    = strtoupper(Security::clean($seat, 10));
+        $row     = Database::fetch('SELECT * FROM seat_blocks WHERE schedule_id = :s AND seat_no = :seat', ['s' => $scheduleId, 'seat' => $seat]);
+        if (trim((string) ($row['desk_code'] ?? '')) !== '') {      // os1: a counter with no internet may have sold it on paper
+            throw new RuntimeException('यो ' . $row['desk_code'] . ' काउन्टरको अफलाइन सिट हो, "अफलाइन सिट" पानाबाट मात्र खोल्नुहोस् · An offline berth of that counter: open it on the Offline seats page.');
+        }
         $removed = Database::delete('seat_blocks', 'schedule_id = :s AND seat_no = :seat', ['s' => $scheduleId, 'seat' => $seat]);
         if ($removed > 0) {
             Logger::audit('seat.unblock', 'schedule', (string) $scheduleId, ['seat' => $seat], null, 'back in service');

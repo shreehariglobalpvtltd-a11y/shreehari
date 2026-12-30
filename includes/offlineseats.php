@@ -162,14 +162,15 @@ final class OfflineSeats
             $have = self::held($sid, $desk);
             $want = $dir === '' || ($bus !== null && $bus['freed_at'] !== null) ? [] : self::plan($desk, $dir);
             foreach ($have as $x) {
-                if (in_array($x, $sold, true) || (!in_array($x, $want, true) && ($bus === null || (string) $bus['station'] === ''))) {
+                /* a sold berth stays the counter's: cancelled, it must not go to a stranger beside somebody the device has promised */
+                if (!in_array($x, $want, true) && ($bus === null || (string) $bus['station'] === '')) {
                     Database::delete('seat_blocks', 'schedule_id = :s AND seat_no = :n AND desk_code = :d', ['s' => $sid, 'n' => $x, 'd' => $desk]);
                 }
             }
             $no   = array_merge($sold, Seats::blockedSeats($sid), Seats::lockedSeats($sid), array_diff($want, Seats::seatIdsForSchedule($sid)));
             $lost = [];
             foreach ($want as $x) {
-                if (in_array($x, $have, true) && !in_array($x, $sold, true)) { continue; }
+                if (in_array($x, $have, true)) { continue; }
                 /* a cabin with somebody in it already is no cabin of the counter's: the rule about strangers would be back */
                 if (in_array($x, $no, true) || array_intersect(Seats::unitSeats(Seats::unitKey($x), Seats::coachForSchedule($sid)), array_merge($sold, Seats::lockedSeats($sid))) !== []) { $lost[] = $x; continue; }
                 Database::insertIgnore('seat_blocks', ['schedule_id' => $sid, 'seat_no' => $x, 'reason' => 'अफलाइन सिट · ' . $desk, 'desk_code' => $desk]);
@@ -185,7 +186,7 @@ final class OfflineSeats
             return false;
         }
         Database::query('INSERT IGNORE INTO offline_seat_bus (schedule_id, desk_code) VALUES (:s, :d)', ['s' => $sid, 'd' => $desk]);
-        Database::query("UPDATE offline_seat_bus SET station = :t WHERE schedule_id = :s AND desk_code = :d AND station IS NULL AND freed_at IS NULL", ['t' => $station, 's' => $sid, 'd' => $desk]);
+        Database::query("UPDATE offline_seat_bus SET station = :t WHERE schedule_id = :s AND desk_code = :d AND station IS NULL AND freed_at IS NULL AND (prev IS NULL OR prev <> :t2)", ['t' => $station, 't2' => $station, 's' => $sid, 'd' => $desk]);
         return Database::query('UPDATE offline_seat_bus SET seen_at = NOW() WHERE schedule_id = :s AND desk_code = :d AND station = :t AND freed_at IS NULL', ['s' => $sid, 'd' => $desk, 't' => $station]) !== null && self::holds($sid, $desk, $station);
     }
 
@@ -206,16 +207,40 @@ final class OfflineSeats
         }
     }
 
-    /** The berths of a ticket just made are no longer "kept": they are sold. */
-    public static function sold(int $sid, string $desk): void
+    /** The counter is closed: its plan and every berth kept for it go back to everybody. */
+    public static function closeDesk(string $desk): void
     {
-        try {
-            foreach (array_intersect(self::held($sid, $desk), Seats::bookedPhysical($sid)) as $x) {
-                Database::delete('seat_blocks', 'schedule_id = :s AND seat_no = :n AND desk_code = :d', ['s' => $sid, 'n' => $x, 'd' => $desk]);
-            }
-        } catch (Throwable $e) {
-            Logger::warning('offline berth not cleared', ['sid' => $sid, 'e' => $e->getMessage()]);      // the ticket is made; ensure() clears it
+        if (!self::ready() || $desk === '') {
+            return;
         }
+        Database::delete('offline_seat_plan', 'desk_code = :d', ['d' => $desk]);
+        Database::query('UPDATE offline_seat_bus SET station = NULL, freed_at = NOW() WHERE desk_code = :d AND freed_at IS NULL', ['d' => $desk]);
+        if (Database::delete('seat_blocks', 'desk_code = :d', ['d' => $desk]) > 0) {
+            Logger::audit('offline_seats.close', 'counter_location', $desk, null, null, 'counter closed: its berths are open to everybody');
+        }
+    }
+
+    /**
+     * When this login's counter stops selling today's bus, in minutes of the Indian day: the device judges a sale with no internet by it,
+     * the server the same clock at the time on the paper.
+     *
+     * @return array<string,array{all:?int,stops:array<string,int>}>
+     */
+    public static function closing(int $adminId): array
+    {
+        $min = static fn(?array $c): ?int => $c === null ? null : (int) (new DateTimeImmutable('@' . (int) $c['closesAt']))->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('G') * 60 + (int) (new DateTimeImmutable('@' . (int) $c['closesAt']))->setTimezone(new DateTimeZone('Asia/Kolkata'))->format('i');
+        $out = [];
+        foreach (QuickTicket::routes() as $r) {
+            if (isset($out[$r['direction']])) { continue; }
+            $a = array_filter([$min(Boarding::clockClose($r, todayISO(), Boarding::salesChannel($adminId))), $min(Boarding::deskClose($adminId, $r, todayISO()))], static fn(?int $m): bool => $m !== null);
+            $s = [];
+            foreach (Boarding::stopsFor((int) $r['id']) as $x) {
+                $m = $min(Boarding::townClose((string) $x['name'], todayISO()));
+                if ($m !== null) { $s[trim((string) $x['name'])] = $m; }
+            }
+            $out[$r['direction']] = ['all' => $a === [] ? null : min($a), 'stops' => $s];
+        }
+        return $out;
     }
 
     /** The office gives a bus's unsold berths back to everybody, or ($again) to another device of the counter. */
@@ -225,7 +250,7 @@ final class OfflineSeats
             Database::fetch('SELECT id FROM schedules WHERE id = :s FOR UPDATE', ['s' => $sid]);
             $had = self::held($sid, $desk);
             Database::query('INSERT IGNORE INTO offline_seat_bus (schedule_id, desk_code) VALUES (:s, :d)', ['s' => $sid, 'd' => $desk]);
-            Database::query('UPDATE offline_seat_bus SET station = NULL, seen_at = NULL, freed_at = ' . ($again ? 'NULL' : 'NOW()') . ' WHERE schedule_id = :s AND desk_code = :d', ['s' => $sid, 'd' => $desk]);
+            Database::query('UPDATE offline_seat_bus SET prev = station, station = NULL, seen_at = NULL, freed_at = ' . ($again ? 'NULL' : 'NOW()') . ' WHERE schedule_id = :s AND desk_code = :d', ['s' => $sid, 'd' => $desk]);
             if (!$again) {
                 Database::delete('seat_blocks', 'schedule_id = :s AND desk_code = :d', ['s' => $sid, 'd' => $desk]);
             }
@@ -241,11 +266,17 @@ final class OfflineSeats
             return $out;
         }
         foreach (self::DIRS as $dir) {
-            if (self::plan($desk, $dir) === [] && !Database::exists('SELECT 1 FROM seat_blocks WHERE desk_code = :d LIMIT 1', ['d' => $desk])) {
+            $want = self::plan($desk, $dir);
+            if ($want === [] && !Database::exists('SELECT 1 FROM seat_blocks b JOIN schedules s ON s.id = b.schedule_id WHERE b.desk_code = :d AND s.travel_date >= :t LIMIT 1', ['d' => $desk, 't' => todayISO()])) {
                 continue;
             }
             foreach (self::buses($dir) as $b) {
-                $h = self::ensure((int) $b['id'], $desk)['held'];
+                /* looked at without a lock; the bus is locked only when there is something to put on it or to take off */
+                $h = self::held((int) $b['id'], $desk);
+                if (array_diff($want, $h) !== [] || array_diff($h, $want) !== []) {
+                    $free = array_diff($want, $h, Seats::bookedPhysical((int) $b['id']));
+                    if ($free !== [] || array_diff($h, $want) !== []) { $h = self::ensure((int) $b['id'], $desk)['held']; }
+                }
                 if ($h !== [] && self::take((int) $b['id'], $desk, $station)) {
                     $out[] = ['date' => (string) $b['travel_date'], 'dir' => $dir, 'sid' => (int) $b['id'], 'n' => count($h)];
                 }

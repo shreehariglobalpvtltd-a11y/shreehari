@@ -168,7 +168,7 @@
     const d = desk(), t = num($('total').value), k = Math.min(num($('taken').value), t), full = k >= t, inr = d.cur === 'INR' ? t : (t === Math.round(fareInr() * d.rate) ? fareInr() : Math.round(t / d.rate * 100) / 100);
     return { t: 'bill', cc: d.code, cn: d.name, op: cfg.op, name: $('name').value.trim(), phone: $('phone').value.replace(/[^0-9+]/g, ''), country: st.country, gender: st.gender, seats: +st.seats, dir: st.dir,
       date: $('date').value, stop: stopName(), time: (stops().find(s => s.name === $('stop').value) || {}).time || '', pay: st.pay, cur: d.cur, rate: d.rate, total: t, taken: k, totalInr: inr,
-      takenInr: full ? inr : Math.round(k / d.rate * 100) / 100, part: full ? 0 : 1, note: $('note').value.trim(), addr: $('addr').value.trim(), agent: $('agent').value.trim().toUpperCase(), ...(agRate !== null && $('agent').value ? { agRate } : {}), ...(pin() ? { sid: B.sid, seatNos: B.sel.slice(), seatL: B.labels(), people: B.people(), expect: fareInr(), must: B.old ? 0 : 1, ...(B.mine() ? { own: 1, stn: cfg.sid } : {}) } : {}) };
+      takenInr: full ? inr : Math.round(k / d.rate * 100) / 100, part: full ? 0 : 1, note: $('note').value.trim(), addr: $('addr').value.trim(), agent: $('agent').value.trim().toUpperCase(), ...(agRate !== null && $('agent').value ? { agRate } : {}), ...(pin() ? { sid: B.sid, seatNos: B.sel.slice(), seatL: B.labels(), people: B.people(), expect: fareInr(), must: B.old ? 0 : 1, ...(B.mine() ? { own: 1 } : {}), ...(B.anyMine() ? { stn: cfg.sid } : {}) } : {}) };
   }
 
   /* ---------- the paper ---------- */
@@ -317,7 +317,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     const adv = setup && setup.advance;
     if (b.part && adv && !adv.on && mark('taken', true)) return say('अग्रिम मात्र लिने सुविधा बन्द छ — पूरा पैसा लिनुहोस्', 'bad');
     if (b.part && adv && mark('taken', b.takenInr < adv.min)) return say('कम्तीमा ₹' + adv.min + ' अग्रिम लिनुहोस्', 'bad');
-    if (b.own) { const w = B.stranger(b); if (w) return say(w, 'bad', true); }
+    if (b.own) { const w = B.stranger(b) || (live.net && live.staff && live.on ? '' : closed(b)); if (w) return say(w, 'bad', true); }
     if (b.seatNos) b.must = live.net && live.staff && live.on ? 1 : 0;      // the line decides, not the age of the picture: the server says if a berth is gone
     if (forAsk && (forAsk.a.phone === digits || forAsk.a.name.trim().toLowerCase() === b.name.toLowerCase())) b.ask = forAsk.a.id;
     selling = true; $('sellBtn').disabled = true;
@@ -425,6 +425,14 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   /* ready before the first ticket, so it does not wait for it */
   async function csrf() { try { if (!token) token = ((await (await fetch('/api/csrf.php', { credentials: 'same-origin', cache: 'no-store' })).json()).data || {}).csrf || ''; } catch (e) { /* asked again at the sale */ } }
   /* os1: this device keeps its counter's own berths (switched on in the setup, one device per counter) */
+  /* the list of buses whose berths are ours right now, for the counter this device stands at */
+  const ownOk = sid => !!(+cfg.own && setup && setup.ownDesk === cfg.code && (setup.own || []).some(d => d.sid === sid));
+  /* with no internet the counter's closing time still counts, or the ticket would be refused later */
+  function closed(b) {
+    const c = setup && setup.close && setup.close[b.dir]; if (!c || b.date !== day()) return '';
+    const t = [c.all, (c.stops || {})[b.stop]].filter(x => x !== null && x !== undefined), n = new Date(Date.now() + 330 * 60000), now = n.getUTCHours() * 60 + n.getUTCMinutes();
+    return t.length && now >= Math.min(...t) ? 'आजको बसको बिक्री बन्द भइसक्यो — अर्को मिति छान्नुहोस्' : '';
+  }
   const ownQ = () => +cfg.own && cfg.code && cfg.sid ? 'desk=' + encodeURIComponent(cfg.code) + '&st=' + cfg.sid : '';
   async function hello() {
     try {
@@ -434,6 +442,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       live.at = Date.now();
       if (!r.data.staff) { live.staff = null; live.on = null; return; }
       live.staff = r.data.staff; live.on = r.data.on;
+      if (r.data.own === null && setup) Object.assign(r.data, { own: setup.own, ownDesk: setup.ownDesk, close: r.data.close || setup.close });      // not read this time is not "none"
       setup = Object.assign({ id: 'setup', t: 'setup' }, r.data);
       const mine = setup.desk ? setup.desk.code : lone() ? 'SHG' : '';
       if ((!cfg.code && mine) || (setup.staff.role === 'agent' && cfg.code !== mine)) { cfg.code = mine; await DB.put(cfg); atDesk(); }
@@ -468,7 +477,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       for (const b of q) await save(b);                                        // and written first: a lost answer still counts as sent
       let r;
       try {
-        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1, station: b.stn } : {}) } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
+        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1 } : {}), ...(b.stn && (b.own || (only && b.must)) ? { station: b.stn } : {}) } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
       } catch (e) { live.net = false; break; }
       if (!r.ok) { if (r.http === 401 || r.http === 403) live.staff = null; else if (r.http === 409) live.on = false; else say(r.msg || 'Server ले लिएन, फेरि पठाइन्छ', 'bad'); break; }
       for (const x of r.data.results || []) {
@@ -783,7 +792,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
     const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, fill, pin: () => !!pin(), bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
       photo: whats, wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
-      ownQ,
+      ownQ, ownOk,
       /* os1: with no internet the kept picture is old - what this device sold since then is known here only */
       soldHere: sid => new Set(bills.filter(b => b.sid === sid && b.st !== 'void' && b.st !== 'returned' && b.st !== 'rejected').flatMap(b => b.seatNos || [])),
       bedOf: (sid, s) => bills.find(b => b.sid === sid && b.st !== 'void' && b.st !== 'returned' && b.st !== 'rejected' && (b.seatNos || []).includes(s)),

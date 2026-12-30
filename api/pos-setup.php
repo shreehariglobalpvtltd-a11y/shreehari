@@ -71,7 +71,7 @@ try {
     /* fb1 (30 Dec 2026): a bus with a fare of its own (admin/fare-book.php) costs that with no internet too */
     $dayFares = [];
     foreach (QuickTicket::routes() as $r) {
-        foreach (Database::fetchAll("SELECT travel_date, fare_override FROM schedules WHERE route_id = :r AND slot = 1 AND fare_override > 0 AND travel_date BETWEEN :a AND :b", ['r' => (int) $r['id'], 'a' => todayISO(), 'b' => addDaysISO(todayISO(), 60)]) as $x) {
+        foreach (Database::fetchAll("SELECT travel_date, fare_override FROM schedules WHERE route_id = :r AND slot = 1 AND fare_override > 0 AND travel_date BETWEEN :a AND :b", ['r' => (int) $r['id'], 'a' => todayISO(), 'b' => addDaysISO(todayISO(), 120)]) as $x) {
             $dayFares[$x['travel_date'] . $r['direction']] ??= round((float) $x['fare_override'], 2);
         }
     }
@@ -90,6 +90,19 @@ try {
             $agents[] = ['code' => (string) $a['code'], 'name' => (string) $a['name'], 'co' => !empty($a['co'])] + ($aid > 0 && $aid !== $coId ? ['cm' => AgentWallet::commissionForBooking($fare1, $aid, 1)] : []);
         }
     }
+    /* os1: never in the way of the setup itself - without this list the POS sells as it always did */
+    $own = []; $close = null; $ownDesk = '';
+    if (($st = OfflineSeats::station($_GET['st'] ?? null)) !== '') {
+        if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }      // a sale of the same login does not wait for it
+        try {
+            $ownDesk = OfflineSeats::deskFor($staff, $_GET['desk'] ?? null);
+            $own     = OfflineSeats::daysFor($ownDesk, $st);
+            $close   = OfflineSeats::closing((int) $staff['id']);
+        } catch (Throwable $e) {
+            Logger::error('POS offline berths not read', ['e' => $e->getMessage()]);
+            $own = null;
+        }
+    }
     $upiId = Settings::getBool('pos_upi_qr_on', false) ? trim(Settings::getString('upi_id', '')) : '';   // off until the bank's ₹1 test has passed (owner, 28 Dec 2026)
     Response::success([
         /* sf2: whose counter details this person may fill in from the POS (api/pos-desk.php) */
@@ -103,7 +116,9 @@ try {
         'company'  => ['IN' => $co('IN'), 'NP' => $co('NP')],
         'fares'    => Fare::dirFares(),
         'dayFares' => (object) $dayFares,
-        'own'      => OfflineSeats::daysFor(OfflineSeats::deskFor($staff, $_GET['desk'] ?? null), OfflineSeats::station($_GET['st'] ?? null)),      // os1: buses with berths this device may sell with no internet
+        'own'      => $own,           // os1: buses with berths this device may sell with no internet; null = could not be asked now
+        'ownDesk'  => $ownDesk,
+        'close'    => $close,
         'stops'    => array_map('array_values', $stops),
         'maxSeats' => BookingService::maxSeatsFor(true),
         'maxDisc'  => max(0.0, Settings::getFloat('counter_max_discount_pct', 15.0)),   // mp27: the desk's discount limit in percent (create() enforces it)

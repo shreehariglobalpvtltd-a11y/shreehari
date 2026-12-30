@@ -40,7 +40,7 @@ final class FareBook
                 $stops[$dir][] = ['id' => (int) $s['id'], 'name' => (string) Boarding::stopDisplay((string) $s['stop_name'])['name'], 'fare' => $s['fare'] !== null ? round((float) $s['fare'], 2) : null];
             }
         }
-        $p = Fare::pricing()['private'] ?? [];
+        $p = Settings::getArray('cabin_pricing', [])['private'] ?? (Fare::pricing()['private'] ?? []);
         return ['dir' => array_map('floatval', Fare::dirFares()), 'stops' => $stops,
                 'cabin' => array_map(static fn(array $c): float => (float) ($p[$c[0]]['offline'] ?? 0), self::CABINS)];
     }
@@ -147,6 +147,7 @@ final class FareBook
     {
         $n = Database::transaction(static function () use ($in, $token, $by): int {
             Database::fetchAll("SELECT id FROM settings WHERE skey IN ('fare_to_nepal','fare_to_india') FOR UPDATE");      // one Save at a time
+            Settings::flush();                                 // and the second one reads what the first one wrote
             $c = self::check($in);
             if ($c['rows'] === []) {
                 throw new RuntimeException('फेर्नुपर्ने केही छैन · Nothing to change.');

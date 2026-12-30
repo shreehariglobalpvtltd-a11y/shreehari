@@ -161,8 +161,10 @@ final class OfflineQueue
             require_once __DIR__ . '/agentwallet.php';
             $rate  = is_numeric($item['agentRate'] ?? null) && $input['agentCode'] !== '' && AgentWallet::maySetRate() ? (float) $item['agentRate'] : null;
             $rated = $rate !== null ? (int) AgentWallet::resolveDeskCode($input['agentCode']) : 0;
+            /* the counter was still open when the paper was cut (at most 12 hours ago, for today's bus, by the device that holds the berth) */
+            Boarding::$soldAt = $promised && $ownDesk !== '' && $takenTs !== false && $takenTs <= time() && $takenTs > time() - 43200 ? (int) $takenTs : null;
             $res = OfflineSeats::as($ownDesk, static fn(): mixed => AgentWallet::sellingAt($rated, $rate, $adminId, static fn(): mixed => CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff))));
-            if ($ownDesk !== '') { OfflineSeats::sold($sid, $ownDesk); }
+            Boarding::$soldAt = null;
             if ($rated > 0 && $rate >= 0 && $rate <= AgentWallet::RATE_MAX && (int) ($res['bookingId'] ?? 0) > 0) {      // an advance earns only with its balance: the agreed rate waits with the ticket
                 AgentWallet::keepTicketRate((int) $res['bookingId'], $rated, round($rate, 2), $adminId);
             }
@@ -184,6 +186,7 @@ final class OfflineQueue
                 'total_amount' => isset($res['total']) ? round((float) $res['total'], 2) : null,
             ], 'id = :i', ['i' => (int) $row['id']]);
         } catch (Throwable $e) {
+            Boarding::$soldAt = null;
             /* sf1: was the ticket made all the same (something after the sale broke)? Then it is a ticket, not a refund. */
             $made = self::madeFor($row);
             if ($made !== null) {

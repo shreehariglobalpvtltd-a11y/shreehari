@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS offline_seat_bus (
   schedule_id BIGINT UNSIGNED NOT NULL,
   desk_code   VARCHAR(16) NOT NULL,
   station     VARCHAR(40) NULL,
+  prev        VARCHAR(40) NULL,
   seen_at     DATETIME NULL,
   freed_at    DATETIME NULL,
   PRIMARY KEY (schedule_id, desk_code)
