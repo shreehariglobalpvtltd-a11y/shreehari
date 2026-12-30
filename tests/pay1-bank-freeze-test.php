@@ -146,7 +146,7 @@ $tset('bankapi_on', '0');
 $b = ['id' => 0, 'pnr' => 'SHG-2099-66199', 'total_amount' => 2200, 'status' => 'pending', 'counter_code' => '', 'entity' => ''];
 $out = (new ManualQrAdapter())->start($b, 2200.0);
 $wantLink = (class_exists('BankApi') && BankApi::upiOn()) ? BankApi::upiUri('freeze@upi', 'FREEZE CO', 2200.0, 'SHG-2099-66199')
-    : 'upi://pay?pa=freeze%40upi&pn=FREEZE+CO&am=2200.00&cu=INR&tn=SHG-2099-66199';
+    : 'upi://pay?pa=freeze@upi&pn=FREEZE%20CO&am=2200.00&cu=INR&tn=SHG-2099-66199';
 check('C India sale: the link is exactly ' . $wantLink, ($out['upi']['link'] ?? '') === $wantLink, (string) ($out['upi']['link'] ?? ''));
 check('C …= upiLink() (the same bytes pay.php and the bank matching use)', ($out['upi']['link'] ?? '') === upiLink('freeze@upi', 'FREEZE CO', 2200.0, 'SHG-2099-66199'));
 check('C …the QR picture carries that link (a data: PNG), id and payee as set', str_starts_with((string) ($out['upi']['qr'] ?? ''), 'data:image/png;base64,')

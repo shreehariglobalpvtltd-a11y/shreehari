@@ -62,6 +62,18 @@ try {
     /* the advance rule is the website's own */
     Settings::set('advance_pay_on', '1', 'bool'); Settings::flush(); $tok('d'); $P2 = hit('d', '/api/quick-ticket.php', $q)['j']['data'] ?? []; $s3 = $sell('d', ['name' => 'Advance Pax', 'phone' => $PH . '04', 'advance' => (string) ($P2['advance']['min'] ?? 0)], $P2)['j']['data'] ?? [];
     check('advance on: the berth waits for the money, with the pay page', ($s3['status'] ?? '') === 'pending' && ($s3['ticketPage'] ?? 'x') === '' && str_contains((string) ($s3['customer']['pay']['url'] ?? ''), 'pay'), $s3['customer']['pay'] ?? $s3);
+    /* r1 (30 Dec 2026): the passenger chooses the sum on the link - what is asked, what is left, what is refused */
+    $minWas = Settings::getInt('advance_pay_min', 100); Settings::set('advance_pay_min', '500', 'int'); Settings::flush();
+    $row = static fn(string $ph): array => (array) Database::fetch("SELECT * FROM bookings WHERE contact_phone LIKE '%$ph' ORDER BY id DESC LIMIT 1"); $T = (float) $P2['fare']['total'];
+    foreach (['500' => '11', '1000' => '12', '777' => '13'] as $a => $n) {
+        $tok('v' . $n); $r = $sell('v' . $n, ['name' => 'Adv Pax', 'phone' => $PH . $n, 'advance' => (string) $a], $P2); $k = $row($PH . $n);
+        $ask = $k ? (array) Database::fetchAll('SELECT amount FROM payments WHERE booking_id = :b', ['b' => $k['id']]) : [];
+        check("advance $a: kept, and one money row asks for just that", $r['code'] === 200 && (float) ($k['advance_amount'] ?? 0) === (float) $a && count($ask) === 1 && (float) $ask[0]['amount'] === (float) $a && (float) $k['total_amount'] === $T, [$r['body'], $k, $ask]);
+    }
+    $tok('v14'); $r = $sell('v14', ['name' => 'Adv Pax', 'phone' => $PH . '14', 'advance' => '499'], $P2); check('advance 499 (under 500): refused, no booking', $r['code'] >= 400 && $row($PH . '14') === [], $r['body']);
+    $tok('v15'); $r = $sell('v15', ['name' => 'Adv Pax', 'phone' => $PH . '15', 'advance' => (string) (int) $T], $P2); $k = $row($PH . '15'); $ask = $k ? Database::fetchAll('SELECT amount FROM payments WHERE booking_id = :b', ['b' => $k['id']]) : []; check('the whole fare: an ordinary full online sale', $r['code'] === 200 && (float) ($k['advance_amount'] ?? 0) === 0.0 && count($ask) === 1 && (float) $ask[0]['amount'] === $T, [$r['body'], $k, $ask]);
+    $dbl = (int) Database::scalar('SELECT COUNT(*) FROM (SELECT s.schedule_id, s.seat_no FROM booking_seats s JOIN bookings k ON k.id = s.booking_id WHERE k.status IN (\'pending\',\'confirmed\') AND s.schedule_id = :s GROUP BY s.schedule_id, s.seat_no HAVING COUNT(*) > 1) x', ['s' => $P2['scheduleId']]); check('no berth of that bus is sold twice', $dbl === 0, $dbl);
+    Settings::set('advance_pay_min', (string) $minWas, 'int');
     Settings::set('advance_pay_on', '0', 'bool'); Settings::flush();
     /* the family's page */
     $t = hit('f', (string) parse_url((string) $S['familyLink'], PHP_URL_PATH) . '?' . parse_url((string) $S['familyLink'], PHP_URL_QUERY) . '&lang=ne'); check('the family sees how many travel, no name and no number', $t['code'] === 200 && preg_match('/1 (जना|person|लोग)/u', $t['body']) === 1 && !str_contains($t['body'], 'Link Pax') && !str_contains($t['body'], $PH), $t['code'] . ' name:' . (int) str_contains($t['body'], 'Link Pax') . ' phone:' . (int) str_contains($t['body'], $PH) . ' ' . substr($t['body'], max(0, (int) strpos($t['body'], str_contains($t['body'], 'Link Pax') ? 'Link Pax' : 'जाने यात्रु') - 160), 330));
