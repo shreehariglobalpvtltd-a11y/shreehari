@@ -437,7 +437,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   async function hello() {
     try {
       if (+cfg.own && !cfg.sid) { cfg.sid = uuid(); await DB.put(cfg); }
-      const r = await api('/api/pos-setup.php' + (ownQ() ? '?' + ownQ() : ''));
+      const at = cfg.code, r = await api('/api/pos-setup.php' + (ownQ() ? '?' + ownQ() : ''));
       if (!r.ok) return;
       live.at = Date.now();
       if (!r.data.staff) { live.staff = null; live.on = null; return; }
@@ -448,6 +448,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       if ((!cfg.code && mine) || (setup.staff.role === 'agent' && cfg.code !== mine)) { cfg.code = mine; await DB.put(cfg); atDesk(); }
       if (!cfg.op) { cfg.op = setup.staff.name; await DB.put(cfg); }
       await DB.put(setup); fillStops(); fillAgents(); money('fare');
+      if (+cfg.own && cfg.code && cfg.code !== at) return hello();      // the counter became known just now: its own berths are asked for at once
       if (B && setup.own && setup.own.length) B.keep(setup.own);
     } catch (e) { live.net = false; live.staff = live.staff || undefined; }
   }
@@ -627,7 +628,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (!isOffice()) return E.door();      // a counter changes with its PIN
     const l = deskList(); if (l.length < 2) return go('set');
     const c = await ask('कुन काउन्टरबाट काट्ने?', '', l.map(d => [d.name, d.code, d.code === cfg.code ? 'dark' : '']));
-    if (c && c !== cfg.code) { cfg.code = c; atDesk(); await DB.put(cfg); say('✅ ' + desk().name, 'ok'); }
+    if (c && c !== cfg.code) { cfg.code = c; atDesk(); await DB.put(cfg); if (+cfg.own) hello(); say('✅ ' + desk().name, 'ok'); }
   }
   /* signed in: the office without a counter chooses once, then everybody is on the seats */
   async function settle() { if (live.staff && !cfg.code && isOffice() && $('ask').hidden) await pickDesk(); if (live.staff && cfg.code && page === 'set') go('seat'); }
@@ -753,7 +754,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   $('sCode').addEventListener('change', () => fillSet($('sCode').value));
   $('sf').addEventListener('submit', async e => {
     e.preventDefault(); const c = $('sCode').value, kept = await saveDesk(c); if (kept === null) return;
-    cfg.code = c; cfg.pc = $('sPc').value; cfg.op = $('sOp').value.trim();
+    if (+cfg.own && c !== cfg.code) setTimeout(hello, 400); cfg.code = c; cfg.pc = $('sPc').value; cfg.op = $('sOp').value.trim();
     /* only what was really changed is kept: the rest follows the office (a head saved before sign-in must not stay on a Nepal bill) */
     delete cfg.desks[c];
     const o = desk(c), own = { title: $('sTitle').value.trim(), name: $('sName').value.trim(), addr: $('sAddr').value.trim(), phone: $('sPhone').value.trim(), reg: $('sReg').value.trim(), foot: $('sFoot').value.trim(), cur: st.sCur };
@@ -799,7 +800,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       wished: sid => new Set(bills.filter(b => b.sid === sid && b.id !== holding && (b.st === 'queued' || b.st === 'received')).flatMap(b => b.seatNos || [])),
       W, go, site, test: () => $('test').click(), onClear: f => { wipe = f; }, again: () => hello(),
       /* just signed in here: a new session, so a new key, and the counter that signed in is this device's counter */
-      signed: async code => { token = ''; live.staff = undefined; await hello(); if (code && cfg.code !== code) { cfg.code = code; await DB.put(cfg); atDesk(); } state(); csrf(); sync(); await settle(); if (page === 'seat' && B) B.load(1); if (page === 'man') drawMan(); },
+      signed: async code => { token = ''; live.staff = undefined; await hello(); if (code && cfg.code !== code) { cfg.code = code; await DB.put(cfg); atDesk(); if (+cfg.own) await hello(); } state(); csrf(); sync(); await settle(); if (page === 'seat' && B) B.load(1); if (page === 'man') drawMan(); },
       busy: () => selling, dropAsk: () => { asking = null; },
       /* the money typed stays while the same number of berths of the same bus is chosen */
       pinned: () => { const f = $('f'), k = pin() ? [B.sid, B.date, B.dir, B.sel.length].join() : ''; f.classList.toggle('pinned', !!pin()); if (k !== pinKey) { pinKey = k; B && (B.fix = 0); if (k) touched = { total: false, taken: false }; } if (k) { fillStops(); money('fare'); } segs(); } };

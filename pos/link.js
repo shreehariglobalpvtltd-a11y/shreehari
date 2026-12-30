@@ -183,7 +183,7 @@ window.ShgLink = function (P) {
     const i = e.target, k = i.dataset && i.dataset.lk;
     if (!k) return;
     if (k === 'lan') { i.disabled = true; await W.call('lan', { on: i.checked }).then(() => W.call('lanStart', { desk: P.desk().name })).then(() => info(), x => P.say(x.message, 'bad')); return drawSet(); }
-    if (k === 'kiosk' && i.checked && !cfg().code) { i.checked = false; return P.say('पहिले काउन्टर छानेर सेभ गर्नुहोस्', 'bad'); }
+    if ((k === 'kiosk' || k === 'own') && i.checked && !cfg().code) { i.checked = false; return P.say('पहिले काउन्टर छानेर सेभ गर्नुहोस्', 'bad'); }
     cfg()[k] = i.checked ? 1 : 0; await DB.put(cfg()); awake(); info(); if (k === 'snd') fx('ok'); if (k === 'own') { await P.again(); const n = ((P.setup() || {}).own || []).length; if (i.checked) P.say(n ? '✅ ' + n + ' वटा बसमा आफ्नै सिट छ' : 'यो device लाई सिट मिलेको छैन — कार्यालयले तोकेको छैन वा अर्को device मा खुला छ', n ? 'ok' : 'bad', true); if (P.board()) P.board().load(1); } if (k === 'kiosk' && i.checked) await settleNet(); if (k === 'stn' || k === 'kiosk') poll(); drawSet();
   });
   document.addEventListener('click', async e => {
