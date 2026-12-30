@@ -125,6 +125,8 @@ function admin_nav(): array
 
         // 2. Location Management — pickup / drop points, counters, agents by place, the map
         ['href' => 'routes.php',       'icon' => 'road',      'label' => 'Pickup / Drop Stops & Fares', 'perm' => 'routes.view',  'section' => $S2],
+        ['href' => 'fare-book.php',    'icon' => 'card',      'label' => 'भाडा घटाउने, बढाउने · Fare book', 'perm' => 'settings.manage', 'section' => $S2],
+        ['href' => 'new-counter.php',  'icon' => 'building',  'label' => 'नयाँ काउन्टर · New counter', 'perm' => 'permissions.manage', 'section' => $S2],
         ['href' => 'agreements.php',   'icon' => 'user-cog',  'label' => 'Agents by Location (web cards)', 'perm' => 'customers.view', 'section' => $S2],
         ['href' => 'counters.php',     'icon' => 'building',  'label' => 'Counters & Collection',  'perm' => 'reports.view',     'section' => $S2],
         ['href' => 'owner-setup.php',  'icon' => 'shield',    'label' => '🧩 बाँकी भर्ने ठाउँ · Owner setup', 'perm' => 'dashboard.view', 'section' => $S2],   // 19 Nov 2026: driver per bus, map links, ICICI live, Nepal reg / eSewa, Play SHA-256
