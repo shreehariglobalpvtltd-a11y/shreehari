@@ -32,6 +32,9 @@ try {
     if (!$r['ok']) {
         Response::error((string) ($r['error'] ?? 'मिलेन'), 401);
     }
+    if (Auth::admin() === null) {   // lg1: held for one WhatsApp check, or 2FA
+        Response::error('यो फोनमा पहिलो पटक — "पूरा login" थिचेर WhatsApp ले एक पटक पुष्टि गर्नुहोस् · First time here: use the full sign-in once.', 401);
+    }
     Response::success(['ok' => 1]);
 } catch (PDOException $e) {
     Response::serverError($e);

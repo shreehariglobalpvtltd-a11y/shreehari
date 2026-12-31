@@ -1422,6 +1422,102 @@ final class Auth
         return is_array($p) && !empty($p['newdev']) && (int) ($p['at'] ?? 0) >= time() - 600;
     }
 
+    /** lg1: the password just typed at the easy door was FirstName@2026 itself (EasyLogin::attempt says so). */
+    public static bool $typedDefault = false;
+
+    /** lg1: was this sign-in made with FirstName@2026 - typed as the default, or saved as the password? */
+    private static function guessablePw(int $adminId): bool
+    {
+        if (self::$typedDefault) {
+            return true;
+        }
+        require_once __DIR__ . '/easylogin.php';
+        $a = $adminId > 0 ? Database::fetch('SELECT * FROM admins WHERE id = :i', ['i' => $adminId]) : null;
+        if ($a === null) {
+            return false;
+        }
+        $def = EasyLogin::defaultFor((string) ($a['full_name'] ?? ''));
+        return $def !== '' && (string) ($a['password_hash'] ?? '') !== '' && Security::verifyPassword($def, (string) $a['password_hash']);
+    }
+
+    /** The account waiting at the code step, with the password it was checked with still on file; else null. */
+    private static function heldAdmin(): ?array
+    {
+        $p = $_SESSION['admin_2fa_pending'] ?? null;
+        if (!is_array($p) || empty($p['id']) || (int) ($p['at'] ?? 0) < time() - 600) {
+            return null;
+        }
+        $a = Database::fetch('SELECT id, username, full_name, role, permissions, is_active, must_change_pw, password_hash, phone
+               FROM admins WHERE id = :id AND is_active = 1 LIMIT 1', ['id' => (int) $p['id']]);
+        return $a !== null && isset($p['pw']) && hash_equals(self::pwStamp((string) $a['password_hash']), (string) $p['pw']) ? $a : null;
+    }
+
+    private static function openHeld(array $a, string $how): bool
+    {
+        $p = $_SESSION['admin_2fa_pending'];
+        unset($_SESSION['admin_2fa_pending']);
+        self::$newDevPassed = true;
+        Logger::audit('admin.newdevice.' . $how, 'admin', (string) $a['id'], null, ['via' => (string) ($p['via'] ?? '')], 'Password accepted; code step passed by: ' . $how);
+        $in = self::finishAdminSession($a, Security::clientIp(), !empty($p['newdev']) && !empty($p['otp']), (string) $p['pw'], (string) ($p['via'] ?? ''));
+        if ($in && (string) ($p['via'] ?? '') === 'easy' && is_array($_SESSION[ADMIN_SESSION_KEY] ?? null)) {
+            $_SESSION[ADMIN_SESSION_KEY]['qk_ok'] = true;
+        }
+        return $in;
+    }
+
+    /** lg1 (owner: "natra skip ni garna milos"): the new-device code may be skipped - never for 2FA or a guessable password. */
+    public static function heldMaySkip(): bool
+    {
+        $a = self::newDeviceHold() ? self::heldAdmin() : null;
+        return $a !== null && !self::admin2faEnabled((int) $a['id']) && empty($_SESSION['admin_2fa_pending']['guess']);
+    }
+
+    /** @return array{ok: bool, error?: string} */
+    public static function heldSkip(): array
+    {
+        if (!self::heldMaySkip()) {
+            return ['ok' => false, 'error' => 'यहाँ Skip मिल्दैन — WhatsApp ले पुष्टि गर्नुहोस् · Skip is not possible here, confirm by WhatsApp.'];
+        }
+        self::openHeld((array) self::heldAdmin(), 'skipped');
+        return ['ok' => true];
+    }
+
+    /** lg1: the held person sends "hi" from the number on file instead of typing a code. @return array{ok: bool, error?: string} */
+    public static function heldHiStart(): array
+    {
+        $a    = self::heldAdmin();
+        $intl = $a !== null ? self::staffIntl($a) : '';
+        if ($intl === '') {
+            return ['ok' => false, 'error' => 'यो खातामा WhatsApp नम्बर छैन — एडमिनले नम्बर वा नयाँ पासवर्ड राखेपछि खुल्छ · No WhatsApp number on this account; the admin adds one or sets a password.'];
+        }
+        require_once __DIR__ . '/waverify.php';
+        $p10 = substr($intl, -10);
+        if (!Security::rateLimit('wa_verify_ip', Security::clientIp(), 8, 600) || !Security::rateLimit('wa_verify_phone', $p10, 4, 600)) {
+            return ['ok' => false, 'error' => 'धेरै पटक भयो — १० मिनेटपछि फेरि · Too many tries, wait 10 minutes.'];
+        }
+        $w = WaVerify::start('login', $p10, '', Security::clientIp(), $intl);
+        $_SESSION['admin_2fa_pending']['wa'] = ['token' => $w['token'], 'url' => $w['url'], 'text' => $w['text'], 'intl' => $intl];
+        return ['ok' => true];
+    }
+
+    /** @return array{ok: bool, error?: string} */
+    public static function heldHiDone(): array
+    {
+        $a = self::heldAdmin();
+        $w = $_SESSION['admin_2fa_pending']['wa'] ?? null;
+        if ($a === null || !is_array($w)) {
+            return ['ok' => false, 'error' => 'फेरि लगइन गर्नुहोस् · Please sign in again.'];
+        }
+        require_once __DIR__ . '/waverify.php';
+        if (self::staffIntl($a) !== (string) $w['intl'] || !WaVerify::consumeLogin((string) $w['token'], (string) $w['intl'])) {
+            return ['ok' => false, 'error' => 'WhatsApp सन्देश अझै आएको छैन — Send थिचेर, जवाफमा YES लेख्नुहोस् · Not confirmed yet: tap Send, then reply YES.'];
+        }
+        require_once __DIR__ . '/trusteddevices.php';
+        TrustedDevices::trust('staff', (int) $a['id'], (string) $a['role'], 'whatsapp_hi');
+        self::openHeld($a, 'whatsapp_hi');
+        return ['ok' => true];
+    }
+
     /** Tests: forget this request's new-device flags (one CLI run plays many requests). */
     public static function resetNewDeviceFlags(): void
     {
@@ -1479,7 +1575,10 @@ final class Auth
             require_once __DIR__ . '/otpservice.php';
             require_once __DIR__ . '/trusteddevices.php';
             $intl = self::staffIntl($admin);
-            if (!OtpService::activeFor('staff', $intl) || !self::otpCoversRole($role)) {
+            /* lg1 (31 Dec 2026): FirstName@2026 can be guessed by anyone who knows the name. On a browser this
+               account has not proved yet it needs the person's own WhatsApp once ("hi" or the code); no skip. */
+            $guess = in_array($via, ['easy', 'password', ''], true) && self::guessablePw($id) && !TrustedDevices::isTrusted('staff', $id);
+            if (!$guess && (!OtpService::activeFor('staff', $intl) || !self::otpCoversRole($role))) {
                 return false;
             }
             if (in_array($via, self::OTP_PROVEN_VIAS, true)) {
@@ -1493,20 +1592,20 @@ final class Auth
                 OtpService::log('trusted_skip', 'staff', $intl, '', $via, 'admin:' . $id);
                 return false;
             }
-            if ($intl === '') {
+            if ($intl === '' && !$guess) {
                 // the old no-lockout rule: no number on file -> the first factor alone, logged
                 OtpService::log('fail_open', 'staff', '', '', 'no mobile / country (+91 / +977) on file', 'admin:' . $id);
                 Logger::audit('admin.newdevice.no_phone', 'admin', (string) $id, null, null, 'New-device code skipped: no mobile or no country (+91 / +977) on file - set it in the profile');
                 return false;
             }
-            $otp  = self::issueOtp('admin:' . $id, 'login', 'whatsapp', OtpService::expiryMinutes());
+            $otp  = $intl === '' ? [] : self::issueOtp('admin:' . $id, 'login', 'whatsapp', OtpService::expiryMinutes());
             $sent = false;
             $ch   = '';
             if (!empty($otp['ok'])) {
                 $d    = OtpService::deliver($intl, (string) $otp['code'], 'staff', 'admin:' . $id);
                 $sent = $d['sent'];
                 $ch   = $d['channel'];
-                if (!$sent && Settings::getBool('otp_fail_open', true)) {
+                if (!$sent && !$guess && Settings::getBool('otp_fail_open', true)) {
                     // nothing could carry the code: never a lockout - the first factor alone, logged + one office bell an hour
                     OtpService::log('fail_open', 'staff', $intl, '', 'no channel delivered', 'admin:' . $id);
                     Logger::audit('admin.newdevice.fail_open', 'admin', (string) $id, null, null,
@@ -1525,7 +1624,7 @@ final class Auth
             $_SESSION['admin_2fa_pending'] = [
                 'id' => $id, 'ip' => Security::clientIp(), 'at' => time(),
                 'pw' => $pwStamp ?? self::adminPwStamp($id),
-                'via' => $via, 'otp' => $viaOtp, 'newdev' => true, 'ch' => $ch, 'sent' => $sent,
+                'via' => $via, 'otp' => $viaOtp, 'newdev' => true, 'ch' => $ch, 'sent' => $sent, 'guess' => $guess,
             ];
             self::$newDevHeldThisRequest = true;
             Logger::audit('admin.newdevice.held', 'admin', (string) $id, null,

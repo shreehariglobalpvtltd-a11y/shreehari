@@ -579,8 +579,36 @@ final class OneDoor
         return is_array($r) && !empty($r['phone']) && (int) ($r['t'] ?? 0) >= time() - self::TTL ? $r : null;
     }
 
-    public static function forgotSend(string $raw, string $cc): array
+    /**
+     * lg1 (31 Dec 2026, owner: "CIN number + WhatsApp"): the forgot form starts with the company's CIN. It is
+     * printed on the website, so it proves nobody - the WhatsApp of the number on file does. Once right it
+     * stands for this browser's reset (30 min). Setting forgot_cin_on. @return array{step: string, error: string}|null null = go on
+     */
+    public static function cinStop(string $typed): ?array
     {
+        if (!Settings::getBool('forgot_cin_on', true)) {
+            return null;
+        }
+        $norm = static fn(string $s): string => strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $s));
+        $cin  = $norm(Settings::getString('company_cin', ''));
+        if ($cin === '' || (trim($typed) === '' && (int) ($_SESSION['forgot_cin'] ?? 0) > time() - 1800)) {
+            return null;
+        }
+        if (!Security::rateLimit('forgot_cin', Security::clientIp(), 10, 900, 900)) {
+            return ['step' => 'forgot', 'error' => 'धेरै पटक भयो — १५ मिनेटपछि फेरि · Too many tries, wait 15 minutes.'];
+        }
+        if (!hash_equals($cin, $norm($typed))) {
+            return ['step' => 'forgot', 'error' => 'CIN नम्बर मिलेन · The CIN number did not match.'];
+        }
+        $_SESSION['forgot_cin'] = time();
+        return null;
+    }
+
+    public static function forgotSend(string $raw, string $cc, string $cin = ''): array
+    {
+        if (($stop = self::cinStop($cin)) !== null) {
+            return $stop;
+        }
         $c = self::classify($raw, $cc);
         if ($c['kind'] !== 'mobile') {
             return ['step' => 'forgot', 'error' => 'दर्ता गरेको मोबाइल नम्बर लेख्नुहोस् · Type the mobile number you registered with.'];
@@ -627,8 +655,11 @@ final class OneDoor
     }
 
     /** "Send hi instead" straight from the first forgot screen: no code is sent, the "hi" proves the number. */
-    public static function forgotHiFirst(string $raw, string $cc): array
+    public static function forgotHiFirst(string $raw, string $cc, string $cin = ''): array
     {
+        if (($stop = self::cinStop($cin)) !== null) {
+            return $stop;
+        }
         $c = self::classify($raw, $cc);
         if ($c['kind'] !== 'mobile') {
             return ['step' => 'forgot', 'error' => 'दर्ता गरेको मोबाइल नम्बर लेख्नुहोस् · Type the mobile number you registered with.'];

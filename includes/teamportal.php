@@ -187,6 +187,12 @@ final class TeamPortal
      */
     public static function officeResetAllowed(string $phone10, array $a): bool
     {
+        /* lg1 (31 Dec 2026, the owner chose CIN + WhatsApp for every account, the office too): after the CIN, the
+           number on the account itself may reset it (its "hi" asks for a YES). forgot_office_on, default OFF. */
+        if (Settings::getBool('forgot_office_on', false) && (int) ($_SESSION['forgot_cin'] ?? 0) > time() - 3600
+            && in_array((string) ($a['role'] ?? ''), ['superadmin', 'manager', 'accountant', 'operations', 'support', 'staff', 'official'], true)) {
+            return true;
+        }
         if (!in_array((string) ($a['role'] ?? ''), self::OFFICE_RESET_ROLES, true)
             || !Settings::getBool('office_reset_by_whatsapp', false)) {
             return false;

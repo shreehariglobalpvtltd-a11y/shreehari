@@ -316,9 +316,9 @@ if (Auth::oneDoorOn()) {
                 'wa_start'       => OneDoor::waStart(),
                 'wa_finish'      => OneDoor::waFinish(),
                 'pick'           => OneDoor::pick((int) ($_POST['id'] ?? 0)),
-                'forgot_send'    => OneDoor::forgotSend((string) ($_POST['who'] ?? ''), (string) ($_POST['cc'] ?? '91')),
+                'forgot_send'    => OneDoor::forgotSend((string) ($_POST['who'] ?? ''), (string) ($_POST['cc'] ?? '91'), (string) ($_POST['cin'] ?? '')),
                 'first_send'     => OneDoor::firstSend(),   // 19 Nov 2026 (u7, LG-1): "first time / forgot" on the mobile step
-                'forgot_hi_first'=> OneDoor::forgotHiFirst((string) ($_POST['who'] ?? ''), (string) ($_POST['cc'] ?? '91')),
+                'forgot_hi_first'=> OneDoor::forgotHiFirst((string) ($_POST['who'] ?? ''), (string) ($_POST['cc'] ?? '91'), (string) ($_POST['cin'] ?? '')),
                 'forgot_hi'      => OneDoor::forgotHi(),
                 'forgot_prove'   => OneDoor::forgotProve((string) ($_POST['code'] ?? '')),
                 'forgot_pick'    => OneDoor::forgotPick((string) ($_POST['who_id'] ?? '')),
@@ -347,6 +347,15 @@ if (Auth::oneDoorOn()) {
                 'dev_cancel'     => (static function (): array {
                     Auth::deviceCancel();
                     return ['step' => 'start', 'notice' => 'रद्द गरियो — केही खुलेन · Cancelled. Nothing was opened.'];
+                })(),
+                /* lg1 (31 Dec 2026): at the code step - skip it, or prove the number with "hi" */
+                'held_skip', 'held_hi', 'held_hi_done' => (static function () use ($mode): array {
+                    $a = match ($mode) { 'held_skip' => Auth::heldSkip(), 'held_hi' => Auth::heldHiStart(), default => Auth::heldHiDone() };
+                    if (!$a['ok'] || $mode === 'held_hi') {
+                        return ['step' => 'admin_otp'] + (isset($a['error']) ? ['error' => $a['error']] : []);
+                    }
+                    OneDoor::clear();
+                    return ['go' => 'home'];
                 })(),
                 'admin_2fa_resend' => (static function (): array {
                     $a = Auth::adminLogin2faResend();
@@ -384,7 +393,7 @@ if (Auth::oneDoorOn()) {
             /* 30 Nov 2026 (otp1): whichever door ran, a sign-in held at the NEW-DEVICE code step
                shows the code step (nothing is open yet). */
             if ($mode !== 'dev_cancel' && Auth::newDeviceHeldThisRequest()) {
-                $r = ['step' => 'admin_otp', 'notice' => '📱 नयाँ यन्त्र — WhatsApp मा आएको ६ अङ्कको कोड हाल्नुहोस्। एक पटक मात्र, पछि यो यन्त्रमा कोड चाहिँदैन · New device: enter the 6-digit WhatsApp code once — this device is then remembered.'];
+                $r = ['step' => 'admin_otp'];   // lg1: the step itself says what to do
             }
             if ($mode !== 'dev_cancel' && Auth::deviceHold() !== null) {
                 if (($r['flash'] ?? '') === 'pin_saved') {
@@ -450,7 +459,6 @@ if (Auth::oneDoorOn()) {
             $step = 'devices';
         } elseif ($want !== 'start' && Auth::newDeviceHold()) {
             $step = 'admin_otp';   // 30 Nov 2026 (otp1): held at the new-device code step
-            $notice = $notice !== '' ? $notice : '📱 नयाँ यन्त्र — WhatsApp मा आएको ६ अङ्कको कोड हाल्नुहोस्। एक पटक मात्र, पछि यो यन्त्रमा कोड चाहिँदैन · New device: enter the 6-digit WhatsApp code once — this device is then remembered.';
         }
     }
     if ($step === 'devices' && Auth::deviceHold() === null) {
@@ -524,6 +532,7 @@ if (Auth::oneDoorOn()) {
     $ccNow   = TeamPortal::cc($st['cc'] ?? ($reset['cc'] ?? ($_POST['cc'] ?? '91')));
     $hiOn    = OneDoor::hiOn();
     $waPoll  = $step === 'wa' ? (array) $st['wa'] : ($step === 'forgot_code' && is_array($reset['wa'] ?? null) ? (array) $reset['wa'] : null);
+    if ($step === 'admin_otp' && is_array($_SESSION['admin_2fa_pending']['wa'] ?? null)) { $waPoll = (array) $_SESSION['admin_2fa_pending']['wa']; }   // lg1
     $qr = '';
     if ($waPoll !== null) {
         try {
@@ -1674,14 +1683,28 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <div class="links"><a href="<?= $h($odUrl(['step' => 'start'])) ?>">← फेरि सुरु · Start again</a></div>
 
   <?php elseif ($step === 'admin_otp'): ?>
-  <?php if (Auth::newDeviceHold()): /* 30 Nov 2026 (otp1) */ ?>
-  <p class="sub">🔐 यो फोन / कम्प्युटर नयाँ हो। सुरक्षाका लागि WhatsApp कोड एक पटक चाहिन्छ — पछि यही यन्त्रमा सिधै खुल्छ · This device is new: one WhatsApp code, then it is remembered.</p>
+  <?php $hWa = is_array($_SESSION['admin_2fa_pending']['wa'] ?? null) ? (array) $_SESSION['admin_2fa_pending']['wa'] : null; $hSkip = Auth::heldMaySkip(); /* lg1 */ ?>
+  <p class="sub">🔐 यो यन्त्रमा पहिलो पटक — WhatsApp ले एक पटक पुष्टि गर्नुहोस्<?= $hSkip ? ', वा Skip गर्नुहोस्' : '' ?> · First time on this device: confirm once by WhatsApp<?= $hSkip ? ', or skip' : '' ?>.</p>
+  <?php if ($hWa !== null): ?>
+    <a class="btn wa" href="<?= $h($hWa['url']) ?>" target="_blank" rel="noopener">💬 WhatsApp खोलेर Send थिच्नुहोस् · Open WhatsApp<small><?= $h($hWa['text']) ?></small></a>
+    <?php if ($qr !== ''): ?><div class="qr"><img src="<?= $h($qr) ?>" alt="WhatsApp QR" width="150" height="150"></div><?php endif; ?>
+    <p class="wait" id="waWait">⏳ तपाईंको सन्देश पर्खँदै… · Waiting for your message…</p>
+    <form method="post" action="/admin/login.php" id="waDone"><?= $hid() ?><input type="hidden" name="mode" value="held_hi_done">
+      <button class="btn alt" type="submit">✅ मैले पठाएँ · I have sent it</button></form>
+  <?php elseif ($hiOn): ?>
+  <form method="post" action="/admin/login.php"><?= $hid() ?><input type="hidden" name="mode" value="held_hi">
+    <button class="btn wa" type="submit">💬 WhatsApp मा hi पठाएर खोल्ने · Send hi on WhatsApp</button></form>
   <?php endif; ?>
+  <?php if ($hSkip): ?>
+  <form method="post" action="/admin/login.php"><?= $hid() ?><input type="hidden" name="mode" value="held_skip">
+    <button class="btn alt" type="submit">Skip — सिधै भित्र जाने · Skip</button></form>
+  <?php endif; ?>
+  <div class="or">वा कोड आएको छ भने · or the code, if it came</div>
   <form method="post" action="/admin/login.php" autocomplete="off">
     <?= $hid() ?><input type="hidden" name="mode" value="admin_2fa_verify">
     <label for="aotp">WhatsApp कोड · One-time code</label>
-    <input id="aotp" name="otp" inputmode="numeric" pattern="[0-9]*" maxlength="8" required autofocus autocomplete="one-time-code" placeholder="______" style="letter-spacing:.35em;text-align:center;font-size:22px">
-    <button class="btn" type="submit">पुष्टि गरेर भित्र · Verify &amp; sign in</button>
+    <input id="aotp" name="otp" inputmode="numeric" pattern="[0-9]*" maxlength="8" required autocomplete="one-time-code" placeholder="______" style="letter-spacing:.35em;text-align:center;font-size:22px">
+    <button class="btn alt" type="submit">पुष्टि गरेर भित्र · Verify &amp; sign in</button>
   </form>
   <form method="post" action="/admin/login.php"><?= $hid() ?><input type="hidden" name="mode" value="admin_2fa_resend">
     <button class="btn alt" type="submit" formnovalidate>फेरि पठाउनुहोस् · Resend code</button></form>
@@ -1690,15 +1713,19 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <p class="sub">दर्ता गरेको मोबाइल नम्बर लेख्नुहोस् — WhatsApp ले पुष्टि गर्छ, अनि नयाँ पासवर्ड राख्नुहोस् · Type your registered mobile; WhatsApp confirms it is you, then set a new password.</p>
   <form method="post" action="/admin/login.php" autocomplete="on">
     <?= $hid() ?>
-    <label for="fm">मोबाइल नम्बर · Mobile number</label>
+    <?php if (Settings::getBool('forgot_cin_on', true) && Settings::getString('company_cin', '') !== '' && (int) ($_SESSION['forgot_cin'] ?? 0) < time() - 1500): /* lg1 */ ?>
+    <label for="fcin">कम्पनीको CIN नम्बर · Company CIN number</label>
+    <input id="fcin" name="cin" maxlength="30" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="U…">
+    <?php endif; ?>
+    <label for="fm">आफ्नो मोबाइल नम्बर · Your mobile number</label>
     <div class="cc-row"><?= $ccSel($ccNow) ?>
-      <input id="fm" name="who" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required autofocus placeholder="98XXXXXXXX"
+      <input id="fm" name="who" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="98XXXXXXXX"
              value="<?= $h($reset['phone'] ?? ($kind === 'mobile' ? $st['phone'] : '')) ?>"></div>
-    <button class="btn" type="submit" name="mode" value="forgot_send">📩 WhatsApp मा कोड पठाउनुहोस् · Send code</button>
-    <?php if ($hiOn): ?><button class="btn wa" type="submit" name="mode" value="forgot_hi_first">💬 hi पठाएर पुष्टि · Send hi instead<small>कोड टाइप गर्नु पर्दैन · No code to type</small></button><?php endif; ?>
+    <?php if ($hiOn): ?><button class="btn wa" type="submit" name="mode" value="forgot_hi_first">💬 WhatsApp मा hi पठाएर पुष्टि · Send hi on WhatsApp<small>कोड टाइप गर्नु पर्दैन · No code to type</small></button><?php endif; ?>
+    <button class="btn<?= $hiOn ? ' alt' : '' ?>" type="submit" name="mode" value="forgot_send">📩 बरु कोड पठाउनुहोस् · Send a code instead</button>
   </form>
-  <p class="note">अफिस खाता (म्यानेजर, एकाउन्ट, एडमिन) को पासवर्ड WhatsApp बाट बदलिँदैन — सुपर एडमिनलाई भन्नुहोस् · Office accounts (manager, accounts, admin) are reset by a super admin, not by WhatsApp.</p>
-  <div class="links"><a href="<?= $h($odUrl(['step' => 'start'])) ?>">← लगइन · Sign in</a></div>
+  <?php if (!Settings::getBool('forgot_office_on', false)): ?><p class="note">अफिस खाता (म्यानेजर, एकाउन्ट, एडमिन) को पासवर्ड यहाँबाट बदलिँदैन · Office accounts are not reset here.</p><?php endif; ?>
+  <div class="links"><a href="/admin/login.php">← लगइन · Sign in</a></div>
 
   <?php elseif ($step === 'forgot_code'): ?>
   <div class="who"><span>+<?= $h(TeamPortal::cc($reset['cc'] ?? '91')) ?> <?= $h(substr((string) $reset['phone'], 0, 2) . '•••••' . substr((string) $reset['phone'], -3)) ?></span> · <a href="<?= $h($odUrl(['step' => 'forgot'])) ?>">✎ बदल्नुहोस् · Change</a></div>
@@ -1724,7 +1751,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <?php endif; ?>
   <form method="post" action="/admin/login.php"><?= $hid() ?><input type="hidden" name="mode" value="forgot_send"><input type="hidden" name="who" value="<?= $h($reset['phone']) ?>"><input type="hidden" name="cc" value="<?= $h(TeamPortal::cc($reset['cc'] ?? '91')) ?>">
     <button class="btn alt" type="submit">📩 नयाँ कोड पठाउनुहोस् · Send a new code</button></form>
-  <p class="note">कोड र hi दुवैले भएन भने देश (+91 / +977) मिलाएर हेर्नुहोस्, नत्र कार्यालयमा फोन गर्नुहोस् · Neither works? Check the country (+91 / +977), or call the office.</p>
+  <p class="note">कोड र hi दुवैले भएन भने देश (+91 / +977) मिलाएर फेरि गर्नुहोस् · Neither works? Check the country (+91 / +977) and try again.</p>
 
   <?php elseif ($step === 'forgot_pick'): ?>
   <p class="sub">नम्बर पुष्टि भयो ✅ — कुन ID को पासवर्ड बदल्ने? · Number confirmed. Whose password?</p>
@@ -1763,7 +1790,7 @@ body.px .qk-tabs button.on{background:#A8C7FA;border-color:#A8C7FA;color:#062E6F
   <script>(function(){try{var a=document.querySelector('.apk-dl');if(!a)return;var inApp=String(document.referrer||'').indexOf('android-app://')===0||sessionStorage.getItem('shg:twa')==='1'||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches);if(inApp){a.closest('.apk-note')?a.closest('.apk-note').remove():a.remove();}}catch(e){}})();</script>
   <?php if ($lkStart): /* 3 Dec 2026 (mc2, canvas): the lock's help line is one 44px tel: link with a phone icon; no line without a number */ ?>
   <?php if ($helpTel !== ''): ?><p class="note lk-help"><a href="tel:+<?= $h($helpTel) ?>"><?= $lkSvg('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>', 16) ?>मद्दत · Help: <span><?= $h($helpPhone !== '' ? $helpPhone : '+' . $helpTel) ?></span></a></p><?php endif; ?>
-  <?php elseif (!in_array($step, ['c_code', 'c_unlock', 'c_create', 'c_confirm'], true) && empty($clStepsShown)): ?><p class="note">📞 मद्दत · Help: <a href="tel:+<?= $h($helpTel) ?>" style="white-space:nowrap"><?= $h($helpPhone) ?></a></p><?php endif; ?>
+  <?php elseif (!in_array($step, ['c_code', 'c_unlock', 'c_create', 'c_confirm', 'admin_otp', 'forgot', 'forgot_code', 'forgot_pw'], true) && empty($clStepsShown)): ?><p class="note">📞 मद्दत · Help: <a href="tel:+<?= $h($helpTel) ?>" style="white-space:nowrap"><?= $h($helpPhone) ?></a></p><?php endif; ?>
 </main>
 <?php if ($waPoll !== null): ?>
 <script>

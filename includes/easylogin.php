@@ -145,8 +145,14 @@ final class EasyLogin
             } catch (Throwable) {
             }
         }
-        $u = Auth::resolveLoginId($raw);
-        return $u === '' ? null : Database::fetch('SELECT * FROM admins WHERE username = :u LIMIT 1', ['u' => $u]);
+        $u   = Auth::resolveLoginId($raw);
+        $row = $u === '' ? null : Database::fetch('SELECT * FROM admins WHERE username = :u LIMIT 1', ['u' => $u]);
+        if ($row !== null) {
+            return $row;
+        }
+        // lg1 (31 Dec 2026, owner: "name password le"): the full name, when exactly one active account has it
+        $same = Database::fetchAll('SELECT * FROM admins WHERE is_active = 1 AND full_name = :n LIMIT 2', ['n' => $raw]);
+        return count($same) === 1 ? $same[0] : null;
     }
 
     /** The drivers row (driver / co-driver / conductor / host) for a mobile or a driver number. */
@@ -345,7 +351,7 @@ final class EasyLogin
         if (!Security::rateLimit('easy_login_ip', $ip, 30, 600, 600)) {
             return ['ok' => false, 'error' => 'धेरै पटक प्रयास भयो — १० मिनेटपछि · Too many tries, wait 10 minutes.'];
         }
-        $locked = ['ok' => false, 'error' => '५ पटक गलत भयो — १५ मिनेटपछि, वा कार्यालयलाई रिसेट गर्न भन्नुहोस् · 5 wrong tries: wait 15 minutes or ask the office to reset.'];
+        $locked = ['ok' => false, 'error' => '५ पटक गलत भयो — १५ मिनेटपछि फेरि, वा "पासवर्ड बिर्सनुभयो?" थिच्नुहोस् · 5 wrong tries: wait 15 minutes, or use Forgot password.'];
         $byAcct = self::lockByAccountOn();
         if (!$byAcct) {   // the old lock (switch off): the text as typed, every try counted
             $key = $mode . ':' . mb_strtolower(trim($user));
@@ -399,6 +405,8 @@ final class EasyLogin
         if ($byAcct) {
             self::refund($lockKey);   // a right password costs nothing
         }
+        $def = self::defaultFor((string) ($a['full_name'] ?? ''));
+        Auth::$typedDefault = $def !== '' && mb_strtolower($pw) === mb_strtolower($def);   // lg1: Auth::holdForNewDevice
         // owner: changing the password is the person's choice, never forced at this door
         if ((int) ($a['must_change_pw'] ?? 0) === 1) {
             Database::run('UPDATE admins SET must_change_pw = 0 WHERE id = :i', ['i' => (int) $a['id']]);
@@ -410,6 +418,10 @@ final class EasyLogin
             Database::update('admins', ['password_hash' => $h], 'id = :i', ['i' => (int) $a['id']]);
             $a['password_hash'] = $h;
         }
+        if (Auth::admin2faEnabled((int) $a['id'])) {   // lg1: a 2FA account goes on to its code step instead of a dead end
+            $r2 = Auth::adminLogin((string) $a['username'], $pw);
+            return !empty($r2['twofa']) || !empty($r2['ok']) ? ['ok' => true, 'redirect' => !empty($r2['twofa']) ? '/admin/login.php?step=admin_otp' : Auth::homeUrl($a)] : $bad;
+        }
         try {
             Auth::openAdminWithoutPassword($a, 'easy');
         } catch (RuntimeException $e) {
@@ -420,7 +432,7 @@ final class EasyLogin
         }
         Logger::audit('admin.easy_login', 'admin', (string) $a['id'], null, ['mode' => $mode], 'easy login');
         $home = Auth::homeUrl($a);
-        if ($mode === 'counter' && (string) ($a['role'] ?? '') === 'counter') {
+        if (in_array($mode, ['counter', 'admin'], true) && (string) ($a['role'] ?? '') === 'counter') {
             $home = Auth::sellUrl() === '/admin/smartbook.php' ? '/admin/smartbook.php?mode=counter' : Auth::sellUrl();
         }
         return ['ok' => true, 'redirect' => $home];

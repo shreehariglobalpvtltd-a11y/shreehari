@@ -1,7 +1,8 @@
 <?php
 /**
  * admin/_easy-door.php - the EASY door (25 Nov 2026), included by admin/login.php.
- * Mode (Agent / Admin / Staff / Counter / Driver-Conductor) -> code or mobile -> password.
+ * lg1 (31 Dec 2026, owner: "simple login, name password le, forgot garna milne"): a lock screen with one
+ * username and one password for everybody; ?as=driver for the bus crew's app.
  * Nothing else. See includes/easylogin.php for the rules. The old doors stay at ?classic=1.
  */
 declare(strict_types=1);
@@ -15,8 +16,7 @@ require_once INCLUDE_PATH . '/easylogin.php';
 $h     = static fn($s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $err   = '';
 $mode  = (string) ($_POST['emode'] ?? ($_GET['as'] ?? ''));
-$mode  = in_array($mode, EasyLogin::MODES, true) ? $mode : (string) ($_COOKIE['shg_easy_mode'] ?? 'agent');
-$mode  = in_array($mode, EasyLogin::MODES, true) ? $mode : 'agent';
+$mode  = in_array($mode, EasyLogin::MODES, true) ? $mode : 'admin';   // 'admin' = any account: username, name, mobile or code
 $user  = '';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -26,9 +26,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } else {
         $r = EasyLogin::attempt($mode, $user, (string) ($_POST['epass'] ?? ''));
         if (!empty($r['ok'])) {
-            if (!headers_sent()) {
-                setcookie('shg_easy_mode', $mode, ['expires' => time() + 400 * 86400, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']), 'httponly' => true, 'samesite' => 'Lax']);
-            }
             if ($mode !== 'driver' && Auth::admin() === null && Auth::deviceHold() !== null) {
                 Response::redirect('admin/login.php?step=devices');   // the device-limit step (old door) - only when the office set a limit
             }
@@ -46,19 +43,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
-$modes = [
-    'agent'   => ['🧑‍💼', 'एजेन्ट', 'Agent', 'कोड (SHG001 = 1) वा मोबाइल'],
-    'admin'   => ['🏢', 'एडमिन', 'Admin', 'username, कोड वा मोबाइल'],
-    'staff'   => ['👷', 'स्टाफ', 'Staff', 'स्टाफ कोड (SHG-S-0003 = 3) वा मोबाइल'],
-    'counter' => ['🎫', 'काउन्टर', 'Counter', 'कोड वा मोबाइल'],
-    'driver'  => ['🚌', 'चालक / कन्डक्टर', 'Driver', 'मोबाइल वा चालक नम्बर'],
-];
-/* 25 Dec 2026: with the counter portals open, agents and counters have their own door (/counter), so this
-   one is the office's. A seller sent here for the WhatsApp code (?once=1) still finds the old buttons. */
-if (CounterPortal::on() && !isset($_GET['once']) && !in_array((string) ($_POST['emode'] ?? ''), ['agent', 'counter'], true)) {
-    unset($modes['agent'], $modes['counter']);
-    $mode = isset($modes[$mode]) ? $mode : 'admin';
-}
+$drv  = $mode === 'driver';
 $csrf = Security::csrfField();
 ?><!doctype html>
 <html lang="ne"><head>
@@ -66,78 +51,72 @@ $csrf = Security::csrfField();
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>लगइन · Sign in — S Hari Global</title>
-<?php /* 29/30 Nov 2026 (fx7): the same staff manifest + guarded service worker as the old door (admin/login.php, P2-1g),
-         so Chrome can still offer "Install app" from the easy door. Fail-safe: no serviceWorker = nothing happens. */ ?>
+<?php /* the staff manifest + service worker (fx7): Chrome can offer "Install app" from here */ ?>
 <link rel="manifest" href="/admin/app-manifest.php"><meta name="theme-color" content="#0B1220">
 <script>(function(){try{if(!('serviceWorker' in navigator))return;var go=function(){try{navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});}catch(e){}};if(document.readyState==='complete')go();else window.addEventListener('load',go);}catch(e){}})();</script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(120% 80% at 50% 0%,#1d3f86 0%,#0b1f4d 60%,#071636 100%);color:#13244A;display:flex;align-items:flex-start;justify-content:center;padding:max(18px,env(safe-area-inset-top)) 14px 28px}
-.card{width:100%;max-width:420px;background:#fff;border-radius:22px;padding:20px 18px 18px;box-shadow:0 24px 60px rgba(0,0,0,.35);margin-top:4vh}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.brand img{width:62px;height:auto}
-.brand b{display:block;font-size:17px;color:#0C306C;letter-spacing:.3px}
-.brand small{display:block;font-size:12px;color:#5a6a8a}
-h1{font-size:17px;margin:4px 0 10px}
-.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-bottom:14px}
-.modes label{position:relative;display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 10px;border:2px solid #dbe3f1;border-radius:14px;background:#f6f8fd;cursor:pointer;font-weight:700;font-size:14px;line-height:1.2}
-.modes label small{display:block;font-weight:600;font-size:11px;color:#5a6a8a}
-.modes input{position:absolute;opacity:0;pointer-events:none}
-.modes label:has(input:checked){border-color:#1F4FA3;background:#eaf1ff;box-shadow:0 0 0 3px rgba(31,79,163,.15)}
-.modes .ic{font-size:20px}
-.f{display:block;margin:0 0 12px}
-.f span{display:block;font-size:13px;font-weight:700;margin:0 0 5px}
-.f input{width:100%;min-height:52px;border:2px solid #dbe3f1;border-radius:14px;padding:0 14px;font-size:18px;font-family:inherit;color:#0f2550;background:#fff}
-.f input:focus{outline:none;border-color:#1F4FA3;box-shadow:0 0 0 3px rgba(31,79,163,.15)}
-.pw{position:relative}
-.pw button{position:absolute;right:6px;top:6px;height:40px;min-width:44px;border:0;border-radius:10px;background:#eef3fb;font-size:16px;cursor:pointer}
-.go{width:100%;min-height:54px;border:0;border-radius:14px;background:linear-gradient(135deg,#1F4FA3,#0C306C);color:#fff;font:800 17px/1 inherit;font-family:inherit;cursor:pointer;margin-top:2px}
-.err{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#fdecec;color:#9b1c1c;font-size:13.5px;font-weight:600}
-.hint{font-size:12px;color:#5a6a8a;margin:-6px 0 12px}
-.foot{display:flex;justify-content:space-between;gap:10px;margin-top:14px;font-size:12.5px}
-.foot a{color:#1F4FA3;text-decoration:none;font-weight:600}
+body{margin:0;min-height:100vh;min-height:100dvh;font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;background:#0B1220 radial-gradient(110% 70% at 50% 0%,#1d3f86 0%,#0b1f4d 48%,#0B1220 100%) no-repeat;color:#fff;display:flex;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 18px 24px}
+.lk{width:100%;max-width:380px;display:flex;flex-direction:column}
+.top{text-align:center;margin:3vh 0 24px}
+.top img{width:64px;height:auto}
+.clk{font-size:60px;line-height:1.1;font-weight:300;font-variant-numeric:tabular-nums}
+.day{font-size:15px;color:#c9d6ef}
+h1{font-size:20px;line-height:1.4;margin:0 0 14px;text-align:center;font-weight:700}
+.f{display:block;margin:0 0 14px}
+.f>span:first-child{display:block;font-size:14px;font-weight:600;margin:0 0 6px;color:#dce6fa}
+.f input{width:100%;min-height:54px;border:1.5px solid #5b76ab;border-radius:14px;padding:0 16px;font-size:18px;font-family:inherit;color:#fff;background:#101d3b}
+.f input::placeholder{color:#93a5c9}
+.f input:focus{outline:3px solid #8fb4ff;outline-offset:1px;border-color:#8fb4ff}
+.pw{position:relative;display:block}
+.pw input{padding-right:84px}
+.pw button{position:absolute;right:5px;top:5px;height:44px;min-width:72px;border:0;border-radius:10px;background:#22386a;color:#fff;font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
+.go{width:100%;min-height:56px;border:0;border-radius:14px;background:#ffc94d;color:#0b1f4d;font-weight:800;font-size:18px;font-family:inherit;cursor:pointer}
+.go:disabled{opacity:.7}
+.fg{display:flex;align-items:center;justify-content:center;min-height:52px;margin-top:10px;border-radius:14px;border:1.5px solid #5b76ab;color:#fff;font-weight:600;font-size:16px;text-decoration:none}
+.err{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#ffe3e3;color:#7d1414;font-size:15px;font-weight:600}
+.more{margin-top:22px;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px}
+.more a{color:#c9d6ef;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
+a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2px}
+@media (max-height:640px){.clk{font-size:40px}.top{margin:0 0 14px}.top img{width:48px}}
 </style>
 </head>
 <body>
 <?php require_once dirname(__DIR__) . '/includes/bootflags.php'; echo BootFlags::html('S Hari Manage'); /* app1226: Nepal + India flags when the app opens */ ?>
-<main class="card">
-  <div class="brand"><img src="/assets/img/logo-mark-tm.webp" alt="" width="62" height="32"><div><b>S HARI GLOBAL</b><small>कर्मचारी लगइन · Staff sign in</small></div></div>
-  <h1>को हुनुहुन्छ? · Who are you?</h1>
+<main class="lk">
+  <div class="top"><img src="/assets/img/logo-mark-tm.webp" alt="S Hari Global" width="64" height="33"><div class="clk" id="clk" aria-hidden="true">--:--</div><div class="day" id="day" aria-hidden="true">&nbsp;</div></div>
+  <h1><?= $drv ? 'चालक लगइन · Driver sign in' : 'लगइन · Sign in' ?></h1>
   <?php if ($err !== ''): ?><p class="err" role="alert"><?= $h($err) ?></p><?php endif; ?>
-  <form method="post" action="/admin/login.php" autocomplete="on">
+  <form method="post" action="/admin/login.php" autocomplete="on" id="ef">
     <?= $csrf ?>
     <input type="hidden" name="door" value="easy">
+    <input type="hidden" name="emode" value="<?= $h($mode) ?>">
     <?php if (isset($safeNext) && $safeNext !== 'index.php'): ?><input type="hidden" name="next" value="<?= $h($safeNext) ?>"><?php endif; ?>
-    <div class="modes" role="radiogroup" aria-label="Mode">
-      <?php foreach ($modes as $k => [$ic, $ne, $en, $hint]): ?>
-      <label><input type="radio" name="emode" value="<?= $h($k) ?>" data-hint="<?= $h($hint) ?>"<?= $k === $mode ? ' checked' : '' ?>><span class="ic" aria-hidden="true"><?= $ic ?></span><span><?= $h($ne) ?><small><?= $h($en) ?></small></span></label>
-      <?php endforeach; ?>
-    </div>
-    <label class="f"><span>कोड वा मोबाइल · Code or mobile</span>
-      <input name="euser" id="euser" value="<?= $h($user) ?>" required autocomplete="username" autocapitalize="characters" inputmode="text" placeholder="1  ·  98XXXXXXXX"></label>
-    <p class="hint" id="ehint"><?= $h($modes[$mode][3]) ?></p>
-    <label class="f"><span>पासवर्ड · Password</span>
-      <span class="pw"><input name="epass" id="epass" type="password" required autocomplete="current-password" placeholder="••••••••"><button type="button" id="eshow" aria-label="पासवर्ड देखाउनुहोस् · Show password">👁</button></span></label>
-    <button class="go" type="submit">भित्र जानुहोस् · Sign in</button>
+    <label class="f"><span><?= $drv ? 'मोबाइल वा चालक नम्बर · Mobile or driver number' : 'युजरनेम वा मोबाइल · Username or mobile' ?></span>
+      <input name="euser" id="euser" value="<?= $h($user) ?>" maxlength="60" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <label class="f"><span><?= $drv ? 'पासवर्ड वा PIN · Password or PIN' : 'पासवर्ड · Password' ?></span>
+      <span class="pw"><input name="epass" id="epass" type="password" maxlength="120" required autocomplete="current-password"><button type="button" id="eshow" aria-pressed="false">देखाउने</button></span></label>
+    <button class="go" type="submit">भित्र जाने · Sign in</button>
   </form>
-  <div class="foot">
-    <span>पासवर्ड बिर्सनुभयो? कार्यालयलाई रिसेट गर्न भन्नुहोस्।</span>
-    <a href="/admin/login.php?classic=1">पुरानो तरिका</a>
-  </div>
-  <p style="margin:12px 0 0;font-size:12.5px;display:flex;flex-wrap:wrap;gap:12px">
-    <a href="/downloads/S-Hari-Manage.apk" download style="color:#1F4FA3;font-weight:600">📱 S Hari Manage app</a>
-    <?php if (is_file(dirname(__DIR__) . '/downloads/S-Hari-POS.apk')): ?><a href="/downloads/S-Hari-POS.apk" download style="color:#1F4FA3;font-weight:600">🎫 S Hari Global Private Limited (टिकट)</a><?php endif; ?>
-    <a href="/downloads/S-Hari-Driver.apk" download style="color:#1F4FA3;font-weight:600">🚌 S Hari Driver app (चालक)</a>
-  </p>
+  <?php if (!$drv): ?><a class="fg" href="/admin/login.php?step=forgot">पासवर्ड बिर्सनुभयो? · Forgot password?</a><?php endif; ?>
+  <nav class="more" aria-label="अरू · More">
+    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php else: ?><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a>
+    <a href="/admin/login.php?as=driver">चालक · Driver</a><?php endif; ?>
+    <a href="/downloads/<?= $drv ? 'S-Hari-Driver.apk' : 'S-Hari-Manage.apk' ?>" download>App डाउनलोड</a>
+  </nav>
 </main>
 <script>
 (function () {
-  var hint = document.getElementById('ehint'), u = document.getElementById('euser');
-  document.querySelectorAll('input[name=emode]').forEach(function (r) {
-    r.addEventListener('change', function () { if (hint) hint.textContent = r.getAttribute('data-hint') || ''; if (u) u.focus(); });
-  });
-  var b = document.getElementById('eshow'), p = document.getElementById('epass');
-  if (b && p) b.addEventListener('click', function () { p.type = p.type === 'password' ? 'text' : 'password'; });
+  var g = function (i) { return document.getElementById(i); }, u = g('euser'), p = g('epass'), b = g('eshow'), K = 'shg_last_user', D = <?= $drv ? 'true' : 'false' ?>;
+  function t() { var n = new Date(); g('clk').textContent = ('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2);
+    try { g('day').textContent = n.toLocaleDateString('ne-NP-u-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (e) { g('day').textContent = n.toDateString(); } }
+  t(); setInterval(t, 10000);
+  /* the name last typed on this device is waiting; the password never is */
+  try { if (!D && !u.value) u.value = localStorage.getItem(K) || ''; } catch (e) {}
+  (u.value ? p : u).focus();
+  b.addEventListener('click', function () { var s = p.type === 'password'; p.type = s ? 'text' : 'password'; b.textContent = s ? 'लुकाउने' : 'देखाउने'; b.setAttribute('aria-pressed', s); p.focus(); });
+  g('ef').addEventListener('submit', function () { try { if (!D) localStorage.setItem(K, u.value.trim()); } catch (e) {} p.type = 'password'; var x = document.querySelector('.go'); x.disabled = true; x.textContent = 'खोल्दैछ…'; });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
 })();
 </script>
 </body></html>

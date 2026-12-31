@@ -83,7 +83,7 @@ try {
     $lp = (string) file_get_contents($root . '/admin/login.php');
     $chk('login.php shows the easy door by default, old doors on ?classic=1', str_contains($lp, "require __DIR__ . '/_easy-door.php';") && str_contains($lp, "'classic', 'step'"));
     $ed = (string) file_get_contents($root . '/admin/_easy-door.php');
-    $chk('easy door: 5 modes, CSRF, no default printed on the page', str_contains($ed, "'driver'  =>") && str_contains($ed, 'Security::csrfField()') && !str_contains($ed, '@2026'));
+    $chk('easy door: one form for all + the driver door, CSRF, no default printed on the page', str_contains($ed, '?as=driver') && str_contains($ed, 'Security::csrfField()') && !str_contains($ed, '@2026'));
 } catch (Throwable $e) {
     $chk('no exception: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), false);
 } finally {
