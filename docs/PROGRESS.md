@@ -4,7 +4,7 @@ Live now: `release-20261230-fb1` (30 Dec 2026, 23:48 IST) = deploy base. Windows
 
 | Step | State | Left |
 |---|---|---|
-| 1 Booking with an advance | live on the website, at the counter and on the link (any sum from 500) | the link does not ask the drop place or the seat number |
+| 1 Booking with an advance | live on the website, at the counter and on the link (any sum from 500) | ls1 (31 Dec, branch feat/link-seat-20261231, NOT live yet): the passenger taps a berth, and says the drop to India |
 | 2 Counter printing | live (58 / 80 mm, USB, network, Bluetooth) | owner confirmed RETSOL; USB / Bluetooth on real printers NOT TESTED |
 | 3 Offline | live: a request, seated once when the internet is back; live (fb1): own berths per counter, one device each, clash list | not tried on a real counter for a day |
 | 4 Fares | live (fb1): per pickup, direction, private cabin and date, with preview and history | a date fare is one price for all pickups |
