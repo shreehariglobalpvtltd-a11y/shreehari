@@ -431,11 +431,47 @@ final class EasyLogin
             $_SESSION[ADMIN_SESSION_KEY]['qk_ok'] = true;   // no PIN / pattern setup after this door
         }
         Logger::audit('admin.easy_login', 'admin', (string) $a['id'], null, ['mode' => $mode], 'easy login');
-        $home = Auth::homeUrl($a);
-        if (in_array($mode, ['counter', 'admin'], true) && (string) ($a['role'] ?? '') === 'counter') {
-            $home = Auth::sellUrl() === '/admin/smartbook.php' ? '/admin/smartbook.php?mode=counter' : Auth::sellUrl();
+        return ['ok' => true, 'redirect' => self::homeFor($a, $mode)];
+    }
+
+    /**
+     * bk1 (1 Jan 2027): a name this browser remembers (QuickUnlock::people) + its PIN. Same tries, lock,
+     * 2FA and device steps as every PIN door; an id that is not on this browser's own list is refused.
+     * @return array{ok: bool, error?: string, redirect?: string}
+     */
+    public static function pinAttempt(int $id, string $pin): array
+    {
+        require_once __DIR__ . '/quickunlock.php';
+        require_once __DIR__ . '/loginlog.php';
+        $who = array_values(array_filter(QuickUnlock::people(), static fn(array $p): bool => $p['id'] === $id && $p['pin']))[0] ?? null;
+        if ($who === null) {
+            return ['ok' => false, 'error' => 'एक पटक पासवर्डले खोल्नुहोस् · Please use your password once.'];
         }
-        return ['ok' => true, 'redirect' => $home];
+        $m = QuickUnlock::match([$id], 'pin', $pin);
+        if (!$m['ok']) {
+            $until = QuickUnlock::lockedUntil($id);
+            LoginLog::record($who['username'], $until > 0 ? 'locked' : 'bad_password', $id, 'pin');
+            return ['ok' => false, 'error' => $until > 0
+                ? 'PIN ५ पटक मिलेन — ' . max(1, (int) ceil(($until - time()) / 60)) . ' मिनेटपछि, वा पासवर्डले खोल्नुहोस् · PIN is paused, use your password.'
+                : (str_contains((string) ($m['error'] ?? ''), 'Too many') ? (string) $m['error'] : 'PIN मिलेन · Wrong PIN.')];
+        }
+        try {
+            $r = Auth::openAfterQuick($m['admin'], 'pin');
+        } catch (RuntimeException $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+        if (!empty($r['twofa'])) {
+            return ['ok' => true, 'redirect' => '/admin/login.php?step=admin_otp'];
+        }
+        return ['ok' => true, 'redirect' => self::homeFor($m['admin'], 'admin')];
+    }
+
+    private static function homeFor(array $a, string $mode): string
+    {
+        if (in_array($mode, ['counter', 'admin'], true) && (string) ($a['role'] ?? '') === 'counter') {
+            return Auth::sellUrl() === '/admin/smartbook.php' ? '/admin/smartbook.php?mode=counter' : Auth::sellUrl();
+        }
+        return Auth::homeUrl($a);
     }
 
     /* =================================================================

@@ -27,7 +27,7 @@ final class DbDump
      */
     public static function run(string $trigger = 'manual', ?int $by = null): array
     {
-        @set_time_limit(300);
+        @set_time_limit(PHP_SAPI === 'cli' ? 0 : 900);
         ensureDir(BACKUP_PATH);
         $file = BACKUP_PATH . '/backup_' . date('Ymd_His') . '.sql.gz';
         $part = $file . '.part';   // bk1: written under .part, renamed only when complete - a cut dump is never "the newest backup"
@@ -36,7 +36,11 @@ final class DbDump
             return ['ok' => false, 'file' => '', 'path' => '', 'size' => 0, 'tables' => 0, 'rows' => 0, 'error' => 'cannot write to the backup folder'];
         }
         $rows = 0;
+        $pdo  = Database::pdo();
         try {
+            /* bk1 (1 Jan 2027): every table as it was at ONE moment - a ticket sold while the dump runs is in it whole or not at all */
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
             gzwrite($gz, "-- S Hari Global database backup\n-- " . date('c') . " ({$trigger})\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
             $tables = Database::fetchAll('SHOW TABLES');
             foreach ($tables as $t) {
@@ -47,10 +51,26 @@ final class DbDump
                 if (isset($create['Create View'])) {
                     continue;
                 }
+                /* bk1: pages in key order (no row twice, none missed); one numeric key walks on from the last id, which a million-row table needs */
+                $pk = Database::fetchAll("SHOW KEYS FROM `{$table}` WHERE Key_name = 'PRIMARY'");
+                usort($pk, static fn(array $a, array $b): int => (int) $a['Seq_in_index'] <=> (int) $b['Seq_in_index']);
+                $keys  = array_map(static fn(array $k): string => '`' . $k['Column_name'] . '`', $pk);
+                $order = $keys !== [] ? ' ORDER BY ' . implode(',', $keys) : '';
+                $walk  = '';
+                if (count($pk) === 1) {
+                    $type = (string) (Database::fetch("SHOW COLUMNS FROM `{$table}` LIKE '" . str_replace(['_', '%'], ['\\_', '\\%'], (string) $pk[0]['Column_name']) . "'")['Type'] ?? '');
+                    $walk = preg_match('/^(tiny|small|medium|big)?int/i', $type) === 1 ? (string) $pk[0]['Column_name'] : '';
+                }
+                $last = null;
                 for ($offset = 0; ; $offset += 500) {
-                    $data = Database::fetchAll("SELECT * FROM `{$table}` LIMIT 500 OFFSET {$offset}");
+                    $data = $walk !== ''
+                        ? Database::fetchAll("SELECT * FROM `{$table}`" . ($last !== null ? " WHERE `{$walk}` > {$last}" : '') . $order . ' LIMIT 500')
+                        : Database::fetchAll("SELECT * FROM `{$table}`{$order} LIMIT 500 OFFSET {$offset}");
                     if ($data === []) {
                         break;
+                    }
+                    if ($walk !== '') {
+                        $last = preg_replace('/[^0-9-]/', '', (string) $data[count($data) - 1][$walk]);
                     }
                     foreach ($data as $r) {
                         $cols = implode(',', array_map(static fn ($c) => '`' . $c . '`', array_keys($r)));
@@ -62,8 +82,19 @@ final class DbDump
                 }
                 gzwrite($gz, "\n");
             }
+            /* bk1: the triggers (the ledger journal and its no-change locks), last, so loading the rows does not fire them */
+            foreach (Database::fetchAll('SHOW TRIGGERS') as $tr) {
+                $name = str_replace('`', '', (string) $tr['Trigger']);
+                $def  = (string) (Database::fetch("SHOW CREATE TRIGGER `{$name}`")['SQL Original Statement'] ?? '');
+                $def  = (string) preg_replace('/^CREATE\s+DEFINER\s*=\s*\S+\s+/i', 'CREATE ', $def);
+                if ($def !== '') {
+                    gzwrite($gz, "DROP TRIGGER IF EXISTS `{$name}`;\nDELIMITER ;;\n{$def};;\nDELIMITER ;\n");
+                }
+            }
             gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n");
+            $pdo->exec('COMMIT');
         } catch (Throwable $e) {
+            try { $pdo->exec('ROLLBACK'); } catch (Throwable) { }
             gzclose($gz);
             @unlink($part);
             Logger::exception($e, 'backup');

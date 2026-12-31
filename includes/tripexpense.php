@@ -484,12 +484,28 @@ final class TripExpense
         Logger::audit('trip_expense.edit', 'trip_expenses', (string) $id, $old, $new, 'Trip expense changed');
     }
 
+    /** bk1: a cost that a counter's day account points at is taken out THERE, so the drawer and the bus cost never part. */
+    public static function refuseIfOnDayAccount(int $id): void
+    {
+        try {
+            $l = Database::fetch('SELECT business_date FROM counter_day_lines WHERE trip_expense_id = :i AND deleted_at IS NULL LIMIT 1', ['i' => $id]);
+        } catch (Throwable $e) {
+            return;   // no day accounts on this database
+        }
+        if ($l !== null) {
+            throw new RuntimeException('यो खर्च काउन्टरको ' . formatDate((string) $l['business_date']) . ' को दिनको हिसाबमा छ — त्यहीँबाट हटाउनुहोस् · This cost is on a counter\'s day account; remove it there.');
+        }
+    }
+
     /** @param array<string,mixed> $admin */
-    public static function remove(array $admin, int $id): void
+    public static function remove(array $admin, int $id, bool $fromDayAccount = false): void
     {
         $old = self::row($id);
         if ($old === null) {
             return;
+        }
+        if (!$fromDayAccount) {
+            self::refuseIfOnDayAccount($id);
         }
         if (!self::mayChange($admin, $old)) {
             throw new RuntimeException('आफ्नै र आजकै खर्च मात्र हटाउन मिल्छ · You may delete only your own entry, the same day.');

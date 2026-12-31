@@ -197,6 +197,104 @@ final class QuickUnlock
             'expires' => time() + self::DEVICE_DAYS * 86400, 'path' => '/admin/',
             'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax',
         ]);
+        self::savePeople(array_merge([$adminId], array_diff(self::peopleIds(), [$adminId])));   // bk1: one computer, several people
+    }
+
+    /* bk1 (1 Jan 2027, owner: "kei select garera PIN le matra kholne"): the people who already signed in on
+       THIS browser, newest first. The sign-in page shows them as names to tap, then asks only the PIN.
+       A signed cookie: ids + a stamp of each one's password, so a changed password asks the password once
+       more here. It opens nothing by itself (match() keeps its tries and lock), and a browser nobody signed
+       in on shows no names. Switch: login_people_pin_on (default 1). */
+    public const PEOPLE_COOKIE = 'shg_qkl';
+    private const PEOPLE_MAX   = 8;
+
+    public static function peopleOn(): bool
+    {
+        return self::on() && Settings::getBool('login_people_pin_on', true);
+    }
+
+    private static function peopleStamp(int $id, string $passwordHash): string
+    {
+        return substr(self::deviceSig('p|' . $id . '|' . $passwordHash), 0, 10);
+    }
+
+    /** @return array<int, string> id => stamp, as signed in the cookie */
+    private static function peopleCookie(): array
+    {
+        $raw = (string) ($_COOKIE[self::PEOPLE_COOKIE] ?? '');
+        if (preg_match('/^((?:\d{1,10}_[a-f0-9]{10}-?){1,8})\.(\d{9,11})\.([a-f0-9]{32})$/', $raw, $m) !== 1
+            || (int) $m[2] < time() || !hash_equals(self::deviceSig('l|' . $m[1] . '.' . $m[2]), $m[3])) {
+            return [];
+        }
+        $out = [];
+        foreach (explode('-', $m[1]) as $x) {
+            [$id, $st] = explode('_', $x) + [1 => ''];
+            $out[(int) $id] = $st;
+        }
+        return $out;
+    }
+
+    /** @return list<int> */
+    private static function peopleIds(): array
+    {
+        return array_map(static fn(array $p): int => $p['id'], self::people());
+    }
+
+    /**
+     * The names this browser may show, newest first.
+     * @return list<array{id: int, name: string, username: string, role: string, pin: bool, len: int}>
+     */
+    public static function people(): array
+    {
+        $c = self::peopleOn() ? self::peopleCookie() : [];
+        if ($c === []) {
+            return [];
+        }
+        $rows = [];
+        foreach (Database::fetchAll('SELECT id, full_name, username, role, password_hash, pin_hash FROM admins WHERE is_active = 1 AND id IN (' . implode(',', array_keys($c)) . ')') as $r) {
+            $rows[(int) $r['id']] = $r;
+        }
+        $out = [];
+        foreach ($c as $id => $st) {
+            $r = $rows[$id] ?? null;
+            if ($r !== null && hash_equals(self::peopleStamp($id, (string) $r['password_hash']), $st)) {
+                $pin = (string) ($r['pin_hash'] ?? '') !== '';
+                $out[] = ['id' => $id, 'name' => trim((string) $r['full_name']) ?: (string) $r['username'], 'username' => (string) $r['username'],
+                    'role' => (string) $r['role'], 'pin' => $pin, 'len' => $pin ? self::pinLen($id) : 0];
+            }
+        }
+        return $out;
+    }
+
+    /** @param array<int> $ids */
+    private static function savePeople(array $ids): void
+    {
+        if (headers_sent() || !self::peopleOn()) {
+            return;
+        }
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids)))), 0, self::PEOPLE_MAX);
+        $hash = $ids === [] ? [] : array_column(Database::fetchAll('SELECT id, password_hash FROM admins WHERE id IN (' . implode(',', $ids) . ')'), 'password_hash', 'id');
+        $list = [];
+        foreach ($ids as $id) {
+            if (isset($hash[$id])) {
+                $list[] = $id . '_' . self::peopleStamp($id, (string) $hash[$id]);
+            }
+        }
+        $exp = $list === [] ? time() - 3600 : time() + self::DEVICE_DAYS * 86400;
+        $p   = implode('-', $list) . '.' . $exp;
+        $v   = $list === [] ? '' : $p . '.' . self::deviceSig('l|' . $p);
+        $secure = (($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off') || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443;
+        setcookie(self::PEOPLE_COOKIE, $v, ['expires' => $exp, 'path' => '/admin/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax']);
+        $_COOKIE[self::PEOPLE_COOKIE] = $v;
+    }
+
+    /** Take one name off this browser's list. */
+    public static function forgetPerson(int $adminId): void
+    {
+        self::savePeople(array_diff(self::peopleIds(), [$adminId]));
+        if ((self::rememberedDevice()['id'] ?? 0) === $adminId) {
+            self::forgetDevice();
+        }
     }
 
     public static function forgetDevice(): void

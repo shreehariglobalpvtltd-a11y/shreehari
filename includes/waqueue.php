@@ -226,7 +226,53 @@ final class WaQueue
                 }
             }
         }
-        return '';
+        return self::deskPhone($b);
+    }
+
+    /**
+     * bk1 (1 Jan 2027, owner: "kun counter bata kateko xa teshi number samma deliver gardeos"): the clerk
+     * has no number of their own (a counter's PIN login never has one), so the copy goes to the counter
+     * that cut the ticket - its WhatsApp, its in-charge, its phone - else to the office. '' for a sale no
+     * desk made (website / bot). Switch: wa_desk_copy_on (default 1).
+     */
+    public static function deskPhone(array $b): string
+    {
+        $code = trim((string) ($b['counter_code'] ?? ''));
+        if (!in_array((string) ($b['source'] ?? ''), ['counter', 'admin'], true) && $code === '') {
+            return '';
+        }
+        if (!Settings::getBool('wa_desk_copy_on', true)) {
+            return '';
+        }
+        try {
+            require_once INCLUDE_PATH . '/counterdesk.php';
+            $d = $code !== '' ? CounterDesk::get($code) : null;
+            foreach (['whatsapp', 'incharge_phone', 'phone'] as $col) {
+                $n = self::intl((string) ($d[$col] ?? ''), (string) ($d['country'] ?? ''));
+                if ($n !== '' && preg_match('/^(91|977)0+$/', $n) !== 1) {
+                    return $n;
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('desk number lookup failed', ['e' => $e->getMessage(), 'counter' => $code]);
+        }
+        return self::intl(Settings::officeWhatsApp());
+    }
+
+    /** The active counters whose own number this is (last 10 digits; deskPhone() then checks the full number). @return list<string> */
+    private static function desksOf(string $last10): array
+    {
+        require_once INCLUDE_PATH . '/counterdesk.php';
+        $out = [];
+        foreach (CounterDesk::all(true) as $code => $d) {
+            foreach (['whatsapp', 'incharge_phone', 'phone'] as $col) {
+                if (substr(preg_replace('/\D+/', '', (string) ($d[$col] ?? '')) ?? '', -10) === $last10) {
+                    $out[] = (string) $code;
+                    break;
+                }
+            }
+        }
+        return $out;
     }
 
     /* -----------------------------------------------------------------
@@ -442,17 +488,30 @@ final class WaQueue
                   LIMIT 5",
                 ['t1' => $last10, 't2' => $last10, 't3' => $last10]
             ), 'id'));
-            if ($ids === []) {
+            // bk1: a counter's own number collects that counter's tickets, the office number every desk ticket (sellerPhone() below decides each one)
+            $or = [];
+            $args = [];
+            if ($ids !== []) {
+                $in = implode(',', $ids);
+                $or[] = "b.sold_by_admin_id IN ($in) OR b.id IN (SELECT pm.booking_id FROM payments pm WHERE pm.verified_by IN ($in))";
+            }
+            foreach (self::desksOf($last10) as $i => $code) {
+                $or[] = 'b.counter_code = :d' . $i;
+                $args['d' . $i] = $code;
+            }
+            if ($phone === self::intl(Settings::officeWhatsApp())) {
+                $or[] = "b.source IN ('counter','admin') OR COALESCE(b.counter_code, '') <> ''";
+            }
+            if ($or === []) {
                 return 0;
             }
-            $in = implode(',', $ids);
             $books = Database::fetchAll(
                 "SELECT b.* FROM bookings b
                   WHERE b.created_at >= NOW() - INTERVAL " . self::SELLER_HI_HOURS . " HOUR
                     AND b.status IN ('confirmed','completed')
-                    AND (b.sold_by_admin_id IN ($in)
-                         OR b.id IN (SELECT pm.booking_id FROM payments pm WHERE pm.verified_by IN ($in)))
-                  ORDER BY b.id DESC LIMIT 30"
+                    AND (" . implode(' OR ', $or) . ")
+                  ORDER BY b.id DESC LIMIT 30",
+                $args
             );
             foreach ($books as $b) {
                 if ($sent >= self::SELLER_HI_MAX) {

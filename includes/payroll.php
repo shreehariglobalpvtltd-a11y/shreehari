@@ -162,6 +162,10 @@ final class Payroll
             throw new RuntimeException('That person is not on the payroll any more.');
         }
         $row = self::cleanStaff($in, $id);
+        if ((string) $row['currency'] !== (string) $before['currency'] && self::openBalance($id) > 0) {
+            // bk1: an advance is kept in the person's own currency - changing it would re-read the same number as other money
+            throw new RuntimeException('पहिले पेस्की चुक्ता गर्नुहोस्, अनि मात्र मुद्रा फेर्न मिल्छ · Clear the open advance first, then change the currency.');
+        }
         Database::update('staff_members', $row, 'id = :i', ['i' => $id]);
 
         [$old, $new] = self::changed($before, $row);

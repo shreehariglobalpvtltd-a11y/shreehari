@@ -87,7 +87,7 @@ final class PosAct
     private static function legs(array $b): array
     {
         return Database::fetchAll(
-            'SELECT l.id, l.schedule_id AS sid, l.leg_type, l.travel_date, r.dep_time, r.from_city, r.to_city FROM booking_legs l
+            'SELECT l.id, l.schedule_id AS sid, l.leg_type, l.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, r.from_city, r.to_city FROM booking_legs l
                JOIN schedules s ON s.id = l.schedule_id JOIN routes r ON r.id = s.route_id WHERE l.booking_id = :b ORDER BY l.leg_type = \'outbound\' DESC, l.id',
             ['b' => (int) $b['id']]
         );

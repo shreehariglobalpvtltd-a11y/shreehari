@@ -218,7 +218,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 // the form actually carried the control — otherwise opening
                 // this page from a form without it would wipe the salary.
                 if ($canManage && isset($_POST['monthly_salary'])) {
-                    AgentWallet::setSalary($targetId, (float) $_POST['monthly_salary'], $selfId);
+                    $bkNew  = round(max(0.0, (float) $_POST['monthly_salary']), 2);
+                    require_once INCLUDE_PATH . '/teamfinance.php';
+                    $bkTerm = TeamFinance::term($targetId);
+                    if ($bkTerm !== null && abs((float) $bkTerm['salary'] - $bkNew) > 0.009) {
+                        // bk1: a signed terms row wins over the setting, so a new salary must be a new terms row
+                        TeamFinance::terms($targetId, ['basis' => (string) $bkTerm['basis'], 'rate' => (float) $bkTerm['rate'], 'salary' => $bkNew,
+                            'effective_at' => date('Y-m-d'), 'reason' => 'Agent page: monthly salary ' . inr($bkNew)], $selfId);
+                    }
+                    AgentWallet::setSalary($targetId, $bkNew, $selfId);
                 }
                 if ($canManage && isset($_POST['deposit_required'])) {
                     AgentWallet::setDepositRequired($targetId, (float) $_POST['deposit_required'], $selfId);

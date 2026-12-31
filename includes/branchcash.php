@@ -846,7 +846,7 @@ final class BranchCash
                     if ($teRow !== null && !TripExpense::mayChange($admin, $teRow)) {
                         throw new BranchCashError('यो बस खर्च अफिसले मात्र हटाउँछ · Only the office can remove this bus cost now.', 403, 'trip');
                     }
-                    TripExpense::remove($admin, $te);
+                    TripExpense::remove($admin, $te, true);
                 } else {
                     TripExpense::setPaidFromDesk($te, null);
                 }

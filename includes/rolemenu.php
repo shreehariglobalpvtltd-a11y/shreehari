@@ -93,7 +93,7 @@ final class RoleMenu
                 'cash'     => ['नगद र सिफ्ट', 'Cash & shift', ['office-box.php', 'day-close.php', 'counter-form.php', 'branch-cash.php', 'counter-ho-report.php', 'cash-book.php', 'shift.php', 'day-memo.php', 'desk-day.php', 'counters.php']],
                 // mg3-p6: agent-home.php (an agent's own account: sales, commission, due, credit - fx4) leads the tab, so पैसा opens it
                 'agents'   => ['एजेन्टको पैसा', "Agents' money", ['agent-home.php', 'settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
-                'accounts' => ['लेखा', 'Accounts', ['accounting.php', 'ledger-check.php', 'reconcile.php', 'payroll.php']],
+                'accounts' => ['लेखा', 'Accounts', ['money-board.php', 'money-book.php', 'accounting.php', 'payroll.php', 'attendance.php', 'store.php', 'reconcile.php', 'ledger-check.php']],
                 'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'ops-reports.php']],
             ]],
             'reports' => ['icon' => 'chart-up', 'ne' => 'रिपोर्ट', 'en' => 'Reports', 'tabs' => [
@@ -157,6 +157,7 @@ final class RoleMenu
             'settlements.php' => ['कमिसन र सेटलमेन्ट', 'Settlements'], 'agent-statement.php' => ['मासिक स्टेटमेन्ट', 'Monthly statements'], 'agent-360.php' => ['एजेन्ट ३६०', 'Agent 360'],
             'agent-aging.php' => ['नगद बाँकी दिन', 'Cash aging'], 'agent-sales.php' => ['एजेन्ट बिक्री', 'Agent sales'],
             'agent-deposits.php' => ['बैंक जम्मा', 'Bank deposits'],
+            'money-board.php' => ['सबै हिसाब', 'Money board'], 'money-book.php' => ['बैंक र नगद', 'Bank & cash book'], 'store.php' => ['स्टोर', 'Store & suppliers'], 'attendance.php' => ['हाजिरी', 'Attendance'],
             'accounting.php' => ['लेखा र ऋण', 'Accounting & loans'], 'ledger-check.php' => ['खाता मिलान', 'Ledger check'], 'reconcile.php' => ['पैसा मिलान', 'Reconciliation'],
             'payroll.php' => ['तलब', 'Payroll'], 'pnl.php' => ['नाफा-नोक्सान', 'Profit & loss'], 'trip-expenses.php' => ['ट्रिप खर्च', 'Trip expenses'],
             'ops-reports.php' => ['रद्द र बस प्रयोग', 'Cancellations & bus use'],

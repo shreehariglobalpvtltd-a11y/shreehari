@@ -1344,9 +1344,15 @@ final class AiTools
 
         $leg    = $detail['legs'][0] ?? [];
         $paid   = Database::exists("SELECT 1 FROM payments WHERE booking_id = :b AND status = 'verified'", ['b' => (int) $detail['id']]);
+        require_once INCLUDE_PATH . '/advancepay.php';
+        $full   = Database::fetch('SELECT * FROM bookings WHERE id = :b', ['b' => (int) $detail['id']]) ?? $detail;
         $refund = ($detail['status'] === 'confirmed' && $paid)
-            ? Fare::refundFor((float) $detail['total_amount'], (string) ($leg['travel_date'] ?? ''), (string) ($leg['dep_time'] ?? '00:00:00'))
+            ? Fare::refundFor(AdvancePay::quoteBase($full), (string) ($leg['travel_date'] ?? ''), (string) ($leg['dep_time'] ?? '00:00:00'))
             : ['amount' => 0.0, 'percent' => 0.0, 'reason' => 'No money has been collected on this booking yet.'];
+        if ($paid && (float) $refund['amount'] <= 0 && (float) ($full['advance_amount'] ?? 0) > 0) {
+            $refund['percent'] = 0.0;
+            $refund['reason']  = 'The advance is non-refundable.';
+        }
 
         // Stage the cancel: the passenger must hear the figure before the
         // seats go back.

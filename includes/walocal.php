@@ -1433,7 +1433,10 @@ final class WaLocal
                    JOIN schedules s ON s.id = bl.schedule_id JOIN routes r ON r.id = s.route_id
                   WHERE bl.booking_id = :b ORDER BY bl.id LIMIT 1", ['b' => (int) $b['id']]);
             if ($leg !== null) {
-                $rf = Fare::refundFor((float) $b['total_amount'], (string) $leg['travel_date'], (string) $leg['dep_time']);
+                require_once INCLUDE_PATH . '/advancepay.php';
+                $full = Database::fetch('SELECT * FROM bookings WHERE id = :b', ['b' => (int) $b['id']]) ?? $b;
+                $rf = Fare::refundFor(AdvancePay::quoteBase($full), (string) $leg['travel_date'], (string) $leg['dep_time']);
+                $rf['percent'] = $rf['amount'] > 0 ? $rf['percent'] : 0;
                 $lines[] = '';
                 $lines[] = self::t($lang,
                     'तपाईंको ' . $b['pnr'] . ' (' . formatDate((string) $leg['travel_date'], 'j M') . ') अहिले रद्द गर्दा: ' . inr($rf['amount']) . ' फिर्ता (' . (int) $rf['percent'] . '%)',

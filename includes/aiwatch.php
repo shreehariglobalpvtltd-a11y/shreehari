@@ -85,7 +85,7 @@ final class AiWatch
         foreach ([
             'pendingPayments', 'tripsMissingCrew', 'seatFill', 'waFailed',
             'agentCash', 'payoutsDue', 'refundsDue', 'cancelRequests', 'supportOpen', 'offlineDesk',
-            'enquiriesNew', 'expensesMissing', 'pickupTimes', 'payrollDue', 'agentsIdle',
+            'enquiriesNew', 'expensesMissing', 'pickupTimes', 'payrollDue', 'storeLow', 'agentsIdle',
         ] as $watcher) {
             try {
                 foreach (self::$watcher() as $s) {
@@ -751,6 +751,25 @@ final class AiWatch
             'Pickup without a time: ' . $list,
             'Passengers boarding there see no time on the ticket. Add the time and a landmark.',
             '/admin/routes.php#pickups', 'Set time'
+        )];
+    }
+
+    /** bk1 (1 Jan 2027): store items at or under the alert quantity. */
+    private static function storeLow(): array
+    {
+        if (!self::can('reports.view')) {
+            return [];
+        }
+        require_once __DIR__ . '/storebook.php';
+        $low = StoreBook::low();
+        if ($low === []) {
+            return [];
+        }
+        return [self::item(
+            'store', 'warn', '📦',
+            count($low) . ' store item' . (count($low) === 1 ? '' : 's') . ' running low',
+            implode(', ', array_map(static fn(array $i): string => $i['name'] . ' (' . StoreBook::qtyText($i['left']) . ' ' . $i['unit'] . ')', array_slice($low, 0, 5))),
+            '/admin/store.php', 'Open store'
         )];
     }
 

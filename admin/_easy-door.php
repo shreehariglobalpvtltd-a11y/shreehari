@@ -12,6 +12,7 @@ if (!defined('SHG_APP')) {
     exit('Forbidden');
 }
 require_once INCLUDE_PATH . '/easylogin.php';
+require_once INCLUDE_PATH . '/quickunlock.php';
 
 $h     = static fn($s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $err   = '';
@@ -19,12 +20,24 @@ $mode  = (string) ($_POST['emode'] ?? ($_GET['as'] ?? ''));
 $mode  = in_array($mode, EasyLogin::MODES, true) ? $mode : 'admin';   // 'admin' = any account: username, name, mobile or code
 $user  = '';
 
+/* bk1 (1 Jan 2027, owner: "kei select garera PIN le matra kholne"): the people who signed in on this
+   browser before. The last one is already chosen, so the page asks only the PIN. */
+$eid  = (int) ($_POST['eid'] ?? 0);
+$epin = (string) ($_POST['epin'] ?? '');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['eforget'])) {
+    if (Security::verifyCsrf()) {
+        QuickUnlock::forgetPerson((int) $_POST['eforget']);
+    }
+    Response::redirect('admin/login.php');
+}
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $user = trim((string) ($_POST['euser'] ?? ''));
     if (!Security::verifyCsrf()) {
         $err = 'यो पेज धेरै बेर खुला थियो — फेरि प्रयास गर्नुहोस् · This page was open too long, please try again.';
     } else {
-        $r = EasyLogin::attempt($mode, $user, (string) ($_POST['epass'] ?? ''));
+        $byPin = $mode !== 'driver' && $eid > 0 && $epin !== '';
+        $r = $byPin ? EasyLogin::pinAttempt($eid, $epin) : EasyLogin::attempt($mode, $user, (string) ($_POST['epass'] ?? ''));
         if (!empty($r['ok'])) {
             if ($mode !== 'driver' && Auth::admin() === null && Auth::deviceHold() !== null) {
                 Response::redirect('admin/login.php?step=devices');   // the device-limit step (old door) - only when the office set a limit
@@ -36,6 +49,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if ($mode !== 'driver' && isset($safeNext) && $safeNext !== 'index.php') {
                 $go = '/admin/' . $safeNext;   // a deep link still wins
             }
+            if ($mode !== 'driver' && ($me = Auth::admin()) !== null) {
+                QuickUnlock::rememberDevice((int) $me['id']);
+                /* no PIN yet: offered (with Skip) at most once a month per browser */
+                if (!$byPin && QuickUnlock::peopleOn() && $go !== '/admin/' . $safeNext && empty($_COOKIE['shg_pinask']) && !QuickUnlock::status((int) $me['id'])['pin']) {
+                    setcookie('shg_pinask', '1', ['expires' => time() + 30 * 86400, 'path' => '/admin/', 'httponly' => true, 'samesite' => 'Lax']);
+                    $go = '/admin/pin-setup.php?offer=1';
+                }
+            }
             header('Location: ' . $go, true, 303);
             exit;
         }
@@ -43,7 +64,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
-$drv  = $mode === 'driver';
+$drv    = $mode === 'driver';
+$people = $drv || (string) ($_GET['who'] ?? '') === 'new' || ($user !== '' && $eid === 0) ? [] : QuickUnlock::people();
+$pick   = $people[0] ?? null;
+$wantId = $eid > 0 ? $eid : (int) ($_GET['who'] ?? 0);
+foreach ($people as $p) {
+    if ($p['id'] === $wantId) { $pick = $p; }
+}
+$byPw  = $pick !== null && (!$pick['pin'] || (string) ($_GET['pw'] ?? '') === '1' || isset($_POST['epass']));
+$roles = ['superadmin' => 'एडमिन · Admin', 'manager' => 'म्यानेजर · Manager', 'agent' => 'एजेन्ट · Agent', 'counter' => 'काउन्टर · Counter', 'scanner' => 'स्क्यानर · Scanner'];
+$roleOf = static fn(array $p): string => $roles[$p['role']] ?? 'स्टाफ · Staff';
+$ini    = static fn(array $p): string => mb_strtoupper(mb_substr($p['name'], 0, 1));
+$link   = static function (array $q) use ($safeNext): string {
+    return '/admin/login.php?' . http_build_query($q + (isset($safeNext) && $safeNext !== 'index.php' ? ['next' => $safeNext] : []));
+};
 $csrf = Security::csrfField();
 ?><!doctype html>
 <html lang="ne"><head>
@@ -75,6 +109,16 @@ h1{font-size:20px;line-height:1.4;margin:0 0 14px;text-align:center;font-weight:
 .go:disabled{opacity:.7}
 .fg{display:flex;align-items:center;justify-content:center;min-height:52px;margin-top:10px;border-radius:14px;border:1.5px solid #5b76ab;color:#fff;font-weight:600;font-size:16px;text-decoration:none}
 .err{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#ffe3e3;color:#7d1414;font-size:15px;font-weight:600}
+.me{display:flex;align-items:center;gap:14px;margin:0 0 16px}
+.av{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:#ffc94d;color:#0b1f4d;font-weight:800;font-size:22px}
+.me b{display:block;font-size:19px;line-height:1.3;overflow-wrap:anywhere}.me small{color:#c9d6ef;font-size:14px}
+.f input.pin{text-align:center;font-size:30px;letter-spacing:.45em;padding:0 0 0 .45em;min-height:64px}
+.ppl{list-style:none;margin:20px 0 0;padding:0}
+.ppl li{display:flex;align-items:center;border-top:1px solid #2c4577}
+.ppl a{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:60px;color:#fff;text-decoration:none;font-size:16px;font-weight:600}
+.ppl .av{width:38px;height:38px;font-size:16px;background:#22386a;color:#fff}
+.ppl small{display:block;color:#c9d6ef;font-size:13px;font-weight:400}
+.ppl button{border:0;background:none;color:#c9d6ef;min-width:48px;min-height:48px;font-size:20px;cursor:pointer}
 .more{margin-top:22px;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px}
 .more a{color:#c9d6ef;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
 a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2px}
@@ -91,16 +135,31 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     <?= $csrf ?>
     <input type="hidden" name="door" value="easy">
     <input type="hidden" name="emode" value="<?= $h($mode) ?>">
+    <?php if ($pick !== null): ?><input type="hidden" name="eid" value="<?= (int) $pick['id'] ?>">
+    <div class="me"><span class="av" aria-hidden="true"><?= $h($ini($pick)) ?></span><span><b><?= $h($pick['name']) ?></b><small><?= $h($roleOf($pick)) ?></small></span></div><?php endif; ?>
     <?php if (isset($safeNext) && $safeNext !== 'index.php'): ?><input type="hidden" name="next" value="<?= $h($safeNext) ?>"><?php endif; ?>
+    <?php if ($pick !== null && !$byPw): ?>
+    <label class="f"><span>PIN हान्नुहोस् · Enter PIN</span>
+      <input class="pin" name="epin" id="epin" type="password" inputmode="numeric" pattern="\d{4,6}" maxlength="<?= $pick['len'] ?: 6 ?>" data-len="<?= (int) $pick['len'] ?>" required autocomplete="off"></label>
+    <?php else: ?>
+    <?php if ($pick !== null): ?><input type="hidden" name="euser" id="euser" value="<?= $h($pick['username']) ?>"><?php else: ?>
     <label class="f"><span><?= $drv ? 'मोबाइल वा चालक नम्बर · Mobile or driver number' : 'युजरनेम वा मोबाइल · Username or mobile' ?></span>
       <input name="euser" id="euser" value="<?= $h($user) ?>" maxlength="60" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <?php endif; ?>
     <label class="f"><span><?= $drv ? 'पासवर्ड वा PIN · Password or PIN' : 'पासवर्ड · Password' ?></span>
       <span class="pw"><input name="epass" id="epass" type="password" maxlength="120" required autocomplete="current-password"><button type="button" id="eshow" aria-pressed="false">देखाउने</button></span></label>
+    <?php endif; ?>
     <button class="go" type="submit">भित्र जाने · Sign in</button>
   </form>
-  <?php if (!$drv): ?><a class="fg" href="/admin/login.php?step=forgot">पासवर्ड बिर्सनुभयो? · Forgot password?</a><?php endif; ?>
+  <?php if ($pick !== null && $pick['pin']): ?><a class="fg" href="<?= $h($link(['who' => $pick['id']] + ($byPw ? [] : ['pw' => 1]))) ?>"><?= $byPw ? 'PIN ले खोल्ने · Use PIN' : 'पासवर्डले खोल्ने · Use password' ?></a><?php endif; ?>
+  <?php if (!$drv && ($pick === null || $byPw)): ?><a class="fg" href="/admin/login.php?step=forgot">पासवर्ड बिर्सनुभयो? · Forgot password?</a><?php endif; ?>
+  <?php if ($people !== []): ?><ul class="ppl" aria-label="यो उपकरणका मान्छे · People on this device">
+    <?php foreach ($people as $p): ?><li><?php if ($p['id'] !== $pick['id']): ?><a href="<?= $h($link(['who' => $p['id']])) ?>"><span class="av" aria-hidden="true"><?= $h($ini($p)) ?></span><span><?= $h($p['name']) ?><small><?= $h($roleOf($p)) ?></small></span></a>
+      <form method="post" action="/admin/login.php"><?= $csrf ?><input type="hidden" name="door" value="easy"><button name="eforget" value="<?= (int) $p['id'] ?>" aria-label="<?= $h($p['name']) ?> हटाउने · Remove">×</button></form><?php endif; ?></li><?php endforeach; ?>
+    <li><a href="<?= $h($link(['who' => 'new'])) ?>"><span class="av" aria-hidden="true">+</span><span>अर्को मान्छे · Someone else</span></a></li>
+  </ul><?php endif; ?>
   <nav class="more" aria-label="अरू · More">
-    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php else: ?><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a>
+    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php elseif ($pick !== null): ?><a href="/pos/">काउन्टर POS</a><a href="/admin/login.php?as=driver">चालक · Driver</a><?php else: ?><a href="/pos/">काउन्टर POS</a><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a>
     <a href="/admin/login.php?as=driver">चालक · Driver</a><?php endif; ?>
     <a href="/downloads/<?= $drv ? 'S-Hari-Driver.apk' : 'S-Hari-Manage.apk' ?>" download>App डाउनलोड</a>
   </nav>
@@ -112,11 +171,18 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     try { g('day').textContent = n.toLocaleDateString('ne-NP-u-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (e) { g('day').textContent = n.toDateString(); } }
   t(); setInterval(t, 10000);
   /* the name last typed on this device is waiting; the password never is */
+  var n = g('epin'), F = g('ef');
+  F.addEventListener('submit', function () { var x = F.querySelector('.go'); x.disabled = true; x.textContent = 'खोल्दैछ…'; });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+  if (n) {   /* a known PIN length opens by itself at the last digit */
+    var L = +n.getAttribute('data-len'), sent = false; n.focus();
+    n.addEventListener('input', function () { n.value = n.value.replace(/\D/g, ''); if (L && n.value.length === L && !sent) { sent = true; F.requestSubmit ? F.requestSubmit() : F.submit(); } });
+    return;
+  }
   try { if (!D && !u.value) u.value = localStorage.getItem(K) || ''; } catch (e) {}
   (u.value ? p : u).focus();
   b.addEventListener('click', function () { var s = p.type === 'password'; p.type = s ? 'text' : 'password'; b.textContent = s ? 'लुकाउने' : 'देखाउने'; b.setAttribute('aria-pressed', s); p.focus(); });
-  g('ef').addEventListener('submit', function () { try { if (!D) localStorage.setItem(K, u.value.trim()); } catch (e) {} p.type = 'password'; var x = document.querySelector('.go'); x.disabled = true; x.textContent = 'खोल्दैछ…'; });
-  window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+  F.addEventListener('submit', function () { try { if (!D) localStorage.setItem(K, u.value.trim()); } catch (e) {} p.type = 'password'; });
 })();
 </script>
 </body></html>

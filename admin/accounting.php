@@ -208,6 +208,18 @@ try {
  * ===================================================================== */
 $refunds = ['count' => 0, 'amount' => 0.0];
 $refundsPending = ['count' => 0, 'amount' => 0.0];
+/* bk1 (1 Jan 2027): money received on tickets that were cancelled LATER. "Collected" counts only live tickets, so
+   without this line a refund was taken off money that was never added (2,200 in, 2,000 back read as -2,000). */
+$cancelledIn = 0.0;
+try {
+    foreach (Database::fetchAll(
+        "SELECT b.currency, COALESCE(SUM(p.amount), 0) AS amt FROM payments p JOIN bookings b ON b.id = p.booking_id
+          WHERE p.status = 'verified' AND b.status = 'cancelled' AND b.confirmed_at >= :f AND b.confirmed_at < :t1 GROUP BY b.currency",
+        ['f' => $from, 't1' => addDaysISO($to, 1)]
+    ) as $r) {
+        $cancelledIn += $inrOf((float) $r['amt'], $r['currency']);
+    }
+} catch (Throwable $e) { $cancelledIn = 0.0; }
 try {
     /* 3 Oct 2026: only refunds marked PAID (processed) are money out. A
        refund still pending used to be counted as paid as soon as the
@@ -323,11 +335,12 @@ try {
         $outByDay[(string) $r['paid_on']] = ($outByDay[(string) $r['paid_on']] ?? 0.0) + $paid;
     }
     foreach (Database::fetchAll(
-        "SELECT given_on, amount FROM staff_advances WHERE status <> 'cancelled' AND given_on BETWEEN :f AND :t",
+        "SELECT a.given_on, a.amount, s.currency FROM staff_advances a JOIN staff_members s ON s.id = a.staff_id WHERE a.status <> 'cancelled' AND a.given_on BETWEEN :f AND :t",
         ['f' => $from, 't' => $to]
     ) as $r) {
-        $people['staff_advance'] += (float) $r['amount'];
-        $outByDay[(string) $r['given_on']] = ($outByDay[(string) $r['given_on']] ?? 0.0) + (float) $r['amount'];
+        $adv = $inrOf((float) $r['amount'], $r['currency']);   // bk1: a Nepal employee's advance is in NPR
+        $people['staff_advance'] += $adv;
+        $outByDay[(string) $r['given_on']] = ($outByDay[(string) $r['given_on']] ?? 0.0) + $adv;
     }
 } catch (Throwable $e) { /* payroll tables absent */ }
 
@@ -355,13 +368,13 @@ try {
 } catch (Throwable $e) { /* loans table absent */ }
 try {
     foreach (Database::fetchAll(
-        "SELECT s.id, s.full_name, a.given_on, a.amount, a.recovered
+        "SELECT s.id, s.full_name, s.currency, a.given_on, a.amount, a.recovered
            FROM staff_advances a JOIN staff_members s ON s.id = a.staff_id
           WHERE a.status = 'open' ORDER BY a.given_on"
     ) as $r) {
-        $left = round(max(0.0, (float) $r['amount'] - (float) $r['recovered']), 2);
+        $left = round($inrOf(max(0.0, (float) $r['amount'] - (float) $r['recovered']), $r['currency']), 2);
         if ($left <= 0) { continue; }
-        $loansOut[] = ['who' => 'Staff · ' . $r['full_name'], 'kind' => 'Advance', 'on' => (string) $r['given_on'], 'principal' => (float) $r['amount'], 'left' => $left,
+        $loansOut[] = ['who' => 'Staff · ' . $r['full_name'], 'kind' => 'Advance', 'on' => (string) $r['given_on'], 'principal' => $inrOf((float) $r['amount'], $r['currency']), 'left' => $left,
                        'href' => '/admin/payroll.php'];
         $loansOutTotal += $left;
     }
@@ -384,7 +397,8 @@ unset($oq);
  * ===================================================================== */
 $expCats  = ['diesel' => 'Diesel · डिजेल', 'toll' => 'Toll · टोल', 'driver' => 'Driver / crew · ड्राइभर', 'salary' => 'Salary · तलब', 'office' => 'Office / rent · अफिस', 'other' => 'Other · अन्य'];
 $canSpend = Auth::isSuperadmin() || Auth::can('payments.verify');
-$expFlash = null;
+$expFlash = $_SESSION['acc_flash'] ?? null;
+unset($_SESSION['acc_flash']);
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'] ?? '', ['add_expense', 'delete_expense'], true)) {
     try {
         if (!Security::verifyCsrf()) {
@@ -397,6 +411,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'
             $eid = (int) ($_POST['id'] ?? 0);
             $old = Database::fetch('SELECT * FROM trip_expenses WHERE id = :i', ['i' => $eid]);
             if ($old !== null) {
+                TripExpense::refuseIfOnDayAccount($eid);
                 Database::delete('trip_expenses', 'id = :i', ['i' => $eid]);
                 Logger::audit('expense.delete', 'trip_expenses', (string) $eid, $old, null, 'Expense deleted');
             }
@@ -409,6 +424,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'
             if (!Security::isValidDate($eDate) || !isset($expCats[$cat]) || $amt <= 0) {
                 throw new RuntimeException('Enter the date, the kind of expense and an amount above 0.');
             }
+            if ($cat === 'salary') {
+                throw new RuntimeException('तलब Payroll बाट दिनुहोस्, नत्र दुई पटक गनिन्छ · Pay salaries in Payroll, or they count twice.');
+            }
             $routeId = (int) Database::scalar('SELECT id FROM routes WHERE is_active = 1 ORDER BY sort_order, id LIMIT 1', [], 0);
             if ($routeId <= 0) {
                 throw new RuntimeException('No active route to file the expense against.');
@@ -416,6 +434,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'
             $col = ['diesel' => 'diesel', 'toll' => 'toll', 'driver' => 'driver_pay'][$cat] ?? 'misc';
             $row = ['route_id' => $routeId, 'expense_date' => $eDate, $col => $amt, 'total' => $amt,
                     'note' => $col === 'misc' ? ('[' . $cat . '] ' . $note) : $note, 'created_by' => (int) ($admin['id'] ?? 0)];
+            if (Database::exists('SELECT 1 FROM trip_expenses WHERE expense_date = :d AND total = :t AND ' . $col . ' = :t2 AND COALESCE(note, \'\') = :n AND created_by = :by AND created_at >= NOW() - INTERVAL 2 MINUTE',
+                ['d' => $eDate, 't' => $amt, 't2' => $amt, 'n' => (string) $row['note'], 'by' => (int) ($admin['id'] ?? 0)])) {
+                throw new RuntimeException('यही खर्च भर्खरै लेखिसकियो · The same expense was saved a moment ago, so it was not added again.');
+            }
             $id  = Database::insert('trip_expenses', $row);
             Logger::audit('expense.add', 'trip_expenses', (string) $id, null, $row, 'Expense recorded');
             $expFlash = ['ok', 'Expense of ' . inr($amt) . ' recorded for ' . formatDate($eDate) . '.'];
@@ -423,6 +445,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'
     } catch (Throwable $e) {
         $expFlash = ['bad', $e->getMessage()];
     }
+    $_SESSION['acc_flash'] = $expFlash;   // bk1: back to a plain page, so a refresh never saves it twice
+    Response::redirect('admin/accounting.php?' . http_build_query(['from' => $from, 'to' => $to]) . '#expenses');
 }
 $expenses     = [];
 $expenseTotal = 0.0;
@@ -450,6 +474,9 @@ try {
 } catch (Throwable $e) {
     $expenses = [];
 }
+/* bk1 (1 Jan 2027): costs and income this page never read - a counter's costs that are not on a trip, the maintenance log, the bank & cash book */
+require_once INCLUDE_PATH . '/moneybook.php';
+$beyond = MoneyBook::beyondAccounting($from, $to);
 $days = array_unique(array_merge(array_keys($incomeByDay), array_keys($expenseByDay), array_keys($outByDay)));
 rsort($days);
 
@@ -633,7 +660,7 @@ admin_header('Accounting', 'accounting');
     <input type="hidden" name="<?= CSRF_TOKEN_NAME ?>" value="<?= Security::e(Security::csrfToken()) ?>">
     <input type="hidden" name="action" value="add_expense">
     <label>Date<input type="date" name="exp_date" value="<?= Security::e($to) ?>" required></label>
-    <label>Kind<select name="category" style="display:block;margin-top:4px"><?php foreach ($expCats as $ck => $cl): ?><option value="<?= $ck ?>"><?= Security::e($cl) ?></option><?php endforeach; ?></select></label>
+    <label>Kind<select name="category" style="display:block;margin-top:4px"><?php foreach (array_diff_key($expCats, ['salary' => 1]) as $ck => $cl): ?><option value="<?= $ck ?>"><?= Security::e($cl) ?></option><?php endforeach; ?></select></label>
     <label>Amount ₹<input type="number" name="amount" min="1" step="0.01" required style="display:block;margin-top:4px;width:120px"></label>
     <label style="flex:1;min-width:180px">Note<input type="text" name="note" maxlength="200" placeholder="bill no, pump, who was paid" style="display:block;margin-top:4px;width:100%"></label>
     <button class="btn" type="submit">➕ Add expense</button>
@@ -714,12 +741,15 @@ admin_header('Accounting', 'accounting');
   <table>
     <tr><th>Money collected (verified)</th><td class="acc-num"><?= Security::e(inr($grossCollected)) ?></td></tr>
     <tr><th>COD still to collect</th><td class="acc-num"><?= Security::e(inr($codPending['amount'])) ?></td></tr>
+    <tr><th>Received on tickets cancelled later · रद्द टिकटको आएको पैसा</th><td class="acc-num">+ <?= Security::e(inr($cancelledIn)) ?></td></tr>
     <tr><th>Refunds paid out<?= $refundsPending['count'] > 0 ? ' <span class="muted" style="font-weight:400">(' . $refundsPending['count'] . ' more pending: ' . Security::e(inr($refundsPending['amount'])) . ')</span>' : '' ?></th><td class="acc-num">− <?= Security::e(inr($refunds['amount'])) ?></td></tr>
     <tr><th>Agent commission payable (accrued)</th><td class="acc-num">− <?= Security::e(inr($commissionAccrued)) ?></td></tr>
-    <tr class="acc-tot"><th>Net after refunds &amp; commission</th><td class="acc-num"><?= Security::e(inr($grossCollected - $refunds['amount'] - $commissionAccrued)) ?></td></tr>
+    <tr class="acc-tot"><th>Net after refunds &amp; commission</th><td class="acc-num"><?= Security::e(inr($grossCollected + $cancelledIn - $refunds['amount'] - $commissionAccrued)) ?></td></tr>
     <tr><th>Expenses (diesel, toll, salary, office…)</th><td class="acc-num">− <?= Security::e(inr($expenseTotal)) ?></td></tr>
     <tr><th>Salaries (agents credited + staff)</th><td class="acc-num">− <?= Security::e(inr($salaryCost)) ?></td></tr>
-    <tr class="acc-tot"><th>Net after expenses &amp; salaries · खुद नाफा</th><td class="acc-num"><?= Security::e(inr($grossCollected - $refunds['amount'] - $commissionAccrued - $expenseTotal - $salaryCost)) ?></td></tr>
+    <tr><th>Counter costs, maintenance, bank &amp; store · <a href="money-board.php?<?= Security::e(http_build_query(['from' => $from, 'to' => $to])) ?>">💰 सबै हिसाब</a></th><td class="acc-num">− <?= Security::e(inr($beyond['expense'])) ?></td></tr>
+    <tr><th>Other income (parcels, orders, charter, interest)</th><td class="acc-num">+ <?= Security::e(inr($beyond['income'])) ?></td></tr>
+    <tr class="acc-tot"><th>Net after expenses &amp; salaries · खुद नाफा</th><td class="acc-num"><?= Security::e(inr($grossCollected + $cancelledIn - $refunds['amount'] - $commissionAccrued - $expenseTotal - $salaryCost - $beyond['expense'] + $beyond['income'])) ?></td></tr>
   </table>
   <p class="muted" style="padding:10px 18px;font-size:12px;margin:0">
     Commission and agent salary are what agents <em>earned</em> this period (payable through their wallet), not what was paid out; payouts, advances and loans move cash, not profit, and are listed above. Use <a href="<?= $base ?>/admin/agent-ranking.php">Agent Ranking</a> and each agent's wallet for payouts and handovers.

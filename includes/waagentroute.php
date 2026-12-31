@@ -624,7 +624,11 @@ final class WaAgentRoute
         }
 
         if (self::isDesk($b)) {
-            return;   // a desk sale: the passenger was handed the ticket - no office alarm for it
+            // a desk sale: no office alarm. bk1 (1 Jan 2027): the counter that cut it gets the ticket to pass on
+            if (!$custOk) {
+                self::deskCopy($b, $f, $link);
+            }
+            return;
         }
 
         // 2. The admin number: free text in its window, else the panel bell (+ push).
@@ -664,6 +668,41 @@ final class WaAgentRoute
             self::pushSuperadmins(['title' => '📵 Ticket not delivered · ' . $pnr, 'body' => ($f['name'] ?: 'Passenger') . ' — call the passenger', 'url' => appUrl('admin/wa-routing.php'), 'tag' => 'route-' . $bid]);
         }
         self::log($bid, $pnr, null, 'admin', 'admin_notified', $adminOk ? 'admin WhatsApp (free)' : 'admin panel bell (WhatsApp window closed)', null, true);
+    }
+
+    /**
+     * bk1: nobody at the desk could be asked by name, so the ticket goes to the counter's own number
+     * (WaQueue::sellerPhone - clerk, counter, office), free only. Closed window: it waits for that
+     * number's next message (WaQueue::sellerHi). Once per ticket and number.
+     */
+    private static function deskCopy(array $b, array $f, string $link): void
+    {
+        try {
+            require_once INCLUDE_PATH . '/waqueue.php';
+            $bid = (int) $b['id'];
+            $to  = Settings::getBool('wa_seller_copy_on', true) && Settings::getBool('wa_desk_copy_on', true) ? WaQueue::sellerPhone($b) : '';
+            if ($to === '' || $to === self::customerIntl($b) || WaQueue::alreadyHas($bid, $to)) {
+                return;
+            }
+            $r = ['success' => false, 'message_id' => ''];
+            if (self::windowOpen($to)) {
+                $text = "🎫 यो टिकट यात्रुसम्म पुगेन, कृपया पठाइदिनुहोस् · Please pass this ticket on\n"
+                    . 'यात्रु: ' . ($f['name'] !== '' ? $f['name'] : '-') . ($f['phone'] !== '' ? ' · ' . $f['phone'] : '') . "\n"
+                    . 'PNR: ' . (string) $b['pnr'] . "\n" . ($f['trip'] !== '' ? $f['trip'] . "\n" : '')
+                    . ($f['seats'] !== '' ? 'सिट: ' . $f['seats'] . "\n" : '') . ($link !== '' ? 'टिकट: ' . $link . "\n" : '')
+                    . ($f['passengerWa'] !== '' ? 'यात्रुलाई पठाउन थिच्नुहोस्: ' . $f['passengerWa'] : '');
+                $r = self::send($to, mb_substr($text, 0, 1000), $f['img'] !== '' ? $f['img'] : null, null, 'seller_copy', $bid);
+            }
+            if ($r['success']) {
+                WaQueue::recordSent($bid, (string) $b['pnr'], $to, 'seller', 'meta free', (string) $r['message_id']);
+            } else {
+                WaQueue::enqueue($bid, (string) $b['pnr'], $to, 'seller');
+            }
+            self::log($bid, (string) $b['pnr'], null, 'desk', 'desk_copy', $r['success'] ? 'ticket sent to the counter that cut it (free window)'
+                : 'counter window closed - goes when that number writes', null, true);
+        } catch (Throwable $e) {
+            Logger::warning('desk copy failed: ' . $e->getMessage(), ['pnr' => (string) ($b['pnr'] ?? '')], 'whatsapp');
+        }
     }
 
     /**

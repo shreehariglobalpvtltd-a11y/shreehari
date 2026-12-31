@@ -23,6 +23,7 @@
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/payroll.php';
+require_once INCLUDE_PATH . '/attendance.php';   // bk1: days worked beside the salary, a hint only
 
 // View: the same gate as Accounting (accounting.php: admin_boot('payments.view'))…
 $admin = admin_boot('payments.view');
@@ -413,6 +414,7 @@ admin_header('Staff Payroll', 'payroll');
         <?php if ($pay !== null): ?><input type="hidden" name="payment_id" value="<?= (int) $pay['id'] ?>"><?php endif; ?>
         <input type="hidden" name="m" value="<?= $e($period) ?>">
         <input type="hidden" name="net" value="">
+        <?php if (($attT = Attendance::monthText($sid, $period)) !== ''): ?><p class="muted" style="grid-column:1/-1;margin:0">🗓️ <?= $e($attT) ?></p><?php endif; ?>
         <label>Salary (<?= $e($cur) ?>)<input type="number" name="gross" min="0" step="0.01" inputmode="decimal" required value="<?= $e($val($sid, 'pay', 'gross', $num($gross))) ?>"></label>
         <label>Advance taken back <small><?= $owedForForm > 0 ? 'owes ' . $e($m($owedForForm)) : 'no advance open' ?></small><input type="number" name="advance_deduction" min="0" step="0.01" inputmode="decimal" max="<?= $e($num($owedForForm)) ?>" value="<?= $e($val($sid, 'pay', 'advance_deduction', $num($advD))) ?>"></label>
         <label>Bonus<input type="number" name="bonus" min="0" step="0.01" inputmode="decimal" value="<?= $e($val($sid, 'pay', 'bonus', $pay !== null ? $num((float) $pay['bonus']) : '0')) ?>"></label>

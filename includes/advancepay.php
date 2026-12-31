@@ -279,4 +279,11 @@ final class AdvancePay
         /* review 2: never more than the ticket is still worth (seats already cancelled took their share) */
         return $adv > 0 ? max(0.0, round(min((float) ($booking['total_amount'] ?? $verified), $verified) - $adv, 2)) : $verified;
     }
+
+    /** bk1: what a refund QUOTE is worked out on - the same money cancel() uses: 0 when nothing was received, only what is above the advance on an advance ticket. */
+    public static function quoteBase(array $booking): float
+    {
+        $in = self::verified((int) ($booking['id'] ?? 0));
+        return $in <= 0 ? 0.0 : (self::of($booking) > 0 ? self::refundBase($booking, $in) : (float) ($booking['total_amount'] ?? 0));
+    }
 }

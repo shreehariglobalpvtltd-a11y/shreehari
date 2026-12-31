@@ -108,8 +108,13 @@ if ($date !== '') {
 if ($from !== '') { $where[] = 'a.created_at >= :f0'; $params['f0'] = $from; }
 if ($to !== '')   { $where[] = 'a.created_at < :t1';  $params['t1'] = addDaysISO($to, 1); }
 if ($booking !== '') {
-    $where[]      = "a.entity_type = 'booking' AND a.entity_id = :bk";
-    $params['bk'] = $booking;
+    /* bk1: the ticket's own rows AND its payments' and tickets' rows (a cash -> UPI correction is a payment row) */
+    $bkId  = (int) Database::scalar('SELECT id FROM bookings WHERE pnr = :p', ['p' => $booking], 0);
+    $bkIds = static fn(string $t): string => implode(',', array_map('intval', array_column(Database::fetchAll("SELECT id FROM $t WHERE booking_id = :b", ['b' => $bkId]), 'id'))) ?: 'NULL';
+    $where[]      = "((a.entity_type = 'booking' AND a.entity_id IN (:bk, :bkid))" . ($bkId > 0
+        ? " OR (a.entity_type = 'payment' AND a.entity_id IN (" . $bkIds('payments') . ")) OR (a.entity_type = 'ticket' AND a.entity_id IN (" . $bkIds('tickets') . '))' : '') . ')';
+    $params['bk']   = $booking;
+    $params['bkid'] = $bkId > 0 ? (string) $bkId : $booking;
 }
 $whereSql = $where !== [] ? ' WHERE ' . implode(' AND ', $where) : '';
 

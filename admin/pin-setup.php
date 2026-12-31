@@ -28,11 +28,11 @@ if (($st['pin'] || $st['pattern']) && !$secAsk) {
 }
 /* 19 Nov 2026 (u7, LG-1): with the mobile-first door the PIN / pattern is OFFERED, not forced
    (CodeLogin::required() is false): ?offer=1 shows "Skip for now". */
-$offer = !CodeLogin::required();
+$offer = !CodeLogin::required() || !empty($_SESSION[ADMIN_SESSION_KEY]['qk_ok']);   // bk1: the username + password door already let this session in, so here a PIN is only offered
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['qk_kind'] ?? '') === 'skip') {
     Security::requireCsrf();
-    if (CodeLogin::required()) {
+    if (!$offer) {
         $flash = 'PIN / pattern अनिवार्य छ · A PIN or pattern is required.';
     } else {
         $_SESSION[ADMIN_SESSION_KEY]['qk_ok'] = true;
@@ -79,7 +79,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['qk_kin
         Logger::audit('admin.login.setup_done', 'admin', (string) $id, null, ['kind' => $kind, 'how' => 'signed_in_gate'], 'Compulsory PIN / pattern set after sign-in');
         $_SESSION[ADMIN_SESSION_KEY]['qk_ok'] = true;
         QuickUnlock::rememberDevice($id);
-        $_SESSION['home_flash'] = '✅ PIN / pattern राखियो — अबदेखि कोड र PIN / pattern ले भित्र आउनुहोस् · Saved. From now on sign in with your code and PIN / pattern.';
+        $_SESSION['home_flash'] = '✅ PIN / pattern राखियो — अबदेखि यो उपकरणमा नाम छानेर PIN हान्नुहोस् · Saved. On this device, tap your name and enter the PIN.';
         Response::redirect($secOn && !$hasQ ? 'admin/pin-setup.php?secq=1' : ltrim(Auth::homeUrl(), '/'));
     } catch (RuntimeException $e) {
         $flash = $e->getMessage();

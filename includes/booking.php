@@ -3489,7 +3489,7 @@ final class BookingService
 
             if ($booking['status'] === 'confirmed' && $paymentCollected) {
                 $leg = Database::fetch(
-                    'SELECT l.travel_date, r.dep_time
+                    'SELECT l.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time
                        FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id
                        JOIN routes r ON r.id = s.route_id
                       WHERE l.booking_id = :b AND l.leg_type = \'outbound\' LIMIT 1',
@@ -3839,7 +3839,7 @@ final class BookingService
 
         if ((string) $booking['status'] === 'confirmed' && $paymentCollected) {
             $leg = Database::fetch(
-                "SELECT l.travel_date, r.dep_time
+                "SELECT l.travel_date, COALESCE(s.dep_time_override, r.dep_time) AS dep_time
                    FROM booking_legs l JOIN schedules s ON s.id = l.schedule_id
                    JOIN routes r ON r.id = s.route_id
                   WHERE l.booking_id = :b AND l.leg_type = 'outbound' LIMIT 1",
