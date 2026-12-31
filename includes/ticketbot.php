@@ -1885,6 +1885,7 @@ final class TicketBot
             // ob1: the passenger's phone location ("lat,lng") - nearest pickup / direction (customer only)
             'near'      => (string) ($input['near'] ?? ''),
             'dirAuto'   => !empty($input['dirAuto']),   // ob1: the direction was only the time zone's guess
+            'drop'      => (string) ($input['drop'] ?? ''),   // ls1: the drop chosen on the ticket link
         ];
         $plan = null; $planError = '';
         try {
@@ -1897,7 +1898,7 @@ final class TicketBot
             $keepDir = $opts['direction'] !== '' && !$opts['dirAuto'] && in_array($fields['direction']['source'] ?? '', ['input', 'text'], true) ? $opts['direction'] : '';
             if ($opts['boarding'] !== '' || ($opts['direction'] !== '' && $keepDir === '')) {
                 try {
-                    $plan = QuickTicket::plan(['direction' => $keepDir, 'seats' => $opts['seats'], 'gender' => $opts['gender'], 'date' => $opts['date'], 'customer' => $opts['customer'], 'prefer' => $opts['prefer'], 'near' => $opts['near']]);
+                    $plan = QuickTicket::plan(['direction' => $keepDir, 'seats' => $opts['seats'], 'gender' => $opts['gender'], 'date' => $opts['date'], 'customer' => $opts['customer'], 'prefer' => $opts['prefer'], 'near' => $opts['near'], 'drop' => $opts['drop']]);
                     $reasons[] = 'Suggested pickup / direction is not sellable right now — switched to auto.';
                     $set('boarding', '', 'auto', 'Auto (suggestion not sellable).', 0.5);
                     if ($keepDir === '') { $set('direction', '', 'auto', '', 0.5); }

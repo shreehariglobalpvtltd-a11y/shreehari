@@ -297,6 +297,7 @@ final class QuickTicket
                 }
             }
         }
+        $hint['drop'] = $customer ? trim((string) ($opts['drop'] ?? '')) : '';   // ls1: where a passenger to India gets down
         /* 19 Nov 2026 (NP-3): the sales closing clock (Boarding::clockClose) is
            judged per channel: a passenger is 'online' (a WhatsApp / AI caller may
            say so), staff by their own role (sellerId, else the session).
@@ -636,8 +637,11 @@ final class QuickTicket
             // The canonical "Name @ HH:MM" label create() checks and prints.
             $boardLabel = trim($chosen['name']) . ($chosen['time'] !== '' ? ' @ ' . substr($chosen['time'], 0, 5) : '');
             $display    = Boarding::stopDisplay($boardLabel, (string) ($route['from_city'] ?? ''));
+            /* ls1 (31 Dec 2026): to India the drop decides the fare (Fare::stopFare) and is printed on the ticket. */
+            $drops = $customer && (string) $route['direction'] === 'toIndia' ? self::dropStops($routeId) : [];
+            $drop  = in_array((string) ($hint['drop'] ?? ''), array_column($drops, 'name'), true) ? (string) $hint['drop'] : '';
             $fare       = self::fareFor($route, $chosenSchedule, $seatPick['bookingMode'], count($seatPick['seats']),
-                                        $phone, $boardLabel);
+                                        $phone, $boardLabel, $drop);
 
             $aheadNames = array_map(static fn(array $s): string => $s['name'], $ahead);
 
@@ -680,6 +684,9 @@ final class QuickTicket
                 'seatCount'      => count($seatPick['seats']),
                 'seatsLeft'      => $seatPick['seatsLeft'],
                 'fare'           => $fare,
+                'drop'           => $drop,
+                'dropName'       => $drop !== '' ? (string) (array_column($drops, 'short', 'name')[$drop] ?? $drop) : '',
+                'drops'          => $drops,
                 'stops'          => array_map(static function (array $s) use ($aheadNames, $coords): array {
                     $d = Boarding::stopDisplay($s['name'] . ($s['time'] !== '' ? ' @ ' . substr($s['time'], 0, 5) : ''));
                     return [
@@ -921,6 +928,60 @@ final class QuickTicket
         return $out;
     }
 
+    /**
+     * ls1 (31 Dec 2026): the places a bus to India sets passengers down, as the website offers them.
+     * @return list<array{name: string, short: string}>
+     */
+    private static function dropStops(int $routeId): array
+    {
+        static $seen = null;   // the column came with an upgrade
+        $seen ??= Database::fetch("SHOW COLUMNS FROM route_stops LIKE 'visible_to'") !== null;
+        return array_map(static fn(array $r): array => ['name' => (string) $r['stop_name'], 'short' => (string) Boarding::stopDisplay((string) $r['stop_name'])['name']],
+            Database::fetchAll("SELECT stop_name FROM route_stops WHERE route_id = :r AND stop_type = 'drop' AND is_active = 1"
+                . ($seen ? " AND FIND_IN_SET('customer', visible_to) > 0" : '') . ' ORDER BY sort_order, id', ['r' => $routeId]));
+    }
+
+    /**
+     * ls1: the berths of one bus as a passenger may tap them on the ticket link. A berth is 'free' only when the sale itself
+     * would take it for this party: a women's berth for one woman, a berth beside a stranger only when both are known to be
+     * the same gender. Why a berth is closed is said, never who has it.
+     *
+     * @return array{scheduleId: int, decks: list<array{key: string, label: string, rows: list<array{left: list<string>, right: list<string>}>}>, seats: array<string, array{l: string, s: string}>}
+     */
+    public static function customerBerths(int $scheduleId, int $count, ?string $gender): array
+    {
+        $s     = Seats::scheduleById($scheduleId);
+        $route = Database::fetch('SELECT * FROM routes WHERE id = :i AND is_active = 1', ['i' => (int) $s['route_id']]);
+        if ($route === null || (int) ($s['is_blocked'] ?? 0) === 1 || (string) $s['status'] === 'cancelled' || (string) $s['travel_date'] < todayISO() || (string) $s['travel_date'] > (string) bookingWindow()['to']) {
+            throw new RuntimeException('This bus is not on sale. / यो बसको टिकट अहिले बिक्रीमा छैन।');
+        }
+        $coach = Seats::effectiveCoach($s, $route);
+        $mode  = $coach === 'sleeper' ? 'sharing' : 'seater';
+        $av    = Seats::availabilityForSchedule($scheduleId, $mode);
+        $free  = array_flip(array_map('strval', $av['available']));
+        $women = array_flip(array_map('strval', $av['female'] ?? []));
+        $busy  = array_flip(array_map('strval', array_merge($av['booked'] ?? [], $av['locked'] ?? [])));
+        $safe  = Settings::getBool('gender_required_shared', true);
+        $one   = $count === 1 ? $gender : null;      // a party's other passengers have no gender here
+        $seats = [];
+        foreach ($av['all'] as $id) {
+            $id = (string) $id;
+            $st = 'taken';
+            if (isset($free[$id])) {
+                $unit  = Seats::unitKey($id);
+                $lock  = (string) ($av['units'][$unit]['lock'] ?? 'none');
+                $near  = array_filter(Seats::unitSeats($unit, $coach), static fn($x): bool => (string) $x !== $id && isset($busy[(string) $x])) !== [];
+                $fits  = $lock === 'none' ? !($near && $safe) : ($lock === 'female_only' && $one === 'Female') || ($lock === 'male_only' && $one === 'Male');
+                $st    = isset($women[$id]) && $one !== 'Female' ? 'women' : ($fits ? 'free' : ($lock === 'female_only' ? 'women' : ($lock === 'male_only' ? 'men' : 'taken')));
+            }
+            $seats[$id] = ['l' => Seats::displayLabel($id, $coach, $mode), 's' => $st];
+        }
+        $flip  = ($av['layout']['singleSide'] ?? '') === 'left';
+        $decks = array_map(static fn(array $d): array => ['key' => (string) $d['key'], 'label' => (string) $d['label'], 'rows' => array_map(static fn(array $r): array
+            => $flip ? ['left' => $r['right'], 'right' => $r['left']] : ['left' => $r['left'], 'right' => $r['right']], $d['rows'])], $av['layout']['decks']);
+        return ['scheduleId' => $scheduleId, 'decks' => $decks, 'seats' => $seats];
+    }
+
     /** sf1: one passenger's fare from this pickup on this bus today - the figure the sale itself would charge. */
     public static function seatFare(array $route, array $schedule, string $boarding): float
     {
@@ -1156,7 +1217,7 @@ final class QuickTicket
      * @return array{perSeat: float, base: float, total: float, groupDiscount: float, tax: float, fee: float, label: string,
      *               couponDiscount: float, offerCode: string, offerTitle: string}
      */
-    private static function fareFor(array $route, array $schedule, ?string $mode, int $count, string $phone = '', string $boarding = ''): array
+    private static function fareFor(array $route, array $schedule, ?string $mode, int $count, string $phone = '', string $boarding = '', string $drop = ''): array
     {
         $perSeat = (float) ($route['base_fare'] ?? 0);
         $label   = 'Seat';
@@ -1164,7 +1225,7 @@ final class QuickTicket
             // The pickup's own fare (Admin -> Routes, 1 Oct 2026) — the same
             // stop price BookingService::priceBooking() charges at the sale.
             $cf = Fare::cabinFare('single', 'sharing', $count, true, (string) ($route['to_city'] ?? ''), 4,
-                                  Fare::stopFare((int) $route['id'], $boarding, ''));
+                                  Fare::stopFare((int) $route['id'], $boarding, $drop));
             if (($cf['perPerson'] ?? 0) > 0) {
                 $perSeat = (float) $cf['perPerson'];
             }
@@ -1485,7 +1546,14 @@ final class QuickTicket
             'prefer'    => (array) ($input['prefer'] ?? []),
             'customer'  => true,
             'phone'     => $phone,      // priced like the sale: per-passenger offer limits
+            'drop'      => (string) ($input['drop'] ?? ''),
         ];
+        /* ls1 (31 Dec 2026): the berths the passenger tapped {scheduleId, seats[]}: exactly those on that bus, or nothing is sold. */
+        $pick = is_array($input['pick'] ?? null) && ($input['pick']['seats'] ?? []) !== [] ? $input['pick'] : null;
+        if ($pick !== null) {
+            $pick['seats']  = array_values(array_unique(array_map('strval', (array) $pick['seats'])));
+            $opts['prefer'] = $pick['seats'];
+        }
 
         /* Optional agent code (QuickBot, 7 Sep 2026): "SHG-027" typed in the
            field or in the smart line. The booking engine resolves it exactly
@@ -1530,6 +1598,9 @@ final class QuickTicket
                     throw new RuntimeException(self::ADV_ONLY);   // adv1 review: the plan's way, not only the asked one
                 }
             }
+            if ($pick !== null) {
+                self::assertExactSeats($plan, $pick);
+            }
             $request = self::requestFor($plan, $name, $phone, $gender, $idType, $given, $agentCode, $country);
             if ($forOther !== '') {
                 $request['contact']['altPhone']   = $forOther;
@@ -1547,7 +1618,7 @@ final class QuickTicket
             } catch (RuntimeException $e) {
                 if ($attempt === 1 && self::isSeatClash($e->getMessage())) {
                     $exclude = $plan['seats'];
-                    continue;
+                    continue;              // ls1: a tapped berth is not swapped - assertExactSeats() stops the second round
                 }
                 throw $e;
             }
@@ -1595,6 +1666,9 @@ final class QuickTicket
         }
         if (isset($expect['seats']) && (int) $expect['seats'] > 0 && (int) $expect['seats'] !== (int) $plan['seatCount']) {
             $diff[] = 'seats';
+        }
+        if (isset($expect['drop']) && (string) $expect['drop'] !== (string) ($plan['drop'] ?? '')) {
+            $diff[] = 'drop';
         }
         if (isset($expect['total']) && abs((float) $expect['total'] - (float) $plan['fare']['total']) > 0.5) {
             $diff[] = 'total';
@@ -1833,7 +1907,7 @@ final class QuickTicket
             'cabinType'       => $plan['bookingMode'] !== null ? 'single' : null,
             'sharingTier'     => null,
             'boarding'        => (string) $plan['boarding'],
-            'drop'            => '',
+            'drop'            => (string) ($plan['drop'] ?? ''),
             'originTown'      => (string) $plan['boardingName'],
             'couponCode'      => '',
             'pointsRequested' => 0,

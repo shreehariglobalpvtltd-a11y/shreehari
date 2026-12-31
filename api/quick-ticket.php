@@ -104,7 +104,7 @@ try {
     /* ------------------------------------------------------------------
      *  Customer door
      * ---------------------------------------------------------------- */
-    if ($action === 'customer_plan' || $action === 'customer_sell' || $action === 'customer_undo') {
+    if ($action === 'customer_plan' || $action === 'customer_sell' || $action === 'customer_undo' || $action === 'customer_seats') {
         if ($staff !== null && Auth::isSellingStaff()) {
             Response::forbidden('Staff sell through the Quick Ticket desk so the sale is attributed. / Staff ले desk बाट बेच्नुहोस्।');
         }
@@ -116,6 +116,9 @@ try {
            so the plan bucket is generous; a sale or an undo is rare and
            bounded (a busy family phone still gets a dozen in five minutes). */
         Security::requireRateLimit('quick_ticket_plan', Security::clientIp(), 240, 300);
+        if ($action === 'customer_seats') {      // ls1: the berths of the planned bus, for the ticket link
+            Response::success(QuickTicket::customerBerths((int) ($in['scheduleId'] ?? 0), max(1, min(6, $opts['seats'])), in_array($opts['gender'], ['Male', 'Female'], true) ? $opts['gender'] : null));
+        }
         if ($action !== 'customer_plan') {
             Security::requireRateLimit('quick_ticket_public', Security::clientIp(), 12, 300);
         }
@@ -166,6 +169,7 @@ try {
                 'prefer'       => $opts['prefer'],
                 'near'         => Security::clean($in['near'] ?? '', 40),   // ob1: phone location -> nearest pickup
                 'dirAuto'      => !empty($in['dirAuto']),                   // ob1: direction from the time zone only
+                'drop'         => is_scalar($in['drop'] ?? null) ? Security::clean((string) $in['drop'], 191) : '',   // ls1
             ], null);
             if (!is_array($s['plan'] ?? null)) {
                 $why = (string) ($s['planError'] ?? 'No bus can be sold right now. / अहिले कुनै बस बिक्रीमा छैन।');
@@ -204,6 +208,14 @@ try {
         // anything else is '' and sellCustomer falls back (D4-05).
         $qtCountry = strtoupper(Security::clean($in['country'] ?? '', 3));
         $qtCountry = in_array($qtCountry, ['NP', '977'], true) ? 'NP' : (in_array($qtCountry, ['IN', '91'], true) ? 'IN' : '');
+        $qtPick = null;
+        if (is_array($in['pick'] ?? null)) {
+            $ids    = array_values(array_unique(array_map(static fn($s): string => is_scalar($s) ? strtoupper(Security::clean((string) $s, 6)) : '', array_slice((array) ($in['pick']['seats'] ?? []), 0, 12))));
+            if ($ids === [] || count($ids) !== $opts['seats'] || array_filter($ids, static fn(string $s): bool => $s === '' || !Security::isValidSeat($s)) !== []) {
+                Response::invalid(['pick' => 'Choose one berth for each passenger. / जति जना, त्यति सिट छान्नुहोस्।']);
+            }
+            $qtPick = ['scheduleId' => (int) ($in['pick']['scheduleId'] ?? 0), 'seats' => $ids];
+        }
         $input = $opts + [
             'name'       => $in['name'] ?? '',
             'phone'      => $in['phone'] ?? '',
@@ -213,6 +225,9 @@ try {
             'expect'     => is_array($in['expect'] ?? null) ? $in['expect'] : null,
             // Optional agent code (SHG-NNN); an unknown code is a direct sale, never a refusal.
             'agentCode'  => Security::clean($in['agentCode'] ?? '', 20),
+            // ls1: where to get down (to India), and the berths tapped on the ticket link {scheduleId, seats}
+            'drop'       => is_scalar($in['drop'] ?? null) ? Security::clean((string) $in['drop'], 191) : '',
+            'pick'       => $qtPick,
             // pro1: a signed-in customer books for somebody else's number (shown on the card before the tap)
             'forOther'   => !empty($in['forOther']),
             // adv1: the part the passenger chose to pay now (₹, >= advance_pay_min) - QuickTicket::sellCustomer
