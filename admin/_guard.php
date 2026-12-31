@@ -1077,16 +1077,17 @@ function admin_header(string $title, string $active = ''): void
     $whoHead = $av !== null
         ? '<a class="who-me" href="' . Security::e($av['href']) . '" title="' . Security::e($av['title']) . '">' . $av['sm'] . $name . '</a>' . $av['badge']
         : $name . ' <em>' . $role . '</em>';
+    $noOut = AdminSessions::signOutHidden();   // ps1: a counter / agent that stays signed in has no Sign out
     echo '<div class="who">' . $whoHead . $cpDesk . ' · '
        . '<button type="button" class="theme-tog" onclick="shgTheme()" aria-label="Toggle dark mode" title="Dark / light mode"><svg class="a-ic"><use href="#a-theme"/></svg></button>'
        . $pwLink
        . ($pinKey ? ' · <a href="' . $base . '/admin/quick-unlock.php" title="PIN / Pattern" aria-label="PIN / Pattern">🔐</a>' : '')
-       . ' · <a href="' . $base . '/admin/logout.php">Sign out</a></div>';
+       . ($noOut ? '' : ' · <a href="' . $base . '/admin/logout.php">Sign out</a>') . '</div>';
     // px1 (19 Nov 2026): on a phone the bar is one row - menu, search, lock; name / theme / PIN / sign-out sit in the drawer
     if ($av !== null && $av['phone']) {   // mp1-lg: the avatar in the one 52px phone bar, between search and lock
         echo '<a class="tb-me" href="' . Security::e($av['href']) . '" aria-label="' . Security::e($av['title']) . '" title="' . $name . '">' . $av['md'] . '</a>';
     }
-    echo '<a class="tb-lock" href="' . $base . '/admin/logout.php" aria-label="Lock" title="Lock">🔒</a>';
+    echo $noOut ? '' : '<a class="tb-lock" href="' . $base . '/admin/logout.php" aria-label="Lock" title="Lock">🔒</a>';
     echo '</header>';
 
     // Sidebar — Phase 3 renders items grouped by their `section` key with
@@ -1104,7 +1105,7 @@ function admin_header(string $title, string $active = ''): void
        . '<button type="button" id="sideSnd" onclick="try{var o=localStorage.getItem(\'shg_admin_sound\')===\'0\';localStorage.setItem(\'shg_admin_sound\',o?\'1\':\'0\');this.firstChild.nodeValue=o?\'🔔\':\'🔕\';}catch(e){}" aria-label="Sound on / off">🔔<small>Sound</small></button>'
        . ($pinKey ? '<a href="' . $base . '/admin/quick-unlock.php" aria-label="PIN / Pattern">🔐<small>PIN</small></a>' : '')
        . ($viaOtp ? '' : '<a href="' . $base . '/admin/change-password.php" aria-label="Change password">🔑<small>Password</small></a>')
-       . '<a href="' . $base . '/admin/logout.php" aria-label="Sign out">🚪<small>Sign out</small></a>'
+       . ($noOut ? '' : '<a href="' . $base . '/admin/logout.php" aria-label="Sign out">🚪<small>Sign out</small></a>')
        . '</div></div>';
     echo '<script>try{if(localStorage.getItem("shg_admin_sound")==="0")document.getElementById("sideSnd").firstChild.nodeValue="🔕";}catch(e){}</script>';
     $items = admin_nav();

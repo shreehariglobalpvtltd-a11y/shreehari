@@ -606,7 +606,7 @@ $meLinks .= $raw('/admin/quick-unlock.php', '🔐', 'लक: Pattern / PIN', ($q
 if (!$viaOtp) {
     $meLinks .= $raw('/admin/change-password.php', '🔑', 'पासवर्ड', 'Change password');
 }
-$meLinks .= $raw('/admin/logout.php', '🔒', 'लक गर्ने', 'Lock this app now');
+$meLinks .= AdminSessions::signOutHidden() ? '' : $raw('/admin/logout.php', '🔒', 'लक गर्ने', 'Lock this app now');
 /* mc2: who you are (photo, full name, role, ID number, card status) - left the greeting line, kept here */
 $meWho = '<div class="mg-who">' . ($photo !== '' ? '<img class="mg-av" src="' . $e($photo) . '" alt="" width="44" height="44">'
          : '<span class="mg-ini" aria-hidden="true">' . $e(mb_strtoupper(mb_substr($name, 0, 1)) ?: '★') . '</span>')

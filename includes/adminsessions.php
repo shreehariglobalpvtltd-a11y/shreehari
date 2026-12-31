@@ -470,6 +470,19 @@ final class AdminSessions
     }
 
     /**
+     * ps1 (31 Dec 2026, owner: one PIN once, no sign-out button for staff): is Sign out left off this
+     * person's screen? Only a counter or an agent whose device really stays signed in; the office ends
+     * a device from admin/sessions.php. /admin/logout.php itself keeps working. Setting staff_signout_hidden_on.
+     */
+    public static function signOutHidden(): bool
+    {
+        $s = $_SESSION[ADMIN_SESSION_KEY] ?? null;
+        return is_array($s) && in_array((string) ($s['role'] ?? ''), ['counter', 'agent'], true)
+            && !empty($s['rmf']) && (int) ($s['rm'] ?? 0) > time()
+            && Settings::getBool('staff_signout_hidden_on', true);
+    }
+
+    /**
      * 19 Nov 2026 (u7 review): should a resumed FIELD session open behind the PIN / pattern
      * relock? Yes when the idle lock is on (staff_idle_lock_min > 0, default 30), quick unlock is
      * on, the account has a PIN or pattern, and the device was last used longer ago than that.
