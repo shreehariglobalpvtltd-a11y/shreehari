@@ -54,7 +54,7 @@ unset($_SESSION['bc_flash']);
 $TABS = ['trips', 'fleet', 'routes', 'stops', 'offers', 'fares', 'extra', 'link'];
 /* 29 Nov 2026 (fx6): an agent login gets no "Share link" tab - the public chalani lists every
    seller's passengers and paid/due (OpsHub::publicLinkForViewer, chalani_link_agent_block_on) */
-$linkTab = Auth::bookingScopeAdminId() === null || !Settings::getBool('chalani_link_agent_block_on', true);
+$linkTab = Auth::seesEveryone() || Auth::deskScopeCode() === null && !Settings::getBool('chalani_link_agent_block_on', true);
 if (!$linkTab) {
     $TABS = array_values(array_diff($TABS, ['link']));
 }
@@ -292,7 +292,7 @@ foreach ($seatRows as $r) {
         $beds = [strtoupper((string) $r['seat_no'])];
     }
     $woman  = in_array(strtolower((string) $r['gender']), ['female', 'f'], true);
-    $hidden = $scopeId !== null && (int) ($r['sold_by_admin_id'] ?? 0) !== $scopeId;   // fx5: another seller's bed - occupancy only
+    $hidden = ($scopeId !== null && (int) ($r['sold_by_admin_id'] ?? 0) !== $scopeId) || (Auth::deskScopeCode() !== null && !CounterDesk::bookingVisible(null, (string) $r['pnr']));   // fx5: another seller's bed - occupancy only
     foreach ($beds as $bed) {
         $bySid[$sid]['beds'][$bed] = $hidden
             ? ['state' => 'taken', 'name' => '', 'pnr' => '', 'agent' => '', 'phone' => '', 'cc' => '', 'woman' => $woman]

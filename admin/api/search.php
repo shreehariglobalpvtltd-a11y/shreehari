@@ -31,6 +31,7 @@ $limit   = $suggest ? 8 : 30;
 $scopeId = Auth::bookingScopeAdminId();
 $scopeSql = $scopeId !== null ? ' AND b.sold_by_admin_id = :agentId ' : '';
 $scopeParam = $scopeId !== null ? ['agentId' => $scopeId] : [];
+$scopeSql  .= CounterDesk::andMine('b', $scopeParam);   // own1: a counter finds its own desk's passengers
 
 $like  = '%' . $q . '%';
 /* Mobile with spaces / dashes, or just its last 4–6 digits (3 Oct 2026). */
@@ -44,7 +45,7 @@ $rows = [];
 
 /* --- Customers first (3 Oct 2026): one row per customer, by any part of
    the mobile or a name — opens the Customer 360 page. ----------------- */
-foreach (($scopeId === null ? CustomerBook::searchCustomers($q, null, $suggest ? 3 : 30) : []) as $cu) {
+foreach ((Auth::seesEveryone() ? CustomerBook::searchCustomers($q, null, $suggest ? 3 : 30) : []) as $cu) {
     $rows[] = [
         'type'     => 'customer',
         'title'    => ($cu['name'] !== '' ? $cu['name'] : 'Customer') . ($cu['customer_id'] !== '' ? ' · ' . $cu['customer_id'] : ''),

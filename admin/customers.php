@@ -20,7 +20,7 @@ require __DIR__ . '/_guard.php';
 require __DIR__ . '/_export.php';
 require_once INCLUDE_PATH . '/desktools.php';   // 15 Nov 2026 (P4): ID numbers masked in the list
 $admin = admin_boot('customers.view');
-if (Auth::isCounterAgent()) {
+if (!Auth::seesEveryone()) {   // own1: a counter under desk isolation too - its own are on customer-lists.php
     admin_header('Customers', 'customers');
     echo '<div class="flash bad">The customers register is an office page.</div>';
     admin_footer();

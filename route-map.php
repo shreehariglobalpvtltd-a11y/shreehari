@@ -9,7 +9,7 @@ $e = static fn($v): string => Security::e((string) $v);
 $d = FeederMap::data();
 $staff = Auth::staffActive();
 $date  = Security::isValidDate((string) ($_GET['date'] ?? '')) ? (string) $_GET['date'] : todayISO();
-$heads = $staff !== null && Auth::isSellingStaff() && Auth::can('bookings.view') && Auth::bookingScopeAdminId() === null ? FeederMap::heads($date) : null;
+$heads = $staff !== null && Auth::isSellingStaff() && Auth::can('bookings.view') && Auth::seesEveryone() ? FeederMap::heads($date) : null;
 $dir   = static fn(float $la, float $ln): string => 'https://www.google.com/maps/dir/?api=1&origin=' . $la . ',' . $ln . '&destination=' . FeederMap::YARD['lat'] . ',' . FeederMap::YARD['lng'] . '&travelmode=driving';
 header('Cache-Control: no-store, private');
 ?><!doctype html>

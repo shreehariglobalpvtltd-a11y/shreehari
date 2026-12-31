@@ -2527,8 +2527,9 @@ final class Seats
             elseif (isset($staff[$seat]))   { $status = 'staff'; }
             elseif (isset($holds[$seat]))   { $status = 'held'; }
 
-            $mine = $scopeId === null
-                || ($row !== [] && (int) ($row['sold_by_admin_id'] ?? 0) === $scopeId);
+            $mine = ($scopeId === null
+                || ($row !== [] && (int) ($row['sold_by_admin_id'] ?? 0) === $scopeId))
+                && ($row === [] || CounterDesk::bookingVisible(null, (string) ($row['pnr'] ?? '')));   // own1
 
             $soldById  = ($row !== [] && isset($row['sold_by_admin_id']))
                 ? (int) $row['sold_by_admin_id']
@@ -2854,7 +2855,7 @@ final class Seats
             // operator, so without this an agent could recover the identity
             // behind any berth simply by nudging it to a free seat.
             $scopeId = Auth::bookingScopeAdminId();
-            if ($scopeId !== null && (int) ($row['sold_by_admin_id'] ?? 0) !== $scopeId) {
+            if (($scopeId !== null && (int) ($row['sold_by_admin_id'] ?? 0) !== $scopeId) || !CounterDesk::bookingVisible(null, (string) ($row['pnr'] ?? ''))) {
                 throw new RuntimeException('You can only move a passenger from a booking you sold.');
             }
 
@@ -2995,7 +2996,7 @@ final class Seats
             }
             $scope = Auth::bookingScopeAdminId();
             foreach ([$a, $b] as $r) {
-                if ($scope !== null && (int) ($r['sold_by_admin_id'] ?? 0) !== $scope) {
+                if (($scope !== null && (int) ($r['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible(null, (string) $r['pnr'])) {
                     throw new RuntimeException('You can only move passengers you sold. / आफूले काटेको ticket मात्र साट्न मिल्छ।');
                 }
                 if (!in_array((string) $r['status'], ['pending', 'confirmed'], true)) {

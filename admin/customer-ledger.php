@@ -22,7 +22,7 @@ require __DIR__ . '/_guard.php';
 require __DIR__ . '/_export.php';
 require_once INCLUDE_PATH . '/customerbook.php';
 $admin = admin_boot('customers.view');
-if (Auth::isCounterAgent()) {
+if (!Auth::seesEveryone()) {   // own1: a counter under desk isolation too - its own are on customer-lists.php
     admin_header('Customer Ledger', 'customer-ledger');
     echo '<div class="flash bad">The customer ledger is an office page — your own sales are under My Sales.</div>';
     admin_footer();

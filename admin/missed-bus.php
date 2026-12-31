@@ -31,7 +31,7 @@ $k    = CSRF_TOKEN_NAME;
 $b = $pnr !== '' ? BookingService::detail($pnr) : null;
 // Agent-scope disclosure guard — an agent only sees bookings they sold.
 $scopeId = Auth::bookingScopeAdminId();
-if ($b !== null && $scopeId !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $scopeId) {
+if ($b !== null && (($scopeId !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $scopeId) || !CounterDesk::bookingVisible((int) $b['id']))) {
     $b = null;
 }
 

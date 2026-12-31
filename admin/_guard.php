@@ -294,7 +294,9 @@ function admin_nav(): array
     /* 19 Nov 2026: 'also' = a second permission the page itself asks for (Accounting / Payroll:
        reports.view; Monthly Statements for the office: commissions.view). Without it a counter
        saw the link and got a 403 on the tap. */
-    return array_values(array_filter($keyed, static fn(array $i): bool => ($i['perm'] === '' || Auth::can($i['perm']))
+    /* own1 (31 Dec 2026): pages about every counter's passengers are not offered to a counter under desk isolation (they refuse it too) */
+    $shut = Auth::seesEveryone() ? [] : ['customers.php', 'customer-directory.php', 'customer-duplicates.php', 'customer-ledger.php', 'wa-inbox.php', 'messenger-inbox.php', 'chalan.php'];
+    return array_values(array_filter($keyed, static fn(array $i): bool => !in_array((string) $i['href'], $shut, true) && ($i['perm'] === '' || Auth::can($i['perm']))
         && (($i['also'] ?? '') === '' || Auth::can((string) $i['also']))));
 }
 

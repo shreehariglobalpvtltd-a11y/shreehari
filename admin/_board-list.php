@@ -31,7 +31,7 @@ $blBoss = Auth::can('bookings.edit');   // may take a mark back later than 15 mi
 /* ---- the list box ---------------------------------------------------- */
 ob_start();
 if ($trip !== null) {
-    $blM   = TripEvents::manifest($blSid, (int) $trip['route_id'], true, ['seller' => $scopeId, 'office' => true]);
+    $blM   = TripEvents::manifest($blSid, (int) $trip['route_id'], true, ['seller' => $scopeId, 'desk' => Auth::deskScopeCode(), 'office' => true]);
     $blNow = time();
     $blOn = $blLeft = $blPend = 0;
     $blDue = [];   // booking id => what it still owes (the manifest says it on the booking's first row only)

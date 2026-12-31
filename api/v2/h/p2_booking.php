@@ -94,8 +94,7 @@ function v2_p2_canSee(array $booking, ?array $s): bool
         if ($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) {
             return false;
         }
-        $desk = Auth::deskScopeCode();
-        return $desk === null || strtoupper((string) ($booking['counter_code'] ?? '')) === strtoupper($desk);
+        return CounterDesk::bookingVisible((int) ($booking['id'] ?? 0), (string) ($booking['pnr'] ?? ''));   // own1: the one rule, old unstamped tickets too
     }
     if ($s['kind'] !== 'customer') {
         return false;

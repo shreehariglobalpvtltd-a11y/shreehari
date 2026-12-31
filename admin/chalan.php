@@ -41,6 +41,9 @@ require_once INCLUDE_PATH . '/challanlock.php';   // 29 Oct 2026: finalize, what
 $admin = admin_boot('bookings.view');
 $base  = '';
 
+if (Auth::deskScopeCode() !== null) {   // own1: a counter's own chalani (DESK COPY) is on the manifest
+    Response::redirect('admin/manifest.php' . ((int) ($_GET['sid'] ?? 0) > 0 ? '?sid=' . (int) $_GET['sid'] : (Security::isValidDate((string) ($_GET['date'] ?? '')) ? '?date=' . rawurlencode((string) $_GET['date']) : '')));
+}
 if (Auth::bookingScopeAdminId() !== null) {
     // 31 Oct 2026: an agent's own chalani (AGENT COPY, its passengers only) is one tap away on My Passengers.
     Response::redirect('admin/agent-passengers.php?view=manifest' . (Security::isValidDate((string) ($_GET['date'] ?? '')) ? '&date=' . rawurlencode((string) $_GET['date']) : ''));

@@ -379,7 +379,7 @@ final class WaTemplates
 
         /* ---- Departure documents to the crew --------------------------- */
         if ($reg['target'] === 'schedule') {
-            if (Auth::bookingScopeAdminId() !== null) {
+            if (!Auth::seesEveryone()) {
                 throw new RuntimeException('The chalan lists every seat on the bus — an agent login cannot send it.');
             }
             require_once __DIR__ . '/qr.php';
@@ -467,7 +467,7 @@ final class WaTemplates
                 throw new RuntimeException('Booking not found.');
             }
             $scope = Auth::bookingScopeAdminId();
-            if ($scope !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $scope) {
+            if (($scope !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible((int) $b['id'])) {
                 throw new RuntimeException('Booking not found.');
             }
             $phone = (string) ($b['contact_phone'] ?? '');

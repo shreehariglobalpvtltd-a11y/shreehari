@@ -792,6 +792,7 @@ final class TicketBrain
             $scopeSql = ' AND phone IN (SELECT DISTINCT contact_phone FROM bookings WHERE sold_by_admin_id = :me)';
             $params['me'] = $scopeAdminId;
         }
+        $scopeSql .= self::deskPhones($params);   // own1
 
         /* One card per NUMBER. A traveller whose call date was clamped to today
            can hold an open row on each day of the carry window; without this the
@@ -1098,6 +1099,7 @@ final class TicketBrain
             $scopeSql = ' AND phone IN (SELECT DISTINCT contact_phone FROM bookings WHERE sold_by_admin_id = :me)';
             $params['me'] = $scopeAdminId;
         }
+        $scopeSql .= self::deskPhones($params);   // own1
 
         $rows = Database::fetchAll(
             "SELECT * FROM brain_drafts WHERE status = :s{$scopeSql} ORDER BY id DESC LIMIT {$limit}",
@@ -1139,6 +1141,13 @@ final class TicketBrain
         ) > 0;
     }
 
+    /** own1: a counter under desk isolation is offered the numbers of its own desk's passengers. @param array<string,mixed> $params */
+    private static function deskPhones(array &$params): string
+    {
+        $w = CounterDesk::andMine('bd', $params);
+        return $w === '' ? '' : ' AND phone IN (SELECT DISTINCT bd.contact_phone FROM bookings bd WHERE 1 = 1' . $w . ')';
+    }
+
     /** Count of requests waiting — the desk's badge (scoped like queue()). */
     public static function pending(?int $scopeAdminId = null): array
     {
@@ -1156,6 +1165,8 @@ final class TicketBrain
             $params['me']      = $scopeAdminId;
             $draftParams['me'] = $scopeAdminId;
         }
+        $scopeSql .= self::deskPhones($params);   // own1
+        self::deskPhones($draftParams);
 
         return [
             'drafts' => (int) Database::scalar(

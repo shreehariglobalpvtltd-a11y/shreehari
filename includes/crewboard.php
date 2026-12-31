@@ -297,7 +297,7 @@ final class CrewBoard
             foreach ($ids as $id) {
                 $p = $pax[$id] ?? null;
                 $b = $p !== null ? ($bk[(int) $p['booking_id']] ?? null) : null;
-                if ($p === null || $b === null || ($sellerId !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $sellerId)) {
+                if ($p === null || $b === null || ($sellerId !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $sellerId) || !CounterDesk::bookingVisible((int) $b['id'])) {
                     $out['skipped'][$id] = 'not_here';
                 } elseif ((string) $b['status'] !== 'confirmed') {
                     $out['skipped'][$id] = (string) $b['status'] === 'pending' ? 'pending' : 'cancelled';
@@ -352,7 +352,7 @@ final class CrewBoard
                 $b  = $p !== null ? ($bk[(int) $p['booking_id']] ?? null) : null;
                 $t  = $b !== null ? ($tk[(int) $b['id']] ?? null) : null;
                 $at = (string) ($p['boarded_at'] ?? '');
-                if ($p === null || $b === null || ($sellerId !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $sellerId)) {
+                if ($p === null || $b === null || ($sellerId !== null && (int) ($b['sold_by_admin_id'] ?? 0) !== $sellerId) || !CounterDesk::bookingVisible((int) $b['id'])) {
                     $out['skipped'][$id] = 'not_here';
                 } elseif ($t !== null && ($t['scanned_at'] !== null || (int) $t['scan_count'] > 0)) {
                     $out['skipped'][$id] = 'scanned';

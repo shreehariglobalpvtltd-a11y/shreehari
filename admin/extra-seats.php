@@ -49,6 +49,7 @@ if ($scopeId !== null) {
     $scopeSql = ' AND b.sold_by_admin_id = :me';
     $params['me'] = $scopeId;
 }
+$scopeSql .= CounterDesk::andMine('b', $params);   // own1
 $rows = Database::fetchAll(
     "SELECT bs.seat_no, s.id AS schedule_id, s.travel_date, s.slot,
             r.route_code, r.from_city, r.to_city,

@@ -64,7 +64,7 @@ final class WhereIs
         }
         if (Auth::isAdmin() && Auth::can('bookings.view')) {
             $scope = Auth::bookingScopeAdminId();
-            return $scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0);
+            return ($scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0)) && CounterDesk::bookingVisible((int) ($booking['id'] ?? 0));
         }
         return false;
     }

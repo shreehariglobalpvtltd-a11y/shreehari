@@ -56,7 +56,7 @@ try {
     $expected = substr(Security::sign('chalan-dl|' . $sid . '|' . $doc . '|' . $page . '|' . $exp . ($tag !== '' ? '|' . $tag : '')), 0, 20);
     $allowed  = $exp > time() && $key !== '' && hash_equals($expected, $key);
     // 16 Nov 2026 (G1): staffActive(), not admin() - a session on a temporary password is a guest here
-    if (!$allowed && Auth::staffActive() !== null && Auth::can('bookings.view') && Auth::bookingScopeAdminId() === null) {
+    if (!$allowed && Auth::staffActive() !== null && Auth::can('bookings.view') && Auth::seesEveryone()) {
         $allowed = true;
         /* 25 Nov 2026 (release ch review): the whole-bus chalani page (names, mobiles)
            without a key needs chalani.export, as on manifest.php (switch

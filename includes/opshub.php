@@ -475,7 +475,7 @@ final class OpsHub
             return false;
         }
         try {
-            if (Auth::bookingScopeAdminId() !== null && Settings::getBool('chalani_link_agent_block_on', true)) {
+            if (Auth::deskScopeCode() !== null || (Auth::bookingScopeAdminId() !== null && Settings::getBool('chalani_link_agent_block_on', true))) {
                 return false;
             }
         } catch (Throwable $e) {
@@ -539,7 +539,7 @@ final class OpsHub
             return false;
         }
         try {
-            return Auth::bookingScopeAdminId() === null;
+            return Auth::seesEveryone();
         } catch (Throwable $e) {
             return false;   // unsure who is looking: do not hand the link out
         }

@@ -28,6 +28,7 @@ if ($q === '' || mb_strlen($q) < 2) {
 $scopeId = Auth::bookingScopeAdminId();
 $scopeSql = $scopeId !== null ? ' AND b.sold_by_admin_id = :agentId ' : '';
 $scopeParam = $scopeId !== null ? ['agentId' => $scopeId] : [];
+$scopeSql  .= CounterDesk::andMine('b', $scopeParam);   // own1: a counter finds its own desk's passengers
 $like  = '%' . $q . '%';
 /* A mobile typed with spaces or dashes ("98 1234 5678") matches on its
    digits (3 Oct 2026); the last 4–6 digits alone find the customer too. */
@@ -125,7 +126,7 @@ if ($scopeId === null && preg_match('/^\s*(?:SHG[-\s]?)?0*(\d{1,4})\s*$/i', $q, 
 /* --- Customers (3 Oct 2026) — one row per customer (main number, its
    linked numbers folded in), by any part of the mobile or a name. --- */
 // Office only: the profile page refuses a counter agent's session.
-$customers = $scopeId === null ? CustomerBook::searchCustomers($q, null, 30) : [];
+$customers = Auth::seesEveryone() ? CustomerBook::searchCustomers($q, null, 30) : [];
 
 /* --- Transactions: payment reference, UTR, payer phone, PNR ---------- */
 $transactions = CustomerBook::searchTransactions($q, $scopeId, 30);

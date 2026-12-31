@@ -256,14 +256,16 @@ foreach ($jsTrips as $t) {
     if ($t['cancelled'] || !($t['date'] === $today || in_array($t['stateKey'], ['departed', 'on_route', 'boarding', 'delayed'], true))) {
         continue;
     }
+    $deskP = [];   // own1
+    $deskW = CounterDesk::andMine('b', $deskP);
     $rows = Database::fetchAll(
         "SELECT b.pnr, b.contact_phone, l.boarding_stop, l.seat_count,
                 (SELECT p.full_name FROM booking_passengers p WHERE p.booking_id = b.id ORDER BY p.is_primary DESC, p.id LIMIT 1) AS name
            FROM booking_legs l JOIN bookings b ON b.id = l.booking_id
           WHERE l.schedule_id = :s AND b.status IN ('confirmed','pending')"
-        . ($paxScope !== null ? ' AND b.sold_by_admin_id = :a' : '') . "
+        . ($paxScope !== null ? ' AND b.sold_by_admin_id = :a' : '') . $deskW . "
           ORDER BY l.boarding_time, l.boarding_stop, b.id",
-        ['s' => $t['id']] + ($paxScope !== null ? ['a' => $paxScope] : [])
+        ['s' => $t['id']] + $deskP + ($paxScope !== null ? ['a' => $paxScope] : [])
     );
     if ($rows === []) {
         continue;

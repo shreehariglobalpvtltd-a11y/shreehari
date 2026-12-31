@@ -19,6 +19,8 @@ $e       = static fn($v): string => Security::e((string) $v);
 $flash   = null;
 $isSuper = Auth::isSuperadmin();
 $scope   = Auth::bookingScopeAdminId();   // an agent sees only their own sales
+$deskP   = [];                              // own1: a counter sees its own desk's
+$deskW   = CounterDesk::andMine('b', $deskP);
 $ready   = WaQueue::ready();
 
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && Auth::can('bookings.edit')) {
@@ -27,7 +29,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && Auth::can('boo
     } else {
         $id = (int) ($_POST['id'] ?? 0);
         $row = Database::fetch('SELECT q.*, b.sold_by_admin_id FROM wa_ticket_queue q JOIN bookings b ON b.id = q.booking_id WHERE q.id = :i', ['i' => $id]);
-        if ($row === null || ($scope !== null && (int) $row['sold_by_admin_id'] !== $scope)) {
+        if ($row === null || ($scope !== null && (int) $row['sold_by_admin_id'] !== $scope) || !CounterDesk::bookingVisible((int) $row['booking_id'])) {
             $flash = ['bad', 'Not found.'];
         } elseif (!WaQueue::windowOpen((string) $row['phone'])) {
             $flash = ['bad', 'This number has not written to us in the last 24 h — WhatsApp would refuse it. Ask them to send "hi" (the link below), and it goes by itself.'];
@@ -53,6 +55,10 @@ if ($ready) {
         $where[] = 'b.sold_by_admin_id = :sc';
         $params['sc'] = $scope;
     }
+    if ($deskW !== '') {
+        $where[] = substr($deskW, 5);
+        $params += $deskP;
+    }
     $rows = Database::fetchAll(
         'SELECT q.*, b.contact_phone, b.status AS bstatus,
                 (SELECT w.last_in_at FROM wa_windows w WHERE w.phone = q.phone) AS last_in
@@ -63,8 +69,8 @@ if ($ready) {
     );
     foreach (Database::fetchAll(
         "SELECT q.status, COUNT(*) n FROM wa_ticket_queue q JOIN bookings b ON b.id = q.booking_id
-          WHERE q.created_at >= NOW() - INTERVAL 14 DAY" . ($scope !== null ? ' AND b.sold_by_admin_id = :sc' : '') . '
-          GROUP BY q.status', $scope !== null ? ['sc' => $scope] : []) as $c) {
+          WHERE q.created_at >= NOW() - INTERVAL 14 DAY" . ($scope !== null ? ' AND b.sold_by_admin_id = :sc' : '') . $deskW . '
+          GROUP BY q.status', $deskP + ($scope !== null ? ['sc' => $scope] : [])) as $c) {
         $counts[(string) $c['status']] = (int) $c['n'];
     }
 }
@@ -90,9 +96,9 @@ if ($ready) {
                                  MAX(role = 'seller' AND status IN ('sent','delivered','read')) s_ok
                             FROM wa_ticket_queue GROUP BY booking_id) x ON x.booking_id = b.id
               WHERE b.status IN ('confirmed','completed') AND b.created_at >= CURDATE() - INTERVAL 6 DAY"
-              . ($scope !== null ? ' AND b.sold_by_admin_id = :sc' : '') . '
+              . ($scope !== null ? ' AND b.sold_by_admin_id = :sc' : '') . $deskW . '
               GROUP BY d ORDER BY d DESC',
-            $scope !== null ? ['sc' => $scope] : []
+            $deskP + ($scope !== null ? ['sc' => $scope] : [])
         );
     } catch (Throwable $ex) {
         $reach = [];

@@ -28,6 +28,9 @@ require_once INCLUDE_PATH . '/challanpng.php';
 
 $admin = admin_boot('bookings.view');
 
+if (Auth::deskScopeCode() !== null) {   // own1: a counter's own chalani (DESK COPY) is on the manifest
+    Response::redirect('admin/manifest.php' . ((int) ($_GET['sid'] ?? 0) > 0 ? '?sid=' . (int) $_GET['sid'] : (Security::isValidDate((string) ($_GET['date'] ?? '')) ? '?date=' . rawurlencode((string) $_GET['date']) : '')));
+}
 if (Auth::bookingScopeAdminId() !== null) {
     http_response_code(403);
     header('Content-Type: text/plain; charset=utf-8');

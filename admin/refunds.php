@@ -71,6 +71,14 @@ $tab    = (string) ($_GET['tab'] ?? 'pending');
 $hlPnr  = Security::clean($_GET['pnr'] ?? '', 30);
 if (!isset($tabs[$tab])) { $tab = 'pending'; }
 
+$deskP = [];                                     // own1: a counter sees its own desk's refunds
+$deskW = CounterDesk::andMine('b', $deskP);
+$by1   = Auth::bookingScopeAdminId();
+if ($by1 !== null) { $deskW = ' AND b.sold_by_admin_id = ' . $by1; }
+if ($deskW !== '') {
+    unset($tabs['held']);
+    if ($tab === 'held') { $tab = 'pending'; }
+}
 $rows = $tab === 'held' ? [] : Database::fetchAll(
     "SELECT b.id, b.pnr, b.contact_phone, b.contact_email, b.total_amount, b.refund_amount,
             b.refund_status, b.refund_ref, b.cancel_reason, b.cancelled_at, b.created_at,
@@ -80,10 +88,10 @@ $rows = $tab === 'held' ? [] : Database::fetchAll(
        LEFT JOIN booking_legs bl ON bl.booking_id = b.id AND bl.leg_type = 'outbound'
        LEFT JOIN schedules s ON s.id = bl.schedule_id
        LEFT JOIN routes    r ON r.id = s.route_id
-      WHERE b.refund_status = :st
+      WHERE b.refund_status = :st{$deskW}
       ORDER BY b.cancelled_at DESC, b.id DESC
       LIMIT 300",
-    ['st' => $tab]
+    ['st' => $tab] + $deskP
 );
 $rowIds = array_map(static fn(array $q): int => (int) $q['id'], $rows);
 $caps   = RefundDesk::capMany($rowIds);          // money actually received - the approve ceiling
@@ -93,8 +101,8 @@ $held   = $tab === 'held' ? RefundDesk::heldMoney() : ['intents' => [], 'icici' 
 /* Counts for the tab labels — one grouped query, not three. */
 $counts = ['pending' => 0, 'processed' => 0, 'denied' => 0, 'held' => 0];
 foreach (Database::fetchAll(
-    "SELECT refund_status, COUNT(*) AS n FROM bookings
-      WHERE refund_status <> 'none' GROUP BY refund_status"
+    "SELECT b.refund_status, COUNT(*) AS n FROM bookings b
+      WHERE b.refund_status <> 'none'{$deskW} GROUP BY b.refund_status", $deskP
 ) as $c) {
     $counts[(string) $c['refund_status']] = (int) $c['n'];
 }
@@ -103,21 +111,21 @@ if ($tab === 'held') {
 }
 
 $pendingValue = (float) Database::scalar(
-    "SELECT COALESCE(SUM(refund_amount), 0) FROM bookings WHERE refund_status = 'pending'", [], 0
+    "SELECT COALESCE(SUM(b.refund_amount), 0) FROM bookings b WHERE b.refund_status = 'pending'{$deskW}", $deskP, 0
 );
 $paidThisMonth = (float) Database::scalar(
-    "SELECT COALESCE(SUM(refund_amount), 0) FROM bookings
-      WHERE refund_status = 'processed' AND cancelled_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [], 0
+    "SELECT COALESCE(SUM(b.refund_amount), 0) FROM bookings b
+      WHERE b.refund_status = 'processed' AND b.cancelled_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01'){$deskW}", $deskP, 0
 );
 $approvedUnpaid = 0;
 if (RefundDesk::ready()) {
     // pro1 (24 Dec 2026): by the day it was approved (the card's own words), not the day the ticket was cancelled
-    $paidThisMonth = (float) Database::scalar("SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE status IN ('approved', 'paid') AND approved_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [], 0);
-    $approvedUnpaid = (int) Database::scalar("SELECT COUNT(*) FROM refunds WHERE status = 'approved'", [], 0);
+    $paidThisMonth = (float) Database::scalar("SELECT COALESCE(SUM(f.amount), 0) FROM refunds f JOIN bookings b ON b.id = f.booking_id WHERE f.status IN ('approved', 'paid') AND f.approved_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01'){$deskW}", $deskP, 0);
+    $approvedUnpaid = (int) Database::scalar("SELECT COUNT(*) FROM refunds f JOIN bookings b ON b.id = f.booking_id WHERE f.status = 'approved'{$deskW}", $deskP, 0);
 }
 
 /* Decision trail — who approved, paid, declined or re-opened what, most recent first. */
-$trail = Database::fetchAll(
+$trail = $deskW !== '' ? [] : Database::fetchAll(
     "SELECT action, entity_id, actor_name, detail, created_at
        FROM audit_logs
       WHERE action IN ('refund.approve','refund.paid','refund.deny','refund.reopen','refund.record')

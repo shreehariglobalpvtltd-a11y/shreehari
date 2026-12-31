@@ -464,13 +464,20 @@ final class Auth
     public static function mayCancelBooking(array $booking): bool
     {
         if (self::can('bookings.cancel')) {
-            return true;
+            return self::staysInScope($booking);
         }
         if (!self::can('bookings.cancel_own')) {
             return false;
         }
         $me = (int) (self::admin()['id'] ?? 0);
         return $me > 0 && (int) ($booking['sold_by_admin_id'] ?? 0) === $me;
+    }
+
+    /** own1: a counter under desk isolation acts on its own desk's tickets only. */
+    private static function staysInScope(array $booking): bool
+    {
+        $by = self::bookingScopeAdminId();
+        return ($by === null || (int) ($booking['sold_by_admin_id'] ?? 0) === $by) && CounterDesk::bookingVisible((int) ($booking['id'] ?? 0), (string) ($booking['pnr'] ?? ''));
     }
 
     /** True when the signed-in staff member may cancel at least something. */
@@ -588,7 +595,7 @@ final class Auth
 
         $base = $field === 'payment' ? self::can('payments.verify') : self::can('bookings.edit');
         if ($role === 'counter') {
-            return $base && ($rules['counter'][$field] ?? true) === true;
+            return $base && ($rules['counter'][$field] ?? true) === true && self::staysInScope($booking);
         }
         return $base;
     }
@@ -2801,7 +2808,20 @@ final class Auth
      */
     public static function bookingScopeAdminId(): ?int
     {
-        return self::isCounterAgent() ? (int) (self::admin()['id'] ?? 0) : null;
+        if (self::isCounterAgent()) {
+            return (int) (self::admin()['id'] ?? 0);
+        }
+        /* own1 (31 Dec 2026): with desk isolation on, a counter login nobody put at a counter has no desk to be kept to -
+           it used to see the whole company. It sees its own sales, like an agent. */
+        $a = self::admin();
+        return $a !== null && (string) ($a['role'] ?? '') === 'counter' && Settings::getBool('counter_desk_isolation', false)
+            && CounterDesk::forAdmin((int) $a['id'])['code'] === '' ? (int) $a['id'] : null;
+    }
+
+    /** own1 (31 Dec 2026): may this login see every counter's passengers? The office yes; an agent, or a counter under desk isolation, no. */
+    public static function seesEveryone(): bool
+    {
+        return self::bookingScopeAdminId() === null && self::deskScopeCode() === null;
     }
 
     /**

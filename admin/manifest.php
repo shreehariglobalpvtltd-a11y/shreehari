@@ -58,7 +58,7 @@ $scopeId = Auth::bookingScopeAdminId();
    approves it. Only a pay-at-boarding booking still unpaid gets one, and an agent
    login only for its own sales. */
 if ($format === 'payqr') {
-    $qrPng = ChalaniPng::payQrPng((string) ($_GET['pnr'] ?? ''), $scopeId, null, null, true);   // the ticket key rides along (staff screen)
+    $qrPng = !CounterDesk::bookingVisible(null, strtoupper(trim((string) ($_GET['pnr'] ?? '')))) ? null : ChalaniPng::payQrPng((string) ($_GET['pnr'] ?? ''), $scopeId, null, null, true);   // the ticket key rides along (staff screen)
     if ($qrPng === null) {
         http_response_code(404);
         header('Content-Type: text/plain; charset=utf-8');
@@ -85,6 +85,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['mf_action'] ?? 
     } else {
         $cPnr = Security::clean((string) ($_POST['pnr'] ?? ''), 40);
         try {
+            if (!CounterDesk::bookingVisible(null, $cPnr)) { throw new RuntimeException('अर्को काउन्टरको टिकट · Another counter\'s ticket.'); }
             require_once INCLUDE_PATH . '/ticketedit.php';
             $reason = Security::clean((string) ($_POST['reason'] ?? ''), 200);
             $res = BookingService::cancel($cPnr, $reason !== '' ? $reason : 'Cancelled from chalani by staff', false);
@@ -106,7 +107,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['mf_action'] ?? 
 /* 6 Nov 2026 (owner: "chalani ma admin le payment option add garn, kasko payment
    vayo only admin le tick laune, due ra paid color"): the office's own tick per
    booking (OpsHub::markPaid / markDue) and its payment options list. */
-$mfCanTick = OpsHub::canTick();
+$mfCanTick = OpsHub::canTick() && CounterDesk::bookingVisible((int) ($_POST['booking_id'] ?? 0));
 $mfAct = (string) ($_POST['mf_action'] ?? '');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($mfAct, ['paid', 'due', 'addmode', 'delmode'], true)) {
     if (!Security::verifyCsrf()) {
@@ -261,7 +262,7 @@ if (($_GET['view'] ?? '') === 'board') {
    tests/u10-chalani-money-helper-test.php against the old inline code).
    NP-2: ?desk=<code> (validated against CounterDesk::all()) keeps only the
    sales of that desk; an NPR desk prints its money in NPR (see the chalani). */
-$deskF = ChalaniPng::deskCode((string) ($_GET['desk'] ?? ''));
+$deskF = Auth::deskScopeCode() ?? ChalaniPng::deskCode((string) ($_GET['desk'] ?? ''));   // own1: a counter gets its own DESK COPY, whatever ?desk= says
 $dm    = ChalaniPng::departureMoney($trip !== null ? (int) $trip['schedule_id'] : 0, $scopeId, $order, $deskF);
 $rows  = $dm['rows'];
 

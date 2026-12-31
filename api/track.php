@@ -37,7 +37,7 @@ try {
     // detail (name, phone, seats, crew) for the entire company.
     $scopeId   = Auth::bookingScopeAdminId();
     $staffSees = Auth::isAdmin()
-        && ($scopeId === null || (int) ($detail['sold_by_admin_id'] ?? 0) === $scopeId);
+        && ($scopeId === null || (int) ($detail['sold_by_admin_id'] ?? 0) === $scopeId) && CounterDesk::bookingVisible((int) ($detail['id'] ?? 0));
 
     // A walk-in's placeholder number (0000000000) proves nothing: it is the
     // same "number" on every walk-in ticket the desk sells.

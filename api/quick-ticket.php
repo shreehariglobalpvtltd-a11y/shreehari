@@ -360,7 +360,7 @@ try {
         if (Auth::can('dashboard.view')) {
             $kinds[] = 'revenue';
         }
-        if ($scope === null && Auth::can('bookings.view')) {
+        if ($scope === null && Auth::deskScopeCode() === null && Auth::can('bookings.view')) {
             $kinds[] = 'cancel_risk';
         }
 

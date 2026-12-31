@@ -370,7 +370,7 @@ function v2_agentPassengers(array $ctx): array
 
     $buses = [];
     foreach (array_slice($sids, 0, 20) as $one) {
-        $m = ChalaniPng::departureMoney($one, $scope, 'seat');
+        $m = ChalaniPng::departureMoney($one, $scope, 'seat', (string) (Auth::deskScopeCode() ?? ''));
         $state = (array) ($m['state'] ?? []);
         $rows = [];
         foreach ((array) ($m['rows'] ?? []) as $r) {
@@ -392,7 +392,7 @@ function v2_agentPassengers(array $ctx): array
             'route' => trim((string) ($info['from_city'] ?? '') . ' → ' . (string) ($info['to_city'] ?? '')),
             'count' => count($rows), 'passengers' => $rows];
     }
-    return ['date' => $date, 'own_sales_only' => $scope !== null, 'buses' => $buses];
+    return ['date' => $date, 'own_sales_only' => !Auth::seesEveryone(), 'buses' => $buses];
 }
 
 /** @return array<string, mixed> */

@@ -19,7 +19,7 @@ require __DIR__ . '/_export.php';
 require_once INCLUDE_PATH . '/customerdirectory.php';
 require_once INCLUDE_PATH . '/campaigns.php';
 $admin = admin_boot('customers.view');
-if (Auth::isCounterAgent()) {
+if (!Auth::seesEveryone()) {   // own1: a counter under desk isolation too - its own are on customer-lists.php
     admin_header('All Customers', 'customer-directory');
     echo '<div class="flash bad">The customer directory is an office page — your own customers are under My Passengers.</div>';
     admin_footer();

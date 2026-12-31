@@ -61,7 +61,7 @@ function p4_admin(): array
  */
 function p4_unscoped(): void
 {
-    if (Auth::bookingScopeAdminId() !== null) {
+    if (!Auth::seesEveryone()) {
         ApiV2::fail('FORBIDDEN', [], 'Your own sales only - open them on the bookings page.', 'आफ्नै बिक्री मात्र - बुकिङ पेजमा हेर्नुहोस्।');
     }
 }

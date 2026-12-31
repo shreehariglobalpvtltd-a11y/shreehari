@@ -23,6 +23,9 @@ $mayAdmin = Auth::canManageSettings();
 $scopeId  = Auth::bookingScopeAdminId();
 $me       = (int) $admin['id'];
 $flash    = null;
+/* own1: a counter under desk isolation - questions about its own desk's tickets, and those it took itself. */
+$deskSees = static fn(array $t): bool => Auth::deskScopeCode() === null || (int) ($t['assigned_to'] ?? 0) === $me
+    || ((int) ($t['booking_id'] ?? 0) > 0 && CounterDesk::bookingVisible((int) $t['booking_id']));
 
 require_once INCLUDE_PATH . '/aihandoff.php';
 require_once INCLUDE_PATH . '/helpdesk.php';
@@ -31,9 +34,10 @@ $ready    = HelpDesk::ready(true);
 
 /* ---- evidence: stream an inbound WhatsApp attachment kept for the desk ---- */
 if ($migrated && isset($_GET['evidence'])) {
-    $t = Database::fetch('SELECT t.id, t.evidence_path, t.booking_id, b.sold_by_admin_id FROM support_tickets t LEFT JOIN bookings b ON b.id = t.booking_id WHERE t.id = :id', ['id' => (int) $_GET['evidence']]);
+    $t = Database::fetch('SELECT t.id, t.evidence_path, t.booking_id, t.assigned_to, b.sold_by_admin_id FROM support_tickets t LEFT JOIN bookings b ON b.id = t.booking_id WHERE t.id = :id', ['id' => (int) $_GET['evidence']]);
     if ($t === null || (string) ($t['evidence_path'] ?? '') === ''
-        || ($scopeId !== null && $t['booking_id'] !== null && (int) ($t['sold_by_admin_id'] ?? 0) !== $scopeId)) {
+        || ($scopeId !== null && $t['booking_id'] !== null && (int) ($t['sold_by_admin_id'] ?? 0) !== $scopeId)
+        || !$deskSees($t)) {
         http_response_code(404);
         exit('No such file.');
     }
@@ -133,7 +137,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } else {
         $id = (int) ($_POST['id'] ?? 0);
         $t  = $id > 0 ? Database::fetch('SELECT t.*, b.sold_by_admin_id FROM support_tickets t LEFT JOIN bookings b ON b.id = t.booking_id WHERE t.id = :id', ['id' => $id]) : null;
-        if ($t !== null && $scopeId !== null && $t['booking_id'] !== null && (int) ($t['sold_by_admin_id'] ?? 0) !== $scopeId) {
+        if ($t !== null && (($scopeId !== null && $t['booking_id'] !== null && (int) ($t['sold_by_admin_id'] ?? 0) !== $scopeId) || !$deskSees($t))) {
             $t = null;
         }
         try {
@@ -298,6 +302,10 @@ if ($q !== '') {
 if ($scopeId !== null) {
     $where[]         = '(t.booking_id IS NULL OR b.sold_by_admin_id = :scope)';
     $params['scope'] = $scopeId;
+}
+if (($deskW = CounterDesk::andMine('b', $params)) !== '') {
+    $where[]            = '(t.assigned_to = :deskMe OR (t.booking_id IS NOT NULL' . $deskW . '))';
+    $params['deskMe']   = $me;
 }
 $rows = [];
 try {

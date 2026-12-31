@@ -19,10 +19,11 @@ try {
     }
     $scope = Auth::bookingScopeAdminId();
     $par   = ['a' => $p, 'b' => '91' . $p, 'c' => '977' . $p, 'd' => '+91' . $p, 'e' => '+977' . $p] + ($scope !== null ? ['s' => $scope] : []);
+    $deskW = CounterDesk::andMine('b', $par);   // own1
     $r = Database::fetch(
         "SELECT b.id, bp.full_name, bp.gender, l.boarding_stop FROM bookings b
            JOIN booking_passengers bp ON bp.booking_id = b.id JOIN booking_legs l ON l.booking_id = b.id
-          WHERE b.contact_phone IN (:a, :b, :c, :d, :e) AND b.status IN ('confirmed','completed')" . ($scope !== null ? ' AND b.sold_by_admin_id = :s' : '') . '
+          WHERE b.contact_phone IN (:a, :b, :c, :d, :e) AND b.status IN ('confirmed','completed')" . ($scope !== null ? ' AND b.sold_by_admin_id = :s' : '') . $deskW . '
           ORDER BY b.id DESC, bp.is_primary DESC, bp.id LIMIT 1', $par);
     Response::success(['who' => $r === null ? null : ['name' => (string) $r['full_name'], 'gender' => (string) $r['gender'], 'stop' => (string) Boarding::stopDisplay((string) $r['boarding_stop'])['name']]]);
 } catch (Throwable $e) {

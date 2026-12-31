@@ -99,7 +99,7 @@ final class BusLink
             return true;
         }
         require_once __DIR__ . '/chalanistrip.php';
-        return !Auth::isCounterAgent() && Auth::bookingScopeAdminId() === null && ChalaniStrip::mayExport();   // the whole bus's passengers = the chalani's own rule
+        return Auth::seesEveryone() && ChalaniStrip::mayExport();   // the whole bus's passengers = the chalani's own rule
     }
 
     /**

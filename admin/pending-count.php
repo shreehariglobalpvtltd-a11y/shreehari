@@ -18,7 +18,12 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 $pending = Auth::can('payments.view')
-    ? (int) Database::scalar("SELECT COUNT(*) FROM bookings WHERE status = 'pending'")
+    ? (static function (): int {
+        $p = [];   // own1: a counter's badge counts its own desk
+        $by = Auth::bookingScopeAdminId();
+        $w = $by !== null ? ' AND b.sold_by_admin_id = ' . $by : CounterDesk::andMine('b', $p);
+        return (int) Database::scalar("SELECT COUNT(*) FROM bookings b WHERE b.status = 'pending'" . $w, $p, 0);
+    })()
     : 0;
 
 // Highest booking id right now — the bookings-list live pill compares this to
@@ -27,7 +32,7 @@ $pending = Auth::can('payments.view')
 $scopeId    = Auth::bookingScopeAdminId();
 $maxBooking = $scopeId !== null
     ? (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM bookings WHERE sold_by_admin_id = :s', ['s' => $scopeId], 0)
-    : (int) Database::scalar('SELECT COALESCE(MAX(id), 0) FROM bookings');
+    : (static function (): int { $p = []; $w = CounterDesk::andMine('b', $p); return (int) Database::scalar('SELECT COALESCE(MAX(b.id), 0) FROM bookings b WHERE 1 = 1' . $w, $p, 0); })();
 
 $out = ['pending' => $pending, 'maxBooking' => $maxBooking];
 

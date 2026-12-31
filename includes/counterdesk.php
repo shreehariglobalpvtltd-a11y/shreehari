@@ -521,6 +521,22 @@ final class CounterDesk
     }
 
     /**
+     * own1 (31 Dec 2026): the " AND ..." every passenger list adds so that a counter reads its own desk only, or ''
+     * when this login may read them all. Binds its own value into $params, so call it before the query is run.
+     *
+     * @param array<string,mixed> $params
+     */
+    public static function andMine(string $alias, array &$params, string $param = 'deskScope'): string
+    {
+        $desk = Auth::deskScopeCode();
+        if ($desk === null || !self::stampColumn()) {
+            return '';
+        }
+        $params[$param] = $desk;
+        return ' AND ' . self::scopeClause($alias, $param);
+    }
+
+    /**
      * May the signed-in staff member open / act on this booking under desk
      * isolation? (7 Oct 2026.) True whenever isolation is off or the user is
      * not a counter clerk; otherwise only a booking cut at (or sold by) their

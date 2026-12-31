@@ -87,7 +87,7 @@ try {
         // as admin/bookings.php and api/track.php. 16 Nov 2026 (G1): never a
         // session on a temporary password (staffActive) - it is a guest here.
         $scope = Auth::bookingScopeAdminId();
-        if ($scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0)) {
+        if (($scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0)) && CounterDesk::bookingVisible((int) $booking['id'])) {
             $allowed = true;
         }
     }

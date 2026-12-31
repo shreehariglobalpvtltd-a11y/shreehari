@@ -113,6 +113,9 @@ try {
 } catch (Throwable $e) {
     waErr($e->getMessage());
 }
+if ((string) ($reg['target'] ?? '') === 'booking' && !CounterDesk::bookingVisible((int) ($msg['bookingId'] ?? 0))) {   // own1
+    waErr('That booking is not one of your counter\'s.');
+}
 if ($scopeId !== null && (string) ($reg['target'] ?? '') === 'booking') {
     // Same disclosure wall as booking-view.php: only the seller's own sales.
     $soldBy = (int) Database::scalar('SELECT sold_by_admin_id FROM bookings WHERE id = :i', ['i' => (int) ($msg['bookingId'] ?? 0)], 0);

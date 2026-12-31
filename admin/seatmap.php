@@ -350,6 +350,9 @@ if ($route !== null) {
     // Same privacy split as the seat map: a regular agent only sees their
     // own sales, a superadmin (scope null) sees every row on the trip.
     $scopeId = Auth::bookingScopeAdminId();
+    if (Auth::deskScopeCode() !== null) {   // own1: a counter, its own desk's
+        $tripBookings = array_values(array_filter($tripBookings, static fn(array $b): bool => CounterDesk::bookingVisible(null, (string) $b['pnr'])));
+    }
     if ($scopeId !== null) {
         $tripBookings = array_values(array_filter(
             $tripBookings,

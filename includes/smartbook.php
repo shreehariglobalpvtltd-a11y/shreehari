@@ -661,13 +661,14 @@ final class SmartBook
         if ($phone === '' || !self::mayReadHistory($phone, $mode)) {
             return $none;
         }
-        $soldBy = $mode === 'agent' ? (int) (Auth::admin()['id'] ?? 0) : null;
+        $soldBy = $mode === 'agent' ? (int) (Auth::admin()['id'] ?? 0) : ($mode === 'customer' ? null : Auth::bookingScopeAdminId());
         $h      = self::history($phone, $soldBy);
         if ($h === null) {
             return $none;
         }
         $own    = $soldBy !== null ? ' AND b.sold_by_admin_id = :sb' : '';
         $params = ['p' => $phone] + ($soldBy !== null ? ['sb' => $soldBy] : []);
+        $own   .= CounterDesk::andMine('b', $params);   // own1
         $rows   = Database::fetchAll(
             "SELECT bp.full_name, bp.age, bp.gender, bp.special_need, bp.is_primary
                FROM booking_passengers bp
@@ -810,6 +811,7 @@ final class SmartBook
         // An agent reads only the customers of their own sales.
         $own    = $soldBy !== null ? ' AND b.sold_by_admin_id = :sb' : '';
         $params = ['p' => $phone] + ($soldBy !== null ? ['sb' => $soldBy] : []);
+        $own   .= CounterDesk::andMine('b', $params);   // own1
         $b = Database::fetch(
             "SELECT b.id, l.travel_date, l.boarding_stop, l.drop_stop, r.to_city
                FROM bookings b

@@ -168,6 +168,7 @@ if ($scope !== null) {
     $where .= ' AND b.sold_by_admin_id = :me';
     $params['me'] = $scope;
 }
+$where .= CounterDesk::andMine('b', $params);   // own1
 $recent = Database::fetchAll(
     "SELECT b.id, b.pnr, b.contact_phone, b.total_amount, b.created_at, b.status,
             l.travel_date, l.boarding_stop, a.full_name AS seller,

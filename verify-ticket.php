@@ -110,7 +110,7 @@ if ($valid) {
             // 16 Nov 2026 (G1): staffActive() - a session on a temporary password sees the guest card
             if (!$authed && Auth::staffActive() !== null && Auth::can('bookings.view')) {
                 $scope = Auth::bookingScopeAdminId();
-                if ($scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0)) {
+                if (($scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0)) && CounterDesk::bookingVisible((int) $booking['id'])) {
                     $authed = true;
                 }
             }

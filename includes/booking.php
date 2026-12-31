@@ -1633,7 +1633,7 @@ final class BookingService
         // Agent scoping: an agent may only reschedule bookings they sold; a
         // manager / superadmin (scope null) may reschedule any.
         $scope = Auth::bookingScopeAdminId();
-        if ($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) {
+        if (($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible((int) $booking['id'])) {
             throw new RuntimeException('You can only reschedule bookings you sold.');
         }
 
@@ -1888,7 +1888,7 @@ final class BookingService
         // rule rebookLeg uses — it is what lets the SELLING AGENT record a late
         // missed-bus entry under their own login (Point 11's agent clause).
         $scope = Auth::bookingScopeAdminId();
-        if ($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) {
+        if (($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible((int) $booking['id'])) {
             throw new RuntimeException('You can only rebook the bookings you sold.');
         }
 
@@ -3799,7 +3799,7 @@ final class BookingService
 
         // Agent scoping: agents can only edit their own bookings.
         $scope = Auth::bookingScopeAdminId();
-        if ($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) {
+        if (($scope !== null && (int) ($booking['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible((int) $booking['id'])) {
             throw new RuntimeException('You can only cancel seats on bookings you sold.');
         }
 

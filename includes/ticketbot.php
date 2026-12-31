@@ -159,6 +159,7 @@ final class TicketBot
             $scopeSql        = ' AND b.sold_by_admin_id = :scope';
             $params['scope'] = $scopeId;
         }
+        $scopeSql .= CounterDesk::andMine('b', $params);   // own1
 
         $row = Database::fetch(
             "SELECT b.pnr, b.status, b.booking_mode, l.travel_date, l.seat_count,
@@ -215,6 +216,7 @@ final class TicketBot
             $scopeSql        = ' AND b.sold_by_admin_id = :scope';
             $params['scope'] = $scopeId;
         }
+        $scopeSql .= CounterDesk::andMine('b', $params);   // own1
 
         $rows = Database::fetchAll(
             "SELECT b.id, b.pnr, b.status, b.total_amount, b.id_type, b.created_at, b.sold_by_admin_id, b.source,

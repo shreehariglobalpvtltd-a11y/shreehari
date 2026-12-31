@@ -566,10 +566,11 @@ $e = static fn($v): string => Security::e((string) $v);
   <div style="flex:1;min-width:240px">
     <b><?= $iso ? '🔒' : '🔓' ?> Desk isolation — <?= $iso ? 'ON' : 'OFF' ?></b>
     <div class="ctr-note">
-      ON: a <em>counter</em> login sees only its own desk's ticket register, payments and passenger
-      list. Tickets sold before 4 Oct 2026 carry no desk stamp and follow the seller's desk today.
-      A clerk not put on a desk keeps seeing everything. The bus manifest, seat map and trips board stay shared — the bus is shared, and the
-      clerk boarding it must see everyone on board. The office is never scoped.
+      खुला: हरेक काउन्टरले आफ्नो बिक्री, पैसा, यात्रु र चलानी मात्र देख्छ। अरूको सिट "बिक्यो" मात्र देखिन्छ, नाम र फोन देखिँदैन।
+      ढोकामा कुनै पनि यात्रुको टिकट जाँच्न र चढाउन मिल्छ। कार्यालयले सबै देख्छ।<br>
+      ON: a counter login sees only its own desk's tickets, money, passengers and chalani; other berths read "taken".
+      Any ticket shown at the door can still be checked. A clerk not put at a counter sees only what they sold. Tickets with no
+      desk stamp follow their seller's desk. The office sees everything.
     </div>
   </div>
   <form method="post" style="margin:0">

@@ -55,7 +55,7 @@ try {
         || Auth::customerMayOpen($booking);
     if (!$allowed && (Auth::can('tickets.scan') || Auth::can('bookings.view'))) {
         $scope = Auth::bookingScopeAdminId();
-        $allowed = $scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0);
+        $allowed = ($scope === null || $scope === (int) ($booking['sold_by_admin_id'] ?? 0)) && CounterDesk::bookingVisible((int) $booking['id']);
     }
     if (!$allowed) {
         $deny();

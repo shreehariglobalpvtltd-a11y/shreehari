@@ -26,7 +26,7 @@ $doc = $id > 0 ? PassengerDocs::get($id) : null;
 
 // Same agent-scope disclosure guard as booking-view.php: not found, not forbidden.
 $scopeId = Auth::bookingScopeAdminId();
-if ($doc !== null && $scopeId !== null && (int) ($doc['sold_by_admin_id'] ?? 0) !== $scopeId) {
+if ($doc !== null && (($scopeId !== null && (int) ($doc['sold_by_admin_id'] ?? 0) !== $scopeId) || !CounterDesk::bookingVisible((int) $doc['booking_id']))) {
     Logger::warning('Agent tried to open a passenger document on a booking they did not sell', [
         'admin' => $admin['username'] ?? '',
         'doc'   => $id,

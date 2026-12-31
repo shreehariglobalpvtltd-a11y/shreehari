@@ -199,6 +199,7 @@ if ($route !== null) {
     $scopeAdminId = Auth::bookingScopeAdminId();
     $scopeWhere   = $scopeAdminId !== null ? ' AND b.sold_by_admin_id = :scope' : '';
     $scopeParams  = $scopeAdminId !== null ? ['scope' => $scopeAdminId] : [];
+    $scopeWhere  .= CounterDesk::andMine('b', $scopeParams);   // own1
 
     /* Revenue / pending / COD due */
     try {

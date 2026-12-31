@@ -38,6 +38,12 @@ require_once INCLUDE_PATH . '/wagroup.php';
 
 $admin   = admin_boot('customers.view');
 $adminId = (int) $admin['id'];
+if (!Auth::seesEveryone()) {   // own1 (31 Dec 2026): every passenger of the company writes here - the office reads it
+    admin_header('Inbox', '');
+    echo '<div class="flash bad">यो कार्यालयको पेज हो। आफ्नो यात्रुलाई टिकटको पेजबाट सन्देश पठाउनुहोस् · This inbox is the office\'s; message your own passengers from their ticket.</div>';
+    admin_footer();
+    exit;
+}
 $canSet  = Auth::canManageSettings();
 $canDesk = Auth::can('support.reply');
 $canBook = Auth::can('bookings.view');

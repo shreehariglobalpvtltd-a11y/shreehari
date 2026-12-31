@@ -58,8 +58,13 @@ $where  = ["b.status IN ('confirmed','completed','pending')", 'b.created_at >= N
            "b.contact_phone IS NOT NULL AND b.contact_phone <> '' AND b.contact_phone <> '0000000000'"];
 $params = [];
 if ($own) {
-    $where[] = 'b.sold_by_admin_id = :me';
-    $params['me'] = $me;
+    $desk1 = CounterDesk::andMine('b', $params);   // own1: a counter = its desk, whoever of its clerks sold it
+    if ($desk1 !== '') {
+        $where[] = substr($desk1, 5);
+    } else {
+        $where[] = 'b.sold_by_admin_id = :me';
+        $params['me'] = $me;
+    }
 } elseif (!$isCeo) {
     if ($routeIds === []) {
         $where[] = '1 = 0';

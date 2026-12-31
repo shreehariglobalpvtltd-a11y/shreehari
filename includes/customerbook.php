@@ -256,7 +256,7 @@ final class CustomerBook
      */
     private static function where(array $f, array &$p, ?int $scopeId): string
     {
-        $w = ['1=1'];
+        $w = ['1=1' . CounterDesk::andMine('b', $p)];   // own1
         if ($scopeId !== null) {
             $w[] = 'b.sold_by_admin_id = :scope';
             $p['scope'] = $scopeId;
@@ -600,7 +600,7 @@ final class CustomerBook
         $ph = []; $p = [];
         foreach (array_values($phones) as $i => $num) { $ph[] = ':ph' . $i; $p['ph' . $i] = $num; }
         $scope = '';
-        if ($scopeId !== null) { $scope = ' AND b.sold_by_admin_id = :scope'; $p['scope'] = $scopeId; }
+        if ($scopeId !== null) { $scope = ' AND b.sold_by_admin_id = :scope'; $p['scope'] = $scopeId; } $scope .= CounterDesk::andMine('b', $p);   // own1
         $rows = Database::fetchAll(
             "SELECT bp.full_name, bp.age, bp.gender, bp.seat_no, b.status, b.pnr, bl.travel_date
                FROM booking_passengers bp
@@ -903,7 +903,7 @@ final class CustomerBook
         $arms = 'p.payment_ref LIKE :t1 OR p.utr_number LIKE :t2 OR b.pnr LIKE :t3';
         if (strlen($digits) >= 4) { $arms .= ' OR p.payer_phone LIKE :t4'; $p['t4'] = '%' . $digits . '%'; }
         $scope = '';
-        if ($scopeId !== null) { $scope = ' AND b.sold_by_admin_id = :scope'; $p['scope'] = $scopeId; }
+        if ($scopeId !== null) { $scope = ' AND b.sold_by_admin_id = :scope'; $p['scope'] = $scopeId; } $scope .= CounterDesk::andMine('b', $p);   // own1
         return Database::fetchAll(
             "SELECT p.id, p.payment_ref, p.method, p.amount, p.currency, p.utr_number, p.status, p.created_at,
                     b.pnr, b.contact_phone

@@ -1079,6 +1079,7 @@ final class TripEvents
         $office = !empty($opt['office']);
         $crew   = !empty($opt['crew']);   // bc1: the running bus's own phone - full name, drop, boarding number, how it was paid
         $seller = isset($opt['seller']) ? (int) $opt['seller'] : null;
+        $desk   = (string) ($opt['desk'] ?? '');   // own1: a counter's own passengers
         $emCols = EmergencyContact::available() ? ', b.emergency_name, b.emergency_phone, b.emergency_relation' : '';
         $payCols = $withPay ? self::payCols() : '';
         require_once INCLUDE_PATH . '/crewboard.php';
@@ -1092,9 +1093,9 @@ final class TripEvents
                JOIN bookings b      ON b.id = bp.booking_id
                JOIN booking_legs bl ON bl.id = bp.leg_id
                LEFT JOIN tickets t  ON t.booking_id = b.id
-              WHERE bl.schedule_id = :sid AND b.status IN ('confirmed','pending','completed')" . ($seller !== null ? ' AND b.sold_by_admin_id = :seller' : '') . "
+              WHERE bl.schedule_id = :sid AND b.status IN ('confirmed','pending','completed')" . ($seller !== null ? ' AND b.sold_by_admin_id = :seller' : '') . ($desk !== '' ? ' AND ' . CounterDesk::scopeClause('b', 'desk1') : '') . "
               ORDER BY LENGTH(bp.seat_no), bp.seat_no",
-            ['sid' => $scheduleId] + ($seller !== null ? ['seller' => $seller] : [])
+            ['sid' => $scheduleId] + ($seller !== null ? ['seller' => $seller] : []) + ($desk !== '' ? ['desk1' => $desk] : [])
         );
         $trip = $office ? Database::fetch(
             'SELECT s.travel_date, s.slot, s.delay_minutes, s.route_id, COALESCE(s.dep_time_override, r.dep_time) AS dep_time, r.dep_time AS route_dep_time

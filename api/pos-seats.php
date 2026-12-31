@@ -92,7 +92,7 @@ try {
     $lay   = Seats::layoutFor($coach, $coach === 'sleeper' ? 'sharing' : null);
     $decks = array_map(static fn(array $d): array => ['name' => (string) $d['label'], 'rows' => array_map(static fn(array $r): array => ['left' => array_values($r['left']), 'right' => array_values($r['right'])], $d['rows'])], $lay['decks']);
 
-    $dm    = ChalaniPng::departureMoney($sid, $scope, 'stop');
+    $dm    = ChalaniPng::departureMoney($sid, $scope, 'stop', (string) (Auth::deskScopeCode() ?? ''))   /* own1 */;
     $strip = ChalaniStrip::fromDm($dm);
     $bids  = array_values(array_unique(array_map(static fn(array $r): int => (int) $r['booking_id'], $dm['rows'])));
     $cut = $slip = [];

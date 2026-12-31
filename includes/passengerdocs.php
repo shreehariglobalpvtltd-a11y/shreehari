@@ -247,7 +247,7 @@ final class PassengerDocs
             throw new RuntimeException('Document not found.');
         }
         $scope = Auth::bookingScopeAdminId();
-        if ($scope !== null && (int) ($doc['sold_by_admin_id'] ?? 0) !== $scope) {
+        if (($scope !== null && (int) ($doc['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible((int) $doc['booking_id'])) {
             throw new RuntimeException('Document not found.');
         }
 
@@ -412,7 +412,7 @@ final class PassengerDocs
         // Agent scoping: agents can only touch their own bookings (the
         // cancelSeat() rule, same wording shape).
         $scope = Auth::bookingScopeAdminId();
-        if ($scope !== null && (int) ($pax['sold_by_admin_id'] ?? 0) !== $scope) {
+        if (($scope !== null && (int) ($pax['sold_by_admin_id'] ?? 0) !== $scope) || !CounterDesk::bookingVisible((int) $pax['booking_id'])) {
             throw new RuntimeException('You can only attach documents to bookings you sold.');
         }
         return $pax;
