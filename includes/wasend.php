@@ -223,7 +223,7 @@ final class WaSend
         if (in_array($purpose, self::SECRET, true)) {
             return true;
         }
-        return !in_array($purpose, [...self::TICKET_FAMILY, 'seller_copy'], true) && self::secretText($body);
+        return !in_array($purpose, [...self::TICKET_FAMILY, 'seller_copy', 'desk_copy'], true) && self::secretText($body);
     }
 
     /** The text with every code / PIN / password replaced by ••••. */
@@ -845,7 +845,8 @@ final class WaSend
                   . 'PDF: ' . Ticket::downloadUrl($pnr) . "\n"
                   . 'सहयोग / Help: ' . (string) ($co['phone'] ?? '');
             $purpose = (string) ($opt['purpose'] ?? ($role === 'seller' ? 'seller_copy' : 'ticket_resend'));
-            $bucket  = in_array($purpose, ['ticket', 'seller_copy'], true) ? '' : '|' . intdiv((int) self::now(), 600);
+            $freeOnly = !empty($opt['free_only']);
+            $bucket  = in_array($purpose, ['ticket', 'seller_copy'], true) || ($freeOnly && empty($opt['again'])) ? '' : '|' . intdiv((int) self::now(), 600);
             $msg = [
                 'to' => $to, 'name' => (string) ($b['contact_name'] ?? ''), 'body' => $text, 'media_url' => $img, 'media_kind' => 'image',
                 'purpose' => $purpose, 'label' => 'Ticket ' . $pnr, 'booking_id' => (int) $b['id'], 'pnr' => $pnr,
@@ -853,7 +854,9 @@ final class WaSend
                 'no_free' => !empty($opt['no_free']),
                 'dedupe' => $to . '|' . $purpose . '|' . (int) $b['id'] . $bucket,
             ];
-            $msg += self::templateFor('ticket', $tplVars, $img, '', 'en');
+            if (!$freeOnly) {   // bk1: a counter's copy (purpose desk_copy) carries no template at all: every retry of this row stays free
+                $msg += self::templateFor('ticket', $tplVars, $img, '', 'en');
+            }
             $q = self::queue($msg);
             $out = ['state' => $q['state'], 'id' => $q['id'], 'message_id' => $q['wamid'], 'error' => $q['error'], 'how' => '', 'to' => $to, 'text' => $text];
             if ($q['id'] <= 0) {
@@ -1113,7 +1116,7 @@ final class WaSend
     private static function ticketAlreadySent(array $row): ?string
     {
         $bid = $row['booking_id'] !== null ? (int) $row['booking_id'] : 0;
-        if ($bid <= 0 || !in_array((string) $row['purpose'], ['ticket', 'seller_copy'], true)) {
+        if ($bid <= 0 || !in_array((string) $row['purpose'], ['ticket', 'seller_copy', 'desk_copy'], true)) {
             return null;
         }
         $to = (string) $row['to_number'];
@@ -1135,7 +1138,7 @@ final class WaSend
             $m = Database::fetch(
                 "SELECT provider_ref FROM message_logs
                   WHERE booking_id = :b AND channel = 'whatsapp' AND status = 'sent' AND to_number = :t AND provider_ref <> ''
-                    AND purpose IN ('ticket', 'aisensy_ticket', 'seller_copy') ORDER BY id DESC LIMIT 1",
+                    AND purpose IN ('ticket', 'aisensy_ticket', 'seller_copy', 'desk_copy') ORDER BY id DESC LIMIT 1",
                 ['b' => $bid, 't' => $to]
             );
         } catch (Throwable $e) {
@@ -1401,7 +1404,7 @@ final class WaSend
         } catch (Throwable $e) {
         }
         $bid = $row['booking_id'] !== null ? (int) $row['booking_id'] : 0;
-        if ($bid <= 0 || !in_array((string) $row['purpose'], ['ticket', 'ticket_resend', 'ticket_update', 'seller_copy'], true)) {
+        if ($bid <= 0 || !in_array((string) $row['purpose'], ['ticket', 'ticket_resend', 'ticket_update', 'seller_copy', 'desk_copy'], true)) {
             return;
         }
         try {
@@ -1414,7 +1417,7 @@ final class WaSend
                     $pnr = (string) Database::scalar('SELECT pnr FROM bookings WHERE id = :b', ['b' => $bid], '');
                 }
                 if ($pnr !== '') {
-                    WaQueue::recordSent($bid, $pnr, (string) $row['to_number'], (string) $row['purpose'] === 'seller_copy' ? 'seller' : 'customer',
+                    WaQueue::recordSent($bid, $pnr, (string) $row['to_number'], in_array((string) $row['purpose'], ['seller_copy', 'desk_copy'], true) ? 'seller' : 'customer',
                         $route === 'cloud_free' ? 'meta cloud' : 'meta tpl', $wamid);
                 }
             }

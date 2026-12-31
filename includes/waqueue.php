@@ -884,9 +884,10 @@ final class WaQueue
         $role = (string) $q['role'];
         // Sent once already (a PNR typed again, a send Meta failed later): a deliberate resend, else the first ticket.
         $resend = (string) ($q['wamid'] ?? '') !== '';
+        $desk = $role === 'seller' && self::clerkPhone($b) === '';   // bk1: the counter / office number: free only
         $c = WaSend::ticket((string) $b['id'], [
-            'to' => (string) $q['phone'], 'role' => $role === 'seller' ? 'seller' : 'customer',
-            'purpose' => $resend ? 'ticket_resend' : ($role === 'seller' ? 'seller_copy' : 'ticket'),
+            'to' => (string) $q['phone'], 'role' => $role === 'seller' ? 'seller' : 'customer', 'free_only' => $desk, 'again' => $resend,
+            'purpose' => $desk ? 'desk_copy' : ($resend ? 'ticket_resend' : ($role === 'seller' ? 'seller_copy' : 'ticket')),
             'source' => 'hi_queue', 'no_free' => $noFree,
         ]);
         $ok = $c['state'] === 'sent';
@@ -964,7 +965,7 @@ final class WaQueue
         /* aisensy_scope = ticket_only: a seller copy never spends a template
            (AiSensyAPI::post refuses it); the free-form picture below still
            lands inside the clerk's window. */
-        if (!$r['success'] && $role === 'seller' && Settings::getBool('wa_seller_template_on', true)) {
+        if (!$r['success'] && $role === 'seller' && self::clerkPhone($b) !== '' && Settings::getBool('wa_seller_template_on', true)) {
             $r = AiSensyAPI::ticketTemplate((string) $q['phone'], (int) $b['id'], $pnr,
                 ($f['name'] !== '' ? $f['name'] : 'Passenger') . ' (agent copy - please forward)', false);
             $via = $r['how'];
@@ -1052,6 +1053,9 @@ final class WaQueue
             if ((string) $q['role'] === 'seller' && self::clerkPhone($b) === '') {   // bk1: the counter's copy is never sent again on a paid template
                 Database::run('UPDATE wa_ticket_queue SET status = :s, checked_at = NULL, last_error = :e WHERE id = :i',
                     ['s' => $windowShut ? 'pending' : 'failed', 'e' => 'Meta failed it later (code ' . $code . ')', 'i' => (int) $q['id']]);
+                if (Database::fetch("SHOW TABLES LIKE 'wa_outbox'") !== null) {   // its outbox row is over too
+                    Database::run("UPDATE wa_outbox SET state = 'failed' WHERE wamid = :w AND state IN ('sent','delivered')", ['w' => $wamid]);
+                }
                 return false;
             }
             if (!class_exists('AiSensyAPI') && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) {

@@ -460,7 +460,7 @@ final class MoneyBook
      * Of these paid refunds (id, booking_id, amount), the part that gives back money the bank held on a ticket that never took it
      * (RefundDesk `held`): that money was never counted as income, so giving it back is not a loss. Held money goes back first.
      */
-    private static function heldPart(array $rows): float
+    private static function heldPart(array $rows, string $states = "'paid'"): float
     {
         if ($rows === []) { return 0.0; }
         require_once __DIR__ . '/refunddesk.php';
@@ -470,7 +470,7 @@ final class MoneyBook
                 if ($c['held'] <= 0) { continue; }
                 $left = $c['held'];
                 $mine = array_map('intval', array_column($rows, 'id'));
-                foreach (Database::fetchAll("SELECT id, amount FROM refunds WHERE booking_id = :b AND status = 'paid' ORDER BY paid_at, id", ['b' => $bid]) as $r) {
+                foreach (Database::fetchAll("SELECT id, amount FROM refunds WHERE booking_id = :b AND status IN ($states) ORDER BY COALESCE(paid_at, approved_at), id", ['b' => $bid]) as $r) {
                     $x = min($left, (float) $r['amount']);
                     $left -= $x;
                     if (in_array((int) $r['id'], $mine, true)) { $part += $x; }
@@ -487,7 +487,7 @@ final class MoneyBook
         $s = 0.0;
         foreach (self::q("SELECT b.currency, SUM(p.amount) AS s FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.status = 'verified' AND b.status = 'cancelled' AND b.confirmed_at >= :f AND b.confirmed_at < :t GROUP BY b.currency", $w) as $r) { $s += self::inrOf((float) $r['s'], $r['currency']); }
         foreach (self::q("SELECT COALESCE(SUM(x.amount), 0) AS s FROM refunds x JOIN bookings b ON b.id = x.booking_id WHERE x.kind = 'over' AND x.status = 'paid' AND b.status = 'cancelled' AND b.confirmed_at >= :f AND b.confirmed_at < :t", $w) as $r) { $s -= (float) $r['s']; }
-        return round($s + self::heldPart(self::q("SELECT x.id, x.booking_id, x.amount FROM refunds x JOIN bookings b ON b.id = x.booking_id WHERE x.status = 'paid' AND b.refund_status = 'processed' AND b.cancelled_at >= :f AND b.cancelled_at < :t", $w)), 2);
+        return round($s + self::heldPart(self::q("SELECT x.id, x.booking_id, x.amount FROM refunds x JOIN bookings b ON b.id = x.booking_id WHERE x.status IN ('approved','paid') AND b.refund_status = 'processed' AND b.cancelled_at >= :f AND b.cancelled_at < :t", $w), "'approved','paid'"), 2);   // Accounting takes a refund off from its approval
     }
 
     /** Income and expense of a period in rupees, each figure from the one place that already owns it. @return array<string, mixed> */

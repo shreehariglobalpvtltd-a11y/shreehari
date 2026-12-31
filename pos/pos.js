@@ -775,7 +775,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   });
   document.addEventListener('keydown', e => { if (e.key === 'F9' && !e.repeat && $('ask').hidden) { e.preventDefault(); if (page === 'sell' || pin()) sell(); else go('seat'); } });
   const KEYS = { F2: 'seat', F3: 'bills', F4: 'book' };      // bk1: the pages a clerk opens all day, without the mouse
-  document.addEventListener('keydown', e => { const p = KEYS[e.key]; if (!p || e.repeat || e.ctrlKey || e.altKey || !$('ask').hidden) return; e.preventDefault(); go(p); if (p === 'bills' && page === 'bills') { $('q').focus(); $('q').select(); } });
+  document.addEventListener('keydown', e => { const p = KEYS[e.key]; if (!p || e.repeat || e.ctrlKey || e.altKey || [...document.querySelectorAll('.ask')].some(x => !x.hidden)) return; e.preventDefault(); go(p); if (p === 'bills' && page === 'bills') { $('q').focus(); $('q').select(); } });
   ['name', 'phone', 'note', 'stopOther'].forEach(i => $(i).addEventListener('input', () => { $(i).classList.remove('bad'); preview(); }));
   $('total').addEventListener('input', () => { touched.total = true; money(); }); $('taken').addEventListener('input', () => { touched.taken = true; money(); });
   $('total').addEventListener('focus', e => e.target.select()); $('taken').addEventListener('focus', e => e.target.select());
