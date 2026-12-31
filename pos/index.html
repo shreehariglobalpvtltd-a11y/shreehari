@@ -91,7 +91,7 @@
     <div class="seg big" data-k="bk"><button type="button" data-v="live">सबै काउन्टर · Live</button><button type="button" data-v="pc">यो PC / फोन</button></div>
     <div class="card tools"><label class="fld in"><span>देखि · From</span><input type="date" id="d1"></label><label class="fld in"><span>सम्म · To</span><input type="date" id="d2"></label>
       <label class="fld in" id="bcF"><span>काउन्टर · Counter</span><select id="bc"></select></label>
-      <button type="button" class="btn dark" id="dayPrint">🖨️ हिसाब प्रिन्ट</button><button type="button" class="btn" id="csv">⬇️ Excel (CSV)</button></div>
+      <button type="button" class="btn dark" id="dayPrint">🖨️ हिसाब प्रिन्ट</button><button type="button" class="btn drw" hidden>💵 दराज खोल्ने</button><button type="button" class="btn" id="csv">⬇️ Excel (CSV)</button></div>
     <div id="live"></div>
     <div id="thisPc"><div id="sum"></div>
     <form class="card" id="cf" autocomplete="off"><h2>खर्च / आम्दानी लेख्ने · Add entry</h2>
@@ -131,6 +131,9 @@
       <label class="chk"><input type="checkbox" id="oAuto"> सिट आएपछि असली टिकट आफैँ प्रिन्ट · Print the ticket by itself</label>
       <label class="chk nat"><input type="checkbox" id="oPortal"> Admin / Agent portal को टिकट पनि आफैँ प्रिन्ट</label>
       <label class="chk nat"><input type="checkbox" id="oStart"> Windows खुल्दा app आफैँ खुल्ने</label></details>
+      <label class="chk" id="oDrF"><input type="checkbox" id="oDr"> 💵 नगदको दराज यो प्रिन्टरमा जोडिएको छ · Cash drawer</label>
+      <p class="hintp" id="oDrNo" hidden>दराज खोल्न माथि USB वा Bluetooth / COM छान्नुहोस्। "Print window" बाट खुल्दैन।</p>
+      <button type="button" class="btn wide drw" hidden>💵 दराज खोल्ने · Open drawer</button>
       <button type="button" class="btn dark wide" id="test">🖨️ नमुना प्रिन्ट · Test print</button></div>
     <div class="card" id="dsg" hidden></div>
     <div class="card" id="lnk"></div>
@@ -145,6 +148,6 @@
 <script src="/pos/board.js?v=7"></script>
 <script src="/pos/act.js?v=6"></script>
 <script src="/pos/easy.js?v=7"></script>
-<script src="/pos/pos.js?v=18"></script>
+<script src="/pos/pos.js?v=19"></script>
 </body>
 </html>
