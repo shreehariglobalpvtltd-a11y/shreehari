@@ -17,6 +17,7 @@ if (!defined('SHG_APP')) {
 }
 
 require_once __DIR__ . '/gpstrackers.php';
+require_once __DIR__ . '/gpsloggerprofile.php';   // gps2 (31 Dec 2026): owntracks-setup.php and its file check their signed link with it; both answered 500 without
 
 final class OwnTracksGateway
 {
