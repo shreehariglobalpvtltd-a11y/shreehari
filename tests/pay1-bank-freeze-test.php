@@ -51,8 +51,9 @@ const PAY1_BASE = 'c3a3977c';
 const PAY1_FROZEN = [
     'payment/bank-webhook.php'          => '6ea5d036ee4039718dca6aa49b2cff0b7d3dd96b',
     'payment/check_payment_status.php'  => '495866a1aac451699345185629dfbcaf93092b30',
-    'payment/icici_booking.php'         => '78de73e9ccd4c5ef4463983fc0da39531d5c48cc',   // icl1 + icl3 (24 Dec), adv2 (25 Dec 2026) - see PAY1_REPINNED
-    'payment/initiate_payment.php'      => '8b156375c36efd9e377204dc3cabbc0268ac200e',
+    'payment/icici_booking.php'         => '427b7ec1b769983b8e07e240ad2fbb8e36546f26',   // icl1 + icl3 (24 Dec), adv2 (25 Dec), ic1 (31 Dec 2026) - see PAY1_REPINNED
+    'payment/initiate_payment.php'      => '5ef83d824f7b230d9f9cbba486e912be6092a1fa',   // ic1 (31 Dec 2026)
+    'payment/bank_go.php'               => '3f125a08d5fd1c75848d391d3d44aa1671272d97',   // ic1: new
     'payment/payment_return.php'        => '2d2eac85bf29f547adcedc301e7111b0335c8b61',
     'payment/payment_webhook.php'       => '719fb13d99bf7caf1ac8017ca81d7614f302b840',
     'payment/test_sandbox.php'          => 'd5d63509c8827935b8be7fddeb2d95ce91accac4',
@@ -62,7 +63,7 @@ const PAY1_FROZEN = [
     'includes/bankmailaccounts.php'     => '8214f7aa73d780b69c8518b350f2bf44763a9a8f',
     'includes/agentdeposits.php'        => '099cb029d60ed5549ecf784c0a4adba92bac1a2b',
     'includes/payqr.php'                => '62bc872d6ac22fb9d5180c9272cb6350cd9fb8ce',
-    'includes/payadapter.php'           => 'bcd3bc6f84bfced48e3a73d145d1a39a5ac6fe3e',   // adv1 (20 Dec 2026) - see PAY1_REPINNED
+    'includes/payadapter.php'           => 'e49acd1d25518a9a042db758dfc76ef05d8b6d69',   // adv1 (20 Dec), ic1 (31 Dec 2026) - see PAY1_REPINNED
     'api/payment.php'                   => '388d1f515dab8cd873a0199b921b854e2105912d',
     'api/paylive.php'                   => '1ff1826ad16b6dab72b41a912eb302f3ce55ebcd',
     'admin/agent-deposits.php'          => 'f01883bfec13354578a7681cea8fe802f6ca4f9f',
@@ -98,7 +99,15 @@ const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
  * repeated bank message finds the payment row by its own reference. A booking with no advance is charged its fare as
  * before. Base blob f40af13b38f31c2fbd1eb0fb1bc61de2a930abc1.
  */
-const PAY1_REPINNED = ['payment/icici_booking.php', 'includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php', 'includes/payadapter.php'];
+/**
+ * ic1 (31 Dec 2026, owner: "icic banking le kam gareko xa ki nai ramor sita fix gara"): the bank's page refuses a visit
+ * that does not come from www.shreehariglobal.in, so the browser goes to it from a page of ours (icici_bank_hop,
+ * payment/bank_go.php) and .network is brought there first; a Pay Lab ₹1 is also recorded on the way back; the button
+ * names UPI while Instant UPI is off. What is charged, what counts as paid and who confirms are unchanged. Before:
+ * icici_booking 78de73e9ccd4c5ef4463983fc0da39531d5c48cc, initiate_payment 8b156375c36efd9e377204dc3cabbc0268ac200e,
+ * payadapter bcd3bc6f84bfced48e3a73d145d1a39a5ac6fe3e.
+ */
+const PAY1_REPINNED = ['payment/initiate_payment.php', 'payment/bank_go.php', 'payment/icici_booking.php', 'includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php', 'includes/payadapter.php'];
 
 echo "\n-- A. the bank files are the base's, byte for byte --\n";
 $bad = [];
