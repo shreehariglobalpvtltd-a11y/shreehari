@@ -483,6 +483,21 @@ final class AdminSessions
     }
 
     /**
+     * ps2 (31 Dec 2026, owner: "PIN ek choti matra"): the idle PIN lock in minutes for this role, 0 = never.
+     * staff_idle_lock_min for everyone; only counter / agent can be let off it, by staff_idle_lock_off_roles
+     * (JSON list, default none). Every other role keeps its lock whatever the list says.
+     */
+    public static function idleLockMin(string $role): int
+    {
+        $min = (int) Settings::getString('staff_idle_lock_min', '30');
+        if ($min > 0 && in_array($role, ['counter', 'agent'], true)
+            && in_array($role, array_map('strval', Settings::getArray('staff_idle_lock_off_roles', [])), true)) {
+            return 0;
+        }
+        return max(0, $min);
+    }
+
+    /**
      * 19 Nov 2026 (u7 review): should a resumed FIELD session open behind the PIN / pattern
      * relock? Yes when the idle lock is on (staff_idle_lock_min > 0, default 30), quick unlock is
      * on, the account has a PIN or pattern, and the device was last used longer ago than that.
@@ -490,7 +505,7 @@ final class AdminSessions
     public static function relockDue(int $adminId, string $lastSeen): bool
     {
         try {
-            $min = (int) Settings::getString('staff_idle_lock_min', '30');
+            $min = $adminId > 0 ? self::idleLockMin((string) Database::scalar('SELECT role FROM admins WHERE id = :i', ['i' => $adminId], '')) : 0;
             if ($adminId <= 0 || $min <= 0 || CounterPortal::noPinFor($adminId)) {   // 25 Dec 2026: no relock for the counter portal's roles
                 return false;
             }

@@ -1415,7 +1415,7 @@ function admin_footer(): void
        (default 30, 0 = off). Any tap, key or scroll in any tab of this
        browser counts as activity; a half-typed form warns before leaving. */
     try {
-        $idleMin = (int) Settings::getString('staff_idle_lock_min', '30');
+        $idleMin = AdminSessions::idleLockMin((string) (Auth::admin()['role'] ?? ''));
         if ($idleMin > 0 && class_exists('QuickUnlock') === false && is_file(INCLUDE_PATH . '/quickunlock.php')) {
             require_once INCLUDE_PATH . '/quickunlock.php';
         }
