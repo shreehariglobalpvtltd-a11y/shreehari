@@ -68,7 +68,7 @@ check('the bus is asked at most once a minute', str_contains($act, 'Date.now() -
 check('"Boarded" at the door only when the server says canBoard', preg_match_all('/d\.canBoard [!=]== true/', $act) === 2 && substr_count($act, "bt('zboard'") === 1);
 check('the camera is stopped on close, on hide and when it comes too late', preg_match('/function unscan\(\) \{ stopCam\(\)/', $act) === 1 && str_contains($act, 'if (document.hidden) stopCam()') && str_contains($act, 'if (dead()) { s.getTracks().forEach(t => t.stop())'));
 check('a new driver link warns that the old ones stop', str_contains($act, 'पुराना सबै लिङ्क बन्द हुन्छन्') && str_contains($act, 'Every old link of this bus stops'));
-check('F9 cannot sell under a sheet, Esc leaves', str_contains($act, "if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); return; }") && str_contains($act, 'else if (B.move && P.page() ==='));
+check('F9 cannot sell under a sheet, Esc leaves', str_contains($act, "if (/^F[2349]\$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return; }") && str_contains($act, 'else if (B.move && P.page() ==='));
 check('a photo is made small before it is sent', str_contains($act, '1600 / Math.max(im.width, im.height)') && str_contains($act, "'image/jpeg'"));
 $low = array_filter(array_map('intval', $all('/\.btn[^{}]*\{[^}]*min-height:(\d+)px/', $css)), static fn(int $h): bool => $h < 44);
 check('no button is made lower than 44 px', $low === [], $low);
