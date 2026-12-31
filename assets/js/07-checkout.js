@@ -478,29 +478,47 @@ function coAdvOk() {
       && x && !x.fareBad && x.total > min);
   } catch (e) { return false; }
 }
-function coAdvAsk() { return coAdvOk() && Flow.advFull !== Flow.draftId ? coAdvMin() : 0; }   // 0 = the whole fare
+/* ic1 (owner 31 Dec 2026: "500 advance tes vanda mathi collect garna milos"): any sum from the smallest advance up to
+   the fare, typed by the passenger; it belongs to this draft only. null = untouched (the smallest). */
+function coAdvAmt() { const a = Flow.advAmt; return a && a.id === Flow.draftId ? a.v : coAdvMin(); }
+function coAdvPart() { return coAdvOk() && Flow.advFull !== Flow.draftId; }                       // "advance" is the chosen one
+function coAdvLow() { return coAdvPart() && coAdvAmt() < coAdvMin(); }                            // typed, but too little
+function coAdvAsk() { const v = coAdvAmt(); return coAdvPart() && v < Flow.checkoutTotals().total ? v : 0; }   // 0 = the whole fare
 function coAdvPaint() {
   let box = $('#coAdv');
   const on = coAdvOk(), btn = $('#submitBookingBtn');
   if (!box && on) {
     const note = $('#coOnlineNote'); if (!note || !note.parentNode) return;
     box = document.createElement('div'); box.id = 'coAdv'; box.className = 'co-adv';
-    box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'अहिले कति तिर्ने? · Pay now');
     note.parentNode.insertBefore(box, note);
+    box.innerHTML = '<div class="co-adv-opts" role="radiogroup" aria-label="अहिले कति तिर्ने? · Pay now"></div>'
+      + '<label class="co-adv-amt" for="coAdvIn"><span>कति तिर्ने? · Amount ₹</span><input id="coAdvIn" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" aria-describedby="coAdvMsg"></label>'
+      + '<p id="coAdvMsg" role="status"></p>';
     box.addEventListener('click', e => {
       const b = e.target.closest('[data-adv]'); if (!b) return;
       Flow.advFull = b.getAttribute('data-adv') === 'full' ? Flow.draftId : '';
+      coAdvPaint();
+    });
+    box.querySelector('#coAdvIn').addEventListener('input', e => {
+      const v = digits(e.target.value).slice(0, 6); if (e.target.value !== v) e.target.value = v;
+      Flow.advAmt = { id: Flow.draftId, v: Number(v) || 0 };
       coAdvPaint();
     });
     const cc = $('#cCountry'); if (cc) cc.addEventListener('change', coAdvPaint);
   }
   if (box) box.hidden = !on;
   if (on) {
-    const min = coAdvMin(), tot = Flow.checkoutTotals().total, adv = coAdvAsk() > 0;
+    const min = coAdvMin(), tot = Flow.checkoutTotals().total, adv = coAdvPart(), amt = coAdvAmt(), low = coAdvLow(), left = Math.max(0, tot - amt);
     const opt = (k, sel, big, small) => '<button type="button" role="radio" data-adv="' + k + '" aria-checked="' + sel + '"><b>' + big + '</b><small>' + small + '</small></button>';
-    box.innerHTML = opt('min', adv, inr(min) + ' अग्रिम · Advance', 'सिट पक्का · बाँकी ' + inr(tot - min) + ' बस चढ्दा वा online')
-      + opt('full', !adv, inr(tot) + ' पूरा · Full', 'बस चढ्दा केही तिर्नु पर्दैन · Nothing at boarding')
-      + (adv ? '<p>अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable</p>' : '');
+    box.querySelector('.co-adv-opts').innerHTML = opt('min', adv, inr(min) + ' वा बढी अग्रिम · Advance', low ? 'सिट पक्का · Seat is held' : 'सिट पक्का · बाँकी ' + inr(left) + ' बस चढ्दा वा online')
+      + opt('full', !adv, inr(tot) + ' पूरा · Full', 'बस चढ्दा केही तिर्नु पर्दैन · Nothing at boarding');
+    const inp = box.querySelector('#coAdvIn'), msg = box.querySelector('#coAdvMsg');
+    inp.parentNode.hidden = msg.hidden = !adv;
+    if (document.activeElement !== inp) inp.value = String(amt || '');
+    inp.setAttribute('aria-invalid', low ? 'true' : 'false');
+    msg.classList.toggle('bad', low);
+    const say = low ? '⚠️ कम्तीमा ' + inr(min) + ' · At least ' + inr(min) : left > 0 ? 'अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable' : '✅ पूरा भाडा · Full fare';
+    if (msg.textContent !== say) msg.textContent = say;
   }
   if (btn && !btn.disabled) {
     const a = coAdvAsk();
@@ -1755,6 +1773,13 @@ async function submitBooking() {
       toast(t('tFixFields') + '  →  UTR / भुक्तानी प्रमाण');
       setTimeout(coScrollInvalid, 200);
     }
+    return;
+  }
+
+  /* ic1: a typed advance below the smallest one - said here, before anything is sent */
+  if (coAdvLow()) {
+    toast('कम्तीमा ' + inr(coAdvMin()) + ' अग्रिम लेख्नुहोस् · Pay at least ' + inr(coAdvMin()));
+    const ai = $('#coAdvIn'); if (ai) { ai.scrollIntoView({ behavior: 'smooth', block: 'center' }); ai.focus({ preventScroll: true }); }
     return;
   }
 

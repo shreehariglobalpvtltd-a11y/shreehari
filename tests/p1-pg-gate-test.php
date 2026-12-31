@@ -147,7 +147,9 @@ $rest();
 /* ---------------- 1 success ---------------- */
 echo "-- 1 success\n";
 $b = $mk(); $p = $press($b);
-check('1 Pay sends the browser to the bank (302, the bank\'s own https host)', $p['code'] === 302 && str_starts_with($p['loc'], 'https://pgpayuat.icici.bank.in/'), $p['code'] . ' ' . $p['loc'] . ' ' . strip_tags($p['body']));
+/* ic1 (31 Dec 2026): the browser goes on from a page of ours (icici_bank_hop), not a bare 302 - the bank checks where a visit comes from */
+$atBank = static fn(array $r): bool => $r['code'] === 200 && str_contains($r['body'], 'href="https://pgpayuat.icici.bank.in/');
+check('1 Pay sends the browser to the bank (our last page, the bank\'s own https host)', $atBank($p), $p['code'] . ' ' . $p['loc'] . ' ' . strip_tags($p['body']));
 check('1 the bank is asked to charge exactly the booking total', ($p['sale']['amount'] ?? '') === $amt($b), json_encode($p['sale']['amount'] ?? null));
 check('1 the attempt is on record (open)', ($intent($p['ref'])['state'] ?? '') === 'open');
 FakeBank::answer($p['ref'], 'SUC', $amt($b));
@@ -170,7 +172,7 @@ $r = $http([$ret($S1, $msg($p['ref'], '039'))])[0];
 check('2 the bank says rejected: 303 pg=fail', $r['code'] === 303 && str_contains($r['loc'], 'pg=fail'), $r['code'] . ' ' . $r['loc']);
 check('2 ... the attempt is failed, nothing recorded, the booking still waits', ($intent($p['ref'])['state'] ?? '') === 'failed' && $proofs($b) === [] && $status($b) === 'pending' && $tickets($b) === 0);
 $rj = $press($b);
-check('2 the customer can try again after a failure', $rj['code'] === 302 && $rj['ref'] !== '' && $rj['ref'] !== $p['ref'], (string) $rj['code']);
+check('2 the customer can try again after a failure', $atBank($rj) && $rj['ref'] !== '' && $rj['ref'] !== $p['ref'], (string) $rj['code']);
 $b = $mk(); $p = $press($b);
 FakeBank::answer($p['ref'], 'SUC', $amt($b));
 $bad = ['secureHash' => str_repeat('0', 64)] + $msg($p['ref'], '0000'); $n0 = FakeBank::asked();
@@ -221,7 +223,7 @@ echo "-- 5 double click\n";
 $b = $mk();
 $clicks = [];
 for ($i = 0; $i < 5; $i++) { $clicks[] = $press($b); }
-$opened = array_values(array_filter($clicks, static fn($c) => $c['code'] === 302));
+$opened = array_values(array_filter($clicks, $atBank));
 /* today's rule is at most 3 open bank pages; "only one" waits for the owner (P2-3, a pinned bank file) */
 check('5 Pay pressed 5 times: at most 3 bank pages, then 429', count($opened) === 3 && $clicks[3]['code'] === 429 && $clicks[4]['code'] === 429, json_encode(array_column($clicks, 'code')));
 check('5 ... each with its own reference', count(array_unique(array_column($opened, 'ref'))) === 3);
@@ -247,7 +249,7 @@ for ($i = 1; $i <= 3; $i++) {
 /* ---------------- 6 amount tamper ---------------- */
 echo "-- 6 amount tamper\n";
 $b = $mk(); $p = $press($b, '&amount=1&total=1');
-check('6 &amount=1 in the URL: the bank is still asked for the real total', $p['code'] === 302 && ($p['sale']['amount'] ?? '') === $amt($b), json_encode($p['sale']['amount'] ?? null));
+check('6 &amount=1 in the URL: the bank is still asked for the real total', $atBank($p) && ($p['sale']['amount'] ?? '') === $amt($b), json_encode($p['sale']['amount'] ?? null));
 FakeBank::answer($p['ref'], 'SUC', '1.00');
 $r = $http([$ret($S1, $msg($p['ref'], '0000', ['amount' => $amt($b)]))])[0];
 check('6 the bank charged 1.00 while the message says the full fare: held, NOT confirmed', str_contains($r['loc'], 'pg=held') && $status($b) === 'pending' && $tickets($b) === 0 && $proofs($b) === [], $r['loc'] . ' ' . $status($b));

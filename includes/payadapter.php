@@ -188,7 +188,10 @@ final class IciciAdapter implements PaymentAdapter
 
     public function label(): array
     {
-        return ['en' => 'Card / Net banking', 'hi' => 'कार्ड / नेट बैंकिंग', 'ne' => 'कार्ड / नेट बैंकिङ'];
+        /* ic1: the bank's page takes UPI too - say so when our own Instant UPI is not on the pay page */
+        return Settings::getBool('icici_upi_qr_on', true)
+            ? ['en' => 'Card / Net banking', 'hi' => 'कार्ड / नेट बैंकिंग', 'ne' => 'कार्ड / नेट बैंकिङ']
+            : ['en' => 'UPI / Card / Net banking', 'hi' => 'UPI / कार्ड / नेट बैंकिंग', 'ne' => 'UPI / कार्ड / नेट बैंकिङ'];
     }
 
     public function available(): bool

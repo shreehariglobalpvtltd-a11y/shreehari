@@ -20,6 +20,10 @@
  * cancel / My Bookings. No attempt starts in the last 2 minutes of the hold, and an
  * attempt never outlives the hold (no floor), so re-opening the bank page cannot
  * keep a seat for ever.
+ *
+ * ic1 (31 Dec 2026): the bank's page opens only for a visit that comes from the registered address
+ * (icici_booking.php "THE DOOR TO THE BANK"): another door (.network) is brought to it first, and the
+ * browser then goes on from a page of ours instead of a bare 302 (a WhatsApp button has no address).
  */
 
 declare(strict_types=1);
@@ -46,6 +50,14 @@ $owner   = $booking !== null && (in_array($pnr, Auth::ownPnrs(), true) || Auth::
 if ($booking === null || !$owner) {
     http_response_code(404);
     icici_render_page('बुकिङ भेटिएन', '<p>Booking <code>' . icici_h($pnr) . '</code> not found. Open the payment from the phone that booked it, or from My Bookings.</p>', 'bad');
+    exit;
+}
+/* ic1: on another door the same page is opened again on the registered address, before anything starts; the
+   booking's own key goes along because this browser's session stays behind */
+$door = icici_is_uat() ? '' : icici_other_door();
+if ($door !== '') {
+    header('Cache-Control: no-store');
+    header('Location: ' . $door . '/payment/initiate_payment.php?pnr=' . rawurlencode($pnr) . '&k=' . rawurlencode(Ticket::downloadToken($pnr)), true, 303);
     exit;
 }
 require_once INCLUDE_PATH . '/payadapter.php';
@@ -120,10 +132,7 @@ if (!$response) {
 icici_log('INITIATE_RESPONSE', ['pnr' => $pnr] + $response);
 
 /* pg1: the browser goes only to the bank's own https host (icicibank.com / icici.bank.in) */
-$bankHost = strtolower((string) parse_url((string) ($response['redirectURI'] ?? ''), PHP_URL_HOST));
-if (isset($response['redirectURI'], $response['tranCtx'])
-    && str_starts_with(strtolower((string) $response['redirectURI']), 'https://')
-    && preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', $bankHost) === 1) {
+if (isset($response['redirectURI'], $response['tranCtx']) && icici_is_bank_url((string) $response['redirectURI'])) {
     PayEvents::log((int) $booking['id'], $pnr, 'icici_open');
     /* pg1: the pay page can ask the bank about this attempt even if the customer never comes back.
        pg2: the attempt lives exactly as long as the (just kept) hold - never longer (no floor):
@@ -132,7 +141,7 @@ if (isset($response['redirectURI'], $response['tranCtx'])
     PayIntents::create((int) $booking['id'], 'icici', 'sale', $txnNo, (float) $amount, ICICI_ENVIRONMENT, null, $ttl);
     /* the way back from the bank (payment_return.php -> smartpay.php, no key in the URL) */
     PayIntents::rememberReturn($pnr, $ttl);
-    header('Location: ' . $response['redirectURI'] . '?tranCtx=' . urlencode((string) $response['tranCtx']), true, 302);
+    icici_bank_hop($response['redirectURI'] . '?tranCtx=' . urlencode((string) $response['tranCtx']));
     exit;
 }
 

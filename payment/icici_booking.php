@@ -565,8 +565,16 @@ function icici_apply_result(array $data, string $source, ?string $raw = null): a
         return ['state' => 'invalid', 'booking' => null, 'message' => 'Wrong merchant.'];
     }
     if (icici_is_lab_ref($txnNo)) {
-        /* a Pay Lab test (UAT): no booking, no office alert - the lab asks the bank itself */
+        /* a Pay Lab test: no booking, no office alert. ic1: its result is asked at the bank and kept here too - the
+           owner may come back signed out, and a paid ₹1 must not be lost with the page */
         icici_log($source . '_LAB', ['txn' => $txnNo, 'code' => (string) ($data['responseCode'] ?? '')]);
+        $it = PayIntents::byRef($txnNo);
+        if ($it !== null && (string) $it['state'] === 'open') {
+            $st = icici_status_check($txnNo, 10);
+            if (in_array($st['state'], ['success', 'failed'], true)) {
+                PayIntents::finish((int) $it['id'], $st['state'] === 'success' ? 'paid' : 'failed', $st['code']);
+            }
+        }
         return ['state' => 'orphan', 'booking' => null, 'message' => 'lab'];
     }
 
@@ -944,6 +952,67 @@ function icici_sweep_intents(int $limit = 10): array
         }
     }
     return $out;
+}
+
+/* ---------------------------------------------------------------------
+ * ic1 (31 Dec 2026): THE DOOR TO THE BANK.
+ *
+ * ICICI's payment page opens only for a browser that arrives FROM the web address registered with the
+ * bank (https://www.shreehariglobal.in - the Referer of the visit). Measured on the live keys: from
+ * .network, from WhatsApp, or with no address at all it answers "DOMAIN VALIDATION FAIL". So nobody is
+ * sent to the bank by a bare redirect any more: the last page before the bank is always one of ours, on
+ * the registered address (icici_bank_hop), and a visit on another door is brought there first.
+ * --------------------------------------------------------------------- */
+
+/** https, and the bank's own host (icicibank.com / icici.bank.in) - the only place the door opens to. */
+function icici_is_bank_url(string $url): bool
+{
+    return str_starts_with(strtolower($url), 'https://')
+        && preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', strtolower((string) parse_url($url, PHP_URL_HOST))) === 1;
+}
+
+/** The registered address when THIS request is on another door ('' = already there, or a local test install). */
+function icici_other_door(?string $here = null, ?string $app = null): string
+{
+    $site = defined('SITE_BASE_URL') ? rtrim((string) SITE_BASE_URL, '/') : '';
+    if (!str_starts_with($site, 'https://')) {
+        return '';
+    }
+    $want = strtolower((string) parse_url($site, PHP_URL_HOST));
+    $here = strtolower((string) preg_replace('/:\d+$/', '', $here ?? (string) ($_SERVER['HTTP_HOST'] ?? '')));
+    /* only on the server that really answers for that address - a copy elsewhere stays where it is */
+    return $want !== strtolower((string) parse_url($app ?? APP_URL, PHP_URL_HOST)) || $here === $want ? '' : $site;
+}
+
+function icici_door_sign(string $bankUrl): string
+{
+    return hash_hmac('sha256', 'bank_go|' . $bankUrl, (string) APP_KEY);
+}
+
+/** A bank page as a link for a page on another door (the Pay Lab lives on .network): bank_go.php on the registered address. */
+function icici_door_url(string $bankUrl): string
+{
+    $site = icici_other_door();
+    if ($site === '' || !icici_is_bank_url($bankUrl)) {
+        return $bankUrl;
+    }
+    return $site . '/payment/bank_go.php?u=' . rtrim(strtr(base64_encode($bankUrl), '+/', '-_'), '=') . '&s=' . icici_door_sign($bankUrl);
+}
+
+/** The last page before the bank: goes on by itself, with a button when the browser does not. */
+function icici_bank_hop(string $bankUrl): void
+{
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('Referrer-Policy: strict-origin-when-cross-origin');   // the bank sees our address, never the page's query
+    $u = icici_h($bankUrl);
+    echo '<!doctype html><html lang="ne"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+       . '<meta name="robots" content="noindex"><meta name="referrer" content="strict-origin-when-cross-origin"><title>ICICI Bank</title>'
+       . '<style>body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f7f8fb;color:#122445;margin:0;padding:16px;text-align:center}'
+       . 'h1{font-size:20px;margin:72px 0 8px}p{color:#4c5b75;margin:0 0 22px}'
+       . 'a{display:inline-block;background:#0d47c6;color:#fff;padding:15px 24px;border-radius:12px;text-decoration:none;font-weight:700}</style></head><body>'
+       . '<h1>🔒 ICICI Bank खुल्दैछ…</h1><p>Opening the bank\'s secure page</p><a id="go" href="' . $u . '">बैंकको पेज खोल्नुहोस् · Open</a>'
+       . '<script>location.replace(document.getElementById("go").href);</script></body></html>';
 }
 
 /** Small self-contained result page (the old redirect targets never existed). */

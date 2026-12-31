@@ -124,15 +124,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['ajax']
         $req['secureHash'] = icici_generate_secure_hash($req);
         $raw  = icici_http_post(ICICI_URL_INITIATE_SALE, (string) json_encode($req, JSON_UNESCAPED_SLASHES), 'application/json');
         $d    = $raw !== null ? icici_decode_json($raw) : null;
-        $host = is_array($d) ? strtolower((string) parse_url((string) ($d['redirectURI'] ?? ''), PHP_URL_HOST)) : '';
-        if (!is_array($d) || !isset($d['redirectURI'], $d['tranCtx']) || preg_match('/(^|\.)(icicibank\.com|icici\.bank\.in)$/', $host) !== 1) {
+        if (!is_array($d) || !isset($d['redirectURI'], $d['tranCtx']) || !icici_is_bank_url((string) $d['redirectURI'])) {
             $out(['ok' => false, 'error' => 'बैंकको pay पेज बनेन · ' . (is_array($d) ? (string) ($d['respDescription'] ?? $d['responseCode'] ?? '') : 'no answer')]);
         }
         if (!$uat) {
             Logger::audit('paylab.real_test', 'icici', $ref, null, ['kind' => 'sale', 'amount' => 1], 'Real ₹1 Pay Lab test started');
         }
         PayIntents::create(null, 'icici', 'lab_sale', $ref, 1.0, (string) ICICI_ENVIRONMENT, null, 1800, $me);
-        $out(['ok' => true, 'ref' => $ref, 'url' => (string) $d['redirectURI'] . '?tranCtx=' . urlencode((string) $d['tranCtx'])]);
+        $out(['ok' => true, 'ref' => $ref, 'url' => icici_door_url((string) $d['redirectURI'] . '?tranCtx=' . urlencode((string) $d['tranCtx']))]);   // ic1: this page is on .network, the bank opens only from .in
     }
 
     if ($act === 'status') {

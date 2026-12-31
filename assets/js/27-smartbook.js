@@ -844,23 +844,40 @@
      passenger's Online sale only, India / ₹ / to Nepal; the server keeps the rule (SmartBook::bookNow, AdvancePay). */
   function advMin() { var s = (window.SHG_BOOT && SHG_BOOT.settings) || {}; return s.advance_pay_on ? Math.max(1, Number(s.advance_pay_min) || 100) : 0; }
   function advOk() { return !STAFF && advMin() > 0 && !!(S.q && S.q.ok && S.q.price) && S.dir === 'toNepal' && S.cc !== 'NP' && !inNpr() && S.q.price.total > advMin(); }
-  function advAsk() { return advOk() && !S.advFull ? advMin() : 0; }
+  /* ic1 (owner 31 Dec 2026: "500 advance tes vanda mathi"): any sum from the smallest advance up to the fare (S.advAmt; null = the smallest) */
+  function advAmt() { return S.advAmt == null ? advMin() : S.advAmt; }
+  function advPart() { return advOk() && !S.advFull; }
+  function advLow() { return advPart() && advAmt() < advMin(); }
+  function advAsk() { return advPart() && advAmt() < S.q.price.total ? advAmt() : 0; }   // 0 = the whole fare
   function advPaint() {
     var on = advOk(), box = $('sbAdv');
     if (!box) {
       if (!on) return;
       var tot = $('sbCur'); if (!tot || !tot.parentNode) return;   /* the journey summary is not drawn on a phone */
       box = document.createElement('div'); box.id = 'sbAdv'; box.className = 'co-adv';
-      box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Online: अहिले कति तिर्ने? · Pay now');
+      box.innerHTML = '<div class="co-adv-opts" role="radiogroup" aria-label="Online: अहिले कति तिर्ने? · Pay now"></div>'
+        + '<label class="co-adv-amt" for="sbAdvIn"><span>कति तिर्ने? · Amount ₹</span><input id="sbAdvIn" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" aria-describedby="sbAdvMsg"></label>'
+        + '<p id="sbAdvMsg" role="status"></p>';
       tot.parentNode.insertBefore(box, tot.nextSibling);
       box.addEventListener('click', function (e) { var b = e.target.closest('[data-adv]'); if (b) { S.advFull = b.getAttribute('data-adv') === 'full'; advPaint(); } });
+      $('sbAdvIn').addEventListener('input', function (e) {
+        var v = digits(e.target.value).slice(0, 6); if (e.target.value !== v) e.target.value = v;
+        S.advAmt = Number(v) || 0; advPaint();
+      });
     }
     box.hidden = !on;
     var a = advAsk(), r = function (n) { return '₹' + Number(n).toLocaleString('en-IN'); };
     if (on) {
       var full = S.q.price.total, opt = function (k, sel, big, small) { return '<button type="button" role="radio" data-adv="' + k + '" aria-checked="' + sel + '"><b>' + big + '</b><small>' + small + '</small></button>'; };
-      box.innerHTML = opt('min', a > 0, r(advMin()) + ' अग्रिम · Advance', 'Online · सिट पक्का, बाँकी ' + r(full - advMin()) + ' बस चढ्दा')
-        + opt('full', !a, r(full) + ' पूरा · Full', 'Online · बस चढ्दा केही तिर्नु पर्दैन') + (a ? '<p>अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable</p>' : '');
+      var part = advPart(), low = advLow(), left = Math.max(0, full - advAmt()), inp = $('sbAdvIn'), msg = $('sbAdvMsg');
+      box.querySelector('.co-adv-opts').innerHTML = opt('min', part, r(advMin()) + ' वा बढी अग्रिम · Advance', low ? 'Online · सिट पक्का' : 'Online · सिट पक्का, बाँकी ' + r(left) + ' बस चढ्दा')
+        + opt('full', !part, r(full) + ' पूरा · Full', 'Online · बस चढ्दा केही तिर्नु पर्दैन');
+      inp.parentNode.hidden = msg.hidden = !part;
+      if (document.activeElement !== inp) inp.value = String(advAmt() || '');
+      inp.setAttribute('aria-invalid', low ? 'true' : 'false');
+      msg.classList.toggle('bad', low);
+      var say2 = low ? '⚠️ कम्तीमा ' + r(advMin()) + ' · At least ' + r(advMin()) : left > 0 ? 'अग्रिम रकम फिर्ता हुँदैन · Advance is non-refundable' : '✅ पूरा भाडा · Full fare';
+      if (msg.textContent !== say2) msg.textContent = say2;
     }
     var sm = root.querySelector('#sbOnline small');
     if (sm && !STAFF) { sm.textContent = a ? r(a) + ' अहिले · now' : tr('onlineSub'); }
@@ -1874,6 +1891,11 @@
       return;
     }
     if (S.busy) return;
+    if (pay === 'online' && advLow()) {   // ic1: too little typed - said before the seat map opens
+      say('कम्तीमा ₹' + advMin() + ' अग्रिम लेख्नुहोस् · Pay at least ₹' + advMin());
+      try { $('sbAdvIn').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('sbAdvIn').focus({ preventScroll: true }); } catch (x) {}
+      return;
+    }
     // 19 Nov 2026: "Part paid" needs the amount, or the note would say nothing
     if (STAFF && pay === 'cash' && $('sbxCashWhen') && $('sbxCashWhen').value === 'partial' && !(Number(($('sbxCashAmt') || {}).value) > 0)) {
       say('आंशिक भए रकम लेख्नुहोस् · Part paid: enter the amount (₹)');
