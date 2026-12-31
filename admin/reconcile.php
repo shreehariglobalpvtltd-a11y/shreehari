@@ -96,8 +96,9 @@ $refunds = Database::fetch(
 ) ?? ['n' => 0, 'amt' => 0, 'oldest' => null];
 
 /* 5. paid more than the ticket now costs -------------------------------- */
+require_once INCLUDE_PATH . '/refunddesk.php';   // pr1: less what was already given back
 $over = Database::fetchAll(
-    "SELECT b.id, b.pnr, b.status, b.total_amount, b.refund_status, b.refund_amount, SUM(p.amount) AS paid
+    "SELECT b.id, b.pnr, b.status, b.total_amount, b.refund_status, b.refund_amount, SUM(p.amount) - " . RefundDesk::backSql('b') . " AS paid
        FROM bookings b JOIN payments p ON p.booking_id = b.id AND p.status = 'verified'
       GROUP BY b.id
      HAVING paid > b.total_amount + 1
@@ -258,7 +259,8 @@ admin_header('Money Reconciliation', 'reconcile');
 <div class="panel">
   <h2>5. Paid more than the ticket now costs (<?= count($over) ?>)</h2>
   <p class="rc-note">A seat was cancelled after the full cash was taken: the ticket total went down, the payment did not. The difference
-    was either handed back to the passenger or kept as the cancellation fee — note which on the ticket.</p>
+    was either handed back to the passenger or kept as the cancellation fee — open the ticket and record it under
+    “बढी पैसा फिर्ता · Extra money given back”.</p>
   <?php if ($over !== []): ?>
   <div class="dt-wrap"><table class="dt card-table">
     <thead><tr><th>PNR</th><th>Status</th><th data-type="num">Ticket now</th><th data-type="num">Paid</th><th data-type="num">Difference</th><th>Refund</th></tr></thead>

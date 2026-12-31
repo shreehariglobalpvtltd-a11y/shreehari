@@ -334,6 +334,23 @@ final class CounterBook
             $rows[$k]['refund'] += (float) $r['amt'];
         }
 
+        /* pr1 (31 Dec 2026): extra money given back on a ticket that stays valid - on the day it was handed over */
+        require_once __DIR__ . '/refunddesk.php';
+        if (RefundDesk::kindReady()) {
+            foreach (Database::fetchAll(
+                "SELECT $codeExpr AS code, $sellerExpr AS seller, COALESCE(SUM(rf.amount), 0) AS amt
+                   FROM refunds rf
+                   JOIN bookings b ON b.id = rf.booking_id
+                   $sellJoin
+                  WHERE rf.kind = '" . RefundDesk::OVER . "' AND rf.status = 'paid'
+                    AND rf.paid_at >= :f AND rf.paid_at < :t1
+                  GROUP BY code, seller", $w) as $r) {
+                $k = $keyOf((string) $r['code'], (int) $r['seller']);
+                $row($k);
+                $rows[$k]['refund'] += (float) $r['amt'];
+            }
+        }
+
         foreach (Database::fetchAll(
             "SELECT $codeExpr AS code, $sellerExpr AS seller, COUNT(*) AS n, COALESCE(SUM(" . AdvancePay::dueSql('b') . "), 0) AS amt
                FROM bookings b

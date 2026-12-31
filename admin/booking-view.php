@@ -883,6 +883,34 @@ if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['
     }
 }
 
+/* ---- Extra money given back, ticket stays valid (pr1, 31 Dec 2026) ----
+   A price lowered after the money was taken leaves the passenger owed the difference. RefundDesk::giveBack()
+   writes one refunds row and an audit line; the ticket, price, payment and commission do not move. */
+if ($b !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'] ?? '', ['give_back', 'give_back_undo'], true)) {
+    if (!Security::verifyCsrf()) {
+        $flash = ['bad', 'Session expired — please try again.'];
+    } else {
+        try {
+            if (!Auth::can('refunds.process')) {
+                throw new RuntimeException('Only the office records money given back.');
+            }
+            require_once INCLUDE_PATH . '/refunddesk.php';
+            $gbNote = (string) ($_POST['gb_note'] ?? '');
+            if ($_POST['action'] === 'give_back') {
+                $gbAmt = str_replace([',', '₹', ' '], '', trim((string) ($_POST['gb_amount'] ?? '')));
+                if (!is_numeric($gbAmt)) { throw new RuntimeException('Type the amount in numbers only.'); }
+                $gbRes = RefundDesk::giveBack((int) $b['id'], (float) $gbAmt, (string) ($_POST['gb_method'] ?? ''), (string) ($_POST['gb_utr'] ?? ''), $gbNote, (int) $admin['id']);
+            } else {
+                $gbRes = RefundDesk::undoGiveBack((int) $b['id'], (int) ($_POST['gb_id'] ?? 0), $gbNote, (int) $admin['id']);
+            }
+            $flash = [$gbRes['done'] ? 'ok' : 'warn', $gbRes['message']];
+            $b = BookingService::detail($pnr);
+        } catch (Throwable $e) {
+            $flash = ['bad', $e->getMessage()];
+        }
+    }
+}
+
 /* ---- Request correction (15 Oct 2026, owner: approval for money edits) --
    Anyone who can open this ticket (the scope guard above already nulled a
    foreign one) may ASK the office to correct the fare, the payment method,
@@ -3058,6 +3086,57 @@ $ticket = $b['ticket'] ?? null;
       <?php endforeach; ?>
     </ul>
   <?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>
+
+<?php
+/* pr1 (31 Dec 2026): extra money on a ticket that stays valid - shown only when there is some, or some was given back. */
+$gbOver = 0.0; $gbRows = [];
+if (Auth::can('refunds.view') && in_array((string) $b['status'], ['confirmed', 'completed'], true)) {
+    try {
+        require_once INCLUDE_PATH . '/refunddesk.php';
+        if (RefundDesk::kindReady()) { $gbOver = RefundDesk::overFor($b); $gbRows = RefundDesk::givenBack((int) $b['id']); }
+    } catch (Throwable $e) { $gbOver = 0.0; $gbRows = []; }
+}
+if ($gbOver > 0 || $gbRows !== []):
+    $gbMay = Auth::can('refunds.process');
+    $gbIn  = 'padding:9px 10px;border:1px solid var(--line);border-radius:8px;min-height:42px;font-size:14px';
+?>
+<div class="panel" id="giveBack" style="scroll-margin-top:130px">
+  <h2>💵 बढी पैसा फिर्ता · Extra money given back</h2>
+  <div style="padding:4px 16px 16px">
+  <?php if ($gbOver > 0): ?>
+    <p style="margin:8px 0"><b><?= Security::e(inr($gbOver)) ?></b> बढी आएको छ, यात्रुलाई फिर्ता दिनुपर्छ · received above the ticket price.</p>
+    <?php if ((string) ($b['refund_status'] ?? '') === 'pending'): ?>
+      <p class="muted">यो टिकटको फिर्ता पहिले नै <a href="<?= $base ?>/admin/refunds.php?pnr=<?= urlencode($pnr) ?>">Refund desk</a> मा छ — त्यहीँ मिलाउनुहोस्।</p>
+    <?php elseif ($gbMay): ?>
+    <form method="post" action="?pnr=<?= urlencode($pnr) ?>#giveBack" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"
+          onsubmit="if(!confirm('पैसा यात्रुलाई दिइसक्नुभयो? · Has the money been given back? The ticket stays valid.'))return false;this.querySelector('button').disabled=true">
+      <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="action" value="give_back">
+      <label style="font-size:12.5px">रकम · Amount ₹<br><input type="number" name="gb_amount" step="0.01" min="0.01" max="<?= Security::e(number_format($gbOver, 2, '.', '')) ?>" value="<?= Security::e(number_format($gbOver, 2, '.', '')) ?>" required style="width:120px;<?= $gbIn ?>"></label>
+      <label style="font-size:12.5px">कसरी दियो? · How<br><select name="gb_method" required style="<?= $gbIn ?>"><option value="">— छान्नुहोस् —</option><?php foreach (RefundDesk::METHODS as $gm => $gl): ?><option value="<?= Security::e($gm) ?>"><?= Security::e($gl) ?></option><?php endforeach; ?></select></label>
+      <label style="font-size:12.5px">UTR (नगदमा चाहिँदैन · not for cash)<br><input type="text" name="gb_utr" maxlength="40" autocomplete="off" style="<?= $gbIn ?>"></label>
+      <label style="font-size:12.5px;flex:1 1 180px">कारण · Reason<br><input type="text" name="gb_note" maxlength="200" minlength="3" required placeholder="छुट दिएको · discount" style="width:100%;<?= $gbIn ?>"></label>
+      <button class="btn ok" type="submit" style="min-height:42px">✓ फिर्ता दियो · Given back</button>
+    </form>
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">टिकट रद्द हुँदैन। पैसा यहाँबाट जाँदैन, दिइसकेपछि मात्र राख्नुहोस्। काउन्टरको दराजबाट दिएको भए दिनको हिसाबमा “फिर्ता दिएको” पनि लेख्नुहोस्। · The ticket is not cancelled and no money is sent from here. If it came from the counter drawer, add “Refund given” in that day's account too.</p>
+    <?php else: ?><p class="muted">फिर्ता अफिसले राख्छ · the office records it.</p><?php endif; ?>
+  <?php else: ?><p style="margin:8px 0">✅ बढी पैसा बाँकी छैन · nothing extra is owed now.</p><?php endif; ?>
+  <?php foreach ($gbRows as $gr): $gOk = (string) $gr['status'] === 'paid'; ?>
+    <div style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:13.5px<?= $gOk ? '' : ';opacity:.65' ?>">
+      <b<?= $gOk ? '' : ' style="text-decoration:line-through"' ?>><?= Security::e(inr((float) $gr['amount'])) ?></b> · <?= Security::e(RefundDesk::METHODS[(string) $gr['method']] ?? (string) $gr['method']) ?><?= !empty($gr['utr']) ? ' · <span class="mono">' . Security::e((string) $gr['utr']) . '</span>' : '' ?>
+      · <?= Security::e(formatDate((string) $gr['paid_at'], 'j M Y, g:i A')) ?><?= !empty($gr['by_name']) ? ' · ' . Security::e((string) $gr['by_name']) : '' ?>
+      <div class="muted"><?= Security::e((string) $gr['note']) ?></div>
+      <?php if ($gOk && $gbMay): ?>
+      <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">गल्ती भयो? हटाउनुहोस् · Undo</summary>
+        <form method="post" action="?pnr=<?= urlencode($pnr) ?>#giveBack" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="action" value="give_back_undo"><input type="hidden" name="gb_id" value="<?= (int) $gr['id'] ?>">
+          <input type="text" name="gb_note" required minlength="3" maxlength="150" placeholder="कारण · Reason" aria-label="Reason" style="<?= $gbIn ?>"><button class="btn bad" type="submit">हटाउनुहोस् · Undo</button>
+        </form></details>
+      <?php endif; ?>
+    </div>
+  <?php endforeach; ?>
   </div>
 </div>
 <?php endif; ?>

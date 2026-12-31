@@ -339,6 +339,15 @@ final class TicketEdit
             }
             $delta = round($total - $oldTotal, 2);
             $pnr   = (string) $b['pnr'];
+            /* pr1 (31 Dec 2026): money already given back is not on this ticket any more. A dearer fare would print
+               PAID for it, so that record is undone first. */
+            if ($delta > 0) {
+                require_once __DIR__ . '/refunddesk.php';
+                $back = array_sum(array_map(static fn(array $r): float => (string) $r['status'] === 'paid' ? (float) $r['amount'] : 0.0, RefundDesk::givenBack($bookingId)));
+                if ($back > 0 && $total > RefundDesk::capFor($bookingId)['cap'] + 0.004) {
+                    throw new RuntimeException(inr($back) . ' was given back on ' . $pnr . '. Undo that record first, then raise the fare.');
+                }
+            }
             $tail  = 'fare corrected ' . inr($oldTotal) . ' -> ' . inr($total);
 
             Database::update('bookings', BookingService::fxFollow($b, (float) $total) + [   // wx1: frozen NPR follows the corrected fare

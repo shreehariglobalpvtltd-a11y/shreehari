@@ -383,13 +383,14 @@ final class DataAudit
     /** More verified money than the ticket costs — somebody is owed change. */
     public static function moneyOverpaid(string $since, string $today): ?array
     {
+        require_once __DIR__ . '/refunddesk.php';   // pr1: money already given back is not owed any more
         $rows = Database::fetchAll(
             "SELECT b.id
                FROM bookings b
                JOIN payments p ON p.booking_id = b.id AND p.status = 'verified'
               WHERE b.created_at >= :s AND b.status IN ('pending','confirmed','completed')
               GROUP BY b.id, b.total_amount
-             HAVING SUM(p.amount) > b.total_amount + 1
+             HAVING SUM(p.amount) - " . RefundDesk::backSql('b') . " > b.total_amount + 1
               LIMIT 200",
             ['s' => $since . ' 00:00:00']
         );
@@ -401,7 +402,7 @@ final class DataAudit
             'severity' => Health::WARN,
             'title'    => count($rows) . ' booking(s) have more verified payment than the ticket price',
             'detail'   => 'Usually a payment verified twice, or a ticket made cheaper after it was paid. The passenger may be owed money back.',
-            'fix'      => "1. Open each booking below > Payments.\n2. Reject the duplicate payment, or record the refund of the difference.",
+            'fix'      => "1. Open each booking below > Payments.\n2. Reject the duplicate payment, or give the difference back and record it there: \"Extra money given back\".",
             'ids'      => self::sample(array_column($rows, 'id')),
             'count'    => count($rows),
         ];

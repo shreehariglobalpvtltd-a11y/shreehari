@@ -67,7 +67,11 @@ final class RefundDesk
     /** Methods whose refund needs the transfer's UTR / transaction id. */
     public const UTR_METHODS = ['upi', 'bank', 'gateway', 'esewa'];
 
+    /** pr1 (31 Dec 2026): refunds.kind - a normal refund, or extra money given back on a ticket that stays valid. */
+    public const OVER = 'over';
+
     private static ?bool $ready = null;
+    private static ?bool $kinds = null;
 
     private function __construct() {}
 
@@ -90,6 +94,36 @@ final class RefundDesk
     public static function resetCache(): void
     {
         self::$ready = null;
+        self::$kinds = null;
+    }
+
+    /** Has database/upgrade-2026-12-31-pr1-part-refund.sql run? */
+    public static function kindReady(): bool
+    {
+        if (self::$kinds === null) {
+            try {
+                self::$kinds = self::ready() && Database::exists(
+                    "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'refunds' AND column_name = 'kind'"
+                );
+            } catch (Throwable $e) {
+                self::$kinds = false;
+            }
+        }
+        return self::$kinds;
+    }
+
+    /** SQL: only the refunds of a cancellation (a give-back is never "the approved refund" of the desk). */
+    private static function notOver(): string
+    {
+        return self::kindReady() ? " AND kind <> '" . self::OVER . "'" : '';
+    }
+
+    /** SQL: what already went back on booking $b (approved or paid, every kind). */
+    public static function backSql(string $b = 'b'): string
+    {
+        return self::ready()
+            ? "COALESCE((SELECT SUM(rfb.amount) FROM refunds rfb WHERE rfb.booking_id = {$b}.id AND rfb.status IN ('approved','paid')), 0)"
+            : '0';
     }
 
     /**
@@ -277,7 +311,7 @@ final class RefundDesk
                 throw new RuntimeException('Refund for ' . $b['pnr'] . ' is not approved yet - approve it first.');
             }
             $r = Database::fetchForUpdate(
-                "SELECT * FROM refunds WHERE booking_id = :b AND status IN ('approved','paid') ORDER BY id DESC LIMIT 1",
+                "SELECT * FROM refunds WHERE booking_id = :b AND status IN ('approved','paid')" . self::notOver() . ' ORDER BY id DESC LIMIT 1',
                 ['b' => (int) $b['id']]
             )[0] ?? null;
             if ($r === null) {
@@ -428,6 +462,127 @@ final class RefundDesk
     }
 
     /* =================================================================
+     *  Extra money given back on a ticket that stays valid (pr1, 31 Dec 2026)
+     * ================================================================= */
+
+    /**
+     * What this live ticket has received above its price and not yet given back.
+     *
+     * @param array<string, mixed> $b a bookings row
+     */
+    public static function overFor(array $b): float
+    {
+        if (!in_array((string) ($b['status'] ?? ''), ['confirmed', 'completed'], true)) {
+            return 0.0;
+        }
+        $c = self::capFor((int) ($b['id'] ?? 0));
+        return max(0.0, round($c['verified'] - $c['refunded'] - (float) ($b['total_amount'] ?? 0), 2));
+    }
+
+    /** @return array<int, array<string, mixed>> the give-backs of one ticket, newest first (undone ones too) */
+    public static function givenBack(int $bookingId): array
+    {
+        return self::kindReady() ? Database::fetchAll(
+            "SELECT r.*, COALESCE(NULLIF(a.full_name, ''), a.username) AS by_name
+               FROM refunds r LEFT JOIN admins a ON a.id = r.paid_by
+              WHERE r.booking_id = :b AND r.kind = '" . self::OVER . "' ORDER BY r.id DESC",
+            ['b' => $bookingId]
+        ) : [];
+    }
+
+    /**
+     * Record that extra money WAS given back. The ticket, its seat, its price, the payment and the commission do
+     * not move, and bookings.refund_* stays free for a later cancellation. Never more than the extra. No message
+     * goes to the passenger: the money was handed over, there is nothing to wait for.
+     */
+    public static function giveBack(int $bookingId, float $amount, string $method, string $utr, string $note, int $adminId): array
+    {
+        $amount = round($amount, 2);
+        $note   = self::cleanText($note);
+        if ($amount <= 0) {
+            throw new RuntimeException('रकम लेख्नुहोस् · Type how much was given back.');
+        }
+        if (mb_strlen($note) < 3) {
+            throw new RuntimeException('कारण लेख्नुहोस् · Write why the money was given back.');
+        }
+        [$method, $utr] = self::checkPayment($method, $utr, false);
+        if (!self::kindReady()) {
+            throw new RuntimeException('Run database/upgrade-2026-12-31-pr1-part-refund.sql first.');
+        }
+
+        return self::publicResult(self::guard(static function () use ($bookingId, $amount, $method, $utr, $note, $adminId): array {
+            $b = self::lockBooking($bookingId);
+            if (!in_array((string) $b['status'], ['confirmed', 'completed'], true)) {
+                throw new RuntimeException('Only for a ticket that is still valid. A cancelled one is settled on the Refund desk.');
+            }
+            if ((string) $b['refund_status'] === 'pending') {
+                throw new RuntimeException('यो टिकटको फिर्ता Refund desk मा छ · ' . $b['pnr'] . ' has a refund waiting on the Refund desk - settle that one there first.');
+            }
+            // the same click twice (double tap, page sent again)
+            if (Database::exists(
+                "SELECT 1 FROM refunds WHERE booking_id = :b AND kind = '" . self::OVER . "' AND status = 'paid' AND amount = :a
+                    AND method = :m AND COALESCE(utr, '') = :u AND paid_at >= NOW() - INTERVAL 2 MINUTE LIMIT 1",
+                ['b' => $bookingId, 'a' => $amount, 'm' => $method, 'u' => $utr]
+            )) {
+                return self::already($b, inr($amount) . ' on ' . $b['pnr'] . ' was recorded just now - not written twice.');
+            }
+            $over = self::overFor($b);
+            if ($over <= 0) {
+                throw new RuntimeException('फिर्ता दिनुपर्ने बढी रकम छैन · ' . $b['pnr'] . ' has no extra money to give back.');
+            }
+            if ($amount > $over + 0.004) {
+                throw new RuntimeException('बढी रकम ' . inr($over) . ' मात्र हो · Only ' . inr($over) . ' extra was received on ' . $b['pnr'] . '.');
+            }
+            self::assertUtrFree($method, $utr, 0);
+            $now = date('Y-m-d H:i:s');
+            $by  = $adminId > 0 ? $adminId : null;
+            $id  = (int) Database::insert('refunds', [
+                'booking_id' => $bookingId, 'payment_id' => self::paymentIdFor($bookingId), 'kind' => self::OVER,
+                'amount' => $amount, 'method' => $method, 'utr' => $utr !== '' ? $utr : null, 'status' => 'paid',
+                'approved_by' => $by, 'approved_at' => $now, 'paid_by' => $by, 'paid_at' => $now, 'note' => $note,
+            ]);
+            Database::update('bookings', ['updated_at' => $now], 'id = :id', ['id' => $bookingId]);   // open screens refresh
+            Logger::audit('refund.give_back', 'booking', (string) $b['pnr'], ['extra' => $over],
+                ['extra' => round($over - $amount, 2), 'given_back' => $amount, 'method' => $method, 'utr' => $utr !== '' ? $utr : null,
+                 'refund_id' => $id, 'total_amount' => (float) $b['total_amount']] + self::device(), $note, $note);
+            return ['done' => true, 'booking' => $b, 'refundId' => $id,
+                    'message' => inr($amount) . ' फिर्ता दिएको राखियो · recorded as given back on ' . $b['pnr'] . '. The ticket stays valid.'];
+        }));
+    }
+
+    /** A give-back typed by mistake: the row stays, marked undone, and its amount is owed again. */
+    public static function undoGiveBack(int $bookingId, int $refundId, string $reason, int $adminId): array
+    {
+        $reason = self::cleanText($reason);
+        if (mb_strlen($reason) < 3) {
+            throw new RuntimeException('कारण लेख्नुहोस् · Write why this is undone.');
+        }
+        if (!self::kindReady()) {
+            throw new RuntimeException('Run database/upgrade-2026-12-31-pr1-part-refund.sql first.');
+        }
+        return self::publicResult(self::guard(static function () use ($bookingId, $refundId, $reason): array {
+            $b = self::lockBooking($bookingId);
+            $r = Database::fetchForUpdate("SELECT * FROM refunds WHERE id = :i AND booking_id = :b AND kind = '" . self::OVER . "'",
+                ['i' => $refundId, 'b' => $bookingId])[0] ?? null;
+            if ($r === null) {
+                throw new RuntimeException('That record is not on this ticket.');
+            }
+            if ((string) $r['status'] !== 'paid') {
+                return self::already($b, 'Already undone - nothing more to do.');
+            }
+            // the UTR is freed so the right amount can be typed again; the audit keeps it
+            Database::update('refunds', ['status' => 'failed', 'utr' => null,
+                'note' => mb_substr('हटाइयो · undone: ' . $reason . ' | ' . (string) $r['note'], 0, 255)], 'id = :i', ['i' => $refundId]);
+            Database::update('bookings', ['updated_at' => date('Y-m-d H:i:s')], 'id = :id', ['id' => $bookingId]);
+            Logger::audit('refund.give_back_undo', 'booking', (string) $b['pnr'],
+                ['refund_id' => $refundId, 'given_back' => (float) $r['amount'], 'method' => $r['method'], 'utr' => $r['utr'], 'note' => $r['note']],
+                ['given_back' => 0] + self::device(), $reason, $reason);
+            return ['done' => true, 'booking' => $b, 'refundId' => $refundId,
+                    'message' => inr((float) $r['amount']) . ' को रेकर्ड हटाइयो · undone on ' . $b['pnr'] . '.'];
+        }));
+    }
+
+    /* =================================================================
      *  Held money (P4-4) - read only
      * ================================================================= */
 
@@ -497,7 +652,7 @@ final class RefundDesk
         }
         $out = [];
         foreach (Database::fetchAll(
-            'SELECT * FROM refunds WHERE booking_id IN (' . implode(',', $ids) . ') ORDER BY id DESC'
+            'SELECT * FROM refunds WHERE booking_id IN (' . implode(',', $ids) . ')' . self::notOver() . ' ORDER BY id DESC'
         ) as $r) {
             $out[(int) $r['booking_id']] ??= $r;
         }
