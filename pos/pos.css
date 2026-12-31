@@ -161,3 +161,6 @@ button,a,select,label.chk{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://ww
 #aiF{display:flex;gap:8px}#aiF input{flex:1;min-width:0}
 /* os1: this counter's own berths */
 .bt.own{border-color:var(--ok);border-width:2.5px}.bt.own span{color:var(--ok);font-weight:800}
+/* bk1: the key of each page, only where there is a keyboard */
+nav kbd{display:none}
+@media(hover:hover) and (min-width:900px){nav kbd{display:inline-block;font:700 11px/1 inherit;font-family:inherit;padding:3px 6px;border:1px solid currentColor;border-radius:5px;opacity:.75}}

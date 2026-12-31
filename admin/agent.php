@@ -224,7 +224,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     if ($bkTerm !== null && abs((float) $bkTerm['salary'] - $bkNew) > 0.009) {
                         // bk1: a signed terms row wins over the setting, so a new salary must be a new terms row
                         TeamFinance::terms($targetId, ['basis' => (string) $bkTerm['basis'], 'rate' => (float) $bkTerm['rate'], 'salary' => $bkNew,
-                            'effective_at' => date('Y-m-d'), 'reason' => 'Agent page: monthly salary ' . inr($bkNew)], $selfId);
+                            'effective_at' => date('Y-m-d'), 'reason' => 'Agent page ' . date('H:i:s') . ': monthly salary ' . inr($bkNew)], $selfId);
                     }
                     AgentWallet::setSalary($targetId, $bkNew, $selfId);
                 }

@@ -21,7 +21,7 @@ $pcs = [];
 foreach ($from === $to ? [] : MoneyBook::pieces($from, $to, $by) as [$a, $b]) { $pcs[] = MoneyBook::profit($a, $b); }
 $m   = MoneyBook::fmt(...);
 $inL = ['cash' => ['टिकट, नगद', 'Tickets, cash'], 'online' => ['टिकट, UPI / बैंक', 'Tickets, UPI and bank'], 'paper' => ['कागज टिकट', 'Paper tickets'], 'refund' => ['फिर्ता दिएको', 'Refunds paid'],
-        'parcel' => ['पार्सल', 'Parcels'], 'orders' => ['टुर / ट्रक अर्डर', 'Tour and truck orders'], 'other' => ['अन्य आम्दानी', 'Other income']];
+        'parcel' => ['पार्सल', 'Parcels'], 'orders' => ['पार्सल / टुर अर्डर', 'Parcel and tour orders'], 'other' => ['अन्य आम्दानी', 'Other income']];
 $cash = array_values(array_filter($acc, static fn(array $a): bool => $a['kind'] === 'cash'));
 $bank = array_values(array_filter($acc, static fn(array $a): bool => $a['kind'] === 'bank'));
 $inr  = static fn(array $rows, string $k): float => array_sum(array_map(static fn(array $a): float => MoneyBook::inrOf((float) ($a[$k] ?? 0), $a['currency']), $rows));
@@ -42,7 +42,7 @@ if (in_array($x = (string) ($_GET['export'] ?? ''), ['xlsx', 'pdf', 'csv'], true
         $nm = trim((string) preg_replace('/[^\x20-\x7E]+/', ' ', (string) $a['name']), ' -.') ?: 'Account ' . $a['id'];
         foreach (['open' => 'opening', 'in' => 'in', 'out' => 'out', 'close' => 'closing', 'diff' => 'counted minus system'] as $k => $t) { if ($a[$k] !== null) { $rows[] = [$a['kind'] === 'cash' ? 'Cash' : 'Bank', $nm . ' (' . $a['currency'] . ') ' . $t, round((float) $a[$k], 2)]; } }
     }
-    foreach (['cod' => 'Tickets still to collect', 'held' => 'Cash with counters and agents', 'verify' => 'Payments waiting for a check', 'refund' => 'Refunds to pay', 'payout' => 'Agent payouts asked', 'supplier' => 'Supplier bills to pay'] as $k => $t) { $rows[] = ['Due today', $t, round((float) $due[$k], 2)]; }
+    foreach (['cod' => 'Tickets still to collect', 'held' => 'Cash with counters and agents', 'verify' => 'Payments waiting for a check', 'refund' => 'Refunds to pay', 'payout' => 'Agent payouts asked', 'supplier' => 'Supplier bills to pay', 'parcel' => 'Parcels to be paid on delivery'] as $k => $t) { $rows[] = ['Due today', $t, round((float) $due[$k], 2)]; }
     foreach ($pcs as $q) { $rows[] = ['By date', $q['from'] . ($q['to'] !== $q['from'] ? ' to ' . $q['to'] : '') . ' net (in ' . $q['income'] . ', out ' . $q['expense'] . ')', $q['net']]; }
     $stem = 'money-' . $from . '-' . $to;
     if ($x === 'xlsx') { require_once __DIR__ . '/_export.php'; shg_export_xlsx($stem . '.xlsx', 'Money', ['Section', 'Item', 'Amount'], $rows, [2]); }
@@ -80,12 +80,11 @@ $q = $p !== '' ? ['p' => $p] : ['from' => $from, 'to' => $to];
 </div>
 
 <h2>नगद र बैंक · Cash and bank</h2>
-<div class="bk-t"><table><thead><tr><th>खाता · Account</th><th class="n">सुरु · Opening</th><th class="n">आएको · In</th><th class="n">गएको · Out</th><th class="n">हुनुपर्ने · System</th><th class="n">गनेको · Actual</th><th class="n">फरक · Difference</th></tr></thead><tbody>
+<div class="bk-t"><table><thead><tr><th>खाता</th><th class="n">सुरु</th><th class="n">आएको</th><th class="n">गएको</th><th class="n">हुनुपर्ने</th><th class="n">गनेको र फरक</th></tr></thead><tbody>
 <?php foreach ($acc as $a): $c = $a['currency']; ?><tr><td><?= $e($a['name']) ?><?= $a['charges'] > 0 ? '<small>बैंक शुल्क ' . $e($m($a['charges'], $c)) . '</small>' : '' ?></td>
   <td class="n"><?= $e($m($a['open'], $c)) ?></td><td class="n"><?= $e($m($a['in'], $c)) ?></td><td class="n"><?= $e($m($a['out'], $c)) ?></td><td class="n"><b><?= $e($m($a['close'], $c)) ?></b></td>
-  <td class="n"><?= $a['count'] !== null ? $e($m((float) $a['count']['counted'], $c)) . '<small>' . $e(formatDate((string) $a['count']['on_date'])) . '</small>' : '<span class="mut">गनेको छैन</span>' ?></td>
-  <td class="n <?= $a['diff'] === null || $a['diff'] == 0.0 ? '' : ($a['diff'] < 0 ? 'dn' : 'up') ?>"><?= $a['diff'] === null ? '–' : ($a['diff'] == 0.0 ? 'मिल्यो ✓' : $e($m($a['diff'], $c))) ?></td></tr><?php endforeach; ?>
-</tbody><tfoot><tr><th>जम्मा रुपैयाँ (₹)</th><td class="n"><?= $e($m($inr($acc, 'open'))) ?></td><td class="n"><?= $e($m($inr($acc, 'in'))) ?></td><td class="n"><?= $e($m($inr($acc, 'out'))) ?></td><td class="n"><?= $e($m($inr($acc, 'close'))) ?></td><td></td><td class="n <?= $diff < 0 ? 'dn' : '' ?>"><?= $cnt > 0 ? $e($m($diff)) : '–' ?></td></tr></tfoot></table></div>
+  <?= BooksUi::countCell($a) ?></tr><?php endforeach; ?>
+</tbody><tfoot><tr><th>जम्मा रुपैयाँ (₹)</th><td class="n"><?= $e($m($inr($acc, 'open'))) ?></td><td class="n"><?= $e($m($inr($acc, 'in'))) ?></td><td class="n"><?= $e($m($inr($acc, 'out'))) ?></td><td class="n"><?= $e($m($inr($acc, 'close'))) ?></td><td class="n <?= $diff < 0 ? 'dn' : '' ?>"><?= $cnt > 0 ? 'फरक ' . $e($m($diff)) : '–' ?></td></tr></tfoot></table></div>
 <p class="mut">काउन्टरको दराज: <?= (int) $drw['days'] ?> दिनको हिसाब बन्द, घटी <?= $e($m($drw['short'])) ?>, बढी <?= $e($m($drw['over'])) ?>, दराजबाट खर्च <?= $e($m($drw['spent'])) ?>।
 <?php if ($openL > 0): ?> <a href="money-book.php?<?= $e(http_build_query($q)) ?>#match"><?= $openL ?> बैंक लाइन POS सँग मिलाउन बाँकी</a>।<?php endif; ?></p>
 <p class="no-print"><a class="b go" href="money-book.php">बैंक र नगद लेख्ने</a> <a class="b" href="store.php">स्टोर</a> <a class="b" href="attendance.php">हाजिरी</a></p>
@@ -94,6 +93,7 @@ $q = $p !== '' ? ['p' => $p] : ['from' => $from, 'to' => $to];
 <div class="mb-2"><div class="bk-t"><table><tbody>
   <tr><td><a href="cash-book.php">टिकटको बाँकी पैसा</a><small>Tickets still to collect</small></td><td class="n"><?= $e($m($due['cod'])) ?></td></tr>
   <tr><td><a href="reconcile.php">काउन्टर र एजेन्टको हातमा</a><small>Cash with counters and agents</small></td><td class="n"><?= $e($m($due['held'])) ?></td></tr>
+  <?php if ($due['parcel'] > 0): ?><tr><td><a href="parcels.php">पुगेपछि तिर्ने पार्सल</a><small>Parcels paid on delivery</small></td><td class="n"><?= $e($m($due['parcel'])) ?></td></tr><?php endif; ?>
   <tr><td><a href="payments.php">जाँच्न बाँकी भुक्तानी</a><small>Payments waiting for a check</small></td><td class="n"><?= $e($m($due['verify'])) ?></td></tr></tbody></table></div>
 <div class="bk-t"><table><tbody>
   <tr><td><a href="store.php#suppliers">सप्लायरलाई दिनु</a><small>Supplier bills</small></td><td class="n"><?= $e($m($due['supplier'])) ?></td></tr>

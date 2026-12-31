@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS money_entries (
   party VARCHAR(120) NULL,
   note VARCHAR(255) NULL,
   supplier_id INT UNSIGNED NULL,
+  purchase_id BIGINT UNSIGNED NULL COMMENT 'paid together with this bill',
   transfer_id CHAR(36) NULL COMMENT 'the two sides of one transfer',
   client_uuid CHAR(36) NULL,
   created_by BIGINT UNSIGNED NULL,

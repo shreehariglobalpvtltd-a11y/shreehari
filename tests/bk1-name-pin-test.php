@@ -68,6 +68,13 @@ try {
     $a->send(['epass' => 'Agent-9182']); check('offered once, not every time', $a->in() && !str_contains($a->url, 'pin-setup.php'), $a->url); $a->out();
     $a->go('/admin/login.php'); $a->send(['eforget' => $nop]); $h = $a->go('/admin/login.php'); check('a name can be taken off', !str_contains($h, 'Bknop'));
 
+    /* review: 2-step code with a deep link, a tapped person who is gone, own name off */
+    $w = new Br(); $w->send(['euser' => 'bkdesk', 'epass' => 'Desk-9182'], '/admin/login.php?who=new'); $w->out(); $w->send(['euser' => 'bkboss', 'epass' => 'Naya-9182'], '/admin/login.php?who=new'); $w->out(); $clean(); Database::run('UPDATE admins SET unlock_failed = 0, unlock_locked_until = NULL');
+    Database::update('admins', ['password_hash' => Security::hashPassword('Feri-9182')], 'id = :i', ['i' => $boss]);
+    $w->go('/admin/login.php', ['door' => 'easy', 'emode' => 'admin', 'eid' => $boss, 'epin' => '739151'] + (static function (string $h): array { preg_match('/name="([^"]*csrf[^"]*)" value="([^"]*)"/i', $h, $m); return [$m[1] => $m[2]]; })($w->go('/admin/login.php')));
+    check("the person is no longer known here: the plain form, never another person's PIN box", !$w->in() && !str_contains($w->html, 'name="epin"') && str_contains($w->html, 'name="euser"') && str_contains($w->html, 'Bkdesk'), strip_tags($w->html));
+    $h = $w->go('/admin/login.php'); $w->go('/admin/login.php', ['door' => 'easy', 'eforget' => $desk] + (static function (string $h): array { preg_match('/name="([^"]*csrf[^"]*)" value="([^"]*)"/i', $h, $m); return [$m[1] => $m[2]]; })($h)); check('the chosen person can take their own name off', str_contains($h, 'Remove my name') && !str_contains($w->html, 'Bkdesk'));
+    $w->send(['euser' => 'bkdesk', 'epass' => 'Desk-9182']); $w->out(); $w->send(['epin' => '4826'], '/admin/login.php?next=change-password.php'); check('a deep link still wins after the PIN', $w->in() && str_contains($w->url, 'change-password'), $w->url); $w->out();
     Database::update('admins', ['is_active' => 0], 'id = :i', ['i' => $desk]); $h = $b->go('/admin/login.php'); check('a switched-off person is not shown', !str_contains($h, 'Bkdesk'));
     $set(['login_people_pin_on' => '0']); $a->send(['euser' => 'bknop', 'epass' => 'Agent-9182']); $a->out(); $h = $a->go('/admin/login.php'); check('switch off: the old page', str_contains($h, 'name="euser"') && !str_contains($h, 'Bknop'));
     $d = (new Br())->go('/admin/login.php?as=driver'); check('drivers keep their door', str_contains($d, 'name="emode" value="driver"') && str_contains($d, 'name="epass"'));

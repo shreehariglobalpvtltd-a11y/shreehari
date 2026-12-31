@@ -18,6 +18,7 @@ declare(strict_types=1);
 if (!defined('SHG_APP')) { http_response_code(403); exit('Forbidden'); }
 
 require_once __DIR__ . '/counterbook.php';
+require_once __DIR__ . '/advancepay.php';
 
 final class MoneyBook
 {
@@ -185,7 +186,7 @@ final class MoneyBook
     /* ---------------- entries ---------------- */
 
     /** @return int the entry id (the same id again when the same form arrives twice) */
-    public static function add(array $in, int $by): int
+    public static function add(array $in, int $by, int $purchase = 0): int
     {
         $uuid = self::uuid($in['client_uuid'] ?? null);
         if ($uuid !== null && ($old = (int) Database::scalar('SELECT id FROM money_entries WHERE client_uuid = :u', ['u' => $uuid], 0)) > 0) {
@@ -199,7 +200,7 @@ final class MoneyBook
             $sup = (int) ($in['supplier_id'] ?? 0);
             if (!Database::exists('SELECT 1 FROM suppliers WHERE id = :i', ['i' => $sup])) { throw new RuntimeException('सप्लायर छान्नुहोस् · Choose the supplier.'); }
         }
-        return self::write($a, self::KINDS[$kind][0], $kind, $in, $by, ['client_uuid' => $uuid, 'supplier_id' => $sup]);
+        return self::write($a, self::KINDS[$kind][0], $kind, $in, $by, ['client_uuid' => $uuid, 'supplier_id' => $sup, 'purchase_id' => $sup !== null && $purchase > 0 ? $purchase : null]);
     }
 
     private static function write(array $a, string $dir, string $kind, array $in, int $by, array $extra): int
@@ -320,7 +321,7 @@ final class MoneyBook
         $out = [];
         foreach (self::accounts(false) as $id => $a) {
             $c = Database::fetch("SELECT * FROM money_counts WHERE account_id = :a AND on_date BETWEEN :f AND :t ORDER BY on_date DESC, moment = 'closing' DESC LIMIT 1", ['a' => $id, 'f' => $from, 't' => $to]);
-            $open  = (string) $a['opening_on'] > $from ? (float) $a['opening_balance'] : self::balance($a, $from, true);
+            $open  = (string) $a['opening_on'] > $to ? 0.0 : ((string) $a['opening_on'] > $from ? (float) $a['opening_balance'] : self::balance($a, $from, true));
             $close = (string) $a['opening_on'] > $to ? 0.0 : self::balance($a, $to);
             $line  = $a + ['open' => $open, 'in' => (float) ($sum[$id]['in']['s'] ?? 0), 'out' => (float) ($sum[$id]['out']['s'] ?? 0),
                 'moved_in' => (float) ($sum[$id]['in']['tr'] ?? 0), 'moved_out' => (float) ($sum[$id]['out']['tr'] ?? 0), 'charges' => (float) ($sum[$id]['out']['ch'] ?? 0),
@@ -346,7 +347,7 @@ final class MoneyBook
         $loc = CounterDesk::hasColumn('payments', 'local_amount') ? 'p.local_currency, p.local_amount' : "'' AS local_currency, 0 AS local_amount";
         return Database::fetchAll(
             "SELECT p.id, p.amount, p.method, p.utr_number, p.verified_at, $loc, b.pnr FROM payments p JOIN bookings b ON b.id = p.booking_id
-              WHERE p.status = 'verified' AND p.method NOT IN ('cash','cod') AND p.verified_at >= :f AND p.verified_at < :t
+              WHERE p.status = 'verified' AND " . AdvancePay::onlineSql('p') . " AND p.verified_at >= :f AND p.verified_at < :t
                 AND NOT EXISTS (SELECT 1 FROM money_matches m WHERE m.target = 'payment' AND m.target_id = p.id)
               ORDER BY p.verified_at DESC LIMIT " . max(1, min(5000, $limit)), ['f' => $from, 't' => addDaysISO($to, 1)]);
     }
@@ -413,7 +414,7 @@ final class MoneyBook
             $n = 0;
             foreach ($ids as $id) {
                 $ok = $target === 'payment'
-                    ? Database::exists("SELECT 1 FROM payments WHERE id = :i AND status = 'verified' AND method NOT IN ('cash','cod')", ['i' => $id])
+                    ? Database::exists("SELECT 1 FROM payments p WHERE p.id = :i AND p.status = 'verified' AND " . AdvancePay::onlineSql('p'), ['i' => $id])
                     : Database::exists("SELECT 1 FROM counter_day_lines WHERE id = :i AND kind = 'handover' AND deleted_at IS NULL", ['i' => $id]);
                 if (!$ok) { throw new RuntimeException('त्यो भुक्तानी भेटिएन · Payment not found.'); }
                 if (Database::insertIgnore('money_matches', ['entry_id' => $entryId, 'target' => $target, 'target_id' => $id, 'created_by' => $by, 'created_at' => date('Y-m-d H:i:s')]) < 1) {
@@ -455,21 +456,58 @@ final class MoneyBook
         catch (Throwable $e) { Logger::warning('money board: ' . $e->getMessage()); return []; }
     }
 
+    /**
+     * Of these paid refunds (id, booking_id, amount), the part that gives back money the bank held on a ticket that never took it
+     * (RefundDesk `held`): that money was never counted as income, so giving it back is not a loss. Held money goes back first.
+     */
+    private static function heldPart(array $rows): float
+    {
+        if ($rows === []) { return 0.0; }
+        require_once __DIR__ . '/refunddesk.php';
+        $part = 0.0;
+        try {
+            foreach (RefundDesk::capMany(array_column($rows, 'booking_id')) as $bid => $c) {
+                if ($c['held'] <= 0) { continue; }
+                $left = $c['held'];
+                $mine = array_map('intval', array_column($rows, 'id'));
+                foreach (Database::fetchAll("SELECT id, amount FROM refunds WHERE booking_id = :b AND status = 'paid' ORDER BY paid_at, id", ['b' => $bid]) as $r) {
+                    $x = min($left, (float) $r['amount']);
+                    $left -= $x;
+                    if (in_array((int) $r['id'], $mine, true)) { $part += $x; }
+                }
+            }
+        } catch (Throwable $e) { Logger::warning('money board, held refunds: ' . $e->getMessage()); }
+        return $part;
+    }
+
+    /** For Accounting: money received on tickets cancelled later, less what was given back on them while valid, plus held money already refunded. */
+    public static function cancelledMoney(string $from, string $to): float
+    {
+        $w = ['f' => $from, 't' => addDaysISO($to, 1)];
+        $s = 0.0;
+        foreach (self::q("SELECT b.currency, SUM(p.amount) AS s FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.status = 'verified' AND b.status = 'cancelled' AND b.confirmed_at >= :f AND b.confirmed_at < :t GROUP BY b.currency", $w) as $r) { $s += self::inrOf((float) $r['s'], $r['currency']); }
+        foreach (self::q("SELECT COALESCE(SUM(x.amount), 0) AS s FROM refunds x JOIN bookings b ON b.id = x.booking_id WHERE x.kind = 'over' AND x.status = 'paid' AND b.status = 'cancelled' AND b.confirmed_at >= :f AND b.confirmed_at < :t", $w) as $r) { $s -= (float) $r['s']; }
+        return round($s + self::heldPart(self::q("SELECT x.id, x.booking_id, x.amount FROM refunds x JOIN bookings b ON b.id = x.booking_id WHERE x.status = 'paid' AND b.refund_status = 'processed' AND b.cancelled_at >= :f AND b.cancelled_at < :t", $w)), 2);
+    }
+
     /** Income and expense of a period in rupees, each figure from the one place that already owns it. @return array<string, mixed> */
     public static function profit(string $from, string $to): array
     {
         $w   = ['f' => $from, 't' => $to];
         $w1  = ['f' => $from, 't' => addDaysISO($to, 1)];
+        $accrued = 0.0;
         $in  = ['cash' => 0.0, 'online' => 0.0, 'paper' => 0.0, 'refund' => 0.0, 'parcel' => 0.0, 'orders' => 0.0, 'other' => 0.0];
         $ex  = array_fill_keys(array_keys(self::GROUPS), 0.0);
         foreach (CounterBook::range($from, $to)['rows'] as $r) { $in['cash'] += (float) $r['cash']; $in['online'] += (float) $r['online']; }
         foreach (self::q("SELECT COALESCE(SUM(amount), 0) AS s FROM offline_tickets WHERE booking_id IS NULL AND status <> 'void' AND created_at >= :f AND created_at < :t", $w1) as $r) { $in['paper'] = (float) $r['s']; }
-        foreach (self::q("SELECT COALESCE(SUM(amount), 0) AS s FROM refunds WHERE status = 'paid' AND paid_at >= :f AND paid_at < :t", $w1) as $r) { $in['refund'] += (float) $r['s']; }
+        $back = self::q("SELECT id, booking_id, amount FROM refunds WHERE status = 'paid' AND paid_at >= :f AND paid_at < :t", $w1);
+        $in['refund'] = array_sum(array_map(static fn(array $r): float => (float) $r['amount'], $back)) - self::heldPart($back);
         foreach (self::q("SELECT COALESCE(SUM(b.refund_amount), 0) AS s FROM bookings b WHERE b.refund_status = 'processed' AND b.cancelled_at >= :f AND b.cancelled_at < :t
                 AND NOT EXISTS (SELECT 1 FROM refunds x WHERE x.booking_id = b.id)", $w1) as $r) { $in['refund'] += (float) $r['s']; }   // settled before the refund desk existed
         foreach (self::q("SELECT currency, SUM(amount) AS s FROM parcels WHERE pay = 'paid' AND status <> 'cancelled' AND created_at >= :f AND created_at < :t GROUP BY currency", $w1) as $r) { $in['parcel'] += self::inrOf((float) $r['s'], $r['currency']); }
+        foreach (self::q("SELECT currency, SUM(amount) AS s FROM parcels WHERE pay = 'to_pay' AND status = 'delivered' AND delivered_at >= :f AND delivered_at < :t GROUP BY currency", $w1) as $r) { $in['parcel'] += self::inrOf((float) $r['s'], $r['currency']); }   // the receiver paid on delivery
         foreach (self::q("SELECT o.currency, o.amount FROM orders o JOIN (SELECT order_id, MIN(created_at) AS paid_at FROM order_events WHERE status = 'paid' GROUP BY order_id) x ON x.order_id = o.id
-                WHERE o.status <> 'cancelled' AND o.module_code <> 'parcel' AND x.paid_at >= :f AND x.paid_at < :t", $w1) as $r) { $in['orders'] += self::inrOf((float) $r['amount'], $r['currency']); }
+                WHERE o.status <> 'cancelled' AND x.paid_at >= :f AND x.paid_at < :t", $w1) as $r) { $in['orders'] += self::inrOf((float) $r['amount'], $r['currency']); }
 
         foreach (self::q('SELECT * FROM trip_expenses WHERE expense_date BETWEEN :f AND :t', $w) as $r) {
             $ex['diesel'] += (float) $r['diesel'];
@@ -484,23 +522,26 @@ final class MoneyBook
         /* a counter's costs that are not on a trip (a line with trip_expense_id is counted above); commission and refund lines are counted where they were earned / paid */
         $desk = [];
         foreach (self::q("SELECT desk_key, business_date, category, amount_inr, trip_expense_id FROM counter_day_lines WHERE kind = 'expense' AND deleted_at IS NULL AND business_date BETWEEN :f AND :t", $w) as $r) {
-            $desk[$r['desk_key'] . '|' . $r['business_date']] = true;
             if ((int) $r['trip_expense_id'] > 0 || in_array($r['category'], ['commission', 'refund'], true)) { continue; }
+            $desk[$r['desk_key'] . '|' . $r['business_date'] . '|' . $r['category']] = true;
             $ex[match ((string) $r['category']) { 'diesel' => 'diesel', 'toll', 'parking', 'police', 'border' => 'road', 'driver_allowance', 'helper' => 'staff', 'repair' => 'maintenance',
                 'office', 'tea', 'stationery', 'cleaning' => 'office', default => 'other' }] += (float) $r['amount_inr'];
         }
-        /* the older shift screen: only for a desk-day that has no day account, so one tea is not two */
+        /* the older shift screen: only a kind that desk's day account does not have that day, so one tea is not two */
         foreach (self::q("SELECT x.category, x.amount, s.currency, s.counter_code, s.admin_id, DATE(s.opened_at) AS d FROM counter_shift_expenses x JOIN counter_shifts s ON s.id = x.shift_id
                 WHERE x.category <> 'refund' AND s.opened_at >= :f AND s.opened_at < :t", $w1) as $r) {
-            $k = ((string) $r['counter_code'] !== '' ? $r['counter_code'] : 'AG:' . $r['admin_id']) . '|' . $r['d'];
+            $k = ((string) $r['counter_code'] !== '' ? $r['counter_code'] : 'AG:' . $r['admin_id']) . '|' . $r['d'] . '|' . $r['category'];
             if (!isset($desk[$k])) { $ex[in_array($r['category'], ['tea', 'stationery', 'cleaning'], true) ? 'office' : 'other'] += self::inrOf((float) $r['amount'], $r['currency']); }
         }
         foreach (self::q('SELECT currency, SUM(cost) AS s FROM vehicle_maintenance WHERE deleted_at IS NULL AND service_date BETWEEN :f AND :t GROUP BY currency', $w) as $r) { $ex['maintenance'] += self::inrOf((float) $r['s'], $r['currency']); }
         foreach (self::q('SELECT currency, SUM(gross + bonus - other_deduction) AS s FROM staff_salary_payments WHERE paid_on BETWEEN :f AND :t GROUP BY currency', $w) as $r) { $ex['staff'] += self::inrOf((float) $r['s'], $r['currency']); }
-        foreach (self::q("SELECT SUM(CASE WHEN entry_type = 'adjustment' THEN amount ELSE 0 END) AS sal, SUM(CASE WHEN entry_type <> 'adjustment' THEN amount ELSE 0 END) AS com FROM agent_ledger
-                WHERE created_at >= :f AND created_at < :t AND ((account = 'commission' AND entry_type IN ('commission','commission_void')) OR (entry_type = 'adjustment' AND ref LIKE 'SALARY%'))", $w1) as $r) {
+        foreach (self::q("SELECT SUM(CASE WHEN entry_type = 'adjustment' AND ref LIKE 'SALARY%' THEN amount ELSE 0 END) AS sal, SUM(CASE WHEN entry_type <> 'adjustment' THEN amount ELSE 0 END) AS com,
+                SUM(CASE WHEN entry_type = 'adjustment' AND account = 'commission' AND COALESCE(ref, '') NOT LIKE 'SALARY%' THEN amount ELSE 0 END) AS adj FROM agent_ledger
+                WHERE created_at >= :f AND created_at < :t AND ((account = 'commission' AND entry_type IN ('commission','commission_void')) OR (entry_type = 'adjustment' AND ref LIKE 'SALARY%')
+                  OR (account = 'commission' AND entry_type = 'adjustment' AND COALESCE(ref, '') NOT LIKE 'ADVANCE%'))", $w1) as $r) {   // adj: bonuses, corrections, a discount charged to the agent
             $ex['staff'] += (float) $r['sal'];
-            $ex['commission'] += (float) $r['com'];
+            $ex['commission'] += (float) $r['com'] + (float) $r['adj'];
+            $accrued = (float) $r['com'];
         }
         if (self::ready()) {
             foreach (self::q('SELECT kind, SUM(amount_inr) AS s FROM money_entries WHERE voided_at IS NULL AND entry_date BETWEEN :f AND :t GROUP BY kind', $w) as $r) {
@@ -515,7 +556,7 @@ final class MoneyBook
         $cost   = array_sum($ex);
         $r2 = static fn(float $v): float => round($v, 2);
         return ['from' => $from, 'to' => $to, 'in' => array_map($r2, $in), 'out' => array_map($r2, $ex), 'ticket' => $r2($ticket), 'other' => $r2($other),
-            'income' => $r2($ticket + $other), 'expense' => $r2($cost), 'net' => $r2($ticket + $other - $cost)];
+            'income' => $r2($ticket + $other), 'expense' => $r2($cost), 'accrued' => $r2($accrued), 'net' => $r2($ticket + $other - $cost)];
     }
 
     /** Costs and income the older Accounting page cannot see (desk-only costs, maintenance, this book). @return array{income: float, expense: float} */
@@ -527,7 +568,7 @@ final class MoneyBook
         $known = (float) (self::q('SELECT COALESCE(SUM(diesel + toll + driver_pay + misc), 0) AS s FROM trip_expenses WHERE expense_date BETWEEN :f AND :t', $w)[0]['s'] ?? 0);
         foreach (self::q('SELECT currency, SUM(gross + bonus - other_deduction) AS s FROM staff_salary_payments WHERE paid_on BETWEEN :f AND :t GROUP BY currency', $w) as $r) { $known += self::inrOf((float) $r['s'], $r['currency']); }
         $known += (float) (self::q("SELECT COALESCE(SUM(amount), 0) AS s FROM agent_ledger WHERE created_at >= :f AND created_at < :t AND entry_type = 'adjustment' AND ref LIKE 'SALARY%'", $w1)[0]['s'] ?? 0);
-        return ['income' => $p['other'], 'expense' => round($p['expense'] - $p['out']['commission'] - $known, 2)];
+        return ['income' => $p['other'], 'expense' => round($p['expense'] - $p['accrued'] - $known, 2)];
     }
 
     /** Pieces of a period for the table: days up to 31, else weeks up to 26 weeks, else months. @return list<array{0: string, 1: string}> */
@@ -552,7 +593,8 @@ final class MoneyBook
     {
         require_once __DIR__ . '/moneysummary.php';
         $m = MoneySummary::window(todayISO(), todayISO());
-        $o = ['cod' => $m['codOutstanding'], 'held' => $m['agentCash'], 'verify' => 0.0, 'refund' => 0.0, 'payout' => 0.0, 'supplier' => 0.0];
+        $o = ['cod' => $m['codOutstanding'], 'held' => $m['agentCash'], 'verify' => 0.0, 'refund' => 0.0, 'payout' => 0.0, 'supplier' => 0.0, 'parcel' => 0.0];
+        foreach (self::q("SELECT currency, SUM(amount) AS s FROM parcels WHERE pay = 'to_pay' AND status NOT IN ('cancelled','delivered') GROUP BY currency", []) as $r) { $o['parcel'] += self::inrOf((float) $r['s'], $r['currency']); }
         foreach (self::q("SELECT COALESCE(SUM(p.amount), 0) AS s FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.status = 'pending' AND b.status = 'pending' AND COALESCE(p.utr_number, '') <> ''", []) as $r) { $o['verify'] = (float) $r['s']; }
         foreach (self::q("SELECT COALESCE(SUM(b.refund_amount), 0) AS s FROM bookings b WHERE b.refund_status = 'pending' AND b.refund_amount > 0", []) as $r) { $o['refund'] += (float) $r['s']; }
         foreach (self::q("SELECT COALESCE(SUM(amount), 0) AS s FROM refunds WHERE status = 'approved'", []) as $r) { $o['refund'] += (float) $r['s']; }

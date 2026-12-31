@@ -56,6 +56,7 @@ final class StoreBook
         $row = ['name' => $name, 'unit' => isset(self::UNITS[$unit]) ? $unit : 'pcs', 'min_qty' => self::qty(($in['min_qty'] ?? '') === '' ? '0' : $in['min_qty'], true)];
         if ($id > 0) {
             $old = Database::fetch('SELECT * FROM store_items WHERE id = :i', ['i' => $id]) ?? throw new RuntimeException('सामान भेटिएन · Item not found.');
+            if (trim((string) ($in['min_qty'] ?? '')) === '') { $row['min_qty'] = $old['min_qty']; }
             Database::update('store_items', $row, 'id = :i', ['i' => $id]);
             Logger::audit('store.item_edit', 'store_item', (string) $id, $old, $row, 'Store item changed');
             return $id;
@@ -68,7 +69,8 @@ final class StoreBook
     private static function lockItem(int $id): array
     {
         $i = Database::fetchForUpdate('SELECT * FROM store_items WHERE id = :i', ['i' => $id])[0] ?? throw new RuntimeException('सामान छान्नुहोस् · Choose the item.');
-        $i['left'] = round((float) Database::scalar('SELECT COALESCE(SUM(qty), 0) FROM store_moves WHERE item_id = :i AND voided_at IS NULL', ['i' => $id], 0), 3);
+        // a locking read: what others saved while we waited for the item is in it
+        $i['left'] = round((float) (Database::fetchForUpdate('SELECT COALESCE(SUM(qty), 0) AS q FROM store_moves WHERE item_id = :i AND voided_at IS NULL', ['i' => $id])[0]['q'] ?? 0), 3);
         return $i;
     }
 
@@ -84,7 +86,9 @@ final class StoreBook
         [$left, $i] = Database::transaction(static function () use ($in, $by, $kind, $day, $q, $uuid, $item, $bus): array {
             $i = self::lockItem($item);
             if ($uuid !== null && Database::exists('SELECT 1 FROM store_moves WHERE client_uuid = :u', ['u' => $uuid])) { return [$i['left'], $i]; }
-            $d = $kind === 'count' ? round($q - $i['left'], 3) : -$q;
+            $then = $kind === 'count' ? round((float) Database::scalar('SELECT COALESCE(SUM(qty), 0) FROM store_moves WHERE item_id = :i AND voided_at IS NULL AND move_date <= :d', ['i' => $item, 'd' => $day], 0), 3) : 0.0;
+            $d = $kind === 'count' ? round($q - $then, 3) : -$q;   // a count is compared with the stock of ITS day
+            if ($i['left'] + $d < -0.0005 && $kind === 'count') { throw new RuntimeException('त्यसपछि दिएको सामान मिल्दैन, आजको मिति राखेर गन्नुहोस् · More was given out after that day; count with today\'s date.'); }
             if ($kind === 'out' && $q > $i['left'] + 0.0005) { throw new RuntimeException('स्टोरमा ' . self::qtyText($i['left']) . ' ' . $i['unit'] . ' मात्र छ · Only that much is left.'); }
             $row = ['item_id' => $item, 'move_date' => $day, 'kind' => $kind, 'qty' => $d, 'bus_id' => $bus > 0 && Database::exists('SELECT 1 FROM buses WHERE id = :b', ['b' => $bus]) ? $bus : null,
                 'given_to' => Security::clean((string) ($in['given_to'] ?? ''), 120) ?: null, 'note' => Security::clean((string) ($in['note'] ?? ''), 190) ?: null,
@@ -137,7 +141,7 @@ final class StoreBook
             if ($pay > 0 && $total > 0) {
                 $a = MoneyBook::account($pay);
                 MoneyBook::add(['account_id' => $pay, 'kind' => 'supplier', 'supplier_id' => $sup, 'entry_date' => $day, 'amount' => (string) ($a['currency'] === 'NPR' ? round($total * MoneyBook::peg(), 2) : $total),
-                    'reference' => $in['reference'] ?? '', 'note' => 'बिल ' . ($bill !== '' ? $bill : '#' . $id), 'same_ok' => 1], $by);
+                    'reference' => $in['reference'] ?? '', 'note' => 'बिल ' . ($bill !== '' ? $bill : '#' . $id), 'same_ok' => 1], $by, $id);
             }
             Logger::audit('store.purchase', 'store_purchase', (string) $id, null, $row + ['lines' => $lines, 'paid_from' => $pay ?: null], 'Purchase bill');
             return $id;
@@ -154,6 +158,9 @@ final class StoreBook
             foreach (Database::fetchAll('SELECT item_id, SUM(qty) AS q FROM store_moves WHERE purchase_id = :p AND voided_at IS NULL GROUP BY item_id', ['p' => $id]) as $m) {
                 $i = self::lockItem((int) $m['item_id']);
                 if ($i['left'] - (float) $m['q'] < -0.0005) { throw new RuntimeException($i['name'] . ': यो बिलको सामान दिइसकिएको छ, फिर्ता मिल्दैन · Goods from this bill were already given out.'); }
+            }
+            foreach (Database::fetchAll('SELECT id FROM money_entries WHERE purchase_id = :p AND voided_at IS NULL', ['p' => $id]) as $m) {
+                MoneyBook::void((int) $m['id'], 'बिल फिर्ता: ' . $why, $by);   // the money paid together with this bill
             }
             Database::update('store_moves', $set, 'purchase_id = :p AND voided_at IS NULL', ['p' => $id]);
             Database::update('store_purchases', $set + ['dup_key' => null], 'id = :i', ['i' => $id]);

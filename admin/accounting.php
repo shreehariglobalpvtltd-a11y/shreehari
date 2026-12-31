@@ -210,16 +210,8 @@ $refunds = ['count' => 0, 'amount' => 0.0];
 $refundsPending = ['count' => 0, 'amount' => 0.0];
 /* bk1 (1 Jan 2027): money received on tickets that were cancelled LATER. "Collected" counts only live tickets, so
    without this line a refund was taken off money that was never added (2,200 in, 2,000 back read as -2,000). */
-$cancelledIn = 0.0;
-try {
-    foreach (Database::fetchAll(
-        "SELECT b.currency, COALESCE(SUM(p.amount), 0) AS amt FROM payments p JOIN bookings b ON b.id = p.booking_id
-          WHERE p.status = 'verified' AND b.status = 'cancelled' AND b.confirmed_at >= :f AND b.confirmed_at < :t1 GROUP BY b.currency",
-        ['f' => $from, 't1' => addDaysISO($to, 1)]
-    ) as $r) {
-        $cancelledIn += $inrOf((float) $r['amt'], $r['currency']);
-    }
-} catch (Throwable $e) { $cancelledIn = 0.0; }
+require_once INCLUDE_PATH . '/moneybook.php';
+$cancelledIn = MoneyBook::cancelledMoney($from, $to);
 try {
     /* 3 Oct 2026: only refunds marked PAID (processed) are money out. A
        refund still pending used to be counted as paid as soon as the
@@ -475,7 +467,6 @@ try {
     $expenses = [];
 }
 /* bk1 (1 Jan 2027): costs and income this page never read - a counter's costs that are not on a trip, the maintenance log, the bank & cash book */
-require_once INCLUDE_PATH . '/moneybook.php';
 $beyond = MoneyBook::beyondAccounting($from, $to);
 $days = array_unique(array_merge(array_keys($incomeByDay), array_keys($expenseByDay), array_keys($outByDay)));
 rsort($days);

@@ -38,7 +38,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $ids = [$i];
                 foreach (preg_split('/[\s,]+/', strtoupper(trim((string) ($_POST['pnrs'] ?? '')))) ?: [] as $pnr) {   // one deposit for several tickets
                     if ($pnr === '') { continue; }
-                    $f = Database::fetchAll("SELECT p.id FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE b.pnr = :p AND p.status = 'verified' AND p.method NOT IN ('cash','cod')", ['p' => $pnr]);
+                    $f = Database::fetchAll("SELECT p.id FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE b.pnr = :p AND p.status = 'verified' AND " . AdvancePay::onlineSql('p'), ['p' => $pnr]);
                     if ($f === []) { throw new RuntimeException($pnr . ': online भुक्तानी भेटिएन · No online payment.'); }
                     $t = 'payment';
                     $ids = array_merge($ids, array_column($f, 'id'));
@@ -90,7 +90,7 @@ echo BooksUi::css();
 <form method="post" class="bk-form"><?= BooksUi::head('move') ?>
   <label>यहाँबाट · From<select name="account_id"><?= $opt(0) ?></select></label><label>यहाँ · To<select name="to_account_id"><?= $opt((int) (array_keys($accs)[1] ?? 0)) ?></select></label>
   <label>मिति · Date<input type="date" name="entry_date" value="<?= $today ?>" max="<?= $today ?>" required></label><label>रकम · Amount<input name="amount" inputmode="decimal" required></label>
-  <label>Reference<input name="reference" maxlength="80"></label><label class="f">टिप्पणी · Note<input name="note" maxlength="255"></label><button class="b go">सार्ने · Move</button></form></details>
+  <label>Reference<input name="reference" maxlength="80"></label><label class="f">टिप्पणी · Note<input name="note" maxlength="255"></label><?php if (($flash[0] ?? '') === 'bad'): ?><label class="ck w"><input type="checkbox" name="same_ok" value="1"> फरक कारोबार हो · It is a different one</label><?php endif; ?><button class="b go">सार्ने · Move</button></form></details>
 <details<?= isset($_GET['count']) ? ' open' : '' ?>><summary>नगद गन्ने / बैंकको बाँकी राख्ने (सुरु र अन्तिम)</summary>
 <form method="post" class="bk-form"><?= BooksUi::head('count', false) ?>
   <label>खाता · Account<select name="account_id"><?= $opt($last) ?></select></label><label>मिति · Date<input type="date" name="on_date" value="<?= $today ?>" max="<?= $today ?>" required></label>
@@ -109,16 +109,16 @@ echo BooksUi::css();
 
 <h2>खाताको बाँकी · Balances</h2>
 <?= BooksUi::periodBar('money-book.php', $from, $to, $p, $acc > 0 ? ['account' => $acc] : []) ?>
-<div class="bk-t"><table><thead><tr><th>खाता</th><th class="n">सुरु</th><th class="n">आएको</th><th class="n">गएको</th><th class="n">हुनुपर्ने</th><th class="n">गनेको</th><th class="n">फरक</th></tr></thead><tbody>
+<div class="bk-t"><table><thead><tr><th>खाता</th><th class="n">सुरु</th><th class="n">आएको</th><th class="n">गएको</th><th class="n">हुनुपर्ने</th><th class="n">गनेको र फरक</th></tr></thead><tbody>
 <?php foreach (MoneyBook::accountLines($from, $to) as $a): $c = $a['currency']; ?><tr><td><a href="?<?= $e(http_build_query(['account' => $a['id']] + $q)) ?>"><?= $e($a['name']) ?></a></td><td class="n"><?= $e(MoneyBook::fmt($a['open'], $c)) ?></td><td class="n"><?= $e(MoneyBook::fmt($a['in'], $c)) ?></td><td class="n"><?= $e(MoneyBook::fmt($a['out'], $c)) ?></td><td class="n"><b><?= $e(MoneyBook::fmt($a['close'], $c)) ?></b></td>
-<td class="n"><?= $a['count'] !== null ? $e(MoneyBook::fmt((float) $a['count']['counted'], $c)) . '<small>' . $e(formatDate((string) $a['count']['on_date'])) . '</small>' : '–' ?></td><td class="n <?= (float) $a['diff'] < 0 ? 'dn' : ((float) $a['diff'] > 0 ? 'up' : '') ?>"><?= $a['diff'] === null ? '–' : ($a['diff'] == 0.0 ? 'मिल्यो ✓' : $e(MoneyBook::fmt($a['diff'], $c))) ?></td></tr><?php endforeach; ?></tbody></table></div>
+<?= BooksUi::countCell($a) ?></tr><?php endforeach; ?></tbody></table></div>
 
 <h2 id="match">POS सँग मिलाउने · Match with the POS</h2>
 <?php if ($openL === [] && $openP === []): ?><p class="mut">मिलाउन बाँकी केही छैन। बैंकमा टिकटको पैसा आएको लाइन लेखेपछि यहाँ देखिन्छ।</p><?php endif; ?>
 <?php if ($openL !== []): ?>
 <?php if ($w): ?><form method="post" class="no-print" style="margin:0 0 10px"><?= BooksUi::head('matchall', false) ?><button class="b go">Reference र रकम मिल्ने सबै आफैँ मिलाउने</button></form><?php endif; ?>
 <div class="bk-t"><table><thead><tr><th>बैंक लाइन</th><th class="n">रकम</th><th>यो कसको हो</th></tr></thead><tbody>
-<?php foreach (array_slice($openL, 0, 60) as $r): $sg = MoneyBook::suggest($r); ?><tr><td><?= $e(formatDate((string) $r['entry_date']) . ' · ' . $r['account']) ?><small><?= $e(trim($r['reference'] . ' ' . $r['note'])) ?></small></td><td class="n"><?= $e(MoneyBook::fmt((float) $r['amount'], (string) $r['currency'])) ?></td>
+<?php foreach (array_slice($openL, 0, 60) as $r): $sg = MoneyBook::suggest($r); ?><tr><td><?= $e(formatDate((string) $r['entry_date'], 'j M Y') . ' · ' . $r['account']) ?><small><?= $e(trim($r['reference'] . ' ' . $r['note'])) ?></small></td><td class="n"><?= $e(MoneyBook::fmt((float) $r['amount'], (string) $r['currency'])) ?></td>
 <td><?php if ($w): ?><form method="post" class="bk-row"><?= BooksUi::head('match', false) ?><input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
 <?php if ($sg !== []): ?><select name="pick" aria-label="मिल्ने कारोबार" style="width:auto;max-width:340px"><?php foreach ($sg as $x): ?><option value="<?= $e($x['target'] . ':' . $x['id']) ?>"><?= $e(($x['sure'] ? '✓ ' : '') . $x['text']) ?></option><?php endforeach; ?></select><?php elseif ($r['kind'] === 'ticket_in'): ?><input name="pnrs" placeholder="PNR (धेरै भए खाली ठाउँ दिएर)" aria-label="PNR" style="width:280px" required><?php else: ?><span class="mut">मिल्ने काउन्टर लाइन छैन</span><?php endif; ?>
 <?php if ($sg !== [] || $r['kind'] === 'ticket_in'): ?><button class="b s">मिलाउने</button><?php endif; ?></form><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
@@ -130,7 +130,7 @@ echo BooksUi::css();
 <?php if ($rows === []): ?><p class="mut">यो अवधिमा केही लेखिएको छैन।</p><?php else: ?>
 <div class="bk-t"><table><thead><tr><th>मिति</th><th>के को</th><th class="n">आएको</th><th class="n">गएको</th><th>लेख्ने</th><th class="no-print"></th></tr></thead><tbody>
 <?php foreach ($rows as $r): $v = $r['voided_at'] !== null; $k = MoneyBook::kindLabel((string) $r['kind']); $f = $e(MoneyBook::fmt((float) $r['amount'], (string) $r['currency'])); ?>
-<tr><td><?= $e(formatDate((string) $r['entry_date'])) ?><small><?= $e($r['account']) ?></small></td><td><span class="<?= $v ? 'void' : '' ?>"><?= $e($k[0]) ?></span><small><?= $e(implode(' · ', array_filter([$r['supplier'] ?: $r['party'], $r['reference'], $r['note']]))) ?><?= (int) $r['matched'] > 0 ? ' ✓ POS सँग मिल्यो' : '' ?><?= $v ? ' फिर्ता लिएको: ' . $e($r['void_reason']) : '' ?></small></td>
+<tr><td><?= $e(formatDate((string) $r['entry_date'], 'j M Y')) ?><small><?= $e($r['account']) ?></small></td><td><span class="<?= $v ? 'void' : '' ?>"><?= $e($k[0]) ?></span><small><?= $e(implode(' · ', array_filter([$r['supplier'] ?: $r['party'], $r['reference'], $r['note']]))) ?><?= (int) $r['matched'] > 0 ? ' ✓ POS सँग मिल्यो' : '' ?><?= $v ? ' फिर्ता लिएको: ' . $e($r['void_reason']) : '' ?></small></td>
 <td class="n up <?= $v ? 'void' : '' ?>"><?= $r['direction'] === 'in' ? $f : '' ?></td><td class="n dn <?= $v ? 'void' : '' ?>"><?= $r['direction'] === 'out' ? $f : '' ?></td><td><?= $e($r['by_name']) ?></td>
 <td class="no-print"><div class="bk-row"><?php if ($w && !$v): ?><?php if ((int) $r['matched'] > 0): ?><form method="post"><?= BooksUi::head('unmatch', false) ?><input type="hidden" name="id" value="<?= (int) $r['id'] ?>"><button class="b s">छुट्याउने</button></form><?php endif; ?><?= BooksUi::backForm('void', (int) $r['id']) ?><?php endif; ?></div></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
 </div>

@@ -185,6 +185,13 @@ final class WaQueue
      */
     public static function sellerPhone(array $b): string
     {
+        $own = self::clerkPhone($b);
+        return $own !== '' ? $own : self::deskPhone($b);
+    }
+
+    /** The clerk's / agent's own number for this sale, or ''. bk1: a copy to anybody else (counter, office) goes free only, never on a paid template. */
+    public static function clerkPhone(array $b): string
+    {
         $bid = (int) ($b['id'] ?? 0);
         $ids = [];
         try {
@@ -226,7 +233,7 @@ final class WaQueue
                 }
             }
         }
-        return self::deskPhone($b);
+        return '';
     }
 
     /**
@@ -247,6 +254,7 @@ final class WaQueue
         try {
             require_once INCLUDE_PATH . '/counterdesk.php';
             $d = $code !== '' ? CounterDesk::get($code) : null;
+            $d = (int) ($d['is_active'] ?? 0) === 1 ? $d : null;   // a closed counter's old number gets no passenger
             foreach (['whatsapp', 'incharge_phone', 'phone'] as $col) {
                 $n = self::intl((string) ($d[$col] ?? ''), (string) ($d['country'] ?? ''));
                 if ($n !== '' && preg_match('/^(91|977)0+$/', $n) !== 1) {
@@ -510,8 +518,9 @@ final class WaQueue
                   WHERE b.created_at >= NOW() - INTERVAL " . self::SELLER_HI_HOURS . " HOUR
                     AND b.status IN ('confirmed','completed')
                     AND (" . implode(' OR ', $or) . ")
-                  ORDER BY b.id DESC LIMIT 30",
-                $args
+                    AND NOT EXISTS (SELECT 1 FROM wa_ticket_queue q WHERE q.booking_id = b.id AND q.phone = :me AND q.status IN ('sent','delivered','read'))
+                  ORDER BY b.id DESC LIMIT 400",
+                $args + ['me' => $phone]
             );
             foreach ($books as $b) {
                 if ($sent >= self::SELLER_HI_MAX) {
@@ -740,6 +749,12 @@ final class WaQueue
             if ($id <= 0 || (int) Database::scalar('SELECT attempts FROM wa_ticket_queue WHERE id = :i', ['i' => $id], 0) !== 0) {
                 return false;
             }
+            if (self::clerkPhone($b) === '') {   // bk1: the counter / office number: only inside its free window, else it waits for that number's next message
+                require_once INCLUDE_PATH . '/waroute.php';
+                if (!WaRoute::metaWindowOpen($seller)) {
+                    return false;
+                }
+            }
             return self::tryNow($id, true);
         } catch (Throwable $e) {
             Logger::warning('wa queue sellerNow failed', ['e' => $e->getMessage(), 'pnr' => (string) ($b['pnr'] ?? '')]);
@@ -806,7 +821,7 @@ final class WaQueue
                         $id = self::enqueue((int) $q['booking_id'], (string) $q['pnr'], $seller, 'seller');
                         // One attempt for the copy too; if the clerk's window is shut it waits for their "hi".
                         $first = (int) Database::scalar('SELECT attempts FROM wa_ticket_queue WHERE id = :i', ['i' => $id], 0) === 0;
-                        if (self::tryNow($id, $first)) {
+                        if (self::tryNow($id, $first && self::clerkPhone($b) !== '')) {
                             $out['seller']++;
                         }
                     }
@@ -1032,6 +1047,11 @@ final class WaQueue
                     ['e' => mb_substr('Meta failed it later (code ' . $code . ', window closed) - waits for this number\'s next message', 0, 250),
                      'i' => (int) $q['id']]
                 );
+                return false;
+            }
+            if ((string) $q['role'] === 'seller' && self::clerkPhone($b) === '') {   // bk1: the counter's copy is never sent again on a paid template
+                Database::run('UPDATE wa_ticket_queue SET status = :s, checked_at = NULL, last_error = :e WHERE id = :i',
+                    ['s' => $windowShut ? 'pending' : 'failed', 'e' => 'Meta failed it later (code ' . $code . ')', 'i' => (int) $q['id']]);
                 return false;
             }
             if (!class_exists('AiSensyAPI') && is_file(ROOT_PATH . '/whatsapp/aisensy.php')) {

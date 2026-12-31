@@ -440,6 +440,7 @@ if (Auth::oneDoorOn()) {
             OneDoor::clear();
         }
         if ((string) ($_GET['forget'] ?? '') === '1') {
+            QuickUnlock::forgetPerson((int) (QuickUnlock::rememberedDevice()['id'] ?? 0));   // bk1: off the name list too
             QuickUnlock::forgetDevice();   // "Not you?" — this browser forgets the account
             CodeLogin::clear();
         }

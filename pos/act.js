@@ -323,7 +323,7 @@ window.ShgAct = function (P) {
   window.addEventListener('keydown', e => {      // before the page's own keys: F9 must not sell under a sheet
     if (!e.key || !$('ask').hidden) return; const sheet = !S.hidden, x = e.target;
     if (e.key === 'Escape') { if (sheet) close(); else if (sc.on) unscan(); else if (B.move && P.page() === 'seat') leave(); else return; e.preventDefault(); e.stopPropagation(); return; }
-    if (!sheet && !sc.on) return; if (e.key === 'F9') { e.preventDefault(); e.stopPropagation(); return; }
+    if (!sheet && !sc.on) return; if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return; }
     if (sheet) { if (e.key === 'Enter' && x.tagName === 'INPUT' && x.type !== 'file' && on.enter) { e.preventDefault(); if (!e.repeat) on.enter(); } return; }
     if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && x !== $('zIn')) { $('zIn').value = ''; $('zIn').focus(); }      // the gun types wherever the focus is
   }, true);

@@ -48,5 +48,13 @@ try {
     $open('9779800055202'); $sent = []; WaQueue::onInbound('9779800055202', 'hi', 'meta'); check("another counter's hi brings only its own ticket", count(array_unique(array_column($sent, 0))) === 1 && $sent[0][0] === '9779800055202', json_encode($sent));
     $open('919000055999'); $sent = []; check('a stranger gets nothing', WaQueue::onInbound('919000055999', 'hi', 'meta') === 0 && $sent === []);
     $x = $mk('BKA', 'counter', $clerk, '0000000000'); $sent = []; WaQueue::sellerNow($x); check('no passenger number: the counter copy goes now', count($sent) === 1 && $sent[0][0] === '919000055101', json_encode($sent));
+    /* review: never a paid template to a counter, a closed counter, a busy office */
+    tset('wa_cloud_fallback_on', true); tset('whatsapp_template_name', 'shg_ticket_image'); Database::run("DELETE FROM kv_store WHERE kscope = 'wa_inbound' AND kkey = '919000055101'");
+    $y = $mk('BKA', 'counter', $clerk, '0000000000'); $sent = []; WaQueue::sellerNow($y); check('closed window: nothing paid goes to the counter, it waits', $sent === [] && $q($y, '919000055101') === 'seller/pending' && !Database::exists('SELECT 1 FROM wa_outbox WHERE booking_id = :b', ['b' => (int) $y['id']]), json_encode($sent) . $q($y, '919000055101'));
+    WaQueue::recordSent((int) $y['id'], (string) $y['pnr'], '919000055101', 'seller', 'meta free', 'wamid.BKFAIL'); $sent = []; check('Meta fails it later: back to waiting, no template', WaQueue::onMetaFailed('wamid.BKFAIL', 131047) === false && $sent === [] && $q($y, '919000055101') === 'seller/pending', json_encode($sent) . $q($y, '919000055101'));
+    tset('wa_cloud_fallback_on', false);
+    $old = $mk('BKC', 'counter', $clerk); for ($i = 0; $i < 34; $i++) { $mk('BKA', 'counter', $clerk); }
+    $open('919000055900'); $sent = []; WaQueue::onInbound('919000055900', 'hi', 'meta'); check("the office's hi reaches its ticket behind 34 newer ones", $q($old, '919000055900') === 'seller/sent' && array_filter($sent, static fn($s) => $s[0] !== '919000055900') === [], $q($old, '919000055900') . json_encode(array_column($sent, 0)));
+    Database::run("UPDATE counter_locations SET is_active = 0 WHERE code = 'BKA'"); CounterDesk::flush(); check('a closed counter: the office, not the old number', WaQueue::sellerPhone($a) === '919000055900', WaQueue::sellerPhone($a));
 } catch (Throwable $e) { check('no error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()); }
 $clean(); echo "\n$pass ok, $fail failed\n"; exit($fail ? 1 : 0);

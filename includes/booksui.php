@@ -22,7 +22,7 @@ final class BooksUi
     public static function css(): string
     {
         return '<style>
-.bk{max-width:1180px;margin:0 auto;padding:0 0 60px;font-variant-numeric:tabular-nums;color:var(--ink,#16233b)}.bk *{box-sizing:border-box}
+.bk{max-width:1180px;margin:0 auto;padding:0 0 60px;font-variant-numeric:tabular-nums;color:var(--ink,#16233b)}.bk *{box-sizing:border-box}.bk [hidden]{display:none!important}
 .bk h2{font-size:18px;margin:26px 0 10px;border:0;background:none;padding:0}
 .bk-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0 0 16px}
 .bk-tools a,.bk-tools button,.bk .b{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 15px;border-radius:10px;border:1px solid var(--line,#cfd9ea);background:var(--card,#fff);color:var(--ink,#16233b);font:600 14px/1.2 inherit;font-family:inherit;text-decoration:none;cursor:pointer}
@@ -34,12 +34,12 @@ final class BooksUi
 .bk :focus-visible{outline:3px solid #6d9bff;outline-offset:1px}
 .bk-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;align-items:end;border:1px solid var(--line,#d5deec);border-radius:14px;background:var(--card,#fff);padding:16px;margin:0 0 14px}
 .bk-form .w{grid-column:1/-1}.bk-form .ck{display:flex;gap:8px;align-items:center;min-height:44px}.bk-form .ck input{width:20px;height:20px}
-.bk details>summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-weight:700;font-size:16px}
+.bk details>summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;list-style:none}.bk summary::-webkit-details-marker{display:none}.bk summary::before{content:"+";flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:#0A2A5E;color:#fff;font-size:18px;line-height:1}.bk details[open]>summary::before{content:"−"}
 .bk-msg{padding:12px 15px;border-radius:11px;margin:0 0 14px;font-weight:600}.bk-msg.ok{background:#e2f5e9;color:#0b5a30}.bk-msg.bad{background:#fde6e4;color:#8c1d18}
 .bk-t{overflow-x:auto;border:1px solid var(--line,#d5deec);border-radius:14px;background:var(--card,#fff);margin:0 0 14px}
 .bk-t table{width:100%;border-collapse:collapse;font-size:14.5px;margin:0}.bk-t th,.bk-t td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line,#e6ecf5);vertical-align:middle}
 .bk-t thead th{font-size:12.5px;color:var(--mut,#52627c);font-weight:600;white-space:nowrap}.bk-t tr:last-child>*{border-bottom:0}.bk-t .n{text-align:right;white-space:nowrap}
-.bk-t tfoot th,.bk-t tfoot td{font-weight:800;border-top:2px solid var(--line,#d5deec)}.bk-t td small{display:block;color:var(--mut,#52627c);font-size:12.5px}
+.bk-t tfoot th,.bk-t tfoot td{font-weight:800;border-top:2px solid var(--line,#d5deec)}.bk-t td small{display:block;color:var(--mut,#52627c);font-size:12.5px}.bk-t td small.dn{color:#b3261e;font-weight:700}.bk-t td small.up{color:#0b6b38}
 .bk .up{color:#0b6b38}.bk .dn{color:#b3261e}.bk .void{opacity:.62;text-decoration:line-through}.bk .mut{color:var(--mut,#52627c)}
 .bk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bk-row form{margin:0}
 @media(max-width:600px){.bk-form{grid-template-columns:1fr 1fr;padding:13px}.bk-form .f{grid-column:1/-1}.bk-t th,.bk-t td{padding:10px}}
@@ -98,7 +98,7 @@ final class BooksUi
 
     public static function label(string $from, string $to): string
     {
-        return $from === $to ? formatDate($from) : formatDate($from) . ' – ' . formatDate($to);
+        return $from === $to ? formatDate($from, 'j M Y') : formatDate($from, 'j M Y') . ' – ' . formatDate($to, 'j M Y');
     }
 
     public static function newUuid(): string
@@ -107,6 +107,16 @@ final class BooksUi
         $b[6] = chr(ord($b[6]) & 0x0f | 0x40);
         $b[8] = chr(ord($b[8]) & 0x3f | 0x80);
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+    }
+
+    /** "counted" cell with its difference under it, for both account tables. */
+    public static function countCell(array $a): string
+    {
+        if ($a['count'] === null) { return '<td class="n mut">गनेको छैन</td>'; }
+        $c = (string) $a['currency'];
+        $d = (float) $a['diff'];
+        return '<td class="n">' . self::e(MoneyBook::fmt((float) $a['count']['counted'], $c)) . ' <span class="mut">(' . self::e(formatDate((string) $a['count']['on_date'], 'j M')) . ')</span><small class="' . ($d == 0.0 ? 'up' : 'dn') . '">'
+            . ($d == 0.0 ? 'मिल्यो ✓' : 'फरक ' . self::e(MoneyBook::fmt(abs($d), $c)) . ($d < 0 ? ' घटी' : ' बढी')) . '</small></td>';
     }
 
     /** csrf + act + one id per printed form: the same form sent twice is saved once. */

@@ -343,7 +343,7 @@ final class EasyLogin
     /**
      * @return array{ok: bool, error?: string, redirect?: string}
      */
-    public static function attempt(string $mode, string $user, string $pw): array
+    public static function attempt(string $mode, string $user, string $pw, int $personId = 0): array
     {
         $mode = in_array($mode, self::MODES, true) ? $mode : 'agent';
         $bad  = ['ok' => false, 'error' => 'कोड / मोबाइल वा पासवर्ड मिलेन · Code / mobile or password did not match.'];
@@ -362,7 +362,12 @@ final class EasyLogin
         /* fx5: find the account first, then lock on it (a correct password while locked is refused too,
            so the lock cannot be used to test passwords). Text that opens no account: its canonical form,
            every try counted. */
-        $row = $mode === 'driver' ? self::findDriver($user) : self::findAdmin($mode, $user);
+        $row = null;
+        if ($personId > 0 && $mode !== 'driver') {   // bk1: a name tapped on this browser is that account, not a guess from its username
+            require_once __DIR__ . '/quickunlock.php';
+            $row = in_array($personId, array_column(QuickUnlock::people(), 'id'), true) ? Database::fetch('SELECT * FROM admins WHERE id = :i', ['i' => $personId]) : null;
+        }
+        $row ??= $mode === 'driver' ? self::findDriver($user) : self::findAdmin($mode, $user);
         $lockKey = self::lockKey($mode, $user, $row);
         if ($byAcct) {
             if ($row === null) {

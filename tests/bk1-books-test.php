@@ -3,7 +3,7 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only.'); }
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
-foreach (['moneybook', 'storebook', 'attendance', 'payroll', 'tripexpense', 'advancepay', 'fare', 'dbdump'] as $f) { require_once INCLUDE_PATH . "/$f.php"; }
+foreach (['moneybook', 'storebook', 'attendance', 'payroll', 'tripexpense', 'advancepay', 'fare', 'dbdump', 'parcels'] as $f) { require_once INCLUDE_PATH . "/$f.php"; }
 if (stripos(DB_NAME, 'test') === false) { exit("Refusing: not a test database.\n"); }
 $pass = 0; $fail = 0;
 function check(string $n, bool $ok, mixed $x = ''): void { global $pass, $fail; $ok ? $pass++ : $fail++; echo ($ok ? '  ok    ' : '  FAIL  ') . $n . ($ok || $x === '' ? '' : ' - ' . mb_substr(is_string($x) ? $x : json_encode($x), 0, 300)) . "\n"; }
@@ -92,6 +92,22 @@ try {
     $mu = $u(); StoreBook::move(['item_id' => $it, 'kind' => 'out', 'qty' => '15.5', 'move_date' => $T, 'client_uuid' => $mu], $me); check('given out once, though sent twice; low is seen', StoreBook::move(['item_id' => $it, 'kind' => 'out', 'qty' => '15.5', 'move_date' => $T, 'client_uuid' => $mu], $me) === 4.5 && in_array($it, array_map('intval', array_column(StoreBook::low(), 'id')), true));
     refuses('a bill whose goods are gone is not taken back', static fn() => StoreBook::voidPurchase($pid, 'wrong bill', $me));
     check('counting sets what is left', StoreBook::move(['item_id' => $it, 'kind' => 'count', 'qty' => '4', 'move_date' => $T], $me) === 4.0 && StoreBook::items()[$it]['left'] === 4.0);
+
+    /* review findings */
+    $c0 = MoneyBook::balance($A($cash), $T); $pay = ['client_uuid' => $u(), 'bill_no' => 'B-2', 'pay_account' => $cash] + $bill; $p2b = StoreBook::purchase($pay, $me); check('paid with the bill', MoneyBook::balance($A($cash), $T) === $c0 - 6000 && StoreBook::suppliers()[$sup]['due'] === 2000.0);
+    StoreBook::voidPurchase($p2b, 'wrong bill', $me); check('the bill taken back brings its payment back', MoneyBook::balance($A($cash), $T) === $c0 && StoreBook::suppliers()[$sup]['due'] === 2000.0);
+    $i2 = StoreBook::saveItem(['name' => 'BK1 Rope', 'unit' => 'metre', 'min_qty' => '3'], $me); StoreBook::purchase(['client_uuid' => $u(), 'bill_no' => 'B-3', 'bill_date' => $D, 'item' => [$i2], 'qty' => ['20'], 'rate' => ['1']] + $bill, $me); StoreBook::move(['item_id' => $i2, 'kind' => 'out', 'qty' => '5', 'move_date' => $T], $me);
+    check("yesterday's count is compared with yesterday's stock", StoreBook::move(['item_id' => $i2, 'kind' => 'count', 'qty' => '20', 'move_date' => $D], $me) === 15.0);
+    StoreBook::saveItem(['name' => 'BK1 Rope 2', 'unit' => 'metre', 'min_qty' => ''], $me, $i2); check('a renamed item keeps its alert', (float) StoreBook::items()[$i2]['min_qty'] === 3.0);
+    $l = array_values(array_filter(MoneyBook::accountLines('2019-01-01', '2019-01-31'), static fn(array $a): bool => (int) $a['id'] === $bank))[0]; check('before the account began: 0, not its opening', $l['open'] === 0.0 && $l['close'] === 0.0);
+    $n0 = MoneyBook::profit($D, $T);
+    $hb = (int) Database::insert('bookings', ['pnr' => 'SHG-2099-90503', 'contact_phone' => '9000066001', 'contact_country_code' => '91', 'status' => 'cancelled', 'total_amount' => 2200, 'source' => 'web']); $bk[] = $hb;
+    Database::insert('payments', ['payment_ref' => 'BK1H', 'booking_id' => $hb, 'amount' => 2200, 'method' => 'bank', 'status' => 'rejected', 'match_hint' => 'icici_paid', 'utr_number' => 'ICICI-BK1']); Database::insert('refunds', ['booking_id' => $hb, 'amount' => 2200, 'method' => 'bank', 'status' => 'paid', 'paid_at' => $T . ' 15:00:00']);
+    check('money the bank only held, given back: no loss', MoneyBook::profit($D, $T)['net'] === $n0['net'], MoneyBook::profit($D, $T)['in']);
+    [$ob, $op] = $mk('SHG-2099-90504', 'confirmed', 1700, ''); Database::update('payments', ['method' => 'cod', 'gateway_payload' => '{"cod_holder":"online"}'], 'id = :i', ['i' => $op]); check('a boarding balance paid online can be matched', in_array($op, array_map('intval', array_column(MoneyBook::openPayments($T, $T), 'id')), true));
+    $n1 = MoneyBook::profit($D, $T); $led = (int) Database::insert('agent_ledger', ['agent_admin_id' => $me, 'account' => 'commission', 'entry_type' => 'adjustment', 'amount' => 5000, 'ref' => 'BONUS BK1', 'created_at' => $T . ' 10:00:00']); $n2 = MoneyBook::profit($D, $T); $led2 = (int) Database::insert('agent_ledger', ['agent_admin_id' => $me, 'account' => 'commission', 'entry_type' => 'adjustment', 'amount' => -900, 'ref' => 'ADVANCE L9', 'created_at' => $T . ' 10:00:00']);
+    check('an agent bonus is a cost, a loan is not', round($n2['expense'] - $n1['expense'], 2) === 5000.0 && MoneyBook::profit($D, $T)['expense'] === $n2['expense'], $n2['out']); Database::run("DELETE FROM agent_ledger WHERE id IN ($led, $led2)");
+    if (Parcels::hasTable()) { $pn = static fn(string $s): int => (int) Database::insert('parcels', ['travel_date' => $T, 'from_place' => 'A', 'to_place' => 'B', 'sender_name' => 'BK1', 'sender_phone' => '9000066001', 'receiver_name' => 'BK1', 'receiver_phone' => '9000066001', 'items' => 'x', 'amount' => 1000, 'currency' => 'INR', 'pay' => 'to_pay', 'status' => $s, 'created_at' => $D . ' 10:00:00', 'delivered_at' => $s === 'delivered' ? $T . ' 10:00:00' : null]); $n3 = MoneyBook::profit($D, $T); $pn('booked'); $pn('delivered'); check('a parcel paid on delivery counts when delivered', round(MoneyBook::profit($D, $T)['other'] - $n3['other'], 2) === 1000.0); Database::run("DELETE FROM parcels WHERE sender_name = 'BK1'"); }
 
     /* attendance, payroll */
     $staff = Payroll::addStaff(['full_name' => 'Bk Helper', 'role' => 'helper', 'currency' => 'NPR', 'monthly_salary' => '16000'], $me); $k = 'staff:' . $staff;
