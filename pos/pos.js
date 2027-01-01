@@ -55,7 +55,7 @@
     { code: 'NPJ', name: 'Nepalgunj', currency: 'NPR', rate: 1.6, side: 'NP' }, { code: 'AMD', name: 'Ahmedabad', currency: 'INR', rate: 1, side: 'IN' },
     { code: 'SRT', name: 'Surat', currency: 'INR', rate: 1, side: 'IN' }, { code: 'MSA', name: 'Mehsana', currency: 'INR', rate: 1, side: 'IN' }, { code: 'RJT', name: 'Rajkot', currency: 'INR', rate: 1, side: 'IN' }
   ];
-  const DEF = { id: 'cfg', t: 'cfg', code: '', pc: '1', op: '', desks: {}, paper: 'auto', pv: 2, size: 'm', copies: '1', ink: '1', auto: 1, portal: 1, via: 'dialog', snd: '1', out: 'here', stn: 0, kiosk: 0, own: 0, ach: 1, d3: 0, drawer: 0 };
+  const DEF = { id: 'cfg', t: 'cfg', code: '', pc: '1', op: '', desks: {}, paper: 'auto', pv: 2, size: 'm', copies: '1', ink: '1', auto: 1, portal: 1, via: 'dialog', snd: '1', out: 'here', stn: 0, kiosk: 0, own: 0, ach: 1, d3: 0, drawer: 0, wa: 1 };
   let cfg = Object.assign({}, DEF), setup = null, bills = [], moves = [];
   let live = { net: navigator.onLine, staff: undefined, on: null, at: 0 };
   const st = { dir: 'toNepal', country: 'IN', seats: '1', gender: 'Male', pay: 'cash', ck: 'exp', sCur: 'INR', bk: 'live' };
@@ -504,6 +504,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       return r.http === 409 || r.http === 422 || r.http === 400 ? { err: r.msg || 'बस भेटिएन' } : null;
     } catch (e) { live.net = false; return null; }
   }
+  const shared1 = { id: '', s: null };      // qr1: the words of the ticket just made, for its WhatsApp press; never kept
   let busy = null, again = false;
   function sync(only) {
     if (busy) { again = true; return only ? busy.then(() => sync(only)) : busy; }
@@ -522,7 +523,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       for (const b of q) await save(b);                                        // and written first: a lost answer still counts as sent
       let r;
       try {
-        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1 } : {}), ...(b.stn && (b.own || (only && b.must)) ? { station: b.stn } : {}) } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, agent: b.agent, ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
+        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1 } : {}), ...(b.stn && (b.own || (only && b.must)) ? { station: b.stn } : {}) } : {}), slip: only && cfg.auto && cfg.out !== 'desk' ? 1 : 0, share: only ? 1 : 0, agent: b.agent, ...(b.bref ? { bankRef: b.bref, ...(b.bsoft ? { bankSoft: 1 } : {}) } : {}), ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
       } catch (e) { live.net = false; break; }
       if (!r.ok) { if (r.http === 401 || r.http === 403) live.staff = null; else if (r.http === 409) live.on = false; else say(r.msg || 'Server ले लिएन, फेरि पठाइन्छ', 'bad'); break; }
       for (const x of r.data.results || []) {
@@ -530,6 +531,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
         b.st = x.status; b.reason = x.reason || '';
         if (x.code && !b.must) { b.st = 'queued'; b.reason = ''; await save(b); continue; }      // its paper is already with the passenger: it goes again, any berth will do
         if (x.code) { if (b.ask) L.back(b); b.st = 'void'; b.code = x.code; b.right = (x.data && x.data.total) || 0; await save(b); continue; }
+        if (x.share) { shared1.id = b.id; shared1.s = x.share; }
         if (x.status === 'ticketed') { b.pnr = x.pnr; b.got = x.labels || []; b.srv = x.total; }
         await save(b); if (b.st === 'ticketed' && b.ask) L.sold(b);
         if (b.st === 'ticketed' && cfg.auto && !b.tkp) { const p = printTicket(b, x.slip).catch(notPrinted); if (!only) await p; }   // at the counter the next sale does not wait for the paper
@@ -865,7 +867,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (cfg.code) { st.dir = desk().side === 'NP' ? 'toIndia' : 'toNepal'; st.country = desk().side; }
     const P = { $, esc, cash, nice, clock, day, uuid, sleep, W, DB, api, say, ask, print, paperDoc, headHtml, tr, desk, segs, st, ticketHtml, printPnr, printNew, forget, sellAsk, fill, pin: () => !!pin(), bad: notPrinted, cfg: () => cfg, setup: () => setup, live: () => live, page: () => page, desks: deskList, board: () => B, fx: k => L.fx(k),
-      photo: whats, words, wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
+      photo: whats, words, fresh: b => b.id === shared1.id ? shared1.s : null, wa: async pnr => { try { const r = await api('/api/pos-seats.php?wa=' + encodeURIComponent(pnr)); if (r.ok) return void window.open(r.data.wa, '_blank', 'noopener'); say(r.msg, 'bad'); } catch (e) { say('नेट छैन', 'bad'); } },
       ownQ, ownOk,
       /* os1: with no internet the kept picture is old - what this device sold since then is known here only */
       soldHere: sid => new Set(bills.filter(b => b.sid === sid && b.st !== 'void' && b.st !== 'returned' && b.st !== 'rejected').flatMap(b => b.seatNos || [])),

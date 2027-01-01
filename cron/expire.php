@@ -24,6 +24,9 @@ $bank = ['asked' => 0];
 if (is_file(ROOT_PATH . '/payment/icici_config.php') && is_file(ROOT_PATH . '/payment/icici_booking.php')) {
     try {
         require_once ROOT_PATH . '/payment/icici_booking.php';
+        /* qr1 (1 Jan 2027): the counters' QRs first - the sweep below closes what has no booking without asking */
+        require_once INCLUDE_PATH . '/deskqr.php';
+        DeskQr::sweep();
         $bank = icici_sweep_intents(10);
     } catch (Throwable $e) {
         Logger::error('icici sweep failed', ['err' => $e->getMessage()]);

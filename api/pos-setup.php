@@ -23,6 +23,7 @@ require_once INCLUDE_PATH . '/offlinequeue.php';
 require_once INCLUDE_PATH . '/advancepay.php';
 require_once INCLUDE_PATH . '/qr.php';
 require_once INCLUDE_PATH . '/offlineseats.php';
+require_once INCLUDE_PATH . '/deskqr.php';
 
 try {
     header('Cache-Control: no-store');
@@ -125,6 +126,7 @@ try {
         'agents'   => $agents,
         'mayRate'  => AgentWallet::maySetRate(),
         'upi'      => $upiId !== '' ? ['id' => $upiId, 'name' => Settings::getString('upi_name', 'S Hari Global')] : null,
+        'bankQr'   => DeskQr::on(),      // qr1: the bank's own QR for each sale (api/pos-qr.php)
         'today'    => todayISO(),
     ]);
 } catch (Throwable $e) {

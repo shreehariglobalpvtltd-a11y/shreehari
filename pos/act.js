@@ -28,6 +28,7 @@ window.ShgAct = function (P) {
     P.fx('ok'); P.say('✅ कपी भयो, अब जहाँ पनि टाँस्नुहोस् · Copied', 'ok'); const was = b.textContent; b.textContent = '✅ कपी भयो'; setTimeout(() => { if (b.isConnected) b.textContent = was; }, 1500);
   }
   const wa = (url, text) => { const u = web(url) || (text ? 'https://wa.me/?text=' + encodeURIComponent(text) : ''); if (u) window.open(u, '_blank', 'noopener'); };
+  const pdf = s => { if (s && /^\/[^/]/.test(s.pdf || '')) window.open(location.origin + s.pdf, '_blank', 'noopener'); };      // the ticket's own keyed file
   const send = text => { if (text && navigator.share) navigator.share({ text }).catch(() => {}); };
   const canShare = !!navigator.share;
 
@@ -173,7 +174,7 @@ window.ShgAct = function (P) {
     const C = $('sbCard'), chips = C.querySelector('.chips'), acts = C.querySelector('.acts'), d = cur.d, off = !up(), can = d ? d.can : {}, s = d ? d.share : {}, p = cur.p;
     if (!chips || !acts) return; const tk = C.querySelector('[data-tk]'), mv = C.querySelector('[data-mv]'); [mv, tk].forEach(b => { if (b) acts.prepend(b); }); const link = web(s.url), others = d ? d.party.filter(x => x.pax !== p.id) : [], here = id => ((B.d && B.d.pax) || []).some(x => x.id === id);
     put(BOX, h`${off ? h`<p class="oldn">${NONET}</p>` : ''}${!d ? h`<p class="hintp">${off ? '' : cur.err || 'टिकट खुल्दैछ… · Loading'}${cur.err && !off ? bt('again', '⟳ फेरि · Again') : ''}</p>` : h`${can.pay ? h`<button type="button" class="btn apay" data-act="pay"${off ? OFF : ''}><span>💵 बाँकी लिने · Take</span><b>${dueText(d.money)}</b></button>` : ''}
-      <div class="agrid">${can.board ? bt('board', '🧍 चढ्यो · Boarded', 'agreen', off) : ''}${link ? h`${bt('wa', '💬 WhatsApp मा पठाउने', 'agreen wbig', off)}${bt('copyt', '📋 टिकट कपी · Copy', '', off)}${bt('copy', '🔗 लिङ्क कपी', '', off)}${d.share.png ? bt('png', '📷 फोटो पठाउने', '', off) : ''}${d.share.family ? bt('fam', '👨‍👩‍👧 परिवारलाई live बस', '', off) : ''}${canShare ? bt('share', '📤 पठाउने · Share', '', off) : ''}` : ''}${can.edit ? bt('edit', '✏️ सच्याउने', '', off) : ''}${can.note ? bt('note', '📝 टिप्पणी · Note', '', off) : ''}${can.photo ? bt('photo', '📷 फोटो · Photo', '', off) : ''}${can.cancel ? bt('cancel', d.cancelAsk ? '✖ रद्द अनुरोध · Cancel' : '✖ रद्द · Cancel', 'red', off) : ''}</div>
+      <div class="agrid">${can.board ? bt('board', '🧍 चढ्यो · Boarded', 'agreen', off) : ''}${link ? h`${bt('wa', '💬 WhatsApp मा पठाउने', 'agreen wbig', off)}${bt('copyt', '📋 टिकट कपी · Copy', '', off)}${bt('copy', '🔗 लिङ्क कपी', '', off)}${d.share.png ? bt('png', '📷 फोटो पठाउने', '', off) : ''}${d.share.pdf ? bt('pdf', '📄 PDF', '', off) : ''}${d.share.family ? bt('fam', '👨‍👩‍👧 परिवारलाई live बस', '', off) : ''}${canShare ? bt('share', '📤 पठाउने · Share', '', off) : ''}` : ''}${can.edit ? bt('edit', '✏️ सच्याउने', '', off) : ''}${can.note ? bt('note', '📝 टिप्पणी · Note', '', off) : ''}${can.photo ? bt('photo', '📷 फोटो · Photo', '', off) : ''}${can.cancel ? bt('cancel', d.cancelAsk ? '✖ रद्द अनुरोध · Cancel' : '✖ रद्द · Cancel', 'red', off) : ''}</div>
       ${others.length ? h`<div class="apar"><small>यही टिकटका अरू सिट · Same ticket</small>${others.map(x => here(x.pax) ? h`<button type="button" class="btn" data-px1="${x.pax}"><b>${x.label}</b> ${x.name}${x.on ? ' ✓' : ''}</button>` : h`<span><b>${x.label}</b> ${x.name}${x.on ? ' ✓' : ''}${x.date && x.date !== B.date ? ' · ' + nice(x.date) : ''}</span>`)}</div>` : ''}${d.note ? h`<p class="an">📝 ${d.note}</p>` : ''}${d.ref ? h`<p class="hintp">UTR: ${d.ref}</p>` : ''}${d.photos && d.photos.length ? h`<p class="aph">${d.photos.filter(x => /^\/admin\/[\w.-]+\?[\w=&-]+$/.test(x.url || '')).map((x, i) => h`<a class="btn" href="${x.url}" target="_blank" rel="noopener">${x.kind === 'id' ? '🆔' : '💳'} ${i + 1}</a>`)}</p>` : ''}`}`);
     chips.after(BOX); BOX.after(acts); const grid = d && BOX.querySelector('.agrid'); if (grid) [mv, tk].forEach(b => { if (b) grid.prepend(b); });      // board.js's own paper and move buttons, with the others
     const pg = acts.querySelector('[data-path*="booking-view"]'), w = acts.querySelector('[data-wa]');
@@ -235,11 +236,13 @@ window.ShgAct = function (P) {
   let soldAt = 0, sold = null;
   function drawSold() {
     const b = sold.b, s = sold.s || {}, link = web(s.url), wait = !sold.s;
-    put(T, h`<div class="ch"><b class="no">${(b.got || []).join(', ')}</b><div><h2>✅ ${b.name}</h2><small>${b.pnr}</small></div><button type="button" class="x" data-act="soldx" aria-label="बन्द · Close">✕</button></div><div class="agrid">${bt('swa', '💬 WhatsApp मा पठाउने', 'agreen wbig')}${bt('scopyt', '📋 टिकट कपी · Copy')}${bt('spng', '📷 फोटो पठाउने')}${s.family ? bt('sfam', '👨‍👩‍👧 परिवारलाई live बस') : ''}${bt('scopy', '🔗 लिङ्क कपी', '', wait || !link)}${canShare ? bt('sshare', '📤 पठाउने · Share', '', wait || !link) : ''}</div>`);
+    put(T, h`<div class="ch"><b class="no">${(b.got || []).join(', ')}</b><div><h2>✅ ${b.name}</h2><small>${b.pnr}</small></div><button type="button" class="x" data-act="soldx" aria-label="बन्द · Close">✕</button></div><div class="agrid">${bt('swa', '💬 WhatsApp मा पठाउने', 'agreen wbig')}${bt('scopyt', '📋 टिकट कपी · Copy')}${bt('spng', '📷 फोटो पठाउने')}${bt('spdf', '📄 PDF', '', wait || !s.pdf)}${s.family ? bt('sfam', '👨‍👩‍👧 परिवारलाई live बस') : ''}${bt('scopy', '🔗 लिङ्क कपी', '', wait || !link)}${canShare ? bt('sshare', '📤 पठाउने · Share', '', wait || !link) : ''}</div>`);
   }
   document.addEventListener('shg:sold', async e => {
-    const b = e.detail; if (!b || !b.pnr) return; const me = sold = { b, s: null }; soldAt = Date.now(); drawSold(); T.hidden = false; freeze();
-    let r; try { r = await P.api(API + '?pnr=' + encodeURIComponent(b.pnr)); } catch (x) { r = { ok: false }; } if (sold !== me) return; me.s = r.ok ? r.data.share : {}; P.easy.ready(b.pnr, me.s.png); drawSold();
+    const b = e.detail; if (!b || !b.pnr) return; const me = sold = { b, s: P.fresh(b) }; soldAt = Date.now(); drawSold(); T.hidden = false; freeze();
+    /* qr1 (owner: "ek click ma print, WhatsApp"): the passenger's chat opens by itself. A browser allows that only for a few seconds after a press; later the green button does it */
+    if (+P.cfg().wa && b.phone && (P.W || !navigator.userActivation || navigator.userActivation.isActive)) DO.swa();
+    let r; try { r = await P.api(API + '?pnr=' + encodeURIComponent(b.pnr)); } catch (x) { r = { ok: false }; } if (sold !== me) return; me.s = r.ok ? r.data.share : me.s || {}; P.easy.ready(b.pnr, me.s.png); drawSold();
   });
 
   /* ---------- the ticket check: camera, a scanner gun, or typed ---------- */
@@ -313,6 +316,7 @@ window.ShgAct = function (P) {
     copy: b => copy(b, cur.d.share.url), wa: () => P.easy.chat({ phone: cur.d.phone, wa: cur.d.share.wa, text: cur.d.share.text || cur.d.share.url }), copyt: b => copy(b, cur.d.share.text || cur.d.share.url), scopyt: b => copy(b, (sold.s && sold.s.text) || P.words(sold.b)), share: () => send(cur.d.share.text || cur.d.share.url),
     links: () => { links = !links; drawBus(); }, pcopy: b => copy(b, bl('p').url), ccopy: b => copy(b, bl('c').url), pwa: () => wa('', bl('p').text), cwa: () => wa('', bl('c').text), pshare: () => send(bl('p').text), cshare: () => send(bl('c').text), newlink,
     spng: () => P.photo(sold.b, sold.s || undefined), png: () => P.photo(Object.assign({}, cur.p, { pnr: cur.d.pnr, name: cur.d.name, phone: cur.d.phone, got: [cur.p.seat], date: B.date }), cur.d.share),
+    spdf: () => pdf(sold.s), pdf: () => pdf(cur.d.share),
     fam: () => wa('', cur.d && cur.d.share.family), sfam: () => wa('', sold.s && sold.s.family),
     scopy: b => copy(b, sold.s && sold.s.url), swa: async () => { const me = sold; for (let i = 0; i < 24 && !me.s && P.live().net; i++) await P.sleep(100); if (sold !== me) return; const s = me.s || {}; P.easy.chat({ phone: sold.b.phone, country: sold.b.country, wa: s.wa, text: s.text || P.words(sold.b) }); }, sshare: () => send(sold.s && (sold.s.text || sold.s.url)), soldx: () => { T.hidden = true; },
     scan, scanx: unscan, door: () => { sc.any = !sc.any; drawDoor(); if (sc.res && sc.code) check(sc.code); }, zboard, zpay, zagain: () => check(sc.code), znext: next

@@ -138,7 +138,7 @@ final class PosAct
         }
         $m     = self::money($b);
         $l     = TicketActions::links($b);
-        $share = ['url' => $l['share'] ?? '', 'text' => $l['text'] ?? '', 'wa' => $l['wa'] ?? '', 'png' => $l['png'] ?? '', 'track' => ''];
+        $share = ['url' => $l['share'] ?? '', 'text' => $l['text'] ?? '', 'wa' => $l['wa'] ?? '', 'png' => $l['png'] ?? '', 'pdf' => $l['pdf'] ?? '', 'track' => ''];
         if ($l !== null && $first !== null && class_exists('BusLink') && self::familyLink()) {
             $share['track'] = BusLink::url((int) $first['sid'], 'p');
         }

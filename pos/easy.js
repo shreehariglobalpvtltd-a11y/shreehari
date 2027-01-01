@@ -62,11 +62,40 @@ window.ShgEasy = function (P) {
   function money(b) {
     return new Promise(ok => {
       const np = b.cur === 'NPR', u = (P.setup() || {}).upi, amt = b.takenInr;
-      const end = v => { document.removeEventListener('keydown', k, true); shut(M); pend = null; ok(v); };
-      const ways = () => box(M, 'पैसा कसरी आयो?', '<p class="big">' + esc(cash(b.taken, b.cur)) + (b.part ? '<small>बाँकी ' + esc(cash(b.total - b.taken, b.cur)) + '</small>' : '') + '</p><p class="c">' + esc(b.name) + (b.seatL && b.seatL.length ? ' · सिट ' + esc(b.seatL.join(', ')) : '') + '</p><div class="pays"><button type="button" class="btn cashb" data-pay="cash">💵 नगद<small>1</small></button><button type="button" class="btn onb" data-pay="' + (np ? 'esewa' : 'upi') + '">📲 ' + (np ? 'eSewa' : 'UPI अनलाइन') + '<small>2</small></button></div><div class="acts"><button type="button" class="btn" data-pay="">‹ फर्कने</button><button type="button" class="btn" data-pay="' + (np ? 'upi' : 'esewa') + '">' + (np ? 'UPI' : 'eSewa') + '</button><button type="button" class="btn" data-pay="bank">Bank</button></div>');
+      /* qr1: `live` = the bank's QR on the screen now; the berths are held for it and let go when it is closed without a sale */
+      let live = null; const Q = (o) => P.api('/api/pos-qr.php', o), beds = b.sid && b.seatNos && !b.own && !b.stn ? { sid: b.sid, seatNos: b.seatNos } : {};
+      const leave = () => { live = null; P.board().hold = 0; if (beds.sid) Q(Object.assign({ action: 'drop' }, beds)).then(() => P.board().load(1)).catch(() => {}); };
+      const end = v => { if (live && v !== 'upi') leave(); live = null; P.board().hold = 0; document.removeEventListener('keydown', k, true); shut(M); pend = null; ok(v); };
+      const ways = () => box(M, 'पैसा कसरी आयो?', '<p class="big">' + esc(cash(b.taken, b.cur)) + (b.part ? '<small>बाँकी ' + esc(cash(b.total - b.taken, b.cur)) + '</small>' : '') + '</p><p class="c">' + esc(b.name) + (b.seatL && b.seatL.length ? ' · सिट ' + esc(b.seatL.join(', ')) : '') + '</p><div class="pays"><button type="button" class="btn cashb" data-pay="cash">💵 नगद<small>1</small></button><button type="button" class="btn onb" data-pay="' + (np ? 'esewa' : 'upi') + '">📲 ' + (np ? 'eSewa' : 'UPI अनलाइन') + '<small>2</small></button></div><div class="acts"><button type="button" class="btn" data-pay="">‹ फर्कने</button><button type="button" class="btn" data-pay="' + (np ? 'upi' : 'esewa') + '">' + (np ? 'UPI' : 'eSewa') + '</button><button type="button" class="btn" data-pay="bank">Bank</button></div><label class="chk wa1"><input type="checkbox" id="mWa"' + (+P.cfg().wa ? ' checked' : '') + '> 💬 टिकट बन्नेबित्तिकै WhatsApp पनि खोल्ने</label>');
+      /* the bank's own QR for exactly this money: made now, followed here, and the ticket is made by itself when the bank says "paid" */
+      async function bankQr() {
+        const me = live = { ref: '' }; P.board().hold = 1; const big = '<p class="big">' + esc(cash(b.taken, b.cur)) + '</p>', back = '<button type="button" class="btn" data-pay="back">‹ फर्कने</button>', hand = '<button type="button" class="btn" data-pay="got">आफैँ हेरेँ, पैसा आयो</button>';
+        box(M, '📲 बैंकको QR', big + '<p class="c">QR बन्दैछ…</p><div class="acts">' + back + '</div>');
+        let r; try { r = await Q(Object.assign({ action: 'make', amount: amt.toFixed(2), name: b.name, phone: b.phone }, beds)); } catch (e) { r = { ok: false, msg: 'नेट छैन' }; }
+        if (live !== me) return;
+        if (!r.ok) { box(M, '📲 बैंकको QR', big + '<p class="c">अर्को तरिकाले लिनुहोस् वा फेरि थिच्नुहोस्।</p><div class="acts">' + back + hand + '<button type="button" class="btn dark" data-pay="new">⟳ फेरि QR</button></div>'); return bad(M, r.msg || 'QR बनेन'); }
+        me.ref = r.data.ref; const paid = () => { P.fx('ok'); b.bref = me.ref; end('upi'); }; if (r.data.state === 'paid') { P.say('✅ यो यात्रुको पैसा बैंकमा आइसकेको छ', 'ok'); return paid(); }
+        const till = Date.now() + r.data.left * 1000; me.png = r.data.qr;
+        box(M, '📲 ' + esc(b.name), big + '<img id="upiQ" alt="UPI QR" width="260" height="260"><p class="c" aria-live="polite"><b id="upiS">⏳ पैसाको बाटो हेर्दै…</b> <span id="upiT"></span><br>पैसा आउनेबित्तिकै टिकट आफैँ बन्छ। केही थिच्नु पर्दैन।</p><div class="acts">' + back + '<button type="button" class="btn" data-pay="print">🖨️ QR छाप्ने</button>' + hand + '</div>'); $('upiQ').src = me.png;
+        for (let n = 0; live === me; n++) {
+          const s = Math.max(0, Math.round((till - Date.now()) / 1000)); if ($('upiT')) $('upiT').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+          if (n % 3 === 2 || !s) {
+            let x; try { x = await Q({ action: 'state', ref: me.ref }); } catch (e) { x = { ok: false }; } if (live !== me) return;
+            if (x.ok && x.data.state === 'paid') return paid();
+            if (x.ok && x.data.state !== 'open') { box(M, '📲 बैंकको QR', big + '<div class="acts">' + back + hand + '<button type="button" class="btn dark" data-pay="new">⟳ नयाँ QR</button></div>'); return bad(M, { failed: 'पैसा गएन · Payment failed', expired: 'QR को समय सकियो · QR expired', held: 'बैंकमा अर्कै रकम आयो — अफिसलाई भन्नुहोस्' }[x.data.state] || ''); }
+            if ($('upiS')) $('upiS').textContent = x.ok ? '⏳ पैसाको बाटो हेर्दै…' : '⚠️ नेट ढिलो छ, हेर्दैछ…';
+          }
+          await P.sleep(1000);
+        }
+      }
+      const qrPaper = () => P.print(P.paperDoc(P.headHtml(P.desk()) + '<div class="inv">यो QR मा तिर्नुहोस् · SCAN &amp; PAY</div><div class="nm c">' + esc(b.name) + '</div><div class="c sm b">' + esc(b.phone) + '</div><div class="c big">' + esc(cash(b.taken, b.cur)) + '</div><img class="qr" style="width:46mm;height:46mm" src="' + live.png + '" alt=""><div class="c sm">१५ मिनेट भित्र · कुनै पनि UPI app बाट<br>यो टिकट होइन। पैसा आएपछि टिकट छापिन्छ।</div>')).then(() => P.say('🖨️ QR छापियो', 'ok'), P.bad);
       const qr = () => { box(M, '📲 ' + esc(cash(b.taken, b.cur)), '<canvas id="upiQ" width="260" height="260" role="img" aria-label="UPI QR"></canvas><p class="c"><b>' + esc(u.name) + '</b><br>यात्रुलाई यो QR scan गर्न दिनुहोस्। <b>पैसा आएको हेरेर मात्र</b> तल थिच्नुहोस्।</p><div class="acts"><button type="button" class="btn" data-pay="back">‹ फर्कने</button><button type="button" class="btn dark" data-pay="got">✅ पैसा आयो</button></div>'); draw($('upiQ'), 'upi://pay?pa=' + encodeURIComponent(u.id) + '&pn=' + encodeURIComponent(u.name) + '&am=' + amt.toFixed(2) + '&cu=INR&tn=' + encodeURIComponent('Bus ticket ' + b.name.slice(0, 20))); };
-      const go = v => { if (v === 'upi' && u && u.id && !np) return qr(); if (v === 'back') { ways(); return M.querySelector('.cashb').focus(); } end(v === 'got' ? 'upi' : v || null); };
-      const k = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(null); } else if ($('upiQ') === null && (e.key === '1' || e.key === '2')) { e.preventDefault(); go(e.key === '1' ? 'cash' : np ? 'esewa' : 'upi'); } else if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); } };
+      const go = v => {
+        if (v === 'new' || (v === 'upi' && !np && (P.setup() || {}).bankQr && P.live().net && P.live().staff)) return void bankQr(); if (v === 'print') return void (live && live.png && qrPaper());
+        if (v === 'got' && live && live.ref) { b.bref = live.ref; b.bsoft = 1; } if (v === 'got' && live) return end('upi'); if (v === 'back' && live) leave();
+        if (v === 'upi' && u && u.id && !np) return qr(); if (v === 'back') { ways(); return M.querySelector('.cashb').focus(); } end(v === 'got' ? 'upi' : v || null); };
+      const k = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(null); } else if (!live && $('upiQ') === null && (e.key === '1' || e.key === '2')) { e.preventDefault(); go(e.key === '1' ? 'cash' : np ? 'esewa' : 'upi'); } else if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); } };
+      M.onchange = e => { if (e.target.id === 'mWa') { P.cfg().wa = e.target.checked ? 1 : 0; P.DB.put(P.cfg()); } };
       pend = go; ways(); document.addEventListener('keydown', k, true); M.querySelector('.cashb').focus(); M.dataset.at = Date.now();
     });
   }

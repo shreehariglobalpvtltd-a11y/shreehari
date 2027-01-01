@@ -161,6 +161,17 @@ final class OfflineQueue
             require_once __DIR__ . '/agentwallet.php';
             $rate  = is_numeric($item['agentRate'] ?? null) && $input['agentCode'] !== '' && AgentWallet::maySetRate() ? (float) $item['agentRate'] : null;
             $rated = $rate !== null ? (int) AgentWallet::resolveDeskCode($input['agentCode']) : 0;
+            /* qr1: paid on the bank's own QR (includes/deskqr.php): no ticket on it unless the bank said "paid", and only one */
+            require_once __DIR__ . '/deskqr.php';
+            $bankRef  = is_scalar($item['bankRef'] ?? null) ? strtoupper(substr(trim((string) $item['bankRef']), 0, 20)) : '';
+            $bankSure = $bankRef !== '' && empty($item['bankSoft']);
+            if ($bankSure) {
+                if ((string) ($row['pay'] ?? '') !== 'upi') {
+                    throw new RuntimeException('QR को पैसा UPI मा मात्र लेखिन्छ · A bank QR is a UPI payment');
+                }
+                DeskQr::take($bankRef, $staff, (float) $row['cash_taken'], $uuid);
+                $bankTaken = true;      // only the request that took it may let it go
+            }
             /* the counter was still open when the paper was cut (at most 12 hours ago, for today's bus, by the device that holds the berth) */
             Boarding::$soldAt = $promised && $ownDesk !== '' && $takenTs !== false && $takenTs <= time() && $takenTs > time() - 43200 ? (int) $takenTs : null;
             $res = OfflineSeats::as($ownDesk, static fn(): mixed => AgentWallet::sellingAt($rated, $rate, $adminId, static fn(): mixed => CounterDesk::sellingFor($staff, $item['desk'] ?? null, static fn(): array => $seller !== null ? $seller($input, $staff) : QuickTicket::sell($input, $staff))));
@@ -170,6 +181,7 @@ final class OfflineQueue
             }
 
             self::stampDesk((int) ($res['bookingId'] ?? 0), $item['desk'] ?? null, $staff);
+            self::bankLink($bankRef, $bankSure, (int) ($res['bookingId'] ?? 0), $staff);
             $addr = trim((string) preg_replace('/\s+/u', ' ', Security::clean(is_scalar($item['address'] ?? null) ? (string) $item['address'] : '', 180)));
             if ($addr !== '' && (int) ($res['bookingId'] ?? 0) > 0) {
                 try {      // pe1: the passenger's address; a ticket is never lost over it
@@ -191,8 +203,12 @@ final class OfflineQueue
             $made = self::madeFor($row);
             if ($made !== null) {
                 self::ticketed((int) $row['id'], $made);
+                self::bankLink($bankRef ?? '', $bankSure ?? false, (int) $made['id'], $staff);
                 Logger::error('POS sale finished with an error after the ticket', ['uuid' => $uuid, 'pnr' => $made['pnr'], 'e' => $e->getMessage()]);
                 return self::answer(Database::fetch('SELECT * FROM offline_requests WHERE id = :i', ['i' => (int) $row['id']]) ?? $row, false);
+            }
+            if (!empty($bankTaken)) {
+                DeskQr::free($bankRef);      // the money stays at the bank for this passenger's next try
             }
             $plain = $e instanceof RuntimeException && !($e instanceof PDOException);
             if ($must && $plain) {
@@ -271,6 +287,23 @@ final class OfflineQueue
               ORDER BY b.id DESC LIMIT 1",
             ['f' => date('Y-m-d H:i:s', (int) strtotime((string) $row['received_at']) - 300), 't' => '%' . self::tag((string) $row['uuid']) . '%', 'a' => (int) $row['admin_id'], 'a2' => (int) $row['admin_id']]
         );
+    }
+
+    /** qr1: the bank's payment goes onto the ticket; a ticket is never lost over it. @param array<string,mixed> $staff */
+    private static function bankLink(string $ref, bool $sure, int $bookingId, array $staff): void
+    {
+        if ($ref === '' || $bookingId < 1) {
+            return;
+        }
+        try {
+            if (!$sure) {
+                DeskQr::expectOn($ref, $bookingId, $staff);
+            } elseif (!DeskQr::link($ref, $bookingId)) {
+                Logger::error('Counter QR not joined to its ticket', ['ref' => $ref, 'booking' => $bookingId]);
+            }
+        } catch (Throwable $e) {
+            Logger::error('Counter QR not joined to its ticket', ['ref' => $ref, 'booking' => $bookingId, 'e' => $e->getMessage()]);
+        }
     }
 
     private static function ticketed(int $id, array $b): void

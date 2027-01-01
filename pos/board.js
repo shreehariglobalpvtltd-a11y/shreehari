@@ -25,7 +25,7 @@ window.ShgBoard = function (P) {
       if (r.data.stops) B.fares = r.data.stops; r.data.stops = B.fares || []; B.st = B.date + B.dir + r.data.sid;
       B.d = r.data; B.sid = r.data.sid; B.err = ''; B.old = 0;
       for (const k of [key(), key(r.data.sid)]) P.DB.put({ id: k, t: 'ticket', d: r.data }).catch(() => {});      // kept for a time without internet, not in the bill list
-      const gone = B.sel.filter(s => !seat(s) || seat(s).s !== 'open');
+      const gone = B.sel.filter(s => !seat(s) || (seat(s).s !== 'open' && !(B.hold && seat(s).s === 'held')));      // qr1: held for our own QR is not gone
       if (gone.length) { P.say('सिट ' + gone.map(s => (seat(s) || {}).l || s).join(', ') + ' भर्खर गयो · just taken', 'bad'); B.sel = B.sel.filter(s => !gone.includes(s)); form(); }
     } else if (!B.d || B.d.date !== B.date || B.d.dir !== B.dir || (B.sid && B.d.sid !== B.sid)) {
       const k = (B.sid && await P.DB.get(key(B.sid)).catch(() => null)) || await P.DB.get(key()).catch(() => null); if (me !== n) return;

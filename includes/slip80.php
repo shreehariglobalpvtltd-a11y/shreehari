@@ -151,6 +151,13 @@ if ($leg !== null) {
 $desk80 = null;
 try {
     $desk80 = CounterDesk::slipFacts((string) ($b['counter_code'] ?? ''));
+    /* qr1 (1 Jan 2027): an agent's ticket carries the agent's own counter, whoever pressed the button for them. A Nepal sale keeps
+       its desk: the letterhead and the money on the paper are that desk's */
+    require_once INCLUDE_PATH . '/soldvia.php';
+    if (!Ticket::isNprSale($b) && SoldVia::kind($b) === 'agent') {
+        $ag80   = (int) ($b['sub_agent_admin_id'] ?? 0) ?: (int) ($b['sold_by_admin_id'] ?? 0);
+        $desk80 = CounterDesk::agentFacts($ag80) ?? $desk80;
+    }
 } catch (Throwable $e80) {
     $desk80 = null;
 }

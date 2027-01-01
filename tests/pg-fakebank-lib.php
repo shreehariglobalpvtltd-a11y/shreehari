@@ -73,6 +73,10 @@ function icici_test_transport(string $url, string $body, string $type): ?string 
     if (str_contains($url, 'initiateSale')) {
         return (string) json_encode(['responseCode' => 'R1000', 'redirectURI' => 'https://pgpay.icicibank.com/pg/showPayPage', 'tranCtx' => 'ctx']);
     }
+    if (str_contains($url, 'generateQR')) {
+        parse_str($body, $q);
+        return (string) json_encode(['respHeader' => ['returnCode' => '200'], 'respBody' => ['merchantRefNo' => (string) ($q['merchantRefNo'] ?? ''), 'upiQR' => 'upi://pay?pa=test@icici&pn=SHG&mc=4131&tr=' . ($q['merchantRefNo'] ?? '') . '&am=' . ($q['amount'] ?? '') . '&cu=INR', 'expiry' => '1440']]);
+    }
     $ref = (string) ((json_decode($body, true) ?: [])['originalTxnNo'] ?? '');
     $a   = shg_fakebank()['refs'][$ref] ?? ['mode' => 'NOTFOUND'];
     if ($a['mode'] === 'NONE') { return null; }

@@ -307,6 +307,33 @@ final class CounterDesk
         return $code === '' ? null : (self::all()[$code] ?? null);
     }
 
+    /**
+     * qr1 (1 Jan 2027, owner: "agent ko aafno counter ko location aaos"): the counter an agent stands at, as slipFacts().
+     * Their own counter (admin_profiles.counter_code); else the one place their profile names ("Parvat Gau, Surat"), when that
+     * is a counter of ours. Nothing certain = null, and the ticket keeps the counter that made it. Only what is printed: the
+     * sale, its money and who may see it stay with bookings.counter_code.
+     *
+     * @return array{code:string,town:string,name:string,address:string,phone:string,map:string,book:string}|null
+     */
+    public static function agentFacts(int $adminId): ?array
+    {
+        $me = self::forAdmin($adminId);
+        if ($me['code'] !== '' && self::get($me['code']) !== null) {
+            return self::slipFacts($me['code']);
+        }
+        $key  = static fn(string $s): string => mb_strtolower((string) preg_replace('/[^\p{L}\p{N}]+/u', '', $s));
+        $want = array_filter(array_map($key, preg_split('/[,;|·()—–\-\/]+/u', $me['name']) ?: []), static fn(string $s): bool => mb_strlen($s) > 2);
+        $hit  = [];
+        foreach ($want === [] ? [] : self::all(true) as $code => $d) {
+            $town = preg_split('/\s+[\x{2014}\x{2013}-]\s+/u', (string) $d['name'])[0] ?? '';
+            $mine = array_map($key, array_merge(preg_split('/[()\/]+/u', $town) ?: [], [(string) ($d['name_ne'] ?? '')]));
+            if (array_intersect($want, array_filter($mine, 'strlen')) !== []) {
+                $hit[] = (string) $code;
+            }
+        }
+        return count($hit) === 1 ? self::slipFacts($hit[0]) : null;      // two counters in that town: nobody guesses
+    }
+
     /** code => name, the shape the old Settings::counterLocations() returned. */
     public static function options(bool $activeOnly = true): array
     {

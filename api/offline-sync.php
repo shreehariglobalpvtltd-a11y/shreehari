@@ -55,6 +55,7 @@ try {
         if (!is_array($item)) {
             continue;
         }
+        $bk = null;
         try {
             $one = OfflineQueue::sync($item, $staff);
             if ($one['status'] === 'ticketed' && (string) $one['pnr'] !== '') {
@@ -71,6 +72,15 @@ try {
                         unset($one['slip']);          // the POS then asks for the slip page itself
                         Logger::error('POS slip not drawn', ['pnr' => $one['pnr'], 'e' => $e->getMessage()]);
                     }
+                }
+            }
+            /* qr1: the words and links of the ticket in the same answer, so WhatsApp opens in the same press */
+            if ($one['status'] === 'ticketed' && !empty($item['share']) && ($bk ?? null) !== null) {
+                try {
+                    $l = TicketActions::links($bk);
+                    if ($l !== null) { $one['share'] = ['url' => $l['share'], 'text' => $l['text'], 'wa' => $l['wa'], 'png' => $l['png'], 'pdf' => $l['pdf']]; }
+                } catch (Throwable $e) {
+                    Logger::warning('POS share words not made', ['pnr' => $one['pnr'], 'e' => $e->getMessage()]);      // the POS asks for them itself
                 }
             }
             $results[] = $one;
