@@ -178,3 +178,4 @@ nav kbd{display:none}
 .pins{display:grid;gap:8px;text-align:left}.pin{border:1.5px solid var(--line);border-radius:12px;padding:9px 11px}.pin.blank{border-color:#F2B544;background:#FFF9EC}.pin b small{font-weight:600;color:var(--mut)}.pin .rw{display:flex;gap:6px;margin-top:6px}.pin input{flex:1;min-width:0;min-height:42px;font-size:15px;padding:6px 9px}.pin .btn{min-height:42px;padding:0 11px}
 button,a,select,label{touch-action:manipulation}.bill{content-visibility:auto;contain-intrinsic-size:auto 120px}.bt{contain:layout style}
 @media(max-width:1100px){.bt b{letter-spacing:-.04em}}
+.prn-r{display:flex;gap:8px;align-items:center}.prn-r .prn-i{flex:1;min-width:0}.prn-r .btn{min-height:52px}

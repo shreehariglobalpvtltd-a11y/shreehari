@@ -218,9 +218,9 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   }
   /* the printer's test: laid out as the real ticket (admin/ticket-80mm.php), TEST all over it, no booking behind it */
   const TESTQR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJQAAACUCAIAAAD6XpeDAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADl0lEQVR4nO2dy27jMAwA14v+/y+nV10EkCUpe5yZY1aRtBmwhN7X5/P5J0z+390B+TvKA6M8MMoDozwwygOjPDA/u3+4rqu9sd2Ycm1rLbPrQ6RMpHy2PxFO/m5GHhjlgVEemG3OW6nMf+5yQCTP7T6vfDfSh0j/I7/JxO+2YuSBUR4Y5YEJ5byV7LgqUmaizkhblXyZpev/uGLkgVEeGOWBSee8u8jOc1Y+39X/NIw8MMoDozwwt+W8iXW1yjiv0s+7MPLAKA+M8sCkc17X3/3KvpJsfybW/7J9mMiXRh4Y5YFRHphQzpvYi9g1D/mEz3dM/G4rRh4Y5YFRHpjrafN1ESrjwiyVedFpjDwwygOjPDDbnDc9Ttq1tVLJZ08457cysX5p5IFRHhjlgQmN807mg0j92Xoq58qzuTNbfwTPpL8Q5YFRHpjQOC9L13pY13ioMsbqyt8T7Rp5YJQHRnlgSmcVJs4YdOXCSvmT+1wq64JGHhjlgVEemLa5zS4m7sDsomtOclen47wvQnlglAcmdMf0yTnGifLT94qtTO/3WTHywCgPjPLApPdtRspM75PclYlwct5yR9f8p5EHRnlglAcmfSZ9/fs7kZOydN3Duauz697qHZU9REYeGOWBUR6Y0ltClbHgxD6Uyjzh9LtFOyrrlEYeGOWBUR6Y9B6WiXPoXXOnE1TanR7jGnlglAdGeWBG9m1W1vZOzoV25fsKlflhIw+M8sAoD0x6bjOSA7ruZT65NpbNN13j1x3u23w5ygOjPDCPGOdl26qsBU7fcxZpt+uchpEHRnlglAcm/a7CybW6t67hde1xNfLAKA+M8sCUct7K9Dxets5s/V1riifv1zbywCgPjPLAtO3b3DGx7lUZF058N1t/F0YeGOWBUR6YtrnN6XcJVu5an+vCe1hEeWSUB+YR76RPr+1N75fpWsPzrMIXoTwwygMTumO6i+l3BrJ1TuyROXlvmZEHRnlglAemdPdYhEouidyHuZI9SzdBtq1Kn408MMoDozww6Tdjn3C+rYuJtxq6ypvzXo7ywCgPTOmd9AoT+xsr90rv6sl+N9KfrjOORh4Y5YFRHpjbcl72HZ+JvSSVfaddYzvfVfhSlAdGeWBKb8aGGhjY35gtP/G+a9dbSLvvOrf5cpQHRnlg0m/GdtG1njc9/psoH8G5zZejPDDKA/OI83nyN4w8MMoDozwwygOjPDDKA6M8ML/UYiIwnM2eNgAAAABJRU5ErkJggg==';
-  function testHtml() {
+  function testHtml(where) {
     const d = desk(), now = new Date(), q = d.qr || TESTQR;
-    return paperDoc(headHtml(d) + '<div class="inv">TEST-0000 · नमुना</div><div class="nm c">TEST राम बहादुर थापा</div>' +
+    return paperDoc(headHtml(d) + (where ? '<div class="inv">' + esc(where) + '</div>' : '') + '<div class="inv">TEST-0000 · नमुना</div><div class="nm c">TEST राम बहादुर थापा</div>' +
       '<div class="top"><div class="seat"><small>सिट · SEAT</small><b>A1</b><small>तल्लो · Lower</small></div><div class="when"><small>मिति · DATE</small><b>' + esc(now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + now.toLocaleDateString('en-GB', { weekday: 'short' })) + '</b><small>समय · TIME</small><b>13:00</b></div></div>' +
       '<div class="bus c">GJ-00-TEST-0000</div><div class="rt c">Surat → Rupaidiha</div><table>' + tr('चढ्ने · Pickup', 'Surat 13:00') + tr('ओर्लने · Drop', 'Rupaidiha') + '<tr class="two"><td>आइपुग्ने · Report <b>12:00</b></td><td>☎ 9800000000</td></tr></table>' +
       '<style>' + GO + '</style><div class="go"><div class="no"><small>चढ्ने नम्बर · BOARDING</small><b>4827</b><small>बस चढ्दा यो नम्बर भन्नुहोस्</small></div><div class="q"><img class="qr" src="' + q + '" alt="">' + (d.qrb ? 'फेरि टिकट' : 'चढ्ने ठाउँ') + '<br>' + esc(d.qr ? d.town : 'TEST') + '</div></div>' +
@@ -236,7 +236,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   /* one paper at a time; resolves true when the printer took it */
   function print(html, to) { const p = line.then(() => printNow(html, to)); line = p.catch(() => {}); return p; }
   async function printNow(html, to) {
-    const wide = cfg.paper === 'letter' || cfg.paper === 'a4', f = $('slip');
+    const trial = W && to && to.startsWith('try:') ? to.slice(4) : '', wide = !trial && (cfg.paper === 'letter' || cfg.paper === 'a4'), f = $('slip');
     if (wide) {
       const css = '<style>@page{size:' + (cfg.paper === 'a4' ? 'A4' : 'letter') + ';margin:12mm}html{background:#fff}body{width:86mm!important;margin:0 auto!important;zoom:1.45!important;filter:grayscale(1);box-shadow:none!important}.np{display:none!important}</style>';
       html = html.replace(/@page\s*\{[^}]*\}/g, '').replace('</head>', css + '</head>');
@@ -252,7 +252,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     for (let i = 0; i < many; i++) {
       if (many > 1) tk.forEach((x, k) => { x.style.display = k === i ? '' : 'none'; });
       const fail = m => new Error((many > 1 ? 'यात्रु ' + (i + 1) + '/' + many + ' मा रोकियो — ' : '') + m), r = await ShgPrinter.raster(doc, p);
-      if (W) { try { await W.call('print', { w: r.w, h: r.h, copies: p.copies, bits: b64(r.bits), to: to || '', job: uuid() }); } catch (e) { throw fail(e.message); } continue; }
+      if (W) { try { await (trial ? W.call('try', { w: r.w, h: r.h, bits: b64(r.bits), id: trial }) : W.call('print', { w: r.w, h: r.h, copies: p.copies, bits: b64(r.bits), to: to || '', job: uuid() })); } catch (e) { throw fail(e.message); } continue; }
       const sent = { n: 0 };
       try { await ShgPrinter.send(ShgPrinter.escpos(r, p.via === 'rawbt' ? 1 : p.copies), p, sent); }
       catch (e) { throw fail((sent.n ? ShgPrinter.SAY.half : ShgPrinter.SAY[e && e.code]) || ShgPrinter.SAY.busy); }
@@ -742,23 +742,28 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
      what an older version kept beside it (up to three) is let go. The list is shown only with no printer, or when asked. */
   let prnPick = false;
   async function drawPrinters(found) {
-    const p = await W.call('printers', { scan: found, ask: true });
+    const p = await W.call('printers', { scan: found, ask: true }), a = p.now ? await W.call('alive', {}).catch(() => null) : null; if (a && a.moved) return drawPrinters(found);      // followed to its new address: read again
     $('oStart').checked = !!p.start; $('ver').textContent = 'S Hari Global Management ' + p.version + ' · ' + p.folder;
     mm = +p.mm === 58 ? 58 : 80; $('prnMore').open = !p.now;      // one printer chosen: nothing else to look at
     if (p.now) for (const x of p.saved || []) if (x.id !== p.now) await W.call('drop', { id: x.id }).catch(() => {});
-    const cur = p.now ? (p.saved || []).find(x => x.id === p.now) || { id: p.now, name: p.nowName || p.now, how: '' } : null, open = !cur || prnPick || !!found;
+    const cur = p.now ? (p.saved || []).find(x => x.id === p.now) || { id: p.now, name: p.nowName || p.now, how: '' } : null, open = !cur || prnPick || !!found || !!(a && !a.ok);
     $('prnNow').hidden = !!cur; $('prnNow').textContent = cur ? '' : '⚠️ प्रिन्टर छानिएको छैन — तलबाट एउटा छान्नुहोस्';
-    $('prnMine').innerHTML = cur ? '<div class="prn-i on"><span aria-hidden="true">🖨️</span><span class="g">' + esc(cur.name) + '<small>✅ सबै टिकट यही एउटा प्रिन्टरमा छापिन्छ</small></span><span class="acts"><button type="button" class="btn" data-pchg="1">' + (open ? 'बन्द · Close' : '🔁 बदल्ने · Change') + '</button></span></div>' : '';
+    $('prnMine').innerHTML = cur ? '<div class="prn-i on"><span aria-hidden="true">🖨️</span><span class="g">' + esc(cur.name) + '<small>' + (a && !a.ok ? '⚠️ ' + esc(a.why) : '✅ तयार — सबै टिकट यही एउटा प्रिन्टरमा छापिन्छ') + '</small></span><span class="acts"><button type="button" class="btn" data-pchg="1">' + (open ? 'बन्द · Close' : '🔁 बदल्ने · Change') + '</button></span></div>' : '';
     const rest = p.list.filter(x => x.id !== p.now);
-    $('prnList').innerHTML = !open ? '' : (cur ? '<p class="hintp">अर्को छान्दा पुरानो आफैँ हट्छ — एउटा मात्र रहन्छ।</p>' : '') + (rest.map(x => '<button type="button" class="prn-i" data-p="' + esc(x.id) + '"><span aria-hidden="true">＋</span><span>' + esc(x.name) + '<small>' + esc(x.how) + '</small></span></button>').join('') || '<p class="none">' + (window.__shgAndroid ? 'Bluetooth प्रिन्टर पहिले फोनको Bluetooth मा जोड्नुहोस्, WiFi प्रिन्टर तलको बटनले खोज्नुहोस्। प्रिन्टर नभए टिकट WhatsApp बाट पठाउनुहोस्।' : cur ? 'अर्को प्रिन्टर भेटिएन।' : 'प्रिन्टर भेटिएन। तार र बत्ती हेर्नुहोस्।') + '</p>');
+    $('prnList').innerHTML = !open ? '' : (cur ? '<p class="hintp">अर्को छान्दा पुरानो आफैँ हट्छ — एउटा मात्र रहन्छ।</p>' : '') + (rest.map(x => '<div class="prn-r"><button type="button" class="prn-i" data-p="' + esc(x.id) + '"><span aria-hidden="true">＋</span><span>' + esc(x.name) + '<small>' + esc(x.how) + '</small></span></button>' + (a || /Thermal|LAN/.test(x.how) ? '<button type="button" class="btn" data-ptry="' + esc(x.id) + '" data-n="' + esc(x.name) + '">TEST</button>' : '') + '</div>').join('') || '<p class="none">' + (window.__shgAndroid ? 'Bluetooth प्रिन्टर पहिले फोनको Bluetooth मा जोड्नुहोस्, WiFi प्रिन्टर तलको बटनले खोज्नुहोस्। प्रिन्टर नभए टिकट WhatsApp बाट पठाउनुहोस्।' : cur ? 'अर्को प्रिन्टर भेटिएन।' : 'प्रिन्टर भेटिएन। तार र बत्ती हेर्नुहोस्।') + '</p>');
     $('scan').hidden = !open;
   }
   /* a new PC: no printer chosen and just one thermal printer on the WiFi / LAN - it is taken by itself, once */
   async function autoPrinter() {
-    if (cfg.looked) return; const p = await W.call('printers', {}); if (p.now) return;
+    const p = await W.call('printers', {});
+    if (p.now) { const a = await W.call('alive', {}).catch(() => null); if (!a || a.ok) return; }      // there, or followed to its new address
+    else if (cfg.looked) return;
     cfg.looked = 1; await DB.put(cfg);
-    const l = (await W.call('printers', { scan: true })).list.filter(x => x.id.startsWith('lan:'));
-    if (l.length === 1) { await W.call('choose', { id: l[0].id }); say('✅ प्रिन्टर आफैँ जोडियो: ' + l[0].name, 'ok'); if (page === 'set') drawPrinters(); }
+    const l = (await W.call('printers', { scan: true })).list.filter(x => x.id.startsWith('lan:') && x.id !== p.now && !/थाहा भएन/.test(x.how));
+    if (l.length === 1) { await W.call('choose', { id: l[0].id }); for (const x of p.saved || []) if (x.id !== l[0].id) await W.call('drop', { id: x.id }).catch(() => {}); say('✅ प्रिन्टर आफैँ जोडियो: ' + l[0].name, 'ok'); if (page === 'set') drawPrinters(); return; }
+    if (!p.now && !l.length) return;
+    if (selling || $('name').value || [...document.querySelectorAll('.ask')].some(x => !x.hidden)) return void say('⚠️ प्रिन्टर भेटिएन — सेटिङ मा हेर्नुहोस्', 'bad', true);
+    if (await ask('🖨️ प्रिन्टर भेटिएन', '<p>' + (l.length ? '<b>' + l.length + ' वटा</b> अर्को प्रिन्टर भेटियो। TEST थिचेर आफ्नो छान्नुहोस्।' : 'बत्ती र WiFi / LAN तार हेर्नुहोस्। टिकट काट्न मिल्छ, कागज पछि निकाल्न सकिन्छ।') + '</p>', [['पछि', null], ['छान्ने', 1, 'dark']])) { prnPick = true; go('set'); await drawPrinters(true).catch(() => {}); $('prn').scrollIntoView(); }
   }
   /* the Windows app prints the portal's tickets with these same choices */
   /* the counter's PC as this phone's printer: its six digits, once */
@@ -801,6 +806,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (b.dataset.off) { const m = moves.find(y => y.id === b.dataset.off); ask('यो हटाउने?', '<p>' + esc((m.note || '') + ' · ' + cash(m.amt, m.cur)) + '</p>', [['होइन', null], ['हटाउने', 1, 'red']]).then(async y => { if (y) { m.off = 1; await DB.put(m); drawBook(); } }); }
     if (b.dataset.p) choose(b.dataset.p);
     if (b.dataset.pchg) { prnPick = !prnPick; drawPrinters().catch(notPrinted); }
+    if (b.dataset.ptry) { b.disabled = true; print(testHtml(b.dataset.n), 'try:' + b.dataset.ptry).then(() => say('🖨️ ' + b.dataset.n + ' मा नमुना पठाइयो — कागज निस्क्यो भने यही छान्नुहोस्', 'ok', true), e => say(e.message, 'bad', true)).then(() => { b.disabled = false; }); }
     if (b.dataset.pt) print(testHtml(), b.dataset.pt).then(() => say('🖨️ नमुना पठाइयो — कागज हेर्नुहोस्', 'ok'), notPrinted);
     if (b.dataset.adv) { const t = num($('total').value), v = b.dataset.adv === 'full' ? t : Math.min(t, Math.round(+b.dataset.adv * desk().rate)); touched.taken = b.dataset.adv !== 'full'; $('taken').value = v || ''; $('taken').classList.remove('bad'); money(); }
   });
