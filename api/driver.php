@@ -77,6 +77,7 @@ if (!defined('SHG_STATELESS')) {
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once INCLUDE_PATH . '/etaalerts.php';
 require_once INCLUDE_PATH . '/livetrips.php';
+require_once INCLUDE_PATH . '/tripcrew.php';
 require_once INCLUDE_PATH . '/driverauth.php';
 require_once INCLUDE_PATH . '/tripevents.php';
 require_once INCLUDE_PATH . '/tripexpense.php';
@@ -378,7 +379,7 @@ try {
         $busId = LiveTrips::crewBus($driver['driverId']);
         $trip  = $runningTrip();   // a departure that became due starts now: the app switches to ping
         $res   = ['stored' => false];
-        if ($busId !== null && $trip === null) {
+        if ($busId !== null && $trip === null && !TripCrew::onOtherBus((int) $driver['driverId'], $busId)) {   // tc1: on another bus today, the own bus did not move
             $res = LiveTrips::storeCrewFix($busId, $driver['driverId'], array_values($points), Response::field('battery', null));
         }
         /* wc1: parkSec was a fixed 60 no app read; now the office's driver_park_sec (0 = not set ->

@@ -27,7 +27,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 $w    = MoneyBook::mayWrite();
 $open = TripClose::open();
-$done = TripClose::closed();
+$day  = Security::isValidDate((string) ($_GET['d'] ?? '')) ? (string) $_GET['d'] : '';
+$done = TripClose::closed(60, $day);
 $m    = static fn(mixed $v): string => MoneyBook::fmt((float) $v);
 $crew = static function (?string $drv, ?string $con): string {
     $x = array_filter(['ड्राइभर' => trim((string) $drv), 'कन्डक्टर' => trim((string) $con)]);
@@ -67,8 +68,9 @@ echo BooksUi::css();
 </li><?php endforeach; ?></ul>
 <p class="mut">नगद खाली छोड्न मिल्छ। यहाँ लेखेको नगद टिपोट मात्र हो, हिसाबमा दोहोरो जोडिँदैन।</p><?php endif; ?>
 
-<h2>बन्द भएका</h2>
-<?php if ($done === []): ?><p class="mut">अहिलेसम्म कुनै ट्रिप बन्द भएको छैन।</p><?php else: ?>
+<h2 id="done">बन्द भएका</h2>
+<form method="get" action="trip-close.php#done" class="bk-tools no-print"><label>बस चलेको मिति <input type="date" name="d" value="<?= $e($day) ?>" max="<?= todayISO() ?>" style="width:170px"></label><button>हेर्ने</button><?php if ($day !== ''): ?><a href="trip-close.php#done">सबै</a><?php endif; ?></form>
+<?php if ($done === []): ?><p class="mut"><?= $day !== '' ? 'यो मितिको कुनै ट्रिप बन्द भएको छैन।' : 'अहिलेसम्म कुनै ट्रिप बन्द भएको छैन।' ?></p><?php else: ?>
 <div class="bk-t"><table><thead><tr><th>ट्रिप</th><th class="n">चढे / सिट</th><th class="n">आम्दानी</th><th class="n">खर्च</th><th class="n">बचत</th><th class="n">नगद बुझाएको</th><th>कसले</th><th></th></tr></thead><tbody>
 <?php foreach ($done as $c): $live = $c['live_key'] !== null; ?><tr>
   <td class="<?= $live ? '' : 'mut' ?>"><b><?= $e(formatDate((string) $c['travel_date'], 'j M Y')) ?> · <?= $e($c['from_city'] . ' → ' . $c['to_city']) ?></b><small><?= $e(trim($c['bus'] . ' · ' . $crew($c['driver'], $c['conductor']), ' ·')) ?></small><?php if ((string) $c['note'] !== ''): ?><small><?= $e($c['note']) ?></small><?php endif; ?><?php if ($c['moved'] !== []): ?><small class="dn">बन्द भएपछि फेरियो: <?= $e(implode(', ', $c['moved'])) ?></small><?php endif; ?></td>

@@ -148,6 +148,8 @@ if ($canEdit && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     "SELECT COUNT(*) FROM schedules WHERE driver_id = :d AND travel_date >= CURDATE()",
                     ['d' => $id]
                 );
+                require_once INCLUDE_PATH . '/tripcrew.php';
+                $upcoming += (int) Database::scalar('SELECT COUNT(*) FROM schedules s WHERE ' . TripCrew::col() . ' = :d AND s.travel_date >= CURDATE()', ['d' => $id], 0);   // tc1
                 if ($upcoming > 0) {
                     throw new RuntimeException("Cannot delete: this person is assigned to $upcoming upcoming trip(s). Deactivate them instead.");
                 }

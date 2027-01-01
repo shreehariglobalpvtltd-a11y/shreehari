@@ -27,13 +27,16 @@ try {
     TripCrew::assign($s1, $c3, $me); TripCrew::assign($s2, $c3, $me); $x = TripCrew::of($s1); check('picked for one trip', $x['id'] === $c3 && $x['auto'] === false);
     Database::update('schedules', ['driver_id' => $d1], 'id = :i', ['i' => $s1]);
     refuses('the driver is not the conductor too', static fn() => TripCrew::assign($s1, $d1, $me)); refuses('an unknown person is refused', static fn() => TripCrew::assign($s1, 99999999, $me)); refuses('an unknown trip is refused', static fn() => TripCrew::assign(99999999, $c3, $me));
-    $sh = TripCrew::forSheet(['driver_name' => 'Tc Driver', 'driver_phone' => '9000077004'], $s1); check('both on the chalani', $sh['driver_name'] === 'Tc Driver / Tc Conductor Three' && $sh['driver_phone'] === '9000077004 / 9000077003', $sh);
+    $sh = TripCrew::forSheet(['driver_name' => 'Tc Driver', 'driver_phone' => '9000077004'], $s1); check('both on the chalani', $sh['driver_name'] === 'Tc / Tc' && $sh['driver_phone'] === '9000077004 / 9000077003', $sh);
     $sh = TripCrew::forSheet(['driver_name' => null, 'driver_phone' => null], $s2); check('only a conductor: his name and number', $sh['driver_name'] === 'Tc Conductor Three' && $sh['driver_phone'] === '9000077003', $sh);
     $cs = ChallanPng::schedule($s1); check('challan keeps the driver number and adds the conductor', $cs['driver_phone'] === '9000077004' && $cs['conductor_phone'] === '9000077003', $cs);
     check('crew messages reach the conductor', in_array($c3, CrewInbox::crewOf($s2)['driverIds'], true) && !in_array(0, CrewInbox::crewOf($s2)['driverIds'], true));
     $dep = (int) strtotime(todayISO() . ' ' . Database::scalar('SELECT dep_time FROM routes WHERE id = :i', ['i' => $r]));
     check('duty hours follow the trip', CrewDuty::window(null, $c3, $dep + 600)['scheduleId'] === $s2 && CrewDuty::window(null, $d1, $dep + 600)['scheduleId'] !== $s2);
     check("the crew phone finds the conductor's trip", (LiveTrips::crewRun($c3, $dep + 600)['scheduleId'] ?? 0) === $s2);
+
+    refuses('the conductor is not made the driver', static fn() => TripCrew::refuseDriver($s2, $c3)); Database::update('drivers', ['bus_id' => null], 'id = :i', ['i' => $c2]); Database::update('schedules', ['conductor_id' => null, 'driver_id' => $c1], 'id = :i', ['i' => $s2]);
+    check('the bus conductor driving this trip is not shown twice', TripCrew::of($s2) === null); Database::update('schedules', ['conductor_id' => $c3, 'driver_id' => null], 'id = :i', ['i' => $s2]);
 
     /* close */
     $bid = (int) Database::insert('bookings', ['pnr' => 'SHG-2099-90601', 'contact_phone' => '9000066011', 'contact_country_code' => '91', 'status' => 'confirmed', 'total_amount' => 4400, 'source' => 'counter', 'is_cod' => 1]);
@@ -54,6 +57,7 @@ try {
     refuses('no new cost after the close', static fn() => TripExpense::add($adm, $s1, 'toll', 50), 'बन्द'); refuses('none from the crew phone', static fn() => TripExpense::addByDriver($d1, $s1, 'toll', 50)); refuses('no change', static fn() => TripExpense::update($adm, $ex, 'diesel', 900), 'बन्द'); refuses('no delete', static fn() => TripExpense::remove($adm, $ex), 'बन्द');
     Database::update('booking_legs', ['leg_total' => 2200], 'id = :i', ['i' => $lid]);
     $cl = array_values(array_filter(TripClose::closed(), static fn(array $z): bool => (int) $z['schedule_id'] === $s1))[0]; check('income that changed later is shown, the close stays', count($cl['moved']) === 1 && (float) $cl['income'] === 4400.0, $cl['moved']);
+    check('an old close is found by its date', in_array($s1, array_map('intval', array_column(TripClose::closed(60, $D), 'schedule_id')), true) && TripClose::closed(60, '2001-01-01') === []);
     refuses('opening again asks why', static fn() => TripClose::reopen((int) $c['id'], '', $me)); TripClose::reopen((int) $c['id'], 'diesel bill came', $me); refuses('not twice', static fn() => TripClose::reopen((int) $c['id'], 'again', $me));
     TripExpense::update($adm, $ex, 'diesel', 900); TripClose::close($s1, '', '', $me); $h = array_filter(TripClose::closed(), static fn(array $z): bool => (int) $z['schedule_id'] === $s1);
     check('closed again: both closes are kept', count($h) === 2 && (float) TripClose::live($s1)['expenses'] === 900.0 && TripClose::live($s1)['cash_handed'] === null);
@@ -69,6 +73,7 @@ try {
         $try = static function (string $sql) use ($tmp): array { file_put_contents($tmp, gzencode($sql, 1)); return RestoreCheck::run(basename($tmp)); };
         $q = $try(substr($all, 0, (int) (strlen($all) * 0.6))); check('a cut file fails', !$q['ok'], $q);
         $q = $try("SET NAMES utf8mb4;\nDROP DATABASE `" . DB_NAME . "`;\nSET FOREIGN_KEY_CHECKS=1;\n"); check('a strange line is never run', !$q['ok'] && str_contains($q['error'], 'Unknown line') && Database::scalar('SELECT COUNT(*) FROM bookings', [], 0) == $before[0], $q);
+        foreach (['INSERT INTO `bookings` (`id`) VALUES (1); DROP TABLE `' . DB_NAME . '`.`trip_closes`;', 'DROP TABLE IF EXISTS `x`, `' . DB_NAME . '`.`trip_closes`;', 'CREATE TRIGGER `t` BEFORE INSERT ON `' . DB_NAME . '`.`trip_closes` FOR EACH ROW SET @a = 1;', 'DROP TABLE IF EXISTS `x`, `y`;'] as $k => $evil) { $q = $try($evil . "\nSET FOREIGN_KEY_CHECKS=1;\n"); check('a hidden statement changes nothing ' . $k, !$q['ok'] && TripClose::live($s1) !== null && Database::fetchAll("SHOW TRIGGERS LIKE 'trip_closes'") === [], $q); }
         $q = RestoreCheck::run('../config/config.php'); check('only a backup file is opened', !$q['ok']);
         check('the page shows the last result', RestoreCheck::last()['ok'] === false && in_array('check', BackupJob::ACTIONS, true));
     }

@@ -71,8 +71,14 @@ final class TripClose
                                 WHERE l.schedule_id = :s AND k.status IN ('confirmed','completed')", ['s' => $scheduleId]) ?? [];
         $m  = TripExpense::tripPnl($scheduleId);
         $dm = ChalaniPng::departureMoney($scheduleId);
+        $due = (float) ($dm['totals']['boardDue'] ?? 0);
+        foreach ($dm['rows'] as $row) {   // a confirmed ticket the office marked due, or whose payment is not checked yet
+            if ($row['booking_status'] !== 'pending' && in_array($dm['pmBook'][(int) $row['booking_id']] ?? '', ['due', 'pending'], true)) {
+                $due += (float) $dm['farePer']($row) + (float) $dm['extraOnRow']($row);
+            }
+        }
         return ['seats' => (int) ($p['n'] ?? 0), 'boarded' => (int) ($p['b'] ?? 0), 'no_show' => (int) ($p['ns'] ?? 0), 'income' => (float) $m['income'], 'expenses' => (float) $m['expenses'],
-                'due' => round((float) ($dm['totals']['boardDue'] ?? 0), 2),
+                'due' => round($due, 2),
                 'pending' => (int) Database::scalar("SELECT COUNT(DISTINCT k.id) FROM booking_legs l JOIN bookings k ON k.id = l.booking_id WHERE l.schedule_id = :s AND k.status = 'pending'", ['s' => $scheduleId], 0)];
     }
 
@@ -120,13 +126,13 @@ final class TripClose
         return count(CrewBoard::cashWithCrew('l.schedule_id = :tcs', ['tcs' => $scheduleId]));
     }
 
-    /** @return list<array<string, mixed>> closed (and re-opened) trips, newest first, with what changed since */
-    public static function closed(int $limit = 60): array
+    /** @return list<array<string, mixed>> closed (and re-opened) trips, newest first, with what changed since; $day = every close of that travel date */
+    public static function closed(int $limit = 60, string $day = ''): array
     {
         $rows = Database::fetchAll('SELECT c.*, a.full_name AS by_name, o.full_name AS open_name, d.full_name AS conductor, v.full_name AS driver, s.travel_date, r.from_city, r.to_city, COALESCE(b.bus_number, b.bus_name, \'\') AS bus
                                       FROM trip_closes c JOIN schedules s ON s.id = c.schedule_id JOIN routes r ON r.id = s.route_id LEFT JOIN buses b ON b.id = COALESCE(s.bus_id, r.bus_id)
                                       LEFT JOIN admins a ON a.id = c.closed_by LEFT JOIN admins o ON o.id = c.reopened_by LEFT JOIN drivers d ON d.id = c.conductor_id LEFT JOIN drivers v ON v.id = c.driver_id
-                                     ORDER BY c.id DESC LIMIT ' . max(1, min(300, $limit)));
+                                     ' . ($day !== '' ? 'WHERE s.travel_date = :d ' : '') . 'ORDER BY c.id DESC LIMIT ' . max(1, min(300, $limit)), $day !== '' ? ['d' => $day] : []);
         foreach ($rows as &$r) {
             $r['moved'] = [];
             if ($r['live_key'] === null) { continue; }

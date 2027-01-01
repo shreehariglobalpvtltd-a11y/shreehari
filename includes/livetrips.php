@@ -235,7 +235,7 @@ final class LiveTrips
         }
         if ($ok === null) {   // tl1: past the window - only the trip that still runs, and only its own crew or bus
             foreach (self::stillRunning($now) as $c) {
-                if ($c['scheduleId'] === $scheduleId && ($c['tripDriverId'] === $driverId || $c['driverId'] === $driverId
+                if ($c['scheduleId'] === $scheduleId && ($c['tripDriverId'] === $driverId || $c['driverId'] === $driverId || $c['conductorId'] === $driverId
                     || ($c['busId'] !== null && self::crewBus($driverId) === $c['busId']))) { $ok = $c; break; }
             }
         }

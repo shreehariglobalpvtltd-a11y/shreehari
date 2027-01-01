@@ -419,15 +419,19 @@ final class ChallanPng
         $depTs = $dep !== '' ? strtotime((string) $sched['travel_date'] . ' ' . $dep) : false;
         $meta  = 'ROUTE ' . $route . '    DATE ' . formatDate((string) $sched['travel_date'], 'D, j M Y')
                . '    DEPARTURE ' . ($depTs !== false ? date('g:i A', $depTs) : '-');
+        if ((string) ($sched['status'] ?? '') === 'cancelled') {   // tc1: before the crew - the line is cut at its end, and this must never be
+            $meta .= '    ** TRIP CANCELLED **';
+        }
         $drv = self::roman((string) ($sched['driver_name'] ?? ''));
-        if ($drv !== '') {
+        $con = self::roman((string) ($sched['conductor_name'] ?? ''));
+        if ($drv !== '' && $con !== '') {
+            $ten = static fn(mixed $n): string => substr((string) preg_replace('/\D/', '', (string) $n), -10);
+            $meta .= '    CREW ' . trim(explode(' ', $drv)[0] . ' ' . $ten($sched['driver_phone'] ?? '')) . ' / ' . trim(explode(' ', $con)[0] . ' ' . $ten($sched['conductor_phone'] ?? ''));
+        } elseif ($drv !== '') {
             $meta .= '    DRIVER ' . $drv . (!empty($sched['driver_phone']) ? ' ' . self::roman((string) $sched['driver_phone']) : '');
         }
-        if (($con = self::roman((string) ($sched['conductor_name'] ?? ''))) !== '') {
+        if ($con !== '' && $drv === '') {
             $meta .= '    CONDUCTOR ' . $con . (!empty($sched['conductor_phone']) ? ' ' . self::roman((string) $sched['conductor_phone']) : '');
-        }
-        if ((string) ($sched['status'] ?? '') === 'cancelled') {
-            $meta .= '    ** TRIP CANCELLED **';
         }
         self::text($im, 18, $M, $y + 16, $navy, self::fit(18, $meta, $W - 2 * $M), true);
         $y += 58;

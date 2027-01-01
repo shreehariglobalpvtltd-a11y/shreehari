@@ -42,7 +42,7 @@ final class TripCrew
         if ($ids === [] || !self::ready()) { return []; }
         $out = [];
         try {
-            $rows = Database::fetchAll('SELECT s.id, s.conductor_id, s.status, COALESCE(s.bus_id, r.bus_id) AS bus, d.full_name, d.phone
+            $rows = Database::fetchAll('SELECT s.id, s.conductor_id, s.driver_id, COALESCE(s.bus_id, r.bus_id) AS bus, d.full_name, d.phone
                                           FROM schedules s JOIN routes r ON r.id = s.route_id LEFT JOIN drivers d ON d.id = s.conductor_id
                                          WHERE s.id IN (' . implode(',', $ids) . ')');
             $byBus = [];
@@ -52,7 +52,7 @@ final class TripCrew
             foreach ($rows as $s) {
                 if ($s['full_name'] !== null) {
                     $out[(int) $s['id']] = ['id' => (int) $s['conductor_id'], 'name' => trim((string) $s['full_name']), 'phone' => trim((string) $s['phone']), 'auto' => false];
-                } elseif (count($one = $byBus[(int) ($s['bus'] ?? 0)] ?? []) === 1) {
+                } elseif (count($one = $byBus[(int) ($s['bus'] ?? 0)] ?? []) === 1 && (int) $one[0]['id'] !== (int) ($s['driver_id'] ?? 0)) {
                     $out[(int) $s['id']] = ['id' => (int) $one[0]['id'], 'name' => trim((string) $one[0]['full_name']), 'phone' => trim((string) $one[0]['phone']), 'auto' => true];
                 }
             }
@@ -64,7 +64,8 @@ final class TripCrew
     }
 
     /**
-     * The chalani pictures have ONE box, "DRIVER / CONDUCTOR": both people in it, or the one there is.
+     * The chalani pictures have ONE box, "DRIVER / CONDUCTOR": both people in it, or the one there is. The box holds about
+     * 22 letters and two 10-digit numbers, so two long names become first names.
      * @param array<string, mixed> $trip a row with driver_name / driver_phone
      * @return array<string, mixed>
      */
@@ -74,9 +75,33 @@ final class TripCrew
         $d = trim((string) ($trip['driver_name'] ?? ''));
         if ($c === null || $c['name'] === $d) { return $trip; }
         $p = trim((string) ($trip['driver_phone'] ?? ''));
-        $trip['driver_name']  = $d !== '' ? $d . ' / ' . $c['name'] : $c['name'];
-        $trip['driver_phone'] = $d !== '' && $p !== '' ? $p . ($c['phone'] !== '' ? ' / ' . $c['phone'] : '') : $c['phone'];
+        if ($d === '') {
+            $trip['driver_name']  = $c['name'];
+            $trip['driver_phone'] = $c['phone'];
+            return $trip;
+        }
+        $first = static fn(string $n): string => explode(' ', $n)[0];
+        $ten   = static fn(string $n): string => substr((string) preg_replace('/\D/', '', $n), -10);
+        $trip['driver_name']  = mb_strlen($d . $c['name']) <= 19 ? $d . ' / ' . $c['name'] : $first($d) . ' / ' . $first($c['name']);
+        $trip['driver_phone'] = implode(' / ', array_filter([$ten($p), $ten($c['phone'])]));
         return $trip;
+    }
+
+    /** A driver may not be the same trip's conductor too. */
+    public static function refuseDriver(int $scheduleId, int $driverId): void
+    {
+        if ($driverId > 0 && self::ready() && Database::exists('SELECT 1 FROM schedules WHERE id = :s AND conductor_id = :d', ['s' => $scheduleId, 'd' => $driverId])) {
+            throw new RuntimeException('यही मान्छे यो ट्रिपको कन्डक्टर हो, पहिले कन्डक्टर बदल्नुहोस् · This person is this trip\'s conductor; change the conductor first.');
+        }
+    }
+
+    /** This person is at work now on a trip of ANOTHER bus: their phone is not where their own bus stands. */
+    public static function onOtherBus(int $crewId, int $busId): bool
+    {
+        require_once __DIR__ . '/crewduty.php';
+        $w = CrewDuty::window(null, $crewId);
+        $b = $w['state'] === 'on' ? (int) Database::scalar('SELECT COALESCE(s.bus_id, r.bus_id) FROM schedules s JOIN routes r ON r.id = s.route_id WHERE s.id = :i', ['i' => $w['scheduleId']], 0) : 0;
+        return $b > 0 && $b !== $busId;
     }
 
     /** The people to pick from: conductors first. @return list<array<string, mixed>> */

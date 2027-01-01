@@ -489,6 +489,12 @@ final class OpsCrew
         if ($driverId > 0 && !Database::exists('SELECT 1 FROM drivers WHERE id = :id AND is_active = 1', ['id' => $driverId])) {
             throw new OpsError('यो चालक सक्रिय छैन · That driver is inactive or gone.', 422, 'driver_id');
         }
+        require_once __DIR__ . '/tripcrew.php';
+        try {
+            TripCrew::refuseDriver($sid, $driverId);   // tc1
+        } catch (RuntimeException $e) {
+            throw new OpsError($e->getMessage(), 422, 'driver_id');
+        }
         $before = Database::fetch('SELECT driver_id FROM schedules WHERE id = :id', ['id' => $sid]);
         $new = $driverId > 0 ? $driverId : null;
         if ((int) ($before['driver_id'] ?? 0) === (int) $new) {

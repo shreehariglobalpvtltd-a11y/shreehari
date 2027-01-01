@@ -979,10 +979,11 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
 
     /* Downloadable PDF of THIS same data — one code path for the rows and
        the money rule, so the print view and the PDF can never disagree. */
+    $sheetTrip = TripCrew::forSheet($trip, (int) $trip['schedule_id']);   // tc1: the same DRIVER / CONDUCTOR box as ChalaniPng::sheetFor()
     if ($format === 'chalanipdf') {
         require_once INCLUDE_PATH . '/chalanipdf.php';
         Logger::audit('manifest.chalanipdf', 'schedule', (string) $trip['schedule_id'], null, null, count($rows) . ' passengers, ' . $date);
-        ChalaniPdf::send($trip, $rows, $date, $totals, $chalaniFmt);
+        ChalaniPdf::send($sheetTrip, $rows, $date, $totals, $chalaniFmt);
     }
 
     /* =================================================================
@@ -1003,7 +1004,7 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
     if ($format === 'chalanishare') {
         $sheetPages = ChalaniPng::pageCount($rows);
         try {
-            for ($p = 1; $p <= $sheetPages; $p++) { ChalaniPng::render($trip, $rows, $date, $totals, $chalaniFmt, $p); }
+            for ($p = 1; $p <= $sheetPages; $p++) { ChalaniPng::render($sheetTrip, $rows, $date, $totals, $chalaniFmt, $p); }
         } catch (Throwable $ex) {
             Logger::error('Chalani share render failed: ' . $ex->getMessage(), ['sid' => $trip['schedule_id'] ?? 0]);
             http_response_code(500);
@@ -1028,8 +1029,8 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
         $hasChart   = ($layout['decks'] ?? []) !== [];      // 6 Nov 2026: + the seat-chart page
         $pageCount  = $sheetPages + ($hasChart ? 1 : 0);
         $pngOne = static fn(int $p): array => ($hasChart && $p === $pageCount)
-            ? ChalaniPng::renderChart($trip, $rows, $date, $totals, $chalaniFmt, $p, $pageCount)
-            : ChalaniPng::render($trip, $rows, $date, $totals, $chalaniFmt, $p);
+            ? ChalaniPng::renderChart($sheetTrip, $rows, $date, $totals, $chalaniFmt, $p, $pageCount)
+            : ChalaniPng::render($sheetTrip, $rows, $date, $totals, $chalaniFmt, $p);
         $wanted    = (int) ($_GET['page'] ?? 0);
 
         if ($wanted >= 1) {

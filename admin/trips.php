@@ -111,6 +111,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $ok = Database::exists('SELECT 1 FROM drivers WHERE id = :id AND is_active = 1', ['id' => $drv]);
                     if (!$ok) { throw new RuntimeException('That driver is inactive or gone. Reload the page.'); }
                 }
+                TripCrew::refuseDriver($sid, $drv);   // tc1
                 $before = Database::fetch('SELECT driver_id FROM schedules WHERE id = :id', ['id' => $sid]);
                 Database::update('schedules', ['driver_id' => $drv > 0 ? $drv : null], 'id = :id', ['id' => $sid]);
                 Logger::audit('trip.assign_driver', 'schedule', (string) $sid, $before, ['driver_id' => $drv > 0 ? $drv : null], 'by admin #' . $admin['id']);
