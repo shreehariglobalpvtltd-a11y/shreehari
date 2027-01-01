@@ -230,6 +230,9 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   /* the boarding number's box, the same line as in includes/slip80.php */
   const GO = '.go{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:3px 0}.go .no{flex:1 1 0;min-width:0;border:3px solid #000;border-radius:8px;padding:3px 4px;text-align:center}.go small{display:block;font-size:12px;line-height:1.2;font-weight:800}.go .no b{display:block;font-size:46px;line-height:1.05;font-weight:900;letter-spacing:4px;margin-right:-4px}.go .q{flex:0 0 auto;margin:0 auto;text-align:center;font-size:12px;line-height:1.15;font-weight:800;max-width:34mm}.go .qr{width:26mm;height:26mm}';
   /* pe1: the roll's width comes from the printer itself (the Windows driver says it); without an answer it is 80 mm */
+  /* op2 (2 Jan 2027): "print at the ticket's counter" means another counter's ticket, or a phone with no printer. This device's own counter
+     with a printer of its own prints here: sent round by the internet, the paper of the office PC never came. */
+  let prnHere = false; const far = cc => cfg.out === 'desk' && !!cc && !(W && prnHere && cc === cfg.code);
   let mm = 80; const roll = () => cfg.paper === '58' || (cfg.paper === 'auto' && mm === 58) ? '58' : cfg.paper === 'auto' ? '80' : cfg.paper;
   const prof = () => ({ paper: roll() === '58' ? 58 : 80, size: cfg.size, v: 2, dark: +cfg.ink, copies: +cfg.copies, via: cfg.via, auto: 0, close: 0, baud: 115200 });
   let line = Promise.resolve();
@@ -281,7 +284,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     return k.html;
   }
   async function printTicket(b, html) {
-    if (cfg.out === 'desk' && b.cc) { b.tkp = 1; await save(b); return L.remote(b.pnr, b.cc); }
+    if (far(b.cc)) { b.tkp = 1; await save(b); return L.remote(b.pnr, b.cc); }
     if (html && html.includes('class="pnr"')) { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,.np').forEach(x => x.remove()); html = '<!doctype html>' + d.documentElement.outerHTML; DB.put({ id: 'tk:' + b.id, t: 'ticket', day: day(), html }).catch(() => {}); } else html = null;
     await print(html || await ticketHtml(b.pnr, b.id)); b.tkp = 1; await save(b);
   }
@@ -290,12 +293,12 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   /* the changed ticket's new paper; html = the server's. No html and no net = "not printed", never the kept one */
   async function printNew(pnr, dc, html, ok) {
     await forget(pnr);
-    if (!html || !html.includes('class="pnr"') || (cfg.out === 'desk' && dc)) return printPnr(pnr, dc);
+    if (!html || !html.includes('class="pnr"') || far(dc)) return printPnr(pnr, dc);
     const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,.np').forEach(x => x.remove()); html = '<!doctype html>' + d.documentElement.outerHTML;
     DB.put({ id: 'tk:' + pnr, t: 'ticket', day: day(), html }).catch(() => {});
     try { await print(html); say(ok, 'ok'); } catch (e) { notPrinted(e); }
   }
-  async function printPnr(pnr, dc) { try { if (cfg.out === 'desk' && dc) await L.remote(pnr, dc); else { await print(await ticketHtml(pnr, pnr)); say('🖨️ ' + pnr + ' प्रिन्टरमा पठाइयो', 'ok'); } } catch (e) { notPrinted(e); } }
+  async function printPnr(pnr, dc) { try { if (far(dc)) await L.remote(pnr, dc); else { await print(await ticketHtml(pnr, pnr)); say('🖨️ ' + pnr + ' प्रिन्टरमा पठाइयो', 'ok'); } } catch (e) { notPrinted(e); } }
 
   /* ---------- dr1: the cash drawer on the printer's cable ----------
      It opens for a NEW ticket whose money came in cash, once a bill, or by hand with a reason. Never for UPI / eSewa / bank, a
@@ -303,7 +306,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
      in the activity log (api/pos-drawer.php); with no internet it waits here. */
   const PULSE = new Uint8Array([27, 112, 0, 25, 120]), openings = [];
   const drawerWay = () => W ? !window.__shgAndroid : cfg.via !== 'dialog' && ShgPrinter.can(cfg.via);
-  const hasDrawer = () => !!+cfg.drawer && drawerWay() && cfg.out !== 'desk' && !(live.staff && live.staff.role === 'agent');
+  const hasDrawer = () => !!+cfg.drawer && drawerWay() && !far(cfg.code) && !(live.staff && live.staff.role === 'agent');
   let kickedAt = 0;
   async function kick(why, b, reason) {
     if (!hasDrawer()) return false;
@@ -530,7 +533,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
       for (const b of q) await save(b);                                        // and written first: a lost answer still counts as sent
       let r;
       try {
-        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1 } : {}), ...(b.stn && (b.own || (only && b.must)) ? { station: b.stn } : {}) } : {}), slip: only && cfg.out !== 'desk' ? 1 : 0, share: only ? 1 : 0, agent: b.agent, ...(b.bref ? { bankRef: b.bref, ...(b.bsoft ? { bankSoft: 1 } : {}) } : {}), ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
+        r = await api('/api/offline-sync.php', { items: q.map(b => ({ uuid: b.id, name: b.name, phone: b.phone, country: b.country, gender: b.gender, seats: b.seats, direction: b.dir, date: b.date, boarding: b.stop, pay: b.pay, cash: b.takenInr, part: b.part, desk: b.cc, disc: b.disc || 0, ...(b.seatNos ? { scheduleId: b.sid, seatNos: b.seatNos, people: b.people, must: only && b.must ? 1 : 0, expect: b.expect, ...(b.own ? { own: 1 } : {}), ...(b.stn && (b.own || (only && b.must)) ? { station: b.stn } : {}) } : {}), slip: only && q[0] && !far(q[0].cc) ? 1 : 0, share: only ? 1 : 0, agent: b.agent, ...(b.bref ? { bankRef: b.bref, ...(b.bsoft ? { bankSoft: 1 } : {}) } : {}), ...(b.agRate !== undefined ? { agentRate: b.agRate } : {}), address: b.addr || '', note: (b.no + ' ' + (b.note || '')).trim(), takenAt: b.at })) });
       } catch (e) { live.net = false; break; }
       if (!r.ok) { if (r.http === 401 || r.http === 403) live.staff = null; else if (r.http === 409) live.on = false; else say(r.msg || 'Server ले लिएन, फेरि पठाइन्छ', 'bad'); break; }
       for (const x of r.data.results || []) {
@@ -743,7 +746,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   let prnPick = false;
   async function drawPrinters(found) {
     const p = await W.call('printers', { scan: found, ask: true }), a = p.now ? await W.call('alive', {}).catch(() => null) : null; if (a && a.moved) return drawPrinters(found);      // followed to its new address: read again
-    $('oStart').checked = !!p.start; $('ver').textContent = 'S Hari Global Management ' + p.version + ' · ' + p.folder;
+    prnHere = !!p.now; $('oStart').checked = !!p.start; $('ver').textContent = 'S Hari Global Management ' + p.version + ' · ' + p.folder;
     mm = +p.mm === 58 ? 58 : 80; $('prnMore').open = !p.now;      // one printer chosen: nothing else to look at
     if (p.now) for (const x of p.saved || []) if (x.id !== p.now) await W.call('drop', { id: x.id }).catch(() => {});
     const cur = p.now ? (p.saved || []).find(x => x.id === p.now) || { id: p.now, name: p.nowName || p.now, how: '' } : null, open = !cur || prnPick || !!found || !!(a && !a.ok);
@@ -760,7 +763,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     else if (cfg.looked) return;
     cfg.looked = 1; await DB.put(cfg);
     const l = (await W.call('printers', { scan: true })).list.filter(x => x.id.startsWith('lan:') && x.id !== p.now && !/थाहा भएन/.test(x.how));
-    if (l.length === 1) { await W.call('choose', { id: l[0].id }); for (const x of p.saved || []) if (x.id !== l[0].id) await W.call('drop', { id: x.id }).catch(() => {}); say('✅ प्रिन्टर आफैँ जोडियो: ' + l[0].name, 'ok'); if (page === 'set') drawPrinters(); return; }
+    if (l.length === 1) { await W.call('choose', { id: l[0].id }); prnHere = true; for (const x of p.saved || []) if (x.id !== l[0].id) await W.call('drop', { id: x.id }).catch(() => {}); say('✅ प्रिन्टर आफैँ जोडियो: ' + l[0].name, 'ok'); if (page === 'set') drawPrinters(); return; }
     if (!p.now && !l.length) return;
     if (selling || $('name').value || [...document.querySelectorAll('.ask')].some(x => !x.hidden)) return void say('⚠️ प्रिन्टर भेटिएन — सेटिङ मा हेर्नुहोस्', 'bad', true);
     if (await ask('🖨️ प्रिन्टर भेटिएन', '<p>' + (l.length ? '<b>' + l.length + ' वटा</b> अर्को प्रिन्टर भेटियो। TEST थिचेर आफ्नो छान्नुहोस्।' : 'बत्ती र WiFi / LAN तार हेर्नुहोस्। टिकट काट्न मिल्छ, कागज पछि निकाल्न सकिन्छ।') + '</p>', [['पछि', null], ['छान्ने', 1, 'dark']])) { prnPick = true; go('set'); await drawPrinters(true).catch(() => {}); $('prn').scrollIntoView(); }
@@ -780,7 +783,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     if (now.now === id) { for (const x of now.saved || []) if (x.id !== id) await W.call('drop', { id: x.id }).catch(() => {}); prnPick = false; say('✅ प्रिन्टर: ' + (now.nowName || id) + ' — अब यही एउटामा छापिन्छ', 'ok'); }
     await askWidth(); drawPrinters();
   }
-  async function askWidth() { if (W) try { const p = await W.call('printers', {}); mm = +p.mm === 58 ? 58 : 80; } catch (e) { mm = 80; } tell(); }
+  async function askWidth() { if (W) try { const p = await W.call('printers', {}); prnHere = !!p.now; mm = +p.mm === 58 ? 58 : 80; } catch (e) { mm = 80; } tell(); }
   function tell() { if (W) W.call('prefs', { portal: !!+cfg.portal, ink: +cfg.ink, paper: roll(), size: cfg.size }).catch(notPrinted); }
   function site(path) { if (W) W.call('site', { path }); else location.href = path; }
 

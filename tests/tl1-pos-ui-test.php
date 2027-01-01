@@ -86,7 +86,7 @@ eval(src('board.js'));
 const cut = (a, b) => { const s = src('pos.js'), i = s.indexOf(a); return s.slice(i, s.indexOf(b, i)); };
 async function world(answers, page) {
   const w = { posts: [], said: [], printed: [], store: { 'tk:SHG-1': 'C5 old', 'tk:bill1': 'C5 old' } }, slip = t => '<div class="pnr">' + t + '</div>';
-  const bills = [{ id: 'bill1', pnr: 'SHG-1' }], cfg = { out: 'here' }, DB = { get: async k => k in w.store ? { html: w.store[k] } : null, put: async d => { if (d.id.startsWith('tk:')) w.store[d.id] = d.html; } };
+  const bills = [{ id: 'bill1', pnr: 'SHG-1' }], cfg = { out: 'here' }, far = () => false, DB = { get: async k => k in w.store ? { html: w.store[k] } : null, put: async d => { if (d.id.startsWith('tk:')) w.store[d.id] = d.html; } };
   const print = async h => { w.printed.push(h); }, say = m => { w.said.push(m); }, day = () => '2027-01-01', notPrinted = e => say('NOT PRINTED ' + e.message), L = {};
   global.DOMParser = class { parseFromString(t) { return { querySelectorAll: () => [], documentElement: { outerHTML: t } }; } };
   global.fetch = async () => ({ ok: page.ok, status: page.status, text: async () => page.text || '' });

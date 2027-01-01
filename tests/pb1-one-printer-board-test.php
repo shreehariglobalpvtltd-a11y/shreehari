@@ -21,8 +21,10 @@ check('a failed choice leaves the old printer', strpos($pos, "try { await W.call
 check('the list opens only with no printer, on "change", or after a search', str_contains($pos, 'open = !cur || prnPick || !!found') && str_contains($pos, 'data-pchg'));
 
 echo "the paper comes with the answer\n";
-check('every counter sale asks for its slip in the same answer', str_contains($pos, "slip: only && cfg.out !== 'desk' ? 1 : 0"));
+check('every counter sale asks for its slip in the same answer', str_contains($pos, "slip: only && q[0] && !far(q[0].cc) ? 1 : 0"));
 check('and prints that one, with no second question', str_contains($pos, 'printTicket(b, slips.get(b.id))') && str_contains($pos, 'if (x.slip && !cfg.auto) slips.set(b.id, x.slip)'));
+
+check('a counter with its own printer prints its own tickets there, whatever "print where" says', str_contains($pos, '!(W && prnHere && cc === cfg.code)') && substr_count($pos, "cfg.out === 'desk'") === 1);
 
 echo "the board\n";
 check('one colour for a counter, everywhere', str_contains($board, 'window.ShgDeskHue = ') && str_contains($board, 'const DH = window.ShgDeskHue') && str_contains($pos, 'window.ShgDeskHue(x.dc)'));
