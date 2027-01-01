@@ -404,6 +404,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && in_array($_POST['action'
             $old = Database::fetch('SELECT * FROM trip_expenses WHERE id = :i', ['i' => $eid]);
             if ($old !== null) {
                 TripExpense::refuseIfOnDayAccount($eid);
+                TripExpense::refuseIfTripClosed((int) ($old['schedule_id'] ?? 0));
                 Database::delete('trip_expenses', 'id = :i', ['i' => $eid]);
                 Logger::audit('expense.delete', 'trip_expenses', (string) $eid, $old, null, 'Expense deleted');
             }

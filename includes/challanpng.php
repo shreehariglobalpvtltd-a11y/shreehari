@@ -70,7 +70,7 @@ final class ChallanPng
     /** Schedule + route + bus + driver for the header. Null when unknown. */
     public static function schedule(int $scheduleId): ?array
     {
-        return Database::fetch(
+        $s = Database::fetch(
             "SELECT s.id, s.travel_date, s.status, s.slot, s.route_id, s.bus_id, s.is_blocked,
                     s.coach_type_override,
                     COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
@@ -84,6 +84,9 @@ final class ChallanPng
               WHERE s.id = :id",
             ['id' => $scheduleId]
         );
+        require_once __DIR__ . '/tripcrew.php';
+        $c = $s !== null ? TripCrew::of($scheduleId) : null;   // tc1: this trip's conductor
+        return $c === null ? $s : $s + ['conductor_name' => $c['name'], 'conductor_phone' => $c['phone']];
     }
 
     /**
@@ -229,7 +232,7 @@ final class ChallanPng
            a held berth IS a change on the map, and it expires on its own. */
         $fp = md5(json_encode([
             self::LAYOUT_VERSION, $coach,
-            array_intersect_key($sched, array_flip(['travel_date', 'dep_time', 'status', 'bus_number', 'bus_name', 'driver_name', 'driver_phone', 'route_code', 'from_city', 'to_city', 'is_blocked'])),
+            array_intersect_key($sched, array_flip(['travel_date', 'dep_time', 'status', 'bus_number', 'bus_name', 'driver_name', 'driver_phone', 'conductor_name', 'conductor_phone', 'route_code', 'from_city', 'to_city', 'is_blocked'])),
             $sales, array_keys($holds), array_keys($blocked), $unitLocks,
         ], JSON_UNESCAPED_UNICODE));
 
@@ -419,6 +422,9 @@ final class ChallanPng
         $drv = self::roman((string) ($sched['driver_name'] ?? ''));
         if ($drv !== '') {
             $meta .= '    DRIVER ' . $drv . (!empty($sched['driver_phone']) ? ' ' . self::roman((string) $sched['driver_phone']) : '');
+        }
+        if (($con = self::roman((string) ($sched['conductor_name'] ?? ''))) !== '') {
+            $meta .= '    CONDUCTOR ' . $con . (!empty($sched['conductor_phone']) ? ' ' . self::roman((string) $sched['conductor_phone']) : '');
         }
         if ((string) ($sched['status'] ?? '') === 'cancelled') {
             $meta .= '    ** TRIP CANCELLED **';

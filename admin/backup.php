@@ -15,6 +15,7 @@ declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 require_once INCLUDE_PATH . '/gdrive.php';
 require_once INCLUDE_PATH . '/backupjob.php';
+require_once INCLUDE_PATH . '/restorecheck.php';
 $admin = admin_boot('dashboard.view');
 $me    = (int) $admin['id'];
 $super = Auth::isSuperadmin();
@@ -101,7 +102,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $json(['ok' => false, 'error' => 'Session expired — reload the page.'], 419);
         }
         $flash = ['bad', 'Session expired — please try again.'];
-    } elseif ($act === 'run' || $act === 'local') {
+    } elseif ($act === 'run' || $act === 'local' || $act === 'check') {
         /* bk1 (2 Dec 2026): a dump takes 10+ minutes - it runs in the background
            (includes/backupjob.php); this page answers at once and never holds the session. */
         if ($act === 'run' && !GDrive::connected()) {
@@ -112,8 +113,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if ($ajax) {
             $json($r + ['started' => $r['ok']]);
         }
-        $flash = $r['ok'] ? ['ok', 'सुरु भयो · Started in the background. A full backup takes about 10–15 minutes — reload this page later to see it.']
-                          : ['bad', (string) ($r['error'] ?? 'Could not start.')];
+        $flash = $r['ok'] && $act === 'check' ? ['ok', 'जाँच सुरु भयो · The check has started. It takes a few minutes; reload this page to see the result.'] : ($r['ok'] ? ['ok', 'सुरु भयो · Started in the background. A full backup takes a few minutes — reload this page later to see it.']
+                          : ['bad', (string) ($r['error'] ?? 'Could not start.')]);
     } elseif ($act === 'auto_on' || $act === 'auto_off') {
         Settings::set('gdrive_auto', $act === 'auto_on' ? '1' : '0', 'bool', 'backup');
         Logger::audit('backup.gdrive_auto', 'settings', 'gdrive_auto', null, ['on' => $act === 'auto_on'], 'by admin #' . $me);
@@ -185,7 +186,7 @@ admin_header('Backups & Google Drive', 'backup');
 <?php if (Settings::getString('gdrive_last_error', '') !== ''): ?><p class="bk-note bk-bad">Last problem: <?= $e(Settings::getString('gdrive_last_error', '')) ?></p><?php endif; ?>
 <?php $job = BackupJob::state(); if ($job['state'] !== ''): ?>
   <p class="bk-note <?= $job['state'] === 'failed' ? 'bk-bad' : ($job['state'] === 'done' ? 'bk-ok' : '') ?>" id="bkJob">
-    <?php if ($job['state'] === 'running' || $job['state'] === 'starting'): ?>⏳ <?= $job['action'] === 'run' ? 'Drive backup' : 'Server backup' ?> running since <?= $e(date('H:i', strtotime($job['started']) ?: time())) ?> — takes about 10–15 minutes. Reload later.
+    <?php if ($job['state'] === 'running' || $job['state'] === 'starting'): ?>⏳ <?= ['run' => 'Drive backup', 'check' => 'Backup check'][$job['action']] ?? 'Server backup' ?> running since <?= $e(date('H:i', strtotime($job['started']) ?: time())) ?> — takes a few minutes. Reload later.
     <?php elseif ($job['state'] === 'done'): ?>✔ <?= $e($job['msg']) ?> (<?= $e(date('d M H:i', strtotime($job['finished']) ?: time())) ?>)
     <?php else: ?>✖ <?= $e($job['msg'] !== '' ? $job['msg'] : 'The last backup job did not finish.') ?><?php endif; ?>
   </p>
@@ -202,6 +203,7 @@ admin_header('Backups & Google Drive', 'backup');
       <a class="btn" href="#bkSetup">Set up Google Drive ↓</a>
     <?php endif; ?>
     <form method="post"><?= $csrf ?><button class="btn ghost" name="action" value="local" type="submit">💾 Make a backup on the server</button></form>
+    <?php if ($local !== []): ?><form method="post"><?= $csrf ?><button class="btn ghost" name="action" value="check" type="submit">🧪 ब्याकअप खुल्छ कि जाँच्ने · Check the newest backup</button></form><?php endif; ?>
     <?php if ($super && $local !== []): ?><button class="btn ghost" type="button" id="bkPhone">📲 Save latest to this phone / Drive app</button><?php endif; ?>
   </div>
   <p class="bk-note">“Save to this phone” uses the phone’s share sheet — pick <b>Drive</b> there and it lands in your Google Drive with no setup. On a computer it simply downloads.
@@ -243,6 +245,9 @@ admin_header('Backups & Google Drive', 'backup');
 <div class="panel">
   <h2>💾 Backups on this server</h2>
   <p class="bk-note">Made every night at 02:15 (cron/backup.php) and when you press the button above; the newest <?= max(3, Settings::getInt('backup_keep', 14)) ?> are kept.</p>
+  <?php $ck = RestoreCheck::last(); if ($ck !== []): /* tc1 */ ?><p class="bk-note <?= !empty($ck['ok']) ? 'bk-ok' : 'bk-bad' ?>"><?= !empty($ck['ok'])
+      ? '✔ ' . $e(date('d M Y H:i', strtotime((string) $ck['at']))) . ' मा ' . $e($ck['file']) . ' खोलेर हेरियो, ठीक छ। बुकिङ ' . number_format((int) ($ck['counts']['bookings'] ?? 0)) . ', पेमेन्ट ' . number_format((int) ($ck['counts']['payments'] ?? 0)) . ', पछिल्लो बुकिङ ' . $e(date('d M H:i', strtotime((string) ($ck['newest'] ?? '')) ?: 0))
+      : '✖ ' . $e(date('d M Y H:i', strtotime((string) $ck['at']))) . ' को जाँच फेल भयो: ' . $e($ck['error'] ?? '') ?></p><?php endif; ?>
   <?php if ($local === []): ?><p class="bk-note">None yet.</p><?php else: ?>
   <div class="dt-wrap"><table class="dt"><thead><tr><th>File</th><th>Size</th><th>Made</th><th></th></tr></thead><tbody>
     <?php foreach ($local as $l): ?><tr><td><?= $e($l['file']) ?></td><td><?= number_format($l['size'] / 1024) ?> KB</td><td><?= $e(date('d M Y H:i', $l['mtime'])) ?></td>

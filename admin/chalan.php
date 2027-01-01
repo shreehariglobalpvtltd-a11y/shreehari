@@ -107,6 +107,8 @@ if ($trip !== null) {
     $direction = QuickTicket::directionOf(['from_city' => $trip['from_city'], 'to_city' => $trip['to_city']]);
     $coach     = Seats::effectiveCoach(['id' => (int) $trip['id'], 'coach_type_override' => $trip['coach_type_override'] ?? ''], ['coach_type' => $trip['coach_type'] ?? '']);
     $slot      = (int) ($trip['slot'] ?? 1);
+    require_once INCLUDE_PATH . '/tripcrew.php';
+    $con       = TripCrew::of((int) $trip['id']);   // tc1
     $paxCount  = (int) Database::scalar(
         "SELECT COUNT(*) FROM booking_passengers bp
            JOIN booking_legs bl ON bl.id = bp.leg_id
@@ -275,6 +277,7 @@ admin_page_head(
       <div><dt>Bus type</dt><dd><?= Security::e($var['slotText'] . ' · ' . $var['coach']) ?></dd></div>
       <div><dt>Vehicle</dt><dd class="mono"><?= Security::e($var['bus']) ?><?= $var['busName'] !== '' ? ' <span class="muted text-xs">' . Security::e($var['busName']) . '</span>' : '' ?></dd></div>
       <div><dt>Driver</dt><dd><?= $var['driver'] !== '' ? Security::e($var['driver']) . ($var['driverPhone'] !== '' ? ' <span class="muted mono text-xs">' . Security::e($var['driverPhone']) . '</span>' : '') : '<span class="muted">not assigned</span>' ?></dd></div>
+      <?php if ($con !== null): ?><div><dt>Conductor</dt><dd><?= Security::e($con['name']) ?> <span class="muted mono text-xs"><?= Security::e($con['phone']) ?></span></dd></div><?php endif; ?>
       <div><dt>Passengers</dt><dd><?= (int) $paxCount ?> <span class="muted text-xs">· chalani <?= (int) $pageCount ?> page<?= $pageCount === 1 ? '' : 's' ?></span></dd></div>
       <div><dt>Trip state</dt><dd><?= admin_pill((string) ($state['state'] ?? 'scheduled'), (string) ($state['label'] ?? '')) ?></dd></div>
     </dl>

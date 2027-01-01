@@ -28,6 +28,18 @@ Only when the numbers look right: point `config/config.php` at the restored data
 the missing rows across. The dump starts with `DROP TABLE IF EXISTS` for every table — running it against the
 live database replaces everything in it with the night the backup was taken.
 
+## One-press check (tc1, 1 Jan 2027)
+
+*Admin → Backups → "Check the newest backup"* loads the newest file into a separate database
+(`shari_restore_check`), counts every table against the file, and drops that database. It also runs by itself every
+Sunday. Set up once, as root:
+
+    mysql -e "GRANT ALL PRIVILEGES ON \`shari\_restore\_check\`.* TO 'shariuser'@'localhost'"
+    # crontab: 30 4 * * 0 /usr/sbin/runuser -u www-data -- /usr/bin/php <webroot>/cron/backup-job.php check 0
+
+It never puts a backup over the live database: that would erase every ticket sold after the backup was made. A real
+restore stays by hand, steps 3 and 5.
+
 ## Restore drill
 
 Do steps 1–3 once every three months with a real email. A backup that has never been opened is a hope, not a

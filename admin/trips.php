@@ -21,6 +21,7 @@ require __DIR__ . '/_guard.php';
 $admin = admin_boot('schedules.view');
 require_once INCLUDE_PATH . '/tripstatus.php';
 require_once INCLUDE_PATH . '/busmove.php';
+require_once INCLUDE_PATH . '/tripcrew.php';   // tc1
 
 $base  = '';   // root-relative: the panel must stay on the request host (.in or the .network staff door)
 $today = todayISO();
@@ -114,6 +115,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 Database::update('schedules', ['driver_id' => $drv > 0 ? $drv : null], 'id = :id', ['id' => $sid]);
                 Logger::audit('trip.assign_driver', 'schedule', (string) $sid, $before, ['driver_id' => $drv > 0 ? $drv : null], 'by admin #' . $admin['id']);
                 $flash = ['ok', $drv > 0 ? 'Driver assigned.' : 'Driver un-assigned.'];
+
+            } elseif ($action === 'assign_conductor') {   // tc1 (1 Jan 2027)
+                TripCrew::assign((int) ($_POST['schedule_id'] ?? 0), (int) ($_POST['conductor_id'] ?? 0), (int) $admin['id']);
+                $flash = ['ok', 'कन्डक्टर राखियो · Conductor saved.'];
 
             } elseif ($action === 'set_delay') {
                 // Phase 6 — delay workflow. Sets delay_minutes + delay_note
@@ -218,6 +223,9 @@ $schedules = Database::fetchAll(
 $activeDrivers = Database::fetchAll(
     "SELECT id, full_name, role FROM drivers WHERE is_active = 1 ORDER BY role, full_name"
 );
+
+$tripCon    = TripCrew::ofMany(array_map(static fn(array $s): int => (int) $s['schedule_id'], $schedules));   // tc1
+$conChoices = TripCrew::ready() ? TripCrew::choices() : [];
 
 /* ---- Return-trip pairing (Phase 7) ----------------------------------
    For each route, find its reverse (from_city↔to_city swapped). Build a
@@ -632,6 +640,19 @@ ob_start();
             <?= Security::e((string) ($s['driver_name'] ?? '—')) ?>
             <?php if (!empty($s['driver_phone'])): ?><div class="muted mono" style="font-size:11px"><?= Security::e((string) $s['driver_phone']) ?></div><?php endif; ?>
           <?php endif; ?>
+          <?php $con = $tripCon[$sid] ?? null; if ($canManage && $conChoices !== []): /* tc1: this trip's conductor */ ?>
+          <form method="post" style="margin:6px 0 0">
+            <input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>">
+            <input type="hidden" name="action" value="assign_conductor">
+            <input type="hidden" name="schedule_id" value="<?= $sid ?>">
+            <select name="conductor_id" aria-label="कन्डक्टर · Conductor" onchange="this.form.submit()" style="max-width:150px;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)">
+              <option value="0"><?= $con !== null && $con['auto'] ? 'कन्डक्टर: ' . Security::e($con['name']) . ' (बसको)' : '— No conductor —' ?></option>
+              <?php foreach ($conChoices as $d): if ((int) $d['id'] === $curDrv) { continue; } ?>
+                <option value="<?= (int) $d['id'] ?>" <?= $con !== null && !$con['auto'] && $con['id'] === (int) $d['id'] ? 'selected' : '' ?>>कन्डक्टर: <?= Security::e($d['full_name']) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </form>
+          <?php elseif ($con !== null): ?><div class="muted" style="font-size:11px;margin-top:3px">कन्डक्टर <?= Security::e($con['name']) ?></div><?php endif; ?>
         </td>
         <td>
           <strong class="sold" data-sid="<?= $sid ?>"><?= $ch['sold'] ?></strong><span class="muted"> / <?= $total ?></span>

@@ -5,6 +5,7 @@
  *
  *     php cron/backup-job.php run   <adminId>   # dump if needed + copy to Google Drive
  *     php cron/backup-job.php local <adminId>   # dump on the server only
+ *     php cron/backup-job.php check <adminId>   # does the newest backup open? loads it into a separate database, then drops that
  *
  * Command line only - never over the web, not even with the cron token.
  */
@@ -21,7 +22,7 @@ require_once INCLUDE_PATH . '/backupjob.php';
 $action = (string) ($argv[1] ?? '');
 $by     = (int) ($argv[2] ?? 0);
 if (!in_array($action, BackupJob::ACTIONS, true)) {
-    fwrite(STDERR, "usage: php cron/backup-job.php run|local <adminId>\n");
+    fwrite(STDERR, "usage: php cron/backup-job.php run|local|check <adminId>\n");
     exit(2);
 }
 $r = BackupJob::run($action, $by);

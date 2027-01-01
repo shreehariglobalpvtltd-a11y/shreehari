@@ -84,6 +84,8 @@ final class CrewInbox
             if (!empty($s['driver_id'])) {
                 $ids[] = (int) $s['driver_id'];
             }
+            require_once __DIR__ . '/tripcrew.php';
+            $ids[] = TripCrew::of($scheduleId)['id'] ?? 0;   // tc1: this trip's conductor
             try {
                 $lt = Database::fetch("SELECT driver_id FROM live_trips WHERE schedule_id = :s AND status IN ('running','paused') ORDER BY id DESC LIMIT 1", ['s' => $scheduleId]);
                 if ($lt !== null && !empty($lt['driver_id'])) {

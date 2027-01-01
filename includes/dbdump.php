@@ -41,7 +41,7 @@ final class DbDump
             /* bk1 (1 Jan 2027): every table as it was at ONE moment - a ticket sold while the dump runs is in it whole or not at all */
             $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
-            gzwrite($gz, "-- S Hari Global database backup\n-- " . date('c') . " ({$trigger})\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+            gzwrite($gz, "-- S Hari Global database backup\n-- " . date('c') . " ({$trigger})\nSET NAMES utf8mb4;\nSET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\nSET FOREIGN_KEY_CHECKS=0;\n\n");
             $tables = Database::fetchAll('SHOW TABLES');
             foreach ($tables as $t) {
                 $table  = str_replace('`', '', (string) array_values($t)[0]);

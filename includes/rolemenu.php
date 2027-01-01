@@ -94,7 +94,7 @@ final class RoleMenu
                 // mg3-p6: agent-home.php (an agent's own account: sales, commission, due, credit - fx4) leads the tab, so पैसा opens it
                 'agents'   => ['एजेन्टको पैसा', "Agents' money", ['agent-home.php', 'settlements.php', 'agent-deposits.php', 'agent-statement.php', 'agent-360.php', 'agent-aging.php', 'agent-sales.php']],
                 'accounts' => ['लेखा', 'Accounts', ['money-board.php', 'money-book.php', 'accounting.php', 'payroll.php', 'attendance.php', 'store.php', 'reconcile.php', 'ledger-check.php']],
-                'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'ops-reports.php']],
+                'profit'   => ['नाफा', 'Profit', ['pnl.php', 'trip-expenses.php', 'trip-close.php', 'ops-reports.php']],
             ]],
             'reports' => ['icon' => 'chart-up', 'ne' => 'रिपोर्ट', 'en' => 'Reports', 'tabs' => [
                 'reports' => ['रिपोर्ट', 'Reports', ['ticket-statement.php', 'analytics.php']],
@@ -159,7 +159,7 @@ final class RoleMenu
             'agent-deposits.php' => ['बैंक जम्मा', 'Bank deposits'],
             'money-board.php' => ['सबै हिसाब', 'Money board'], 'money-book.php' => ['बैंक र नगद', 'Bank & cash book'], 'store.php' => ['स्टोर', 'Store & suppliers'], 'attendance.php' => ['हाजिरी', 'Attendance'],
             'accounting.php' => ['लेखा र ऋण', 'Accounting & loans'], 'ledger-check.php' => ['खाता मिलान', 'Ledger check'], 'reconcile.php' => ['पैसा मिलान', 'Reconciliation'],
-            'payroll.php' => ['तलब', 'Payroll'], 'pnl.php' => ['नाफा-नोक्सान', 'Profit & loss'], 'trip-expenses.php' => ['ट्रिप खर्च', 'Trip expenses'],
+            'payroll.php' => ['तलब', 'Payroll'], 'pnl.php' => ['नाफा-नोक्सान', 'Profit & loss'], 'trip-expenses.php' => ['ट्रिप खर्च', 'Trip expenses'], 'trip-close.php' => ['ट्रिप बन्द', 'Trip close'],
             'ops-reports.php' => ['रद्द र बस प्रयोग', 'Cancellations & bus use'],
             'ticket-statement.php' => ['कसले कति टिकट', 'Ticket statement'], 'analytics.php' => ['विश्लेषण', 'Analytics'],
             'easy-settings.php' => ['सजिलो सेटिङ (बोलेर)', 'Easy settings'], 'settings.php' => ['सबै सेटिङ', 'System settings'], 'owner-setup.php' => ['बाँकी भर्ने ठाउँ', 'Owner setup'],

@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 final class BackupJob
 {
-    public const ACTIONS = ['run', 'local'];
+    public const ACTIONS = ['run', 'local', 'check'];   // tc1: check = does the newest backup open? (includes/restorecheck.php)
 
     public static function lockPath(): string
     {
@@ -134,6 +134,16 @@ final class BackupJob
                 $r   = GDrive::backupNow('manual', $by ?: null);
                 $msg = $r['ok'] ? 'Saved to Google Drive: ' . $r['file'] . ' (' . number_format(($r['size'] ?? 0) / 1024) . ' KB' . (!empty($r['encrypted']) ? ', encrypted' : '') . ')'
                                 : 'Not saved: ' . ($r['error'] ?? '');
+            } elseif ($action === 'check') {
+                require_once __DIR__ . '/restorecheck.php';
+                $r   = RestoreCheck::run();
+                $msg = $r['ok'] ? 'ब्याकअप ठीक छ · The backup opens: ' . $r['file'] . ' (' . $r['tables'] . ' tables, ' . number_format($r['rows']) . ' rows, ' . $r['secs'] . ' s)'
+                                : 'ब्याकअप खुलेन · The backup did not pass: ' . ($r['error'] ?? '');
+                Logger::audit('backup.check', 'backup', $r['file'], null, $r, $by > 0 ? 'by admin #' . $by : 'weekly check');
+                if (!$r['ok']) {
+                    require_once __DIR__ . '/adminalerts.php';
+                    AdminAlerts::push('backup_check', 'ब्याकअप जाँच फेल · Backup check failed', (string) ($r['error'] ?? ''), '/admin/backup.php', '💾', 'bkcheck:' . date('Y-m-d-H'));
+                }
             } else {
                 require_once __DIR__ . '/dbdump.php';
                 $r   = DbDump::run('manual', $by ?: null);

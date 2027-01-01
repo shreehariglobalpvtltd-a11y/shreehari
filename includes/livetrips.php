@@ -177,8 +177,9 @@ final class LiveTrips
     /** @return list<array<string,mixed>> every departure between $backH ago and WINDOW_AHEAD_H from now, with its live-trip state ($arrived = the finished ones too, 'over') */
     private static function departures(int $now, int $backH, bool $arrived = false): array
     {
+        require_once __DIR__ . '/tripcrew.php';
         $rows = Database::fetchAll(
-            "SELECT s.id, s.route_id, s.travel_date, s.slot, s.status, s.delay_minutes, s.bus_id, s.driver_id,
+            "SELECT s.id, s.route_id, s.travel_date, s.slot, s.status, s.delay_minutes, s.bus_id, s.driver_id, " . TripCrew::col() . " AS conductor_id,
                     COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
                     r.route_code, r.from_city, r.to_city, b.bus_number,
                     lt.id AS trip_id, lt.status AS trip_status, lt.driver_id AS trip_driver_id, lt.last_ping_at
@@ -209,6 +210,7 @@ final class LiveTrips
                 'bus'        => (string) ($r['bus_number'] ?? ''),
                 'busId'      => $r['bus_id'] !== null ? (int) $r['bus_id'] : null,        // crew1: the crew's own bus comes first in `me`
                 'driverId'   => $r['driver_id'] !== null ? (int) $r['driver_id'] : null,  // crew1: the office put this crew member on it
+                'conductorId' => $r['conductor_id'] !== null ? (int) $r['conductor_id'] : null,   // tc1: this trip's conductor
                 'tripId'     => $r['trip_id'] !== null ? (int) $r['trip_id'] : null,
                 'tripStatus' => $r['trip_status'] !== null ? (string) $r['trip_status'] : null,
                 'tripDriverId' => $r['trip_driver_id'] !== null ? (int) $r['trip_driver_id'] : null,   // tl1: who runs it now
@@ -425,14 +427,14 @@ final class LiveTrips
         require_once __DIR__ . '/gpstrackers.php';
         $mine = null;
         foreach (self::choosable($now) as $c) {
-            if (($c['driverId'] ?? null) === $driverId && $c['depTs'] <= $now + GpsTrackers::LEAD_SEC
+            if (in_array($driverId, [$c['driverId'] ?? null, $c['conductorId'] ?? null], true) && $c['depTs'] <= $now + GpsTrackers::LEAD_SEC
                 && ($mine === null || $c['depTs'] > $mine['depTs'])) {
                 $mine = $c;
             }
         }
         if ($mine === null) {   // tl1: no departure of theirs in the window - the long one they are still driving, unless their own bus has moved on
             foreach (self::stillRunning($now) as $c) {
-                if (($c['driverId'] === $driverId || $c['tripDriverId'] === $driverId) && ($mine === null || $c['depTs'] > $mine['depTs'])) {
+                if (($c['driverId'] === $driverId || $c['conductorId'] === $driverId || $c['tripDriverId'] === $driverId) && ($mine === null || $c['depTs'] > $mine['depTs'])) {
                     $mine = $c;
                 }
             }

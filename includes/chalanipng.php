@@ -1134,6 +1134,8 @@ final class ChalaniPng
         if ($trip === null) {
             return null;
         }
+        require_once INCLUDE_PATH . '/tripcrew.php';
+        $trip  = TripCrew::forSheet($trip, $sid);   // tc1: the DRIVER / CONDUCTOR box
         $date  = (string) $trip['travel_date'];
         $deskF = self::deskCode($desk);
         $dm    = self::departureMoney($sid, null, 'group', $deskF);

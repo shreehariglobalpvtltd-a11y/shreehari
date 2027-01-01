@@ -292,6 +292,7 @@ final class TripExpense
         if ($trip === null) {
             throw new RuntimeException('ट्रिप भेटिएन · Trip not found.');
         }
+        self::refuseIfTripClosed((int) $trip['id']);
         if (!self::mayFileDate($admin, (string) $trip['travel_date'])) {
             throw new RuntimeException('यो मितिको खर्च अफिसले मात्र लेख्छ · Only the office may file costs for that date.');
         }
@@ -361,6 +362,7 @@ final class TripExpense
         if ($trip === null) {
             throw new RuntimeException('ट्रिप भेटिएन · Trip not found.');
         }
+        self::refuseIfTripClosed((int) $trip['id']);
         if (!self::mayFileDate(null, (string) $trip['travel_date'])) {
             throw new RuntimeException('यो मितिको खर्च अफिसले मात्र लेख्छ · Only the office may file costs for that date.');
         }
@@ -457,6 +459,7 @@ final class TripExpense
         if (!self::mayChange($admin, $old)) {
             throw new RuntimeException('आफ्नै र आजकै खर्च मात्र बदल्न मिल्छ · You may change only your own entry, the same day.');
         }
+        self::refuseIfTripClosed((int) ($old['schedule_id'] ?? 0));
         if (!self::hasSchema()) {
             throw new RuntimeException('Run the op5 migration to edit entries · पहिले migration चलाउनुहोस्।');
         }
@@ -484,6 +487,13 @@ final class TripExpense
         Logger::audit('trip_expense.edit', 'trip_expenses', (string) $id, $old, $new, 'Trip expense changed');
     }
 
+    /** tc1: a closed trip's costs are fixed until the office opens it again (includes/tripclose.php). */
+    public static function refuseIfTripClosed(?int $scheduleId): void
+    {
+        require_once __DIR__ . '/tripclose.php';
+        TripClose::refuseIfClosed($scheduleId);
+    }
+
     /** bk1: a cost that a counter's day account points at is taken out THERE, so the drawer and the bus cost never part. */
     public static function refuseIfOnDayAccount(int $id): void
     {
@@ -504,6 +514,7 @@ final class TripExpense
         if ($old === null) {
             return;
         }
+        self::refuseIfTripClosed((int) ($old['schedule_id'] ?? 0));
         if (!$fromDayAccount) {
             self::refuseIfOnDayAccount($id);
         }

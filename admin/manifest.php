@@ -221,6 +221,8 @@ foreach ($departures as $dep) {
     if ($sidReq > 0 ? (int) $dep['schedule_id'] === $sidReq : (int) $dep['route_id'] === $routeId) { $trip = $dep; break; }
 }
 if ($trip !== null) { $routeId = (int) $trip['route_id']; }
+require_once INCLUDE_PATH . '/tripcrew.php';   // tc1: this trip's conductor, beside the driver
+$tripCon = $trip !== null ? TripCrew::of((int) $trip['schedule_id']) : null;
 
 /* Overnight buses that left on an EARLIER date but are still inside their 24h
    counter-grace (an agent may still cut a late ticket) — surfaced so the
@@ -1152,6 +1154,7 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
     <tr><td>बस</td><td><?= $e($t80Bus !== '' ? $t80Bus : '—') ?></td></tr>
     <tr><td>प्रस्थान समय</td><td><?= $e($neTime($trip['dep_time'] ?? '')) ?></td></tr>
     <tr><td>चालक</td><td><?= $e(trim((string) ($trip['driver_name'] ?? '')) ?: '—') ?><?= trim((string) ($trip['driver_phone'] ?? '')) !== '' ? '<br>' . $e((string) $trip['driver_phone']) : '' ?></td></tr>
+    <?php if ($tripCon !== null): ?><tr><td>कन्डक्टर</td><td><?= $e($tripCon['name']) ?><?= $tripCon['phone'] !== '' ? '<br>' . $e($tripCon['phone']) : '' ?></td></tr><?php endif; ?>
   </table>
   <hr>
   <div class="rt"><?= $e((string) $trip['from_city']) ?> → <?= $e((string) $trip['to_city']) ?></div>
@@ -1340,7 +1343,7 @@ if ($format === 'chalani' || $format === 'chalanipdf' || $format === 'chalanipng
   <div><small>चढ्ने ठाउँ (FROM)</small><b><?= $e($trip['from_city']) ?></b></div>
   <div><small>गन्तव्य (TO)</small><b><?= $e($trip['to_city']) ?></b></div>
   <div><small>प्रस्थान समय</small><b><?= $e($neTime($trip['dep_time'] ?? '')) ?>&nbsp;</b></div>
-  <div><small>चालक / कन्डक्टर</small><b><?= $e(trim((string) ($trip['driver_name'] ?? '') . (($trip['driver_phone'] ?? '') !== '' ? ' · ' . $trip['driver_phone'] : ''))) ?>&nbsp;</b></div>
+  <div><small>चालक / कन्डक्टर</small><b><?= $e(trim((string) ($trip['driver_name'] ?? '') . (($trip['driver_phone'] ?? '') !== '' ? ' · ' . $trip['driver_phone'] : ''))) ?><?= $tripCon !== null ? (trim((string) ($trip['driver_name'] ?? '')) !== '' ? ' / ' : '') . $e($tripCon['name'] . ($tripCon['phone'] !== '' ? ' · ' . $tripCon['phone'] : '')) : '' ?>&nbsp;</b></div>
 </div>
 
 <?php if ($stopsLine !== ''): ?>
@@ -1933,6 +1936,7 @@ $ceAny = static fn(int $bid): bool => isset($ceMayBk[$bid]) && in_array(true, $c
         · Driver <?= Security::e((string) $trip['driver_name']) ?>
         <?= $trip['driver_phone'] ? '(' . Security::e((string) $trip['driver_phone']) . ')' : '' ?>
       <?php endif; ?>
+      <?php if ($tripCon !== null): ?>· Conductor <?= Security::e($tripCon['name']) ?> <?= $tripCon['phone'] !== '' ? '(' . Security::e($tripCon['phone']) . ')' : '' ?><?php endif; ?>
     </div>
     <div class="mf-stats">
       <span><b><?= $paxCount ?></b> passengers</span>

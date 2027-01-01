@@ -52,6 +52,7 @@ final class CrewDuty
         if (($busId === null || $busId <= 0) && $driverId <= 0) {
             return $none;
         }
+        require_once __DIR__ . '/tripcrew.php';
         try {
             $rows = Database::fetchAll(
                 "SELECT s.id, s.travel_date, s.delay_minutes, COALESCE(s.dep_time_override, r.dep_time) AS dep_time,
@@ -60,9 +61,9 @@ final class CrewDuty
                    JOIN routes r ON r.id = s.route_id
                   WHERE s.status IN ('scheduled','departed') AND s.is_blocked = 0
                     AND s.travel_date BETWEEN :a AND :b
-                    AND (s.bus_id = :bus OR s.driver_id = :drv)",
+                    AND (s.bus_id = :bus OR s.driver_id = :drv OR " . TripCrew::col() . " = :con)",
                 ['a' => date('Y-m-d', $now - 3 * 86400), 'b' => date('Y-m-d', $now + 2 * 86400),
-                 'bus' => $busId !== null && $busId > 0 ? $busId : -1, 'drv' => $driverId > 0 ? $driverId : -1]
+                 'bus' => $busId !== null && $busId > 0 ? $busId : -1, 'drv' => $driverId > 0 ? $driverId : -1, 'con' => $driverId > 0 ? $driverId : -1]
             );
         } catch (Throwable $e) {
             return $none;

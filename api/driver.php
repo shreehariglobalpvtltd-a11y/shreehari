@@ -289,7 +289,7 @@ try {
         $bus   = LiveTrips::busInfo($busId);
         /* crew1: the crew's own departures first (their bus, or the office put them on it), each marked mine */
         $trips = array_map(static fn(array $c): array => $c + ['mine' => ($busId !== null && ($c['busId'] ?? null) === $busId)
-            || ($c['driverId'] ?? null) === $driver['driverId']], LiveTrips::choosable());
+            || in_array($driver['driverId'], [$c['driverId'] ?? null, $c['conductorId'] ?? null], true)], LiveTrips::choosable());
         usort($trips, static fn(array $a, array $b): int => (int) $b['mine'] <=> (int) $a['mine']);   // stable: nearest first within each
         $crew = TripEvents::config() + [
             'busId'     => $bus['id'] ?? null,
