@@ -46,6 +46,9 @@ try {
     $q = $make($b, '9000018101', $beds[0]); $ref = (string) ($q['data']['ref'] ?? '');
     check('a fresh QR of the bank, as a picture', preg_match('/^SHL[0-9A-Z]{8}$/', $ref) === 1 && str_starts_with((string) ($q['data']['qr'] ?? ''), 'data:image/png;base64,') && (float) $q['data']['amount'] === $fare, $q);
     $o = new Br($S); $o->post('/api/pos-door.php', ['counter' => 'SRT', 'pin' => '8264']); $o->fresh();
+    $lk = (int) Database::scalar('SELECT MIN(TIMESTAMPDIFF(SECOND, NOW(), expires_at)) FROM seat_locks WHERE schedule_id = :s', ['s' => $sid], 0); $lf = (int) ($q['data']['left'] ?? 0);
+    check('qh1: the QR can be paid for an hour and its berth is held at least as long', $lf > 3500 && $lf <= 3600 && $lk >= $lf, [$lf, $lk]);
+    check('qh1: an hour of questions every 3 seconds is allowed, or money paid late is never seen', PayIntents::MAX_CHECKS * 3 > PayIntents::QR_SECONDS);
     check('meanwhile the berth is held: another counter cannot sell it', ($sell($o, $sale($beds[0], '9000018102', ['pay' => 'cash', 'desk' => 'SRT']))['status'] ?? '') === 'rejected' && $books('9000018102') === 0);
     check('another counter cannot look at or use this QR', $o->post('/api/pos-qr.php', ['action' => 'state', 'ref' => $ref])['http'] === 409);
     check('nobody has paid: open', $state($b, $ref) === 'open');

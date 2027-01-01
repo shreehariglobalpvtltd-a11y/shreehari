@@ -7,7 +7,7 @@
  *     the old SHG…T<17 digits> form still read; lab references belong to no booking
  *   B the bank's response hash: a boolean false is '' (UAT status reply), numbers kept as text
  *   C Status Check in the kit's form: SUC / P0030 / bad signature / no answer
- *   D Generate QR: our amount only, ref <= 20, expiry capped at 15 min
+ *   D Generate QR: our amount only, ref <= 20, expiry capped at one hour
  *   E production: a signed return / advice auto-confirms ONLY after the Status Check says SUC
  *     (pg2: and nothing at all is recorded from the payload alone - the Status Check records it)
  *   F a signed Status Check SUC records the payment (idempotent with the advice)
@@ -276,8 +276,8 @@ check('C no answer from the bank = unknown', ($s['state'] ?? '') === 'unknown', 
 /* ---------------- D ---------------- */
 echo "-- D Generate QR\n";
 $q = $child('uat', 'qr');
-check('D the bank QR is a upi://pay string for our ref, expiry capped at 15 min', is_array($q['ok'] ?? null) && str_starts_with((string) $q['ok']['upi'], 'upi://pay?')
-    && $q['ok']['ref'] === 'SHQTEST0001' && $q['ok']['expiresAt'] <= time() + 905, json_encode($q));
+check('D the bank QR is a upi://pay string for our ref, expiry capped at one hour', is_array($q['ok'] ?? null) && str_starts_with((string) $q['ok']['upi'], 'upi://pay?')
+    && $q['ok']['ref'] === 'SHQTEST0001' && $q['ok']['expiresAt'] <= time() + 3605 && $q['ok']['expiresAt'] > time() + 3500, json_encode($q));
 check('D a reference over 20 characters is never sent', array_key_exists('long', $q) && $q['long'] === null, json_encode($q));
 check('D a bank QR for another amount is refused', array_key_exists('other', $q) && $q['other'] === null, json_encode($q));
 

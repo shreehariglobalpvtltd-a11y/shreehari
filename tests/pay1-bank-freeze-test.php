@@ -51,7 +51,7 @@ const PAY1_BASE = 'c3a3977c';
 const PAY1_FROZEN = [
     'payment/bank-webhook.php'          => '6ea5d036ee4039718dca6aa49b2cff0b7d3dd96b',
     'payment/check_payment_status.php'  => '495866a1aac451699345185629dfbcaf93092b30',
-    'payment/icici_booking.php'         => '427b7ec1b769983b8e07e240ad2fbb8e36546f26',   // icl1 + icl3 (24 Dec), adv2 (25 Dec), ic1 (31 Dec 2026) - see PAY1_REPINNED
+    'payment/icici_booking.php'         => '48d4e8689f4df774986a6b0b5b832b534b739706',   // icl1 + icl3 (24 Dec), adv2 (25 Dec), ic1 (31 Dec 2026) - see PAY1_REPINNED
     'payment/initiate_payment.php'      => '5ef83d824f7b230d9f9cbba486e912be6092a1fa',   // ic1 (31 Dec 2026)
     'payment/bank_go.php'               => '3f125a08d5fd1c75848d391d3d44aa1671272d97',   // ic1: new
     'payment/payment_return.php'        => '2d2eac85bf29f547adcedc301e7111b0335c8b61',
@@ -65,7 +65,7 @@ const PAY1_FROZEN = [
     'includes/payqr.php'                => '62bc872d6ac22fb9d5180c9272cb6350cd9fb8ce',
     'includes/payadapter.php'           => 'e49acd1d25518a9a042db758dfc76ef05d8b6d69',   // adv1 (20 Dec), ic1 (31 Dec 2026) - see PAY1_REPINNED
     'api/payment.php'                   => '388d1f515dab8cd873a0199b921b854e2105912d',
-    'api/paylive.php'                   => '1ff1826ad16b6dab72b41a912eb302f3ce55ebcd',
+    'api/paylive.php'                   => '9c3012d25d939c2c01bac41fd5029f49049e44b3',
     'admin/agent-deposits.php'          => 'f01883bfec13354578a7681cea8fe802f6ca4f9f',
 ];
 const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
@@ -107,7 +107,13 @@ const PAY1_PAYSHEET_BASE = '1f7a633e92d2b4ff57bf4bf5b888144d2b3bfa0e';
  * icici_booking 78de73e9ccd4c5ef4463983fc0da39531d5c48cc, initiate_payment 8b156375c36efd9e377204dc3cabbc0268ac200e,
  * payadapter bcd3bc6f84bfced48e3a73d145d1a39a5ac6fe3e.
  */
-const PAY1_REPINNED = ['payment/initiate_payment.php', 'payment/bank_go.php', 'payment/icici_booking.php', 'includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php', 'includes/payadapter.php'];
+/**
+ * qh1 (1 Jan 2027, owner: "qr code ko time extend rakhdeu 1 hour rakhdeu ... live ni gardeu"): a bank QR may be paid for an
+ * hour instead of 15 minutes (PayIntents::QR_SECONDS) and the seat is kept as long. What is charged, what counts as paid
+ * and who confirms are unchanged. Before: icici_booking 427b7ec1b769983b8e07e240ad2fbb8e36546f26, paylive
+ * 1ff1826ad16b6dab72b41a912eb302f3ce55ebcd.
+ */
+const PAY1_REPINNED = ['api/paylive.php', 'payment/initiate_payment.php', 'payment/bank_go.php', 'payment/icici_booking.php', 'includes/paycredits.php', 'includes/bankmail.php', 'includes/bankmailaccounts.php', 'api/payment.php', 'includes/payadapter.php'];
 
 echo "\n-- A. the bank files are the base's, byte for byte --\n";
 $bad = [];

@@ -34,7 +34,7 @@
  *
  *   open → { ref, expiresIn }   pg2: the customer tapped a UPI app / Show
  *       QR with the prefetched QR: the hold is kept, the QR's window grows
- *       with it (never past its own 15 minutes), funnel pl_open + pl_app_*
+ *       with it (never past its own hour), funnel pl_open + pl_app_*
  *       (again:1 = the same tap coming back from a missing app: no count).
  *
  *   status may carry ref (the QR on the customer's sheet): a prefetched QR
@@ -184,8 +184,8 @@ try {
             Response::error('Part of this booking is already paid - use the QR below.', 409);
         }
         if (!$prefetch) {
-            /* pg2: never lose the seat while paying - the same 20-minute keep as the bank page */
-            HoldRelease::keepForGateway($bid);
+            /* pg2: never lose the seat while paying. qh1: kept as long as the QR can be paid (an hour) */
+            HoldRelease::keepForGateway($bid, intdiv(PayIntents::QR_SECONDS, 60));
         }
         $holdLeft = paylive_hold_left($bid);
         if ($holdLeft < 120) {
@@ -219,9 +219,9 @@ try {
         }
         if (!$prefetch) {
             /* the tap: the QR becomes a real attempt; the hold may just have grown, so the open QR
-               stays payable as long - never past its own 15 minutes */
+               stays payable as long - never past its own hour */
             PayIntents::promote((int) $it['id']);
-            PayIntents::extend((int) $it['id'], time() + $holdLeft, (int) strtotime((string) $it['created_at']) + 900);
+            PayIntents::extend((int) $it['id'], time() + $holdLeft, (int) strtotime((string) $it['created_at']) + PayIntents::QR_SECONDS);
             $it = PayIntents::byRef((string) $it['ref']) ?? $it;
             if (empty($in['again'])) {
                 PayEvents::log($bid, $pnr, 'pl_open');

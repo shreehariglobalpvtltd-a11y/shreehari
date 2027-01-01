@@ -122,13 +122,13 @@ final class HoldRelease
      * Switch seat_hold_autorelease_on off (old long window) or
      * gateway_hold_extend_on off = no change. Never throws.
      */
-    public static function keepForGateway(int $bookingId): bool
+    public static function keepForGateway(int $bookingId, int $minutes = self::GATEWAY_MIN): bool
     {
         if ($bookingId <= 0 || !self::on() || !Settings::getBool('gateway_hold_extend_on', true)) {
             return false;
         }
         try {
-            $g   = self::GATEWAY_MIN;
+            $g   = max(self::GATEWAY_MIN, $minutes);          // qh1: an hour for the in-page UPI QR
             $cap = max(max(1, Settings::getInt('booking_expiry_minutes', 120)), self::minutes() + $g);
             $b   = Database::fetch('SELECT pnr, expires_at FROM bookings WHERE id = :i', ['i' => $bookingId]);
             if ($b === null) {

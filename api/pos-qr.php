@@ -39,7 +39,7 @@ try {
     }
     Security::requireRateLimit('pos_qr', $who, 40, 600);
     if ($sid > 0 && $beds !== []) {
-        $h = Seats::lock($sid, $beds, null, true);
+        $h = Seats::lock($sid, $beds, null, true, null, intdiv(PayIntents::QR_SECONDS, 60) + 2);      // qh1: as long as the QR can be paid
         if (!$h['ok']) {
             Seats::release($sid, $beds);
             Response::error('यो सिट भर्खर गयो, अर्को छान्नुहोस् · This seat was just taken', 409);
