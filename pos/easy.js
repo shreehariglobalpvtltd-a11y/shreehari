@@ -75,11 +75,11 @@ window.ShgEasy = function (P) {
         if (live !== me) return;
         if (!r.ok) { box(M, '📲 बैंकको QR', big + '<p class="c">अर्को तरिकाले लिनुहोस् वा फेरि थिच्नुहोस्।</p><div class="acts">' + back + hand + '<button type="button" class="btn dark" data-pay="new">⟳ फेरि QR</button></div>'); return bad(M, r.msg || 'QR बनेन'); }
         me.ref = r.data.ref; const paid = () => { P.fx('ok'); b.bref = me.ref; end('upi'); }; if (r.data.state === 'paid') { P.say('✅ यो यात्रुको पैसा बैंकमा आइसकेको छ', 'ok'); return paid(); }
-        const till = Date.now() + r.data.left * 1000; me.png = r.data.qr;
+        const till = Date.now() + r.data.left * 1000; me.png = r.data.qr; me.till = new Date(till).toTimeString().slice(0, 5);
         box(M, '📲 ' + esc(b.name), big + '<img id="upiQ" alt="UPI QR" width="260" height="260"><p class="c" aria-live="polite"><b id="upiS">⏳ पैसाको बाटो हेर्दै…</b> <span id="upiT"></span><br>पैसा आउनेबित्तिकै टिकट आफैँ बन्छ। केही थिच्नु पर्दैन।</p><div class="acts">' + back + '<button type="button" class="btn" data-pay="print">🖨️ QR छाप्ने</button>' + hand + '</div>'); $('upiQ').src = me.png;
         for (let n = 0; live === me; n++) {
           const s = Math.max(0, Math.round((till - Date.now()) / 1000)); if ($('upiT')) $('upiT').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-          if (n % 3 === 2 || !s) {
+          if (n % (n > 300 ? 10 : 3) === 2 || !s) {
             let x; try { x = await Q({ action: 'state', ref: me.ref }); } catch (e) { x = { ok: false }; } if (live !== me) return;
             if (x.ok && x.data.state === 'paid') return paid();
             if (x.ok && x.data.state !== 'open') { box(M, '📲 बैंकको QR', big + '<div class="acts">' + back + hand + '<button type="button" class="btn dark" data-pay="new">⟳ नयाँ QR</button></div>'); return bad(M, { failed: 'पैसा गएन · Payment failed', expired: 'QR को समय सकियो · QR expired', held: 'बैंकमा अर्कै रकम आयो — अफिसलाई भन्नुहोस्' }[x.data.state] || ''); }
@@ -88,7 +88,7 @@ window.ShgEasy = function (P) {
           await P.sleep(1000);
         }
       }
-      const qrPaper = () => P.print(P.paperDoc(P.headHtml(P.desk()) + '<div class="inv">यो QR मा तिर्नुहोस् · SCAN &amp; PAY</div><div class="nm c">' + esc(b.name) + '</div><div class="c sm b">' + esc(b.phone) + '</div><div class="c big">' + esc(cash(b.taken, b.cur)) + '</div><img class="qr" style="width:46mm;height:46mm" src="' + live.png + '" alt=""><div class="c sm">१५ मिनेट भित्र · कुनै पनि UPI app बाट<br>यो टिकट होइन। पैसा आएपछि टिकट छापिन्छ।</div>')).then(() => P.say('🖨️ QR छापियो', 'ok'), P.bad);
+      const qrPaper = () => P.print(P.paperDoc(P.headHtml(P.desk()) + '<div class="inv">यो QR मा तिर्नुहोस् · SCAN &amp; PAY</div><div class="nm c">' + esc(b.name) + '</div><div class="c sm b">' + esc(b.phone) + '</div><div class="c big">' + esc(cash(b.taken, b.cur)) + '</div><img class="qr" style="width:46mm;height:46mm" src="' + live.png + '" alt=""><div class="c sm">' + live.till + ' बजेसम्म · कुनै पनि UPI app बाट<br>यो टिकट होइन। पैसा आएपछि टिकट छापिन्छ।</div>')).then(() => P.say('🖨️ QR छापियो', 'ok'), P.bad);
       const qr = () => { box(M, '📲 ' + esc(cash(b.taken, b.cur)), '<canvas id="upiQ" width="260" height="260" role="img" aria-label="UPI QR"></canvas><p class="c"><b>' + esc(u.name) + '</b><br>यात्रुलाई यो QR scan गर्न दिनुहोस्। <b>पैसा आएको हेरेर मात्र</b> तल थिच्नुहोस्।</p><div class="acts"><button type="button" class="btn" data-pay="back">‹ फर्कने</button><button type="button" class="btn dark" data-pay="got">✅ पैसा आयो</button></div>'); draw($('upiQ'), 'upi://pay?pa=' + encodeURIComponent(u.id) + '&pn=' + encodeURIComponent(u.name) + '&am=' + amt.toFixed(2) + '&cu=INR&tn=' + encodeURIComponent('Bus ticket ' + b.name.slice(0, 20))); };
       const go = v => {
         if (v === 'new' || (v === 'upi' && !np && (P.setup() || {}).bankQr && P.live().net && P.live().staff)) return void bankQr(); if (v === 'print') return void (live && live.png && qrPaper());

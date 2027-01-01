@@ -485,7 +485,7 @@ $j = $api('production', ['action' => 'open', 'pnr' => (string) $u['pnr'], 'k' =>
 $exp1 = (string) Database::scalar('SELECT expires_at FROM bookings WHERE id = :i', ['i' => (int) $u['id']], '');
 check('E the tap (open): the hold is kept (HoldRelease::keepForGateway), the QR window grows with it, pl_open + pl_app_phonepe counted, the QR is a real attempt (upi_qr)',
     ($j['ok'] ?? false) === true && strtotime($exp1) > strtotime($exp0) && $events($u, 'pl_open') === 1 && $events($u, 'pl_app_phonepe') === 1 && $kindOf((string) ($pre['ref'] ?? '')) === 'upi_qr'
-    && (int) ($j['data']['expiresIn'] ?? 0) > 601 && (int) $j['data']['expiresIn'] <= 900, json_encode($j) . " $exp0 -> $exp1");
+    && (int) ($j['data']['expiresIn'] ?? 0) > 601 && (int) $j['data']['expiresIn'] <= 3600, json_encode($j) . " $exp0 -> $exp1");
 $j = $api('production', ['action' => 'open', 'pnr' => (string) $u['pnr'], 'k' => $uk, 'ref' => 'SHNOPE', 'app' => '<script>'], []);
 check('E open with a reference that is not this booking\'s open QR -> 410', (int) ($j['code'] ?? 0) === 410, json_encode($j));
 $j = $api('production', ['action' => 'upi', 'pnr' => (string) $u['pnr'], 'k' => $uk, 'app' => 'evil<b>'], ['SHG_PG2_ST' => 'SUC']);

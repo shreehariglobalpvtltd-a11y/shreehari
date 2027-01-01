@@ -1381,7 +1381,7 @@ final class Seats
      * @param array<int, string> $seats
      * @return array{ok: bool, locked: array<int, string>, failed: array<int, string>, expiresAt: string, expiresIn: int}
      */
-    public static function lock(int $scheduleId, array $seats, ?string $token = null, bool $allowStaffSeats = false, ?string $bookingType = null): array
+    public static function lock(int $scheduleId, array $seats, ?string $token = null, bool $allowStaffSeats = false, ?string $bookingType = null, int $minMinutes = 0): array
     {
         $token ??= Auth::lockToken();
 
@@ -1389,7 +1389,7 @@ final class Seats
 
         // op5 (25 Nov 2026): the owner's one hold window (15-30, default 20) while seat_hold_autorelease_on.
         require_once __DIR__ . '/holdrelease.php';
-        $holdMinutes = HoldRelease::lockMinutes();
+        $holdMinutes = max(HoldRelease::lockMinutes(), $minMinutes);   // qh1: a counter's bank QR holds its berths as long as it can be paid
         $expiresAt   = date('Y-m-d H:i:s', time() + ($holdMinutes * 60));
 
         /* One visitor may hold one party's worth of seats. There was no cap

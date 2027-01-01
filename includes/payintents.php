@@ -34,7 +34,10 @@ if (!defined('SHG_APP')) {
 
 final class PayIntents
 {
-    public const MAX_CHECKS = 400;
+    /* qh1 (1 Jan 2027): 400 questions were used up after 20 minutes of a 3-second poll; an hour's QR needs more, or money paid late is never seen */
+    public const MAX_CHECKS = 1600;
+    /** qh1 (owner: "qr code ko time 1 hour rakhdeu"): how long a bank QR may be paid here. The bank's own limit is 24 hours. */
+    public const QR_SECONDS = 3600;
 
     private static ?bool $ready = null;
 

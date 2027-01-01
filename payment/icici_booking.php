@@ -459,11 +459,11 @@ function icici_generate_upi_qr(string $ref, string $amount, string $email): ?arr
         icici_log('QR_AMOUNT_MISMATCH', ['ref' => $ref, 'am' => $q['am'], 'want' => $amount]);
         return null;
     }
-    /* expiry: minutes ("1440" on UAT) or "dd/mm/YYYY HH:ii:ss" (kit) - our own window is at most 15 min */
+    /* expiry: minutes ("1440" on UAT and live) or "dd/mm/YYYY HH:ii:ss" (kit) - our own window is at most PayIntents::QR_SECONDS (qh1: 1 hour, was 15 min) */
     $exp = (string) ($d['respBody']['expiry'] ?? '');
     $at  = ctype_digit($exp) ? time() + 60 * (int) $exp : (int) (DateTime::createFromFormat('d/m/Y H:i:s', $exp, new DateTimeZone('Asia/Kolkata')) ?: new DateTime('+15 minutes'))->format('U');
     icici_log('QR_CREATED', ['ref' => $ref, 'amount' => $amount]);
-    return ['upi' => $upi, 'ref' => $ref, 'expiresAt' => min($at, time() + 900)];
+    return ['upi' => $upi, 'ref' => $ref, 'expiresAt' => min($at, time() + PayIntents::QR_SECONDS)];
 }
 
 /** Booking + its latest payment row, by PNR or id. */
