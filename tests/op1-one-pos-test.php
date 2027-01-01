@@ -18,9 +18,9 @@ try {
         $id = (int) Database::scalar("SELECT id FROM admins WHERE role = :r AND is_active = 1 ORDER BY id LIMIT 1", ['r' => $r], 0); if ($id === 0) { echo "  --    no $r in this copy\n"; continue; }
         $go($r, "/__as?id=$id"); $l = $go($r, '/admin/login.php'); check("$r signed in: the login page leads to the POS", str_contains($l['to'], 'pos/index.html'), [$l['code'], $l['to']]);
         $q = $go($r, '/admin/quick-ticket.php'); check("$r: the quick ticket address too", $q['to'] === '/pos/index.html', $q['to']); $n = $go($r, '/admin/new-booking.php'); check("$r: \"new booking\" too", str_contains($n['to'], 'pos/index.html'), $n['to']);
-        $o = $go($r, '/admin/smartbook.php'); check("$r: the old page still opens", $o['code'] === 200, [$o['code'], $o['to']]);
+        $o = $go($r, '/admin/smartbook.php?old=1'); check("$r: the old page still opens", $o['code'] === 200, [$o['code'], $o['to']]);
         $c = $go($r, '/admin/new-booking.php?cphone=9812345678&cname=Ram'); check("$r: a customer filled in goes to the old page, not lost", str_contains($c['to'], 'smartbook.php?cphone='), $c['to']);
-        $h = $go($r, '/admin/home.php'); check("$r: home has the POS and the old page apart", str_contains($h['body'], '/pos/index.html') && str_contains($h['body'], 'पुरानो ticket पाना'), $h['code']);
+        $h = $go($r, '/admin/home.php'); check("$r: home has one ticket place", str_contains($h['body'], '/pos/index.html') && !str_contains($h['body'], 'पुरानो ticket पाना'), $h['code']);
     }
     $go('superadmin', '/admin/login.php?app=1'); $w = $go('superadmin', '/admin/quick-ticket.php'); check('a Windows app not updated yet keeps the old page in its Portal tab', $w['to'] === '/admin/smartbook.php', $w['to']);
     $go('superadmin', '/admin/login.php?app=2'); check('the new one opens the POS', $go('superadmin', '/admin/quick-ticket.php')['to'] === '/pos/index.html');

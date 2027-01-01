@@ -214,7 +214,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     <?php if ($pick !== null): ?><li><a href="<?= $h($link(['who' => 'new'])) ?>"><span class="av" aria-hidden="true">+</span><span>अर्को मान्छे · Someone else</span></a></li><?php endif; ?>
   </ul><?php endif; ?>
   <nav class="more" aria-label="अरू · More">
-    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php elseif ($pick !== null): ?><a href="/pos/">काउन्टर POS</a><a href="/admin/login.php?as=driver">चालक · Driver</a><?php else: ?><a href="/pos/">काउन्टर POS</a><?php if (!EasyLogin::pickOn()): ?><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a><?php endif; ?>
+    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php elseif ($pick !== null): ?><a href="/pos/">टिकट काउन्टर</a><a href="/admin/login.php?as=driver">चालक · Driver</a><?php else: ?><a href="/pos/">टिकट काउन्टर</a><?php if (!EasyLogin::pickOn()): ?><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a><?php endif; ?>
     <a href="/admin/login.php?as=driver">चालक · Driver</a><?php endif; ?>
     <a href="/downloads/<?= $drv ? 'S-Hari-Driver.apk' : 'S-Hari-Manage.apk' ?>" download>App डाउनलोड</a>
   </nav>

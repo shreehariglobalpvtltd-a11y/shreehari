@@ -59,7 +59,7 @@ window.ShgEasy = function (P) {
   }
 
   /* ---------- the money, asked once when everything else is ready ---------- */
-  function money(b) {
+  function money(b, way) {
     return new Promise(ok => {
       const np = b.cur === 'NPR', u = (P.setup() || {}).upi, amt = b.takenInr;
       /* qr1: `live` = the bank's QR on the screen now; the berths are held for it and let go when it is closed without a sale */
@@ -96,7 +96,9 @@ window.ShgEasy = function (P) {
         if (v === 'upi' && u && u.id && !np) return qr(); if (v === 'back') { ways(); return M.querySelector('.cashb').focus(); } end(v === 'got' ? 'upi' : v || null); };
       const k = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(null); } else if (!live && $('upiQ') === null && (e.key === '1' || e.key === '2')) { e.preventDefault(); go(e.key === '1' ? 'cash' : np ? 'esewa' : 'upi'); } else if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); } };
       M.onchange = e => { if (e.target.id === 'mWa') { P.cfg().wa = e.target.checked ? 1 : 0; P.DB.put(P.cfg()); } };
-      pend = go; ways(); document.addEventListener('keydown', k, true); M.querySelector('.cashb').focus(); M.dataset.at = Date.now();
+      pend = go; document.addEventListener('keydown', k, true); M.dataset.at = Date.now();
+      /* ec1: the button pressed on the form already said how: cash is done, online goes straight to its QR */
+      if (way) return void go(way === 'cash' ? 'cash' : np ? 'esewa' : 'upi'); ways(); M.querySelector('.cashb').focus();
     });
   }
   function draw(c, text) { try { const q = window.ShgQr(text), s = Math.floor(260 / (q.n + 8)), o = Math.floor((260 - s * q.n) / 2), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 260, 260); x.fillStyle = '#000'; for (let i = 0; i < q.n; i++) for (let j = 0; j < q.n; j++) if (q.get(i, j)) x.fillRect(o + i * s, o + j * s, s, s); } catch (e) { c.hidden = true; } }
@@ -109,8 +111,22 @@ window.ShgEasy = function (P) {
     const w = r.data.who; if (!$('name').value.trim()) { fill(w); P.say('👋 ' + w.name + ' — पहिले पनि आउनुभएको', 'ok'); return; }
     HINT.textContent = '👤 ' + w.name + ' · ' + w.stop + ' — यही हो? थिच्नुहोस्'; HINT.hidden = false; HINT.onclick = () => { fill(w); HINT.hidden = true; };
   });
-  const fill = w => { $('name').value = w.name; $('name').classList.remove('bad'); const b = document.querySelector('.seg[data-k=gender] [data-v="' + (w.gender === 'Female' ? 'Female' : 'Male') + '"]'); if (b && !b.classList.contains('on')) b.click(); };
-  P.onClear(() => { asked = ''; HINT.hidden = true; });
+  const fill = w => { $('name').value = w.name; $('name').classList.remove('bad'); const b = document.querySelector('.seg[data-k=gender] [data-v="' + (w.gender === 'Female' ? 'Female' : 'Male') + '"]'); if (b && !b.classList.contains('on')) b.click(); if (sexBy !== 'hand' && ['Male', 'Female'].includes(w.gender)) { P.sex(w.gender); sexBy = 'known'; sexSay(''); } if (stopBy !== 'hand' && w.stop) P.stopTo(w.stop); };
+  /* ec1 (owner: "name wise ai le male female, location guess garos"): the office's own reader of names (NameGuess, taught by every ticket
+   * sold) sets man / woman while the name is typed. What a person pressed, and what an earlier ticket says, is never changed by it. */
+  let sexBy = '', stopBy = '', nameT = 0, nameOf = ''; const SEX = $('sexHint'), sexSay = t => { SEX.textContent = t; SEX.hidden = !t; };
+  document.addEventListener('click', e => { if (e.isTrusted && e.target.closest('.seg[data-k=gender] button,[data-g]')) { sexBy = 'hand'; sexSay(''); } }, true);
+  $('stop').addEventListener('change', e => { if (e.isTrusted) stopBy = 'hand'; });
+  $('name').addEventListener('input', () => {
+    clearTimeout(nameT); const n = $('name').value.trim(); if (n.length < 3) { nameOf = ''; if (sexBy === 'name') { sexBy = ''; sexSay(''); } return; }
+    nameT = setTimeout(async () => {
+      if (sexBy === 'hand' || sexBy === 'known' || n === nameOf || !P.live().net || !P.live().staff) return; nameOf = n; let r;
+      try { r = await P.api('/api/smartbook.php', { action: 'guess', name: n }); } catch (e) { return; }
+      if (nameOf !== n || $('name').value.trim() !== n || sexBy === 'hand' || sexBy === 'known' || !r.ok) return;
+      const g = r.data.gender; if (!g) return sexSay(''); if (!P.sex(g)) return; sexBy = 'name'; sexSay('🤖 नाम हेर्दा ' + (g === 'Female' ? 'महिला' : 'पुरुष') + ' — नमिले थिचेर बदल्नुहोस्');
+    }, 300);
+  });
+  P.onClear(() => { asked = ''; HINT.hidden = true; clearTimeout(nameT); sexBy = stopBy = nameOf = ''; sexSay(''); });
 
   /* ---------- the ticket's picture to the passenger's own WhatsApp (wa2, 28 Dec 2026) ----------
    * phone app    straight into that chat, the message under the picture
@@ -193,9 +209,25 @@ window.ShgEasy = function (P) {
   }
   D.addEventListener('change', e => { const i = e.target.dataset && e.target.dataset.rid; if (!i) return; const v = e.target.value.replace(/\D/g, ''); if (v === '') return; if (+v > 1000) return bad(D, 'दर ₹1,000 भन्दा माथि मिल्दैन'); setRate(i + ':' + (+v)); });
 
-  const DO = { rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र PIN दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
+  /* ---------- the map link of every pickup and counter (api/pos-pins.php): put in, changed, taken away ---------- */
+  let pn = null;
+  async function pins() {
+    box(D, '📍 लोकेसन लिङ्क', '<p>खोल्दैछ…</p>'); let r; try { r = await P.api('/api/pos-pins.php'); } catch (e) { r = { ok: false, msg: 'नेट छैन' }; }
+    if (D.hidden) return; if (!r.ok) { shut(D); return P.say(r.msg || 'खुलेन', 'bad'); } pn = r.data; drawPins();
+  }
+  function drawPins() {
+    const y = D.querySelector('.pins') ? D.querySelector('.box').scrollTop : 0, row = (k, id, name, sub, map) => '<div class="pin' + (map ? '' : ' blank') + '"><b>' + (map ? '✅ ' : '⬜ ') + esc(name) + (sub ? ' <small>' + esc(sub) + '</small>' : '') + '</b><div class="rw"><input data-pk="' + k + '" data-id="' + esc(id) + '" maxlength="2000" autocomplete="off" aria-label="' + esc(name) + ' — Google Maps link" placeholder="' + (map ? 'नयाँ लिङ्क टाँसेर बदल्ने' : 'Google Maps को लिङ्क टाँस्नुहोस्') + '"><button type="button" class="btn dark" data-ez="pinok">सेभ</button>' + (map ? '<button type="button" class="btn" data-ez="pinsee" data-v="' + esc(map) + '" aria-label="नक्सा हेर्ने">🗺️</button><button type="button" class="btn red" data-ez="pindel" aria-label="हटाउने">🗑️</button>' : '') + '</div></div>';
+    box(D, '📍 लोकेसन लिङ्क', '<p>यही लिङ्क टिकटको QR मा छापिन्छ। खाली ठाउँमा QR आउँदैन।</p><p class="ae" role="alert" hidden></p><div class="pins"><h3>चढ्ने / ओर्लने ठाउँ</h3>' + pn.stops.map(x => row('stop', x.name, x.name, x.mark, x.map)).join('') + '<h3>काउन्टर</h3>' + pn.desks.map(x => row('desk', x.code, x.name, '', x.map)).join('') + '</div><div class="acts"><button type="button" class="btn" data-ez="pinnew">➕ नयाँ ठाउँ थप्ने</button><button type="button" class="btn dark" data-ez="done">भयो</button></div>');
+    D.querySelector('.box').scrollTop = y;
+  }
+  async function pinSave(i, map) {
+    if (sending) return; sending = true; let x; try { x = await P.api('/api/pos-pins.php', { [i.dataset.pk]: i.dataset.id, map }); } catch (e) { x = { ok: false, msg: 'नेट छैन — सेभ भएन' }; } sending = false; if (D.hidden) return;
+    if (!x.ok) return bad(D, x.msg || 'सेभ भएन'); pn = x.data; drawPins(); P.fx('ok'); P.say(map ? '✅ लोकेसन सेभ भयो' : '🗑️ लोकेसन हटाइयो', 'ok');
+  }
+
+  const DO = { pinok: (v, b) => { const i = b.parentNode.querySelector('input'), t = i.value.trim(); if (!t) return bad(D, 'पहिले लिङ्क टाँस्नुहोस्'); pinSave(i, t); }, pindel: async (v, b) => { const i = b.parentNode.querySelector('input'); if (b.dataset.sure) return pinSave(i, ''); b.dataset.sure = 1; b.textContent = 'हटाउने?'; }, pinsee: v => window.open(v, '_blank', 'noopener'), pinnew: () => { shut(D); P.site('/admin/routes.php'); }, rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र PIN दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
     prn: async v => { try { await P.W.call('choose', { id: v }); P.fx('ok'); } catch (e) { return bad(D, e.message === 'PAIR' ? 'यो फोन जोड्न सेटिङमा जानुहोस्' : e.message); } printer(); }, find: () => printer(true), other: async () => { shut(D); P.go('set'); }, test: () => P.test(), done: () => { shut(D); P.go('seat'); } };
-  D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
+  D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v, b); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
   document.addEventListener('keydown', e => { if (D.hidden) return; if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } }, true);
   /* ---------- the ticket link: name and number, on any phone (st1, b.php) ---------- */
@@ -247,5 +279,5 @@ window.ShgEasy = function (P) {
     window.open(P.W || matchMedia('(pointer:coarse)').matches || !to ? 'https://wa.me/' + to + '?text=' + q : 'https://web.whatsapp.com/send?phone=' + to + '&text=' + q, '_blank', 'noopener');
     P.say(to ? '💬 +' + to + ' को WhatsApp खुल्यो — Send थिच्नुहोस्' : 'नम्बर छैन — WhatsApp मा मान्छे छान्नुहोस्', to ? 'ok' : '');
   }
-  return { chat, door, money, ai, bookLink, line, whatsapp, ready, printer, design, rates };
+  return { chat, door, money, ai, bookLink, line, whatsapp, ready, printer, design, rates, pins };
 };

@@ -232,6 +232,8 @@ window.ShgBoard = function (P) {
 
   return Object.assign(B, {
     keep, mine, anyMine, stranger, slip, load, at, paint, form, seat, stops: () => (B.d && B.d.stops) || [], labels: () => B.sel.map(s => (seat(s) || {}).l || s),
+    /* ec1: what a name says about the first passenger; a women's berth stays a woman's. True = the board now says so */
+    sex: g => { const s = B.sel[0]; if (!s || (g === 'Male' && (seat(s) || {}).w)) return false; if (B.gens[s] !== g) { B.gens[s] = g; form(); paint(); } return true; },
     people: () => B.sel.map(s => ({ name: '', gender: B.gens[s] || P.st.gender })),
     sold() { flash = B.sel[0] || ''; B.sel = []; B.gens = {}; B.open = 0; form(); paint(); load(1).then(() => setTimeout(() => { flash = ''; }, 2500)); }
   });

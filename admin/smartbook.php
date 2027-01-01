@@ -23,6 +23,12 @@
 declare(strict_types=1);
 require __DIR__ . '/_guard.php';
 $admin = admin_boot('bookings.view');
+/* ec1 (2 Jan 2027, owner: "ticket katne thau 2 ta lai merge garera eutai"): opened bare, this page is the ticket app now. A link that
+   carries something (a customer, an order, a mode) still opens here, and ?old=1 is the emergency door. */
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && $_GET === [] && Auth::sellUrl() !== '/admin/smartbook.php') {
+    header('Location: ' . Auth::sellUrl(), true, 302);
+    exit;
+}
 require_once INCLUDE_PATH . '/smartbook.php';
 require_once INCLUDE_PATH . '/agentwallet.php';
 
