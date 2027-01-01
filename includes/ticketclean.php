@@ -193,7 +193,8 @@ trait TicketClean
         $st = self::paidStamp($b);
         /* acct1 (owner 1 Dec 2026): the payment-taker row of the PNG for the 80 mm receipt (no QR is printed there) */
         $pay = self::payTakerRow($b, $st, false);
-        return ['stamp' => $st, 'bookedBy' => self::bookedByText($b), 'payTo' => $pay[1] !== '' ? ['label' => $pay[0], 'value' => $pay[1]] : null];
+        require_once __DIR__ . '/soldvia.php';
+        return ['stamp' => $st, 'bookedBy' => self::bookedByText($b), 'via' => SoldVia::label(SoldVia::kind($b)), 'payTo' => $pay[1] !== '' ? ['label' => $pay[0], 'value' => $pay[1]] : null];
     }
 
     /**
@@ -955,7 +956,8 @@ trait TicketClean
         self::gdRounded($im, $X1, $fy, $X2, $fy + 72, 16, $tile);
         DocArt::roundOutline($im, $X1, $fy, $X2, $fy + 72, 16, $edge, 1);
         imagefilledrectangle($im, $X1, $fy + 14, $X1 + 6, $fy + 58, DocArt::col($im, self::P_ORG));
-        $bbLab = 'टिकट काट्ने · Booked by:';
+        require_once __DIR__ . '/soldvia.php';
+        $bbLab = SoldVia::label(SoldVia::kind($booking)) . ':';   // lp1: agent, company or the passenger
         self::gdText($im, 18, $X1 + 24, $fy + 45, $mut, $bbLab, true);
         $bbX = $X1 + 24 + self::gdWidth(18, $bbLab) + 14;
         $bbT = self::bookedByText($booking);

@@ -437,6 +437,11 @@ final class CodeLogin
                 ? ['step' => 'c_unlock', 'error' => 'यो खाता बन्द छ — कार्यालयमा सम्पर्क गर्नुहोस् · This account is switched off. Please call the office.']
                 : $no;
         }
+        require_once __DIR__ . '/easylogin.php';
+        if (!EasyLogin::adminPinAllowed([$aid])) {   // lp1: the superadmin's PIN from an unknown browser, the same daily tries as the Admin button
+            LoginLog::record($typed, 'locked', $aid, $kind);
+            return self::lockedReply(self::budgetUntil('pick_pin_admin', 'a:' . $aid));
+        }
         $wasLocked = QuickUnlock::lockedUntil($aid) > 0;
         $m = QuickUnlock::match([$aid], $kind, $value);
         if (!$m['ok']) {
@@ -452,6 +457,7 @@ final class CodeLogin
                 ? self::lockedReply(self::budgetUntil('quick_unlock', Security::clientIp()))
                 : $no;
         }
+        EasyLogin::adminPinOk([$aid]);
         return self::open($m['admin'], $kind);
     }
 

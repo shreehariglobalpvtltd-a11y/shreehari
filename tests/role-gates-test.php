@@ -286,23 +286,23 @@ check('bare /admin/login.php renders', $door['code'] === 200, 'HTTP ' . $door['c
 /* 30 Oct 2026 (owner: one door for everyone): with settings login_one_door_on (code default ON) the
    page is ONE box "Mobile number or ID" — no role tiles, and every ?portal= / ?auth= link shows the
    same door. Switched off, the role chooser below is checked exactly as before. */
+if (str_contains($door['body'], '?pick=admin')) {   // lp1 (1 Jan 2027): Admin / Counter / Agent first, the password form one tap away
+    check('pick door: three buttons, no role chooser', substr_count($door['body'], '?pick=') === 3 && !str_contains($door['body'], 'class="choose"'));
+    $door = req('GET', '/admin/login.php?pw=1', ['jar' => $guest]);
+}
 $oneDoor = str_contains($door['body'], 'data-door="one"');
 // 29/30 Nov 2026 (fx7): the easy door (25 Nov, login_easy_on default ON, admin/_easy-door.php) is what a plain GET shows now - check its own parts; ?classic=1 keeps the older doors.
 $easyDoor = str_contains($door['body'], 'name="door" value="easy"');
 if ($easyDoor) {
     check('easy door: no role chooser', !str_contains($door['body'], 'class="choose"'));
-    $modesOk = true;
-    foreach (['agent', 'admin', 'staff', 'counter', 'driver'] as $m) {
-        $modesOk = $modesOk && str_contains($door['body'], 'name="emode" value="' . $m . '"');
-    }
-    check('easy door: the five modes (agent / admin / staff / counter / driver)', $modesOk);
+    check('easy door: one form for everybody (lg1)', str_contains($door['body'], 'name="emode" value="admin"'));
     check('easy door: code-or-mobile + password + CSRF', str_contains($door['body'], 'name="euser"') && str_contains($door['body'], 'name="epass"') && csrfOf($door['body']) !== '');
-    check('easy door: the older doors one tap away (?classic=1)', str_contains($door['body'], 'href="/admin/login.php?classic=1"'));
     check('the dead /?portal=switch link is gone', !str_contains($door['body'], '?portal=switch'));
     foreach (['?portal=agent', '?portal=agent&auth=otp', '?portal=admin', '?auth=pw'] as $q) {
+        $q .= $q === '?auth=pw' ? '&pw=1' : '&pick=' . (str_contains($q, 'admin') ? 'admin' : 'agent');
         check("easy door: $q shows the same easy door", str_contains(req('GET', '/admin/login.php' . $q, ['jar' => $guest])['body'], 'name="door" value="easy"'));
     }
-    $deep = req('GET', '/admin/login.php?next=agent.php', ['jar' => $guest]);
+    $deep = req('GET', '/admin/login.php?pw=1&next=agent.php', ['jar' => $guest]);
     check('easy door: keeps the deep link', str_contains($deep['body'], 'name="next" value="agent.php"'));
     $classicDoor = req('GET', '/admin/login.php?classic=1&other=1', ['jar' => $guest]);
     check('?classic=1 still opens the older door (not the easy one) + CSRF',

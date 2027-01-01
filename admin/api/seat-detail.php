@@ -288,7 +288,7 @@ $out($base + [
             'kind'     => $seller['kind'],
             'code'     => $seller['code'],
             'name'     => $seller['name'],
-            'label'    => $seller['kind'] === 'agent' ? 'Agent' : ($seller['code'] === 'COUNTER' ? 'Counter' : ($seller['kind'] === 'office' ? 'Office' : 'Online')),
+            'label'    => $seller['kind'] === 'agent' ? (str_contains($seller['label'], 'COMPANY') ? 'Company' : 'Agent') : ($seller['code'] === 'COUNTER' ? 'Counter' : ($seller['kind'] === 'office' ? 'Office' : 'Online')),
             'location' => $seller['location'],
         ],
         'commission'  => $commission !== null ? inr($commission) : '',

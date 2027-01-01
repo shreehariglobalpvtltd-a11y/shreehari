@@ -984,6 +984,7 @@ final class Ticket
         if (!class_exists('AgentWallet')) {
             require_once __DIR__ . '/agentwallet.php';
         }
+        require_once __DIR__ . '/soldvia.php';
         $company  = (string) self::companyOf($booking)['name'];   // the ISSUING company (4 Oct 2026)
         $soldById = (int) ($booking['sold_by_admin_id'] ?? 0);
         $name     = trim((string) ($booking['agent_name'] ?? ''));
@@ -1049,7 +1050,7 @@ final class Ticket
            a generic "ISSUED BY" said nothing at all. Bilingual, and free of
            the short-i matra so it needs no shaping exception. */
         $label = match ($kind) {
-            'agent'  => 'एजेन्ट  ·  AGENT',
+            'agent'  => $soldById === SoldVia::companyId() ? 'कम्पनी  ·  COMPANY' : 'एजेन्ट  ·  AGENT',   // lp1: the company's own code is not an agent
             'office' => $code === 'COUNTER' ? 'काउन्टर  ·  COUNTER' : 'कार्यालय  ·  OFFICE',
             default  => 'अनलाइन  ·  ONLINE',
         };
@@ -4881,7 +4882,7 @@ final class Ticket
         /* The caption carries the desk code (NPJ, MSA) — three letters is
            all this line has room for, and the code is what a clerk reads
            back over the phone. The full name is already in the header band. */
-        $issuedCap = 'ISSUED BY  ·  ' . strtoupper($issued['kind'] === 'agent' ? 'AGENT' : $issued['code']);
+        $issuedCap = 'ISSUED BY  ·  ' . strtoupper($issued['kind'] === 'agent' ? (str_contains($issued['label'], 'COMPANY') ? 'COMPANY' : 'AGENT') : $issued['code']);
         if (($issued['locCode'] ?? '') !== '') {
             $issuedCap .= '  ·  ' . strtoupper((string) $issued['locCode']);
         }

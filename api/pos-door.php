@@ -3,7 +3,8 @@
  * /api/pos-door.php - the ticket POS's own sign-in (pe1, 28 Dec 2026).
  *   GET                       { counters: [{code, name}] }   the open counters, for the picker
  *   POST {counter, pin}       a counter by its PIN (includes/deskpin.php)
- *   POST {id, password}       an agent by ID / mobile and password (includes/easylogin.php, the portal's own door)
+ *   POST {id, password}       an agent by ID / mobile and password, or the PIN in the same box (lp1)
+ *                              (includes/easylogin.php, the portal's own door)
  * The office signs in on the full page (WhatsApp code, 2FA). Every lock and budget is the one the portal uses.
  */
 declare(strict_types=1);
@@ -27,7 +28,16 @@ try {
         if (!EasyLogin::on()) {
             Response::error('यो login बन्द छ — "पूरा login" बाट खोल्नुहोस् · Use the full sign-in.', 403);
         }
-        $r = EasyLogin::attempt('agent', mb_substr(trim($s('id')), 0, 60), mb_substr($s('password'), 0, 120));
+        $id = mb_substr(trim($s('id')), 0, 60);
+        $pw = mb_substr($s('password'), 0, 120);
+        $r  = ['ok' => false];
+        if (preg_match('/^(\d{4}|\d{6})$/', $pw) === 1 && EasyLogin::pickOn()) {   // lp1: four or six digits = the PIN
+            $r = EasyLogin::pickAttempt('agent', $id, $pw);
+        }
+        if (!$r['ok']) {
+            $p = EasyLogin::attempt('agent', $id, $pw);
+            $r = $p['ok'] || empty($r['error']) ? $p : $r;
+        }
     }
     if (!$r['ok']) {
         Response::error((string) ($r['error'] ?? 'मिलेन'), 401);

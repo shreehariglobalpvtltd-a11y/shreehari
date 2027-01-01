@@ -35,7 +35,7 @@ window.ShgEasy = function (P) {
     dots(); if (digits.length === 6) enter({ counter: pick, pin: digits });
   }
   function agent() {
-    box(D, '🤝 एजेन्ट login', '<label class="fld"><span>एजेन्ट ID वा मोबाइल</span><input id="ezId" maxlength="60" autocomplete="username" autocapitalize="characters"></label><label class="fld"><span>Password</span><input id="ezPw" type="password" maxlength="120" autocomplete="current-password"></label><button type="button" class="btn dark wide" data-ez="agentgo">खोल्ने · Sign in</button><button type="button" class="btn wide" data-ez="back">‹ काउन्टर</button>');
+    box(D, '🤝 एजेन्ट login', '<label class="fld"><span>एजेन्ट ID वा मोबाइल</span><input id="ezId" maxlength="60" autocomplete="username" autocapitalize="characters"></label><label class="fld"><span>PIN वा Password</span><input id="ezPw" type="password" maxlength="120" autocomplete="current-password"></label><button type="button" class="btn dark wide" data-ez="agentgo">खोल्ने · Sign in</button><button type="button" class="btn wide" data-ez="back">‹ काउन्टर</button>');
     $('ezId').focus();
   }
   async function enter(body) {
@@ -164,7 +164,7 @@ window.ShgEasy = function (P) {
   }
   D.addEventListener('change', e => { const i = e.target.dataset && e.target.dataset.rid; if (!i) return; const v = e.target.value.replace(/\D/g, ''); if (v === '') return; if (+v > 1000) return bad(D, 'दर ₹1,000 भन्दा माथि मिल्दैन'); setRate(i + ':' + (+v)); });
 
-  const DO = { rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र password दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
+  const DO = { rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र PIN दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
     prn: async v => { try { await P.W.call('choose', { id: v }); P.fx('ok'); } catch (e) { return bad(D, e.message === 'PAIR' ? 'यो फोन जोड्न सेटिङमा जानुहोस्' : e.message); } printer(); }, find: () => printer(true), other: async () => { shut(D); P.go('set'); }, test: () => P.test(), done: () => { shut(D); P.go('seat'); } };
   D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
@@ -209,5 +209,14 @@ window.ShgEasy = function (P) {
     });
   }
 
-  return { door, money, ai, bookLink, line, whatsapp, ready, printer, design, rates };
+  /* lp1 (owner: "WhatsApp bata ticket smooth, fast, copy paste hos, link ni tei, customer ko number bata khulos"): the words and
+   * the link, straight into the passenger's own chat in the same tap. The same words are copied too, for any other chat.
+   * o = { phone: digits, country, text, wa: the server's wa.me address when known } */
+  function chat(o) {
+    const d = String(o.phone || '').replace(/\D/g, ''), to = (/wa\.me\/(\d{11,15})/.exec(o.wa || '') || [])[1] || (d.length === 10 ? (o.country === 'NP' ? '977' : '91') + d : d.length > 10 ? d : ''), q = encodeURIComponent(o.text || '');
+    try { navigator.clipboard.writeText(o.text || '').catch(() => {}); } catch (e) { /* only a help */ }
+    window.open(P.W || matchMedia('(pointer:coarse)').matches || !to ? 'https://wa.me/' + to + '?text=' + q : 'https://web.whatsapp.com/send?phone=' + to + '&text=' + q, '_blank', 'noopener');
+    P.say(to ? '💬 +' + to + ' को WhatsApp खुल्यो — Send थिच्नुहोस्' : 'नम्बर छैन — WhatsApp मा मान्छे छान्नुहोस्', to ? 'ok' : '');
+  }
+  return { chat, door, money, ai, bookLink, line, whatsapp, ready, printer, design, rates };
 };

@@ -307,7 +307,7 @@ $xCls     = static fn(string $st): string => $st === 'due' ? 'xdue' : ($st === '
 $sourceLabel = static function (array $r): string {
     if (!empty($r['sold_by_admin_id'])) {
         $by = Ticket::issuedBy($r);
-        return $by['kind'] === 'agent' ? 'AGENT' : $by['code'];
+        return $by['kind'] === 'agent' ? (str_contains($by['label'], 'COMPANY') ? 'COMPANY' : 'AGENT') : $by['code'];
     }
     return strtoupper((string) ($r['source'] ?? 'web'));
 };

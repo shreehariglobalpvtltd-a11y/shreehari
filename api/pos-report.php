@@ -13,7 +13,7 @@
  */
 declare(strict_types=1);
 require_once __DIR__ . '/_init.php';
-foreach (['counterdesk', 'counterbook', 'advancepay', 'boarding', 'seats', 'quickticket', 'ticket', 'ticketactions'] as $f) {
+foreach (['counterdesk', 'counterbook', 'advancepay', 'boarding', 'seats', 'quickticket', 'ticket', 'ticketactions', 'soldvia'] as $f) {
     require_once INCLUDE_PATH . '/' . $f . '.php';
 }
 
@@ -24,7 +24,7 @@ try {
         Response::error('लगइन गर्नुहोस् · Sign in', 401);
     }
     $me = (int) $staff['id'];
-    Security::requireRateLimit('pos_report', 'admin:' . $me, 60, 300);
+    isset($_GET['wa']) ? Security::requireRateLimit('pos_wa', 'admin:' . $me, 300, 300) : Security::requireRateLimit('pos_report', 'admin:' . $me, 60, 300);
 
     $seller = Auth::bookingScopeAdminId();
     $office = $seller === null && (Auth::isSuperadmin() || Auth::can('reports.view'));
@@ -51,7 +51,8 @@ try {
         if ($b === null || !Database::exists("SELECT 1 FROM bookings b WHERE b.id = :id AND $where", ['id' => (int) $b['id']] + $par)) {
             Response::error('टिकट भेटिएन · Ticket not found', 404);
         }
-        Response::success(['wa' => TicketActions::links($b)['wa']]);
+        $l = TicketActions::links($b);
+        Response::success(['wa' => $l['wa'] ?? '', 'text' => $l['text'] ?? '', 'url' => $l['share'] ?? '']);
     }
 
     $from = (string) ($_GET['from'] ?? '');
@@ -69,6 +70,7 @@ try {
     $list = [];
     foreach (Database::fetchAll(
         "SELECT b.id, b.pnr, b.total_amount, b.confirmed_at, b.contact_phone, " . (CounterDesk::stampColumn() ? "NULLIF(b.counter_code,'')" : 'NULL') . " AS code, b.sold_by_admin_id,
+                " . SoldVia::sql('b', 's.role') . " AS via,
                 COALESCE(NULLIF(s.full_name,''), s.username, '') AS seller,
                 (SELECT bp.full_name FROM booking_passengers bp WHERE bp.booking_id = b.id ORDER BY bp.is_primary DESC, bp.id LIMIT 1) AS pax,
                 (SELECT l.travel_date FROM booking_legs l WHERE l.booking_id = b.id ORDER BY l.id LIMIT 1) AS trip,
@@ -93,7 +95,7 @@ try {
             'total' => $total, 'cash' => (float) $r['cash'], 'online' => (float) $r['online'], 'disc' => (float) $r['disc'],
             'due' => max(0.0, round($total - (float) $r['cash'] - (float) $r['online'], 2)),
             'printed' => $r['printed'] !== null ? date('c', (int) strtotime((string) $r['printed'])) : '',   // cs1: the counter's paper came out
-            'desk' => $code !== '' ? (string) (CounterDesk::get($code)['name'] ?? $code) : ((int) $r['sold_by_admin_id'] > 0 ? '' : 'अनलाइन · Online'), 'by' => (string) $r['seller'],
+            'desk' => $code !== '' ? (string) (CounterDesk::get($code)['name'] ?? $code) : ((int) $r['sold_by_admin_id'] > 0 ? '' : 'अनलाइन · Online'), 'by' => (string) $r['seller'], 'via' => (string) $r['via'],
         ];
     }
     $more = count($list) > 1000;

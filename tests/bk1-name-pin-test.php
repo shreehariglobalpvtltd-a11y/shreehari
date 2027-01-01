@@ -18,14 +18,14 @@ final class Br { public string $jar; public string $html = ''; public string $ur
     public function send(array $f, string $get = '/admin/login.php'): string { $this->go($get); $x = (string) strstr($this->html, 'id="ef"'); preg_match_all('/<input type="hidden" name="([^"]+)"[^>]*? value="([^"]*)"/', (string) strstr($x, '</form>', true), $q, PREG_SET_ORDER); return $this->go('/admin/login.php', $f + array_column($q, 2, 1)); }
     public function in(): bool { global $H; $c = curl_init($H . '/admin/change-password.php'); curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_COOKIEFILE => $this->jar, CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0) Chrome/140', CURLOPT_TIMEOUT => 60]); curl_exec($c); return curl_getinfo($c, CURLINFO_RESPONSE_CODE) === 200; }
     public function out(): void { $this->go('/admin/logout.php'); } }
-$keys = ['login_password_free_on', 'login_easy_on', 'otp_on', 'otp_staff_on', 'login_one_door_on', 'login_people_pin_on', 'quick_unlock_on', 'staff_signout_hidden_on'];
+$keys = ['login_password_free_on', 'login_easy_on', 'otp_on', 'otp_staff_on', 'login_one_door_on', 'login_people_pin_on', 'login_pick_pin_on', 'quick_unlock_on', 'staff_signout_hidden_on'];
 $in = "'" . implode("','", $keys) . "'";
 $was = Database::fetchAll("SELECT * FROM settings WHERE skey IN ($in)");
 $set = static function (array $s): void { foreach ($s as $k => $v) { Settings::set($k, $v, 'string', 'security'); } Settings::flush(); };
 $clean = static function (): void { Database::run("DELETE FROM rate_limits WHERE bucket REGEXP 'easy|quick|one_door|login|otp'"); };
 $ids = [];
 try {
-    $clean(); $set(['login_password_free_on' => '0', 'login_easy_on' => '1', 'otp_on' => '0', 'otp_staff_on' => '0', 'login_one_door_on' => '1', 'login_people_pin_on' => '1', 'quick_unlock_on' => '1', 'staff_signout_hidden_on' => '0']);
+    $clean(); $set(['login_password_free_on' => '0', 'login_easy_on' => '1', 'otp_on' => '0', 'otp_staff_on' => '0', 'login_one_door_on' => '1', 'login_people_pin_on' => '1', 'login_pick_pin_on' => '0', 'quick_unlock_on' => '1', 'staff_signout_hidden_on' => '0']);
     $mk = static function (string $u, string $n, string $r, string $pw, string $pin) use (&$ids): int { Database::run('DELETE FROM admins WHERE username = :u', ['u' => $u]);
         $i = (int) Database::insert('admins', ['username' => $u, 'full_name' => $n, 'role' => $r, 'password_hash' => Security::hashPassword($pw), 'is_active' => 1, 'must_change_pw' => 0, 'pw_is_default' => 0]); if ($pin !== '') { QuickUnlock::set($i, 'pin', $pin); } return $ids[] = $i; };
     $boss = $mk('bkboss', 'Bkboss Owner', 'superadmin', 'Malik-9182', '739151');

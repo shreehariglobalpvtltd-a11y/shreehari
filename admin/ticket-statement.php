@@ -154,12 +154,14 @@ $pickFilter = static function (string $k, string $ph, array &$prm) use ($view, $
     return " AND $keySql = :$ph";
 };
 
+require_once dirname(__DIR__) . '/includes/soldvia.php';
 $typeOf = static function (?string $role, int $id): string {
     if ($id <= 0) { return 'online'; }
+    if ($id === SoldVia::companyId()) { return 'company'; }   // lp1: SHG-0001 is the company, not an agent
     return match ((string) $role) { 'agent' => 'agent', 'counter' => 'counter', default => 'staff' };
 };
-$typeLabel = ['agent' => 'Agent', 'staff' => 'Staff', 'counter' => 'Counter', 'online' => 'Online'];
-$typeTone  = ['agent' => 'info', 'staff' => 'ok', 'counter' => 'warn', 'online' => 'mute'];
+$typeLabel = ['company' => 'Company', 'agent' => 'Agent', 'staff' => 'Staff', 'counter' => 'Counter', 'online' => 'Online'];
+$typeTone  = ['company' => 'warn', 'agent' => 'info', 'staff' => 'ok', 'counter' => 'warn', 'online' => 'mute'];
 
 /* ---- One SQL shape for every view ------------------------------------
    seats = outbound-leg passengers; falls back to 1 so a booking with no
@@ -241,6 +243,29 @@ $grid = Database::fetchAll(
       GROUP BY DATE(b.created_at), $keySql",
     $params
 );
+
+/* ---- lp1 (1 Jan 2027, owner: "har ek ticket agent ho ki company ho ki individual chhuttaunu, agent le kati
+   manche banayo ramro hisab"): the whole window split three ways (whatever list is open below), and the ticket
+   cash each agent holds now. One rule: includes/soldvia.php. ---- */
+$via = [];
+if ($scope === null && !$picked) {
+    foreach (Database::fetchAll(
+        'SELECT ' . SoldVia::sql('b', 'sa.role') . " AS via,
+                SUM(CASE WHEN b.status <> 'cancelled' THEN $seatSql ELSE 0 END) AS tickets,
+                SUM(CASE WHEN b.status <> 'cancelled' THEN b.total_amount ELSE 0 END) AS amount
+           FROM bookings b LEFT JOIN admins sa ON sa.id = b.sold_by_admin_id
+          WHERE b.created_at >= :f AND b.created_at < :t
+            AND (b.status IN ('confirmed','completed') OR (b.status = 'pending' AND $cutSql IS NOT NULL))
+          GROUP BY via", ['f' => $from . ' 00:00:00', 't' => $toExcl . ' 00:00:00']) as $v) {
+        $via[(string) $v['via']] = ['tickets' => (int) $v['tickets'], 'amount' => (float) $v['amount']];
+    }
+}
+$heldBy = [];
+try {
+    foreach (Database::fetchAll("SELECT agent_admin_id AS a, COALESCE(SUM(amount), 0) AS s FROM agent_ledger WHERE account = 'cash' GROUP BY agent_admin_id") as $c) {
+        $heldBy[(int) $c['a']] = round((float) $c['s'], 2);
+    }
+} catch (Throwable $ex) { $heldBy = []; }
 
 $byDay = []; $byPerson = []; $tot = ['tickets' => 0, 'bookings' => 0, 'amount' => 0.0, 'cancelled' => 0];
 foreach ($grid as $g) {
@@ -460,6 +485,13 @@ admin_header('Ticket Statement', 'ticket-statement');
 </form>
 <?php endif; ?>
 
+<?php if ($scope === null && !$picked): ?>
+<div class="pc-kpis" role="group" aria-label="कसको टिकट · Whose tickets">
+  <?php foreach (SoldVia::LABELS as $vk => $vl): $vt = $via[$vk] ?? ['tickets' => 0, 'amount' => 0.0]; ?>
+  <a class="pc-kpi<?= ['agent' => ' info', 'individual' => ' ok', 'company' => ' warn'][$vk] ?>" style="text-decoration:none;color:inherit" href="/admin/bookings.php?<?= $e(http_build_query(['via' => $vk, 'from' => $from, 'to' => $toIncl])) ?>"><small><?= $e(SoldVia::label($vk)) ?></small><b><?= (int) $vt['tickets'] ?> जना</b><i><?= $e(inr($vt['amount'])) ?></i></a>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
 <div class="pc-kpis">
   <div class="pc-kpi ok"><small>Tickets cut · टिकट</small><b><?= (int) $tot['tickets'] ?></b><i><?= (int) $tot['bookings'] ?> bookings</i></div>
   <div class="pc-kpi"><small>Amount · रकम</small><b><?= $e(inr($tot['amount'])) ?></b><i><?= $e($period) ?></i></div>
@@ -479,7 +511,8 @@ admin_header('Ticket Statement', 'ticket-statement');
       <div style="display:grid;grid-template-columns:28px 1fr auto auto;gap:10px;align-items:center;padding:10px 14px">
         <span class="ts-n"><?= ++$n ?>.</span>
         <span class="ts-nm"><b><?= $e($p['name']) ?></b><?= pc_badge($typeLabel[$p['type']], $typeTone[$p['type']]) ?> <small class="pc-note"><?= (int) $p['days'] ?> day<?= $p['days'] === 1 ? '' : 's' ?></small>
-          <?php if ($p['type'] === 'agent'): ?><br><small class="pc-note">Commission <?= $e($rateOf($p['sid'])[1]) ?> · earned <?= $e(inr($commBy[$p['sid']] ?? 0)) ?> · due <?= $e(inr(max(0, (float) (AgentWallet::balances($p['sid'])['commission'] ?? 0)))) ?></small><?php endif; ?></span>
+          <?php if ($p['type'] === 'agent'): ?><br><small class="pc-note">Commission <?= $e($rateOf($p['sid'])[1]) ?> · earned <?= $e(inr($commBy[$p['sid']] ?? 0)) ?> · due <?= $e(inr(max(0, (float) (AgentWallet::balances($p['sid'])['commission'] ?? 0)))) ?></small>
+            <?php if (($heldBy[$p['sid']] ?? 0.0) > 0.009): ?><br><small style="color:#b91c1c;font-weight:700">एजेन्टसँग नगद · Cash to hand in <?= $e(inr($heldBy[$p['sid']])) ?></small><?php endif; ?><?php endif; ?></span>
         <span class="ts-big"><?= (int) $p['tickets'] ?> <small>ticket<?= $p['tickets'] === 1 ? '' : 's' ?></small></span>
         <span class="ts-amt"><?= $e(inr($p['amount'])) ?><?= $p['cancelled'] > 0 ? '<br><small style="color:#b91c1c">' . (int) $p['cancelled'] . ' cancelled</small>' : '' ?></span>
       </div>

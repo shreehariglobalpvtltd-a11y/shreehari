@@ -460,15 +460,143 @@ final class EasyLogin
                 ? 'PIN ५ पटक मिलेन — ' . max(1, (int) ceil(($until - time()) / 60)) . ' मिनेटपछि, वा पासवर्डले खोल्नुहोस् · PIN is paused, use your password.'
                 : (str_contains((string) ($m['error'] ?? ''), 'Too many') ? (string) $m['error'] : 'PIN मिलेन · Wrong PIN.')];
         }
+        return self::openPin($m['admin']);
+    }
+
+    /* =================================================================
+     *  lp1 (1 Jan 2027, owner: "admin ko password - select admin, 4 anka ko PIN le khulne; agent, counter
+     *  haru ma ni tei"): on a browser nobody signed in on, the page asks who (Admin / Counter / Agent) and
+     *  then only the PIN. No name or list of people is shown: Admin is one button, the counters are already
+     *  public, an agent types their own mobile or ID. Switch: login_pick_pin_on (default 1).
+     * ================================================================= */
+
+    public const PICKS = ['admin', 'counter', 'agent'];
+    /* The admin's PIN is four digits behind a public page: from a browser the admin never used, 4 wrong tries
+       a day and then only the password. Under MAX_FAILS, so a stranger alone never pauses the admin's own PIN. */
+    private const ADMIN_TRIES = 4;
+    private const ADMIN_SEC   = 86400;
+
+    public static function pickOn(): bool
+    {
+        require_once __DIR__ . '/quickunlock.php';
+        return QuickUnlock::peopleOn() && Settings::getBool('login_pick_pin_on', true);
+    }
+
+    /** The superadmins the Admin button stands for: active, with a PIN. @return list<int> */
+    public static function adminIds(): array
+    {
+        return array_map('intval', array_column(Database::fetchAll(
+            "SELECT id FROM admins WHERE role = 'superadmin' AND is_active = 1 AND COALESCE(pin_hash, '') <> '' ORDER BY id"), 'id'));
+    }
+
+    /**
+     * false = this browser has used up the admin's tries for today: only the password opens it. Counted before the
+     * PIN is looked at; a right PIN takes its try back (adminPinOk).
+     * @param list<int> $ids
+     */
+    public static function adminPinAllowed(array $ids): bool
+    {
+        foreach (array_intersect($ids, self::adminIds()) as $id) {
+            if (!self::knownHere($id) && !self::precount('a:' . $id, 'pick_pin_admin', self::ADMIN_TRIES, self::ADMIN_SEC, self::ADMIN_SEC)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** @param list<int> $ids */
+    public static function adminPinOk(array $ids): void
+    {
+        foreach (array_intersect($ids, self::adminIds()) as $id) {
+            if (!self::knownHere($id)) {
+                self::refund('a:' . $id, 'pick_pin_admin');
+            }
+        }
+    }
+
+    private static function knownHere(int $id): bool
+    {
+        require_once __DIR__ . '/quickunlock.php';
+        return in_array($id, array_column(QuickUnlock::people(), 'id'), true) || (int) (QuickUnlock::rememberedDevice()['id'] ?? 0) === $id;
+    }
+
+    /**
+     * @param string $who the counter's code, or the agent's mobile / ID; not read for 'admin'
+     * @return array{ok: bool, error?: string, redirect?: string}
+     */
+    public static function pickAttempt(string $pick, string $who, string $pin): array
+    {
+        require_once __DIR__ . '/quickunlock.php';
+        require_once __DIR__ . '/loginlog.php';
+        if (!self::pickOn() || !in_array($pick, self::PICKS, true)) {
+            return ['ok' => false, 'error' => 'पासवर्डले खोल्नुहोस् · Please use your password.'];
+        }
+        $wait = ['ok' => false, 'error' => 'धेरै पटक गलत भयो — पासवर्डले खोल्नुहोस् · Too many wrong tries, use your password.'];
+        if (!Security::rateLimit('easy_login_ip', Security::clientIp(), 30, 600, 600)) {
+            return ['ok' => false, 'error' => 'धेरै पटक प्रयास भयो — १० मिनेटपछि · Too many tries, wait 10 minutes.'];
+        }
+        if ($pick === 'counter') {
+            require_once __DIR__ . '/deskpin.php';
+            try {
+                $r = DeskPin::open($who, $pin);
+            } catch (RuntimeException $e) {
+                $r = ['ok' => false, 'error' => $e->getMessage()];
+            }
+            if (empty($r['ok']) && !empty($r['full'])) {
+                return ['ok' => true, 'redirect' => '/admin/login.php?step=admin_otp'];   // the PIN was right, a code is still asked
+            }
+            return empty($r['ok']) ? ['ok' => false, 'error' => (string) $r['error']]
+                : ['ok' => true, 'redirect' => self::homeFor(['role' => 'counter'], 'counter')];
+        }
+        $ids  = $pick === 'admin' ? self::adminIds() : self::pinIds($who);
+        $name = $pick === 'admin' ? 'admin' : mb_substr(trim($who), 0, 60);
+        $no   = ['ok' => false, 'error' => $pick === 'admin' ? 'PIN मिलेन · Wrong PIN.'
+            : 'नम्बर वा PIN मिलेन। PIN नभए पासवर्डले खोल्नुहोस् · Number or PIN did not match. No PIN yet? Use your password.'];
+        if (!Security::rateLimit('pick_pin_try', $pick . ':' . self::canonical('agent', $name), 12, 900, 900) || !self::adminPinAllowed($ids)) {
+            LoginLog::record($name, 'locked', $ids[0] ?? null, 'pin');
+            return $wait;
+        }
+        if ($ids === []) {
+            Security::rateLimit('quick_unlock', Security::clientIp(), 20, 900, 900);   // an unknown number spends the same budget
+            LoginLog::record($name, 'unknown_user', null, 'pin');
+            return $no;
+        }
+        $m = QuickUnlock::match($ids, 'pin', $pin);
+        if (!$m['ok']) {
+            $until = max(array_map(static fn(int $i): int => QuickUnlock::lockedUntil($i), $ids));
+            LoginLog::record($name, $until > 0 ? 'locked' : 'bad_password', $ids[0], 'pin');
+            return $until > 0 || str_contains((string) ($m['error'] ?? ''), 'Too many') ? $wait
+                : (str_contains((string) ($m['error'] ?? ''), 'more than one ID') ? $m : $no);
+        }
+        self::adminPinOk([(int) $m['admin']['id']]);
+        return self::openPin($m['admin']);
+    }
+
+    /** The active accounts a typed mobile / ID names (several IDs on one mobile: the PIN picks). @return list<int> */
+    private static function pinIds(string $who): array
+    {
+        $who = trim(Security::clean($who, 80));
+        if (preg_match('/^[+\d\s\-().]{10,}$/', $who) === 1 && strlen(self::digits($who)) >= 10) {
+            $p = normalisePhone($who);
+            return strlen($p) === 10 ? array_map('intval', array_column(Auth::adminsByPhone($p), 'id')) : [];
+        }
+        $a = self::findAdmin('agent', $who);
+        return $a !== null && (int) $a['is_active'] === 1 ? [(int) $a['id']] : [];
+    }
+
+    /** The PIN was right: open it, or hand over to the code / device step. @param array<string, mixed> $a */
+    private static function openPin(array $a): array
+    {
+        if ((int) ($a['must_change_pw'] ?? 0) === 1 && (string) ($a['role'] ?? '') !== 'superadmin') {   // never forced at this door (as with the password)
+            Database::run('UPDATE admins SET must_change_pw = 0 WHERE id = :i', ['i' => (int) $a['id']]);
+            $a['must_change_pw'] = 0;
+        }
         try {
-            $r = Auth::openAfterQuick($m['admin'], 'pin');
+            $r = Auth::openAfterQuick($a, 'pin');
         } catch (RuntimeException $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }
-        if (!empty($r['twofa'])) {
-            return ['ok' => true, 'redirect' => '/admin/login.php?step=admin_otp'];
-        }
-        return ['ok' => true, 'redirect' => self::homeFor($m['admin'], 'admin')];
+        return ['ok' => true, 'redirect' => !empty($r['twofa']) ? '/admin/login.php?step=admin_otp' : self::homeFor($a, 'admin')];
     }
 
     private static function homeFor(array $a, string $mode): string

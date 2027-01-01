@@ -102,6 +102,7 @@ $routeFilter     = Security::clean($_GET['route'] ?? '', 20);
 $travelFrom      = Security::clean($_GET['travel_from'] ?? '', 10);
 $travelTo        = Security::clean($_GET['travel_to'] ?? '', 10);
 $sourceFilter    = Security::clean($_GET['source'] ?? '', 20);
+$viaFilter       = Security::clean($_GET['via'] ?? '', 12);
 $agentFilter     = Security::clean($_GET['agent'] ?? '', 20);
 $busFilter       = Security::clean($_GET['bus'] ?? '', 40);
 $payStatusFilter = Security::clean($_GET['pay_status'] ?? '', 20);
@@ -222,6 +223,11 @@ if ($isDate($travelTo)) {
     $where[] = 'bl.travel_date <= :travelTo';
     $params['travelTo'] = $travelTo;
 }
+// lp1: whose ticket - an agent's, the company's own, or the passenger's (includes/soldvia.php)
+require_once INCLUDE_PATH . '/soldvia.php';
+if (isset(SoldVia::LABELS[$viaFilter])) {
+    $where[] = '(' . SoldVia::sql('b', '(SELECT ax.role FROM admins ax WHERE ax.id = b.sold_by_admin_id)') . ") = '" . $viaFilter . "'";
+}
 // Source filter
 if ($sourceFilter !== '' && isset($sourceMap[$sourceFilter])) {
     $srcVals = $sourceMap[$sourceFilter];
@@ -335,6 +341,7 @@ $sql = "SELECT b.id, b.pnr, b.status, b.total_amount, b.contact_phone, b.created
                (SELECT t.ticket_number FROM tickets t WHERE t.booking_id = b.id LIMIT 1) AS ticket_number,
                (SELECT t.is_void FROM tickets t WHERE t.booking_id = b.id LIMIT 1) AS ticket_void,
                (SELECT full_name FROM admins WHERE id = b.sold_by_admin_id) AS seller_name,
+               (SELECT role FROM admins WHERE id = b.sold_by_admin_id) AS seller_role,
                (SELECT full_name FROM admins WHERE id = b.sub_agent_admin_id) AS subagent_seller_name,
                (SELECT full_name FROM admins WHERE id = b.parent_agent_id) AS master_seller_name
           " . $fromSql . '
@@ -503,6 +510,7 @@ $exportBase = array_filter([
     'travel_from' => $isDate($travelFrom) ? $travelFrom : '',
     'travel_to'   => $isDate($travelTo) ? $travelTo : '',
     'source'      => $sourceFilter,
+    'via'         => $viaFilter,
     'agent'       => ($scopeId === null) ? $agentFilter : '',
     'mine'        => $mineFilter ? '1' : '',   // export.php reads the same flag (shg_booking_column_filters)
     'bus'         => $busFilter,
@@ -517,7 +525,7 @@ $exportBase = array_filter([
 ]);
 $hasFilters = ($q !== '' || $status !== '' || $isDate($from) || $isDate($to)
     || $routeFilter !== '' || $isDate($travelFrom) || $isDate($travelTo)
-    || $sourceFilter !== '' || ($scopeId === null && $agentFilter !== '')
+    || $sourceFilter !== '' || $viaFilter !== '' || ($scopeId === null && $agentFilter !== '')
     || $busFilter !== '' || in_array($payStatusFilter, $validPayStatus, true)
     || in_array($payMethodFilter, $validPayMethod, true)
     || $tripF['counter'] !== '' || $tripF['board'] !== '' || $tripF['drop'] !== '' || $tripF['mode'] !== ''
@@ -626,6 +634,13 @@ $canEdit   = Auth::can('bookings.edit');
         <label style="display:flex;align-items:center;gap:6px;min-height:40px;font-weight:600"><input type="checkbox" name="mine" value="1"<?= $mineFilter ? ' checked' : '' ?> onchange="this.form.submit()"> 🙋 मैले काटेको · Cut by me</label>
       </div>
       <?php endif; ?>
+      <div class="filter-group">
+        <span class="flbl">कसको टिकट · Whose</span>
+        <select name="via">
+          <option value="">All</option>
+          <?php foreach (array_keys(SoldVia::LABELS) as $vk): ?><option value="<?= $vk ?>" <?= $viaFilter === $vk ? 'selected' : '' ?>><?= Security::e(SoldVia::label($vk)) ?></option><?php endforeach; ?>
+        </select>
+      </div>
       <div class="filter-group">
         <span class="flbl">Sold via</span>
         <select name="source">
@@ -806,6 +821,7 @@ $canEdit   = Auth::can('bookings.edit');
         } else {
             $soldVia = source_badge($source);
         }
+        $soldVia = SoldVia::badge(SoldVia::kind($b)) . '<div style="margin-top:3px">' . $soldVia . '</div>';
     ?>
       <tr data-bid="<?= (int) $b['id'] ?>">
         <?php if ($canBulk): ?>

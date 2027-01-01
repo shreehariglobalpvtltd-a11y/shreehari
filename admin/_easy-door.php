@@ -24,6 +24,11 @@ $user  = '';
    browser before. The last one is already chosen, so the page asks only the PIN. */
 $eid  = (int) ($_POST['eid'] ?? 0);
 $epin = (string) ($_POST['epin'] ?? '');
+/* lp1 (1 Jan 2027, owner: "select admin, 4 anka ko PIN le khulne; agent, counter ni tei"): on a browser nobody
+   signed in on, who is asked first (Admin / Counter / Agent), then only the PIN. EasyLogin::pickAttempt. */
+$door = (string) ($_POST['epick'] ?? ($_GET['pick'] ?? ''));
+$door = $mode !== 'driver' && in_array($door, EasyLogin::PICKS, true) && EasyLogin::pickOn() ? $door : '';
+$dwho = mb_substr(trim((string) (is_scalar($_POST['ewho'] ?? ($_GET['c'] ?? '')) ? ($_POST['ewho'] ?? ($_GET['c'] ?? '')) : '')), 0, 60);
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['eforget'])) {
     if (Security::verifyCsrf()) {
@@ -37,7 +42,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $err = 'यो पेज धेरै बेर खुला थियो — फेरि प्रयास गर्नुहोस् · This page was open too long, please try again.';
     } else {
         $byPin = $mode !== 'driver' && $eid > 0 && $epin !== '';
-        $r = $byPin ? EasyLogin::pinAttempt($eid, $epin) : EasyLogin::attempt($mode, $user, (string) ($_POST['epass'] ?? ''), $mode !== 'driver' ? $eid : 0);
+        $r = $door !== '' ? EasyLogin::pickAttempt($door, $dwho, $epin) : ($byPin ? EasyLogin::pinAttempt($eid, $epin) : EasyLogin::attempt($mode, $user, (string) ($_POST['epass'] ?? ''), $mode !== 'driver' ? $eid : 0));
+        $byPin = $byPin || $door !== '';
         if (!empty($r['ok'])) {
             if ($mode !== 'driver' && Auth::admin() === null && Auth::deviceHold() !== null) {
                 Response::redirect('admin/login.php?step=devices');   // the device-limit step (old door) - only when the office set a limit
@@ -65,19 +71,42 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 
 $drv    = $mode === 'driver';
-$people = $drv || (string) ($_GET['who'] ?? '') === 'new' || ($user !== '' && $eid === 0) ? [] : QuickUnlock::people();
+$people = $drv || $door !== '' || (string) ($_GET['who'] ?? '') === 'new' || ($user !== '' && $eid === 0) ? [] : QuickUnlock::people();
 $wantId = $eid > 0 ? $eid : (int) ($_GET['who'] ?? 0);
 $pick   = $wantId > 0 ? null : ($people[0] ?? null);   // someone asked for who is no longer on this browser: the plain form, never another person's PIN box
 foreach ($people as $p) {
     if ($p['id'] === $wantId) { $pick = $p; }
 }
 $byPw  = $pick !== null && (!$pick['pin'] || (string) ($_GET['pw'] ?? '') === '1' || isset($_POST['epass']));
+/* lp1: nobody chosen yet = the three buttons; ?pw=1 = the username and password form */
+$tiles = !$drv && $door === '' && $pick === null && $user === '' && $eid === 0 && (string) ($_GET['pw'] ?? '') !== '1' && EasyLogin::pickOn();
+$desks = [];
+$dlen  = 0;
+if ($door === 'counter') {
+    require_once INCLUDE_PATH . '/deskpin.php';
+    foreach (CounterDesk::all(true) as $d) {
+        $k = DeskPin::clerk((string) $d['code']);
+        if ($k !== null && (string) ($k['pin_hash'] ?? '') !== '') {
+            $desks[(string) $d['code']] = (string) $d['name'];
+            $dlen = (string) $d['code'] === $dwho ? QuickUnlock::pinLen((int) $k['id']) : $dlen;
+        }
+    }
+    $dwho = isset($desks[$dwho]) ? $dwho : '';
+} elseif ($door === 'admin') {
+    $ids  = EasyLogin::adminIds();
+    $dlen = count($ids) === 1 ? QuickUnlock::pinLen($ids[0]) : 0;
+}
+$doorName = ['admin' => ['👑', 'एडमिन', 'Admin'], 'counter' => ['🏢', 'काउन्टर', 'Counter'], 'agent' => ['🤝', 'एजेन्ट', 'Agent / Staff']];
 $roles = ['superadmin' => 'एडमिन · Admin', 'manager' => 'म्यानेजर · Manager', 'agent' => 'एजेन्ट · Agent', 'counter' => 'काउन्टर · Counter', 'scanner' => 'स्क्यानर · Scanner'];
 $roleOf = static fn(array $p): string => $roles[$p['role']] ?? 'स्टाफ · Staff';
 $ini    = static fn(array $p): string => mb_strtoupper(mb_substr($p['name'], 0, 1));
 $link   = static function (array $q) use ($safeNext): string {
     return '/admin/login.php?' . http_build_query($q + (isset($safeNext) && $safeNext !== 'index.php' ? ['next' => $safeNext] : []));
 };
+/* lp1: the app's and the messages' own links (?portal=agent, ?portal=admin) already say who: straight to that PIN */
+if ($tiles && !isset($_GET['who']) && in_array($_GET['portal'] ?? '', ['agent', 'admin'], true)) {
+    Response::redirect(ltrim($link(['pick' => (string) $_GET['portal']]), '/'));
+}
 $csrf = Security::csrfField();
 ?><!doctype html>
 <html lang="ne"><head>
@@ -120,6 +149,12 @@ h1{font-size:20px;line-height:1.4;margin:0 0 14px;text-align:center;font-weight:
 .ppl .av{width:38px;height:38px;font-size:16px;background:#22386a;color:#fff}
 .ppl small{display:block;color:#c9d6ef;font-size:13px;font-weight:400}
 .ppl button{border:0;background:none;color:#c9d6ef;min-width:48px;min-height:48px;font-size:20px;cursor:pointer}
+.tl{display:grid;gap:12px;margin:0 0 4px}
+.tl a{display:flex;align-items:center;gap:16px;min-height:76px;padding:10px 18px;border-radius:16px;background:#fff;color:#0b1f4d;text-decoration:none;font-size:21px;font-weight:800;line-height:1.25}
+.tl a i{font-style:normal;font-size:32px;line-height:1}.tl a small{display:block;font-size:14px;font-weight:600;color:#3d5280}
+.tl a:active{transform:scale(.98)}
+.tl.dk a{min-height:60px;font-size:17px;gap:12px}.tl.dk a i{font-size:22px}
+.nt{margin:10px 0 0;color:#c9d6ef;font-size:14px;line-height:1.5;text-align:center}
 .more{margin-top:22px;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px}
 .more a{color:#c9d6ef;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
 a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2px}
@@ -130,8 +165,16 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
 <?php require_once dirname(__DIR__) . '/includes/bootflags.php'; echo BootFlags::html('S Hari Manage'); /* app1226: Nepal + India flags when the app opens */ ?>
 <main class="lk">
   <div class="top"><img src="/assets/img/logo-mark-tm.webp" alt="S Hari Global" width="64" height="33"><div class="clk" id="clk" aria-hidden="true">--:--</div><div class="day" id="day" aria-hidden="true">&nbsp;</div></div>
-  <h1><?= $drv ? 'चालक लगइन · Driver sign in' : 'लगइन · Sign in' ?></h1>
+  <h1><?= $drv ? 'चालक लगइन · Driver sign in' : ($tiles ? 'को हुनुहुन्छ? · Who are you?' : ($door === 'counter' && $dwho === '' ? 'कुन काउन्टर? · Which counter?' : 'लगइन · Sign in')) ?></h1>
   <?php if ($err !== ''): ?><p class="err" role="alert"><?= $h($err) ?></p><?php endif; ?>
+  <?php if ($tiles): ?>
+  <nav class="tl" aria-label="को हुनुहुन्छ? · Who are you?"><?php foreach ($doorName as $k => $n): ?><a href="<?= $h($link(['pick' => $k])) ?>"><i aria-hidden="true"><?= $n[0] ?></i><span><?= $n[1] ?><small><?= $n[2] ?></small></span></a><?php endforeach; ?></nav>
+  <a class="fg" href="<?= $h($link(['who' => 'new', 'pw' => 1])) ?>">पासवर्डले खोल्ने · Use password</a>
+  <?php elseif ($door === 'counter' && $dwho === ''): ?>
+  <nav class="tl dk" aria-label="कुन काउन्टर? · Which counter?"><?php foreach ($desks as $c => $n): ?><a href="<?= $h($link(['pick' => 'counter', 'c' => $c])) ?>"><i aria-hidden="true">📍</i><span><?= $h($n) ?></span></a><?php endforeach; ?></nav>
+  <p class="nt"><?= $desks === [] ? 'अझै कुनै काउन्टरको PIN राखिएको छैन। एडमिनले PIN राखेपछि यहाँ देखिन्छ। · No counter has a PIN yet.' : 'आफ्नो काउन्टर देखिएन? एडमिनले PIN राखेपछि देखिन्छ। · Not here? The admin sets its PIN first.' ?></p>
+  <a class="fg" href="<?= $h($link(['who' => 'new'])) ?>">‹ फर्कने · Back</a>
+  <?php else: ?>
   <form method="post" action="/admin/login.php" autocomplete="on" id="ef">
     <?= $csrf ?>
     <input type="hidden" name="door" value="easy">
@@ -139,7 +182,14 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     <?php if ($pick !== null): ?><input type="hidden" name="eid" value="<?= (int) $pick['id'] ?>">
     <div class="me"><span class="av" aria-hidden="true"><?= $h($ini($pick)) ?></span><span><b><?= $h($pick['name']) ?></b><small><?= $h($roleOf($pick)) ?></small></span></div><?php endif; ?>
     <?php if (isset($safeNext) && $safeNext !== 'index.php'): ?><input type="hidden" name="next" value="<?= $h($safeNext) ?>"><?php endif; ?>
-    <?php if ($pick !== null && !$byPw): ?>
+    <?php if ($door !== ''): ?><input type="hidden" name="epick" value="<?= $h($door) ?>">
+    <div class="me"><span class="av" style="background:#fff" aria-hidden="true"><?= $doorName[$door][0] ?></span><span><b><?= $h($door === 'counter' ? $desks[$dwho] : $doorName[$door][1]) ?></b><small><?= $h($doorName[$door][2]) ?></small></span></div>
+    <?php if ($door === 'agent'): ?><label class="f"><span>मोबाइल नम्बर वा ID · Mobile or ID</span>
+      <input name="ewho" id="ewho" value="<?= $h($dwho) ?>" maxlength="60" required autocomplete="username" autocapitalize="characters" spellcheck="false"></label>
+    <?php elseif ($door === 'counter'): ?><input type="hidden" name="ewho" value="<?= $h($dwho) ?>"><?php endif; ?>
+    <label class="f"><span>PIN हान्नुहोस् · Enter PIN</span>
+      <input class="pin" name="epin" id="epin" type="password" inputmode="numeric" pattern="\d{4,6}" maxlength="<?= $dlen ?: 6 ?>" data-len="<?= (int) $dlen ?>" required autocomplete="off"></label>
+    <?php elseif ($pick !== null && !$byPw): ?>
     <label class="f"><span>PIN हान्नुहोस् · Enter PIN</span>
       <input class="pin" name="epin" id="epin" type="password" inputmode="numeric" pattern="\d{4,6}" maxlength="<?= $pick['len'] ?: 6 ?>" data-len="<?= (int) $pick['len'] ?>" required autocomplete="off"></label>
     <?php else: ?>
@@ -152,8 +202,11 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     <?php endif; ?>
     <button class="go" type="submit">भित्र जाने · Sign in</button>
   </form>
+  <?php if ($door !== ''): ?><a class="fg" href="<?= $h($link(['who' => 'new', 'pw' => 1])) ?>">पासवर्डले खोल्ने · Use password</a><a class="fg" href="<?= $h($link($door === 'counter' ? ['pick' => 'counter'] : ['who' => 'new'])) ?>">‹ फर्कने · Back</a>
+  <?php elseif (!$drv && $pick === null && EasyLogin::pickOn()): ?><a class="fg" href="<?= $h($link(['who' => 'new'])) ?>">PIN ले खोल्ने · Use PIN</a><?php endif; ?>
+  <?php endif; ?>
   <?php if ($pick !== null && $pick['pin']): ?><a class="fg" href="<?= $h($link(['who' => $pick['id']] + ($byPw ? [] : ['pw' => 1]))) ?>"><?= $byPw ? 'PIN ले खोल्ने · Use PIN' : 'पासवर्डले खोल्ने · Use password' ?></a><?php endif; ?>
-  <?php if (!$drv && ($pick === null || $byPw)): ?><a class="fg" href="/admin/login.php?step=forgot">पासवर्ड बिर्सनुभयो? · Forgot password?</a><?php endif; ?>
+  <?php if (!$drv && !$tiles && $door === '' && ($pick === null || $byPw)): ?><a class="fg" href="/admin/login.php?step=forgot">पासवर्ड बिर्सनुभयो? · Forgot password?</a><?php endif; ?>
   <?php if ($pick !== null): ?><form method="post" action="/admin/login.php" class="rm"><?= $csrf ?><input type="hidden" name="door" value="easy"><button name="eforget" value="<?= (int) $pick['id'] ?>">यो उपकरणबाट मेरो नाम हटाउने · Remove my name</button></form><?php endif; ?>
   <?php if ($people !== []): ?><ul class="ppl" aria-label="यो उपकरणका मान्छे · People on this device">
     <?php foreach ($people as $p): if ($pick !== null && $p['id'] === $pick['id']) { continue; } ?><li><a href="<?= $h($link(['who' => $p['id']])) ?>"><span class="av" aria-hidden="true"><?= $h($ini($p)) ?></span><span><?= $h($p['name']) ?><small><?= $h($roleOf($p)) ?></small></span></a>
@@ -161,7 +214,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     <?php if ($pick !== null): ?><li><a href="<?= $h($link(['who' => 'new'])) ?>"><span class="av" aria-hidden="true">+</span><span>अर्को मान्छे · Someone else</span></a></li><?php endif; ?>
   </ul><?php endif; ?>
   <nav class="more" aria-label="अरू · More">
-    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php elseif ($pick !== null): ?><a href="/pos/">काउन्टर POS</a><a href="/admin/login.php?as=driver">चालक · Driver</a><?php else: ?><a href="/pos/">काउन्टर POS</a><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a>
+    <?php if ($drv): ?><a href="/admin/login.php">← स्टाफ लगइन · Staff</a><?php elseif ($pick !== null): ?><a href="/pos/">काउन्टर POS</a><a href="/admin/login.php?as=driver">चालक · Driver</a><?php else: ?><a href="/pos/">काउन्टर POS</a><?php if (!EasyLogin::pickOn()): ?><a href="/admin/login.php?step=c_code">PIN ले खोल्ने · Use PIN</a><?php endif; ?>
     <a href="/admin/login.php?as=driver">चालक · Driver</a><?php endif; ?>
     <a href="/downloads/<?= $drv ? 'S-Hari-Driver.apk' : 'S-Hari-Manage.apk' ?>" download>App डाउनलोड</a>
   </nav>
@@ -173,11 +226,12 @@ a:focus-visible,button:focus-visible{outline:3px solid #8fb4ff;outline-offset:2p
     try { g('day').textContent = n.toLocaleDateString('ne-NP-u-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (e) { g('day').textContent = n.toDateString(); } }
   t(); setInterval(t, 10000);
   /* the name last typed on this device is waiting; the password never is */
-  var n = g('epin'), F = g('ef');
+  var n = g('epin'), F = g('ef'), w = g('ewho');
+  if (!F) return;   /* lp1: only buttons on this page */
   F.addEventListener('submit', function () { var x = F.querySelector('.go'); x.disabled = true; x.textContent = 'खोल्दैछ…'; });
   window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
   if (n) {   /* a known PIN length opens by itself at the last digit */
-    var L = +n.getAttribute('data-len'), sent = false; n.focus();
+    var L = +n.getAttribute('data-len'), sent = false; (w && !w.value ? w : n).focus();
     n.addEventListener('input', function () { n.value = n.value.replace(/\D/g, ''); if (L && n.value.length === L && !sent) { sent = true; F.requestSubmit ? F.requestSubmit() : F.submit(); } });
     return;
   }
