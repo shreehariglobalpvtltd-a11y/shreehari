@@ -1,11 +1,22 @@
 /* pos/board.js - the first screen: the bus's berths for a day, like the tables of a restaurant POS (sf1, 27 Dec 2026).
    A taken berth opens its passenger; a free one is sold in the same place. Data: api/pos-seats.php. Made by pos.js with its own tools (P). */
+/* pb1 (1 Jan 2027, owner: "counter wise alag alag color le fill"): one colour for each counter, the same on every screen and every day */
+window.ShgDeskHue = (function () {
+  var C = [['#5B6B85', '#E9EDF4'], ['#0A5FB4', '#DCEBFB'], ['#A24B00', '#FFE9D3'], ['#0B7A3B', '#DDF3E4'], ['#7A2E9E', '#F2E3FA'], ['#8A6D00', '#FFF3C4'], ['#B3261E', '#FBE3E1'], ['#00707A', '#D9F3F5'], ['#5A3E2B', '#F0E6DF'], ['#C2185B', '#FCE0EC'], ['#3949AB', '#E3E6F8'], ['#4E6B00', '#EAF3CF'], ['#37474F', '#E2E8EB']];
+  var FIX = { MSA: 1, AMD: 2, SRT: 3, BRD: 4, RJT: 5, GDH: 6, HMT: 7, EMB: 8, NPJ: 9, NPJD: 10, RPD: 11, KHL: 12 };
+  return function (code) { code = String(code || '').toUpperCase(); if (!code) return C[0]; if (FIX[code]) return C[FIX[code]]; for (var h = 0, i = 0; i < code.length; i++) h = (h * 31 + code.charCodeAt(i)) % 997; return C[h % 12 + 1]; };
+})();
 window.ShgBoard = function (P) {
   'use strict';
+  const DH = window.ShgDeskHue;
   const { $, esc, cash, nice, clock, day } = P, DN = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिहि', 'शुक्र', 'शनि'];
   const SRC = { online: ['🌐', 'अनलाइन · Website'], agent: ['🤝', 'एजेन्ट · Agent'], admin: ['🏢', 'S Hari Global · Admin'], counter: ['🏪', 'काउन्टर · Counter'] };
   const HUE = [['#5B6B85', '#E9EDF4'], ['#0A5FB4', '#DCEBFB'], ['#A24B00', '#FFE9D3'], ['#0B7A3B', '#DDF3E4'], ['#7A2E9E', '#F2E3FA'], ['#8A6D00', '#FFF3C4'], ['#B3261E', '#FBE3E1'], ['#00707A', '#D9F3F5'], ['#5A3E2B', '#F0E6DF']];
-  const B = { date: day(), dir: 'toNepal', sid: 0, d: null, sel: [], gens: {}, view: 'seat', open: 0, err: '' };
+  const B = { date: day(), dir: 'toNepal', sid: 0, d: null, sel: [], gens: {}, view: 'seat', open: 0, err: '', tint: 'desk' };
+  try { if (localStorage.getItem('sbTint') === 'place') B.tint = 'place'; } catch (e) { /* private window */ }
+  /* pb1: how the money of a passenger came - बाँकी first, it is what the counter must act on */
+  const how = p => p.due > 0 ? ['d', 'बाँकी'] : p.cash > 0 && p.online > 0 ? ['o', 'नगद+अन.'] : p.cash > 0 ? ['c', 'नगद'] : p.online > 0 ? ['o', 'अनलाइन'] : p.other > 0 ? ['a', 'एजेन्ट'] : ['a', '—'];
+  const tintOf = (x, p) => B.tint === 'place' ? hue(x.c) : DH(p ? p.dc : '');
   let n = 0, last = 0, flash = '';
   const hue = c => HUE[c ? (c - 1) % 8 + 1 : 0], pax = id => ((B.d && B.d.pax) || []).find(p => p.id === id), seat = s => B.d && B.d.seats && B.d.seats[s];
   const key = sid => 'sb:' + B.date + ':' + B.dir + (sid ? ':' + sid : '');
@@ -39,10 +50,10 @@ window.ShgBoard = function (P) {
   function tile(s) {
     const x = seat(s); if (!x) return '<span></span>';
     const mine = x.s === 'open' && gone(s);      // a bill of this device asked for it and is not sent yet
-    const p = x.p ? pax(x.p) : null, on = B.sel.includes(s), h = hue(x.c), cl = ['bt', x.s === 'open' ? 'free' : x.s === 'booked' ? 'sold' : x.s];
+    const p = x.p ? pax(x.p) : null, on = B.sel.includes(s), h = tintOf(x, p), k = p ? how(p) : null, cl = ['bt', x.s === 'open' ? 'free' : x.s === 'booked' ? 'sold' : x.s];
     if (mine) cl.push('bill'); else if (ours(s)) cl.push('own'); if (on) cl.push('sel'); if (x.w && x.s === 'open') cl.push('w'); if (p && p.due > 0) cl.push('owe'); if (p && p.on) cl.push('in'); if (flash === s) cl.push('new'); if ((B.open || B.move) && x.p === (B.open || B.move)) cl.push('look');
     const who = mine ? 'ticket काटेको' : x.s === 'open' ? (ours(s) ? 'हाम्रो' : x.w ? 'महिला' : '') : p ? p.name.split(' ')[0] : x.s === 'booked' ? (x.g === 'F' ? 'महिला' : 'बिक्यो') : x.s === 'staff' ? 'स्टाफ' : x.s === 'held' ? 'होल्ड' : 'बन्द';
-    return '<button type="button" class="' + cl.join(' ') + '" data-s="' + esc(s) + '"' + (x.s === 'booked' ? ' style="--h:' + h[0] + ';--l:' + h[1] + '"' : '') + ' aria-pressed="' + on + '" aria-label="' + esc('Seat ' + x.l + ' ' + (p ? p.name : x.s)) + '"><i></i><b>' + esc(x.l) + '</b><span>' + esc(who) + '</span>' + (p ? '<em>' + SRC[p.by][0] + '</em>' : '') + '</button>';
+    return '<button type="button" class="' + cl.join(' ') + '" data-s="' + esc(s) + '"' + (x.s === 'booked' ? ' style="--h:' + h[0] + ';--l:' + h[1] + '"' : '') + ' aria-pressed="' + on + '" aria-label="' + esc('Seat ' + x.l + ' ' + (p ? p.name : x.s)) + '"><i>' + (p ? esc(p.dc || (p.by === 'online' ? 'WEB' : '')) : '') + '</i><b>' + esc(x.l) + '</b><span>' + esc(who) + '</span>' + (p ? '<small class="py ' + k[0] + '">' + esc(k[1]) + '</small>' : '') + '</button>';
   }
   /* os1: a berth this device has sold already, sent or not */
   const gone = s => (B.old ? P.soldHere(B.sid) : P.wished(B.sid)).has(s);
@@ -86,8 +97,16 @@ window.ShgBoard = function (P) {
     $('sbTop').innerHTML = '<div class="tl ' + t[2] + '"><b>' + t[0] + ' ' + esc(t[1]) + '</b><span>' + esc(bus.bus || 'गाडी नम्बर पछि') + '<small>चलानी ' + esc(d.no || '') + '</small></span></div><div class="nums"><span><b>' + d.free + '</b>खाली</span><span><b>' + (bus.sold || 0) + '</b>बिक्यो</span><span title="टिकट काटेको, गन्तव्यमा पुग्न बाँकी"><b>' + left + '</b>पुग्न बाँकी</span><span><b>' + s.on + '</b>चढे</span>' + (s.due > 0 ? '<span class="owe"><b>' + esc(cash(s.due)) + '</b>पैसा बाँकी</span>' : '') + '</div>' + (B.old ? '<p class="oldn">⚠️ नेट छैन — ' + esc(clock(d.at)) + ' को सिट देखाइएको छ</p>' : '') + (d.off ? '<p class="oldn">यो मितिको बिक्री बन्द छ</p>' : '')
       + (d.desks.length ? '<div class="offs" aria-label="अफिस अनुसार">' + d.desks.map(x => '<span><b>' + esc(x.label.split(/\s+[—–-]\s+/)[0]) + '</b> ' + x.tickets + ' <small>' + esc(cash(x.cash + x.online + (x.other || 0))) + (x.due > 0 ? ' · बाँकी ' + esc(cash(x.due)) : '') + '</small></span>').join('') + '</div>' : '');
     $('sbMap').innerHTML = '<div class="decks">' + d.decks.map((k, i) => '<section class="deck"><h3>' + (i ? 'माथिल्लो तला · Upper' : 'तल्लो तला · Lower') + '</h3>' + (i ? '' : '<div class="front"><span>🚪 ढोका</span><span>ड्राइभर ◉</span></div>') + k.rows.map(r => '<div class="brow">' + r.right.map(tile).join('') + '<u></u>' + r.left.map(tile).join('') + '</div>').join('') + '</section>').join('') + '</div>'
-      + '<div class="lg"><span class="k free">खाली</span><span class="k w">महिला</span><span class="k sel">छानेको</span><span class="k owe">पैसा बाँकी</span>' + Object.values(SRC).map(x => '<span>' + x[0] + ' ' + x[1] + '</span>').join('') + '</div>' + (d.places.length ? '<div class="lg">' + d.places.map(p => '<span class="pl" style="background:' + hue(p.no)[1] + ';color:' + hue(p.no)[0] + '">' + esc(p.name) + ' ' + p.n + '</span>').join('') + '</div>' : '');
+      + '<div class="lg"><span class="k free">खाली</span><span class="k w">महिला</span><span class="k sel">छानेको</span></div>' + legend(d);
     list(); side();
+  }
+
+  /* pb1: whose colour is whose - by counter (the first choice) or by pickup place; and the three words under a berth's number */
+  function legend(d) {
+    const m = new Map(); d.pax.forEach(p => { const o = m.get(p.dc) || { name: p.dc ? (p.desk || p.dc).split(/\s+[—–-]\s+/)[0] : 'अनलाइन / अन्य', n: 0 }; o.n++; m.set(p.dc, o); });
+    const chips = B.tint === 'place' ? d.places.map(p => '<span class="pl" style="background:' + hue(p.no)[0] + '">' + esc(p.name) + ' ' + p.n + '</span>') : [...m].sort((a, b) => b[1].n - a[1].n).map(([c, o]) => '<span class="pl" style="background:' + DH(c)[0] + '">' + esc(o.name) + (c ? ' (' + esc(c) + ')' : '') + ' ' + o.n + '</span>');
+    return '<div class="seg" id="sbTint" role="group" aria-label="रङ"><button type="button" data-tint="desk" class="' + (B.tint === 'desk' ? 'on' : '') + '" aria-pressed="' + (B.tint === 'desk') + '">🎨 काउन्टरको रङ</button><button type="button" data-tint="place" class="' + (B.tint === 'place' ? 'on' : '') + '" aria-pressed="' + (B.tint === 'place') + '">📍 चढ्ने ठाउँको रङ</button></div>'
+      + '<div class="lg">' + chips.join('') + '<span class="py c">नगद</span><span class="py o">अनलाइन</span><span class="py d">बाँकी</span><span class="py a">एजेन्ट</span></div>';
   }
 
   /* ---------- the day's passengers and chalani ---------- */
@@ -103,7 +122,7 @@ window.ShgBoard = function (P) {
       + inner(d)
       + '<p class="' + (tally(d) ? 'oldn' : 'tok') + '">' + (tally(d) ? '⚠️ हिसाब मिलेन, फरक ' + esc(cash(tally(d))) : '✅ हिसाब मिल्यो: नगद + अनलाइन' + (s.other ? ' + एजेन्ट' : '') + ' + बाँकी = जम्मा') + '</p>'
       + (s.due > 0 || owe ? '<div class="seg"><button type="button" data-ow="0" class="' + (owe ? '' : 'on') + '">सबै यात्रु</button><button type="button" data-ow="1" class="' + (owe ? 'on' : '') + '">पैसा बाँकी मात्र (' + d.pax.filter(p => p.due > 0).length + ')</button></div>' : '')
-      + (d.pax.length ? groups().map(([k, all]) => [k, owe ? all.filter(p => p.due > 0) : all, all]).filter(g => g[1].length).map(([k, l, all]) => '<h3 class="pk">📍 ' + esc(k) + (all[0].time ? ' · ' + esc(all[0].time) : '') + ' <small>' + all.length + ' जना · चढे ' + all.filter(p => p.on).length + '</small></h3>' + l.map(p => '<button type="button" class="px' + (p.due > 0 ? ' owe' : '') + '" data-px1="' + p.id + '"><b class="no">' + esc(p.seat) + '</b><span><b>' + (p.on ? '✅ ' : '') + esc(p.name) + '</b><small>' + esc([p.phone, SRC[p.by][0] + ' ' + (p.who || SRC[p.by][1]), p.desk, p.drop ? '→ ' + p.drop : '', p.addr].filter(Boolean).join(' · ')) + '</small></span><span class="am">' + (p.due > 0 ? 'उठाउने ' + esc(cash(p.due)) : esc(cash(p.amt))) + '<small>' + esc(p.pay) + '</small></span></button>').join('')).join('') : '<p class="none">अझै यात्रु छैन।</p>');
+      + (d.pax.length ? groups().map(([k, all]) => [k, owe ? all.filter(p => p.due > 0) : all, all]).filter(g => g[1].length).map(([k, l, all]) => '<h3 class="pk">📍 ' + esc(k) + (all[0].time ? ' · ' + esc(all[0].time) : '') + ' <small>' + all.length + ' जना · चढे ' + all.filter(p => p.on).length + '</small></h3>' + l.map(p => '<button type="button" class="px' + (p.due > 0 ? ' owe' : '') + '" data-px1="' + p.id + '"><b class="no" style="background:' + DH(p.dc)[0] + ';border-color:' + DH(p.dc)[0] + ';color:#fff">' + esc(p.seat) + '</b><span><b>' + (p.on ? '✅ ' : '') + esc(p.name) + '</b><small>' + esc([p.phone, SRC[p.by][0] + ' ' + (p.who || SRC[p.by][1]), p.desk, p.drop ? '→ ' + p.drop : '', p.addr].filter(Boolean).join(' · ')) + '</small></span><span class="am">' + (p.due > 0 ? 'उठाउने ' + esc(cash(p.due)) : esc(cash(p.amt))) + '<small>' + esc(p.pay) + '</small></span></button>').join('')).join('') : '<p class="none">अझै यात्रु छैन।</p>');
   }
   /* pe1: the office's own chalani - the price, the agent's part, the company's part. The server sends `cm` only to who may see it. */
   const inRows = d => { const m = new Map(); d.pax.filter(p => p.cm !== null && p.cm !== undefined).forEach(p => { const k = p.cm > 0 ? p.credit || p.who || 'एजेन्ट' : '— काउन्टर / अनलाइन'; const r = m.get(k) || { n: 0, amt: 0, cm: 0 }; r.n++; r.amt += p.amt; r.cm += p.cm; m.set(k, r); }); return [...m].sort((a, b) => b[1].cm - a[1].cm); };
@@ -195,6 +214,7 @@ window.ShgBoard = function (P) {
     if (D.today) at(day());
     if (D.view) { B.view = D.view; paint(); }
     if (D.ow) { owe = D.ow === '1'; paint(); }
+    if (D.tint) { B.tint = D.tint === 'place' ? 'place' : 'desk'; try { localStorage.setItem('sbTint', B.tint); } catch (e) { /* kept for this visit only */ } paint(); }
     if (D.px1) { B.open = +D.px1; B.sel = []; form(); paint(); }
     if (D.mv) { B.move = +D.mv; B.open = 0; paint(); P.say('↔️ खाली सिट थिचे सर्छ, अर्को यात्रुको सिट थिचे दुवै साटिन्छ (रद्द गर्न उही सिट)', '', true); }
     if (D.next) $('sbSide').classList.add('full');

@@ -95,7 +95,7 @@ try {
             'total' => $total, 'cash' => (float) $r['cash'], 'online' => (float) $r['online'], 'disc' => (float) $r['disc'],
             'due' => max(0.0, round($total - (float) $r['cash'] - (float) $r['online'], 2)),
             'printed' => $r['printed'] !== null ? date('c', (int) strtotime((string) $r['printed'])) : '',   // cs1: the counter's paper came out
-            'desk' => $code !== '' ? (string) (CounterDesk::get($code)['name'] ?? $code) : ((int) $r['sold_by_admin_id'] > 0 ? '' : 'अनलाइन · Online'), 'by' => (string) $r['seller'], 'via' => (string) $r['via'],
+            'dc' => (string) $code, 'desk' => $code !== '' ? (string) (CounterDesk::get($code)['name'] ?? $code) : ((int) $r['sold_by_admin_id'] > 0 ? '' : 'अनलाइन · Online'), 'by' => (string) $r['seller'], 'via' => (string) $r['via'],
         ];
     }
     $more = count($list) > 1000;
