@@ -116,7 +116,9 @@ try {
            so the plan bucket is generous; a sale or an undo is rare and
            bounded (a busy family phone still gets a dozen in five minutes). */
         Security::requireRateLimit('quick_ticket_plan', Security::clientIp(), 240, 300);
+        require_once INCLUDE_PATH . '/seatwatch.php';   // sw1: the office hears of it; decides nothing here
         if ($action === 'customer_seats') {      // ls1: the berths of the planned bus, for the ticket link
+            SeatWatch::note((int) ($in['scheduleId'] ?? 0), 'open');
             Response::success(QuickTicket::customerBerths((int) ($in['scheduleId'] ?? 0), max(1, min(6, $opts['seats'])), in_array($opts['gender'], ['Male', 'Female'], true) ? $opts['gender'] : null));
         }
         if ($action !== 'customer_plan') {
@@ -253,6 +255,7 @@ try {
             }
         }
         $result = QuickTicket::sellCustomer($input, Auth::user());
+        SeatWatch::booked((int) ($result['bookingId'] ?? 0));
         if ($codGate !== null) {
             CodOtp::stamp((int) ($result['bookingId'] ?? 0), $codGate);   // only an is_cod booking is marked
         }

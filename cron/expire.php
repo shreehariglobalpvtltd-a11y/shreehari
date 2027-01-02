@@ -45,6 +45,14 @@ $locksFreed = HoldRelease::sweepLocks();
 $sweep      = HoldRelease::expireStale(500);
 $expired    = $sweep['expired'];
 
+/* sw1 (2 Jan 2027): visitors who held or looked and left without paying. Reads only; never touches a hold or a booking. */
+require_once INCLUDE_PATH . '/seatwatch.php';
+try {
+    SeatWatch::sweep();
+} catch (Throwable $e) {
+    Logger::warning('seat watch sweep failed', ['e' => $e->getMessage()]);
+}
+
 /* 3. SmartBook v5 (15 Oct 2026): unpaid pay-at-boarding (Cash) tickets N
    minutes before their own boarding time. OFF unless the office sets
    cod_autocancel_minutes > 0 (Admin -> Settings): the cash is normally

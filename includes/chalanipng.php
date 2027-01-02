@@ -615,12 +615,14 @@ final class ChalaniPng
 
         /* the per-person divisor: every passenger-seat on the WHOLE booking (both legs) */
         $paxTotalPerBooking = [];
+        $paxFirst = [];
         $bids = array_values(array_unique(array_map(static fn(array $r): int => (int) ($r['booking_id'] ?? 0), $rows)));
         $bids = array_values(array_filter($bids, static fn(int $i): bool => $i > 0));
         if ($bids !== []) {
             $in = implode(',', $bids);   // ints from the DB - safe to inline
-            foreach (Database::fetchAll("SELECT booking_id, COUNT(*) c FROM booking_passengers WHERE booking_id IN ($in) GROUP BY booking_id") as $pr) {
+            foreach (Database::fetchAll("SELECT booking_id, COUNT(*) c, MIN(id) f FROM booking_passengers WHERE booking_id IN ($in) GROUP BY booking_id") as $pr) {
                 $paxTotalPerBooking[(int) $pr['booking_id']] = (int) $pr['c'];
+                $paxFirst[(int) $pr['booking_id']] = (int) $pr['f'];
             }
         }
 
@@ -657,16 +659,22 @@ final class ChalaniPng
             $bid = (int) ($r['booking_id'] ?? 0);
             return (isset($xBook[$bid]) && ($xFirst[$bid] ?? -1) === (int) ($r['pax_id'] ?? 0)) ? (float) $xBook[$bid]['amt'] : 0.0;
         };
-        $farePer = static function (array $r) use ($paxTotalPerBooking, $extrasOf): float {
-            $n = max(1, (int) ($paxTotalPerBooking[(int) ($r['booking_id'] ?? 0)] ?? 1));
-            return round(max(0.0, (float) $r['total_amount'] - $extrasOf($r)) / $n);
+        /* sw1 (2 Jan 2027): a sum that does not divide evenly (4,000 for three) lost or gained a rupee, each seat being rounded
+           alone. The first passenger carries the difference, so the seats add up to the ticket. */
+        $share = static function (float $sum, array $r) use ($paxTotalPerBooking, $paxFirst): float {
+            $bid = (int) ($r['booking_id'] ?? 0);
+            $n   = max(1, (int) ($paxTotalPerBooking[$bid] ?? 1));
+            $one = round($sum / $n);
+            return ($paxFirst[$bid] ?? 0) === (int) ($r['pax_id'] ?? 0) ? round($sum - $one * ($n - 1), 2) : $one;
+        };
+        $farePer = static function (array $r) use ($share, $extrasOf): float {
+            return $share(max(0.0, (float) $r['total_amount'] - $extrasOf($r)), $r);
         };
         /* money per ROW: ticket = the seat's share; नगद / अनलाइन by paidWay(); the
            extras ride with the fare on the booking's first row, only where they came in */
         /* adv1: an advance booking's verified advance, shared over its passengers like the fare */
-        $advPart = static function (array $r) use ($paxTotalPerBooking): float {
-            $n = max(1, (int) ($paxTotalPerBooking[(int) ($r['booking_id'] ?? 0)] ?? 1));
-            return round((float) ($r['adv_paid'] ?? 0) / $n);
+        $advPart = static function (array $r) use ($share): float {
+            return $share((float) ($r['adv_paid'] ?? 0), $r);
         };
         $money = static function (array $r) use ($farePer, $extraOnRow, $mfState, $mfTicks, $advPart): array {
             $fare   = (float) $farePer($r);

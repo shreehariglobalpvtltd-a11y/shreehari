@@ -165,6 +165,8 @@ function admin_nav(): array
                 'label' => '📞 फोन गर्नुपर्ने यात्रु · Pickup calls' . ($n > 0 ? ' (' . $n . ')' : ''),
                 'perm' => 'pickups.call', 'section' => $S3, 'hot' => $n > 0, 'badge' => $n]];
         })()),
+        ['href' => 'seat-table.php',   'icon' => 'clipboard', 'label' => 'सिट तालिका · Seat table', 'perm' => 'bookings.view', 'section' => $S3],
+        ['href' => 'seat-watch.php',   'icon' => 'clipboard', 'label' => 'सिट निगरानी · Seat watch', 'perm' => 'reports.view', 'section' => $S3],
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'ticket-find.php',  'icon' => 'search',    'label' => '🖨️ टिकट खोज्ने र प्रिन्ट · Find & print ticket', 'perm' => 'bookings.view', 'section' => $S3],   // tkt (22 Dec 2026)
         ['href' => 'trip-tickets.php', 'icon' => 'ticket',    'label' => 'बसका सबै टिकट प्रिन्ट · Print trip tickets', 'perm' => 'bookings.view', 'section' => $S3],

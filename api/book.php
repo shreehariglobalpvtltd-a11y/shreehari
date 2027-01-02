@@ -256,6 +256,8 @@ try {
     $bookFirst = $seller === null && PayPage::bookFirst();
     try {
         $booking = BookingService::create($request, $seller);
+        require_once INCLUDE_PATH . '/seatwatch.php';
+        SeatWatch::booked((int) ($booking['id'] ?? 0));      // sw1: a visitor's row only; staff are not watched
     } catch (RuntimeException $e) {
         if ($bookFirst && !($e instanceof PDOException) && $request['seats'] !== [] && Auth::ownPnrs() !== []) {
             $ownIn = [];

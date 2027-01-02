@@ -56,14 +56,18 @@ try {
        ~4 KB per open seat map whether or not anything had moved. */
     require_once INCLUDE_PATH . '/seatversion.php';
     $verIn = Security::clean((string) Response::field('ver', ''), 40);
+    require_once INCLUDE_PATH . '/seatwatch.php';   // sw1: the office hears of it; decides nothing here
     if ($verIn !== '') {
         $sidFor = $scheduleId > 0 ? $scheduleId : (int) (Seats::schedule($routeId, $date)['id'] ?? 0);
         if ($sidFor > 0 && SeatVersion::of($sidFor) === $verIn) {
+            SeatWatch::note($sidFor, 'open');
             Response::success(['unchanged' => true, 'ver' => $verIn, 'scheduleId' => $sidFor]);
         }
     }
 
     $availability = Seats::availability($routeId, $date, $bookingMode, $scheduleId > 0 ? $scheduleId : null);
+
+    SeatWatch::note((int) $availability['scheduleId'], 'open');
 
     Response::success([
         'ver'            => SeatVersion::of((int) $availability['scheduleId']),

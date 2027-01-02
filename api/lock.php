@@ -14,6 +14,7 @@ try {
     $action  = Security::clean(Response::field('action', 'hold'), 20);
     $token   = Auth::lockToken();
 
+    require_once INCLUDE_PATH . '/seatwatch.php';   // sw1: the office hears of it; decides nothing here
     if ($action === 'releaseAll') {
         $count = Seats::releaseAll($token);
         Response::success(['released' => $count]);
@@ -76,6 +77,7 @@ try {
         ], 409);
     }
 
+    SeatWatch::note($scheduleId, 'hold', array_map('strval', array_column(Database::fetchAll('SELECT seat_no FROM seat_locks WHERE schedule_id = :s AND lock_token = :t AND expires_at > NOW() ORDER BY id', ['s' => $scheduleId, 't' => $token]), 'seat_no')));
     Response::success($result);
 } catch (PDOException $e) {
     Response::serverError($e);

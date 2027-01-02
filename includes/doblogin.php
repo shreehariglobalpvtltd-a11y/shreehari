@@ -84,10 +84,17 @@ final class DobLogin
         $out = [];
         foreach (self::on() ? self::everyone() : [] as $p) {
             if ($p['mode'] === $mode && self::complete($p)) {
-                $out[] = ['id' => $p['id'], 'name' => $p['name'], 'sub' => $p['place'], 'pin' => $p['role'] === 'superadmin' && self::superPin()];
+                $out[] = ['id' => $p['id'], 'name' => self::short($p['name']), 'sub' => $p['place'], 'pin' => $p['role'] === 'superadmin' && self::superPin()];
             }
         }
         return $out;
+    }
+
+    /** The public page shows a short name only: "Ram Bahadur Thapa" -> "Ram T." */
+    private static function short(string $n): string
+    {
+        $w = preg_split('/\s+/u', trim($n)) ?: [];
+        return count($w) < 2 ? trim($n) : $w[0] . ' ' . mb_substr((string) end($w), 0, 1) . '.';
     }
 
     /** Day, month and year as typed (either order of the boxes is the page's business). '' = no such date. */

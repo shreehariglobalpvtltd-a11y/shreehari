@@ -55,7 +55,7 @@ try {
     $set(['login_dob_on' => '1']);
     $h = $b->go('/admin/login.php'); check('three choices first, no name', substr_count($h, '?m=') === 3 && !str_contains($h, 'Lione'), $h);
     $h = $b->go('/admin/login.php?m=agent');
-    check('the names of that mode only', str_contains($h, 'Lione Agent') && !str_contains($h, 'Lione Counter') && !str_contains($h, 'Lione Boss') && !str_contains($h, 'Lione Nodob'), $h);
+    check('the names of that mode only, short', str_contains($h, 'Lione A.') && !preg_match('/Lione [CBN]|Lione Agent/', $h), $h);
     $all = $h . $b->go('/admin/login.php?m=admin') . $b->go('/admin/login.php?m=counter') . $b->go("/admin/login.php?m=agent&p=$ag") . $b->go('/api/pos-door.php');
     check('no number and no date in any list', preg_match('/90000111|98000111|1990|1988|1975/', $all) === 0);
     $h = $b->sign('agent', $ag, '9000011111', '1990-05-18'); check('wrong date: refused, not said which', str_contains($h, DobLogin::NO) && !$b->in(), $h);
