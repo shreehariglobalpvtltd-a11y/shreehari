@@ -560,7 +560,7 @@ function seatmap_seat_div(array $s, array $femalePref, array $agentCodes, string
     $html .= ' data-seat="' . Security::e($sid) . '"';
     // Display label for the JS poller/popover; data-seat stays canonical.
     $html .= ' data-seat-label="' . Security::e($disp) . '"';
-    $html .= ' data-status="' . Security::e($status) . '"';
+    $html .= ' data-status="' . Security::e($status) . '"' . (!empty($s['twin']) ? ' data-twin="1"' : '');
     $html .= ' data-stop="' . Security::e($stopCode) . '"';
     // For the click-a-seat action menu: expose ownership + PNR, but ONLY for a
     // berth the viewer is allowed to see (their own sale, or superadmin). This
@@ -1332,6 +1332,7 @@ if ($legendStops !== []): ?>
             <?php if ($s['status'] === 'held' && $canSeatOps): ?>
               <form method="post" style="display:inline"><input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="route" value="<?= $routeId ?>"><input type="hidden" name="date" value="<?= Security::e($date) ?>"><input type="hidden" name="seat" value="<?= Security::e($seat) ?>">
                 <button class="btn ghost" type="submit" name="action" value="release" style="padding:5px 10px">Release hold</button></form>
+            <?php elseif (!empty($s['twin'])): ?><small>यही नामको क्याबिन बिकेको छ, यो सिट बेच्न मिल्दैन</small>
             <?php elseif ($s['status'] === 'blocked' && $canSeatOps): ?>
               <form method="post" style="display:inline"><input type="hidden" name="<?= $k ?>" value="<?= $csrf ?>"><input type="hidden" name="route" value="<?= $routeId ?>"><input type="hidden" name="date" value="<?= Security::e($date) ?>"><input type="hidden" name="seat" value="<?= Security::e($seat) ?>">
                 <button class="btn ok" type="submit" name="action" value="unblock" style="padding:5px 10px">Unblock</button></form>
@@ -1532,7 +1533,8 @@ if ($legendStops !== []): ?>
       if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('🔓','होल्ड छोड्ने · Release hold',function(){submitSeatAction('release',seat,{confirm:seatLbl+' — होल्ड छोड्ने? · Release the hold?'});}));
       else seatMenu.appendChild(smNote('होल्ड · हेर्न मात्र · Held · view only'));
     } else if(status==='blocked'){
-      if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('✅','सिट खोल्ने · Unblock',function(){submitSeatAction('unblock',seat,{confirm:seatLbl+' — फेरि खोल्ने? · Put back in service?'});}));
+      if(el.dataset.twin) seatMenu.appendChild(smNote('यही नामको क्याबिन बिकेको छ, यो सिट बेच्न मिल्दैन · A cabin of this name is sold'));
+      else if(SM_SEAT_OPS) seatMenu.appendChild(smBtn('✅','सिट खोल्ने · Unblock',function(){submitSeatAction('unblock',seat,{confirm:seatLbl+' — फेरि खोल्ने? · Put back in service?'});}));
       else seatMenu.appendChild(smNote('सेवा बाहिर · Out of service'));
       smFemaleBtn();
     } else if(status==='staff'){

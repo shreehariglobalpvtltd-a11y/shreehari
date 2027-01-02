@@ -35,7 +35,7 @@ final class SeatTable
     private static function account(array $c, string $desk): string
     {
         $sold = (int) ($c['sold_by_admin_id'] ?? 0);
-        if ($sold > 0 && $sold !== SoldVia::companyId()) {
+        if ($sold > 0 && $sold !== SoldVia::companyId() && (string) ($c['acc_role'] ?? '') === 'agent') {
             return trim((string) ($c['acc'] ?? '')) ?: (string) ($c['accu'] ?? '');
         }
         return $desk !== '' ? $desk : 'कम्पनी';
@@ -54,11 +54,13 @@ final class SeatTable
         $cut   = [];
         if ($ids !== []) {
             $by = CounterDesk::hasColumn('bookings', 'booked_by_admin_id') ? 'b.booked_by_admin_id' : 'NULL';
-            foreach (Database::fetchAll("SELECT b.id, b.source, b.sold_by_admin_id, b.total_amount, " . (BookingChannel::hasTagColumn() ? 'b.channel_tag' : 'NULL') . " AS tag, a.full_name AS who, a.username AS whou, s.full_name AS acc, s.username AS accu FROM bookings b
+            foreach (Database::fetchAll("SELECT b.id, b.source, b.sold_by_admin_id, b.total_amount, " . (BookingChannel::hasTagColumn() ? 'b.channel_tag' : 'NULL') . " AS tag, a.full_name AS who, a.username AS whou, s.full_name AS acc, s.username AS accu, s.role AS acc_role,
+                (SELECT COALESCE(SUM(pv.amount), 0) FROM payments pv WHERE pv.booking_id = b.id AND pv.method = 'cash' AND pv.status = 'verified' AND pv.verified_by = b.sold_by_admin_id) AS self_cash FROM bookings b
                 LEFT JOIN admins a ON a.id = $by LEFT JOIN admins s ON s.id = b.sold_by_admin_id WHERE b.id IN (" . implode(',', $ids) . ')') as $c) {
                 $cut[(int) $c['id']] = $c;
             }
         }
+        $end   = (string) Database::scalar('SELECT r.to_city FROM routes r JOIN schedules s ON s.route_id = r.id WHERE s.id = :s', ['s' => $sid], '');      // no drop chosen = the last stop, as the crew's chalani says
         $scope = Auth::bookingScopeAdminId();
         $mine  = [];
         foreach ($ids as $i) {
@@ -67,6 +69,7 @@ final class SeatTable
         $sum  = ['seats' => 0, 'sold' => 0, 'free' => 0, 'hold' => 0, 'shut' => 0, 'fare' => 0.0, 'cash' => 0.0, 'online' => 0.0, 'agent' => 0.0, 'balance' => 0.0];
         $on   = [];
         $rows = [];
+        $left = [];
         $rest = [];      // what rounding left over, carried to the booking's next seat
         $clash = [];
         $desks = [];
@@ -85,11 +88,16 @@ final class SeatTable
                 $m    = ($dm['money'])($r);
                 $fare = $m['ticket'] + $m['extra'];
                 $st   = (string) ($dm['state'][$bid] ?? 'due');
-                $held = $st === 'agent' ? max(0.0, round($fare - $m['online'], 2)) : 0.0;     // of which: the passenger paid, the agent has not handed it in yet
+                /* of which: cash the agent took himself and nobody has ticked as handed in; cash a counter took on his code is the counter's */
+                $self = (float) ($c['self_cash'] ?? 0);
+                $all1 = max(0.01, (float) ($c['total_amount'] ?? 0));
+                $part = $self > 0 ? $self * $fare / $all1 + ($left[$bid] ?? 0.0) : 0.0;
+                $left[$bid] = $part - round($part);
+                $held = (string) ($c['acc_role'] ?? '') !== 'agent' ? 0.0 : ($st === 'agent' ? ($self > 0 || (string) ($r['cod_holder'] ?? '') === 'agent' ? max(0.0, round($fare - $m['online'], 2)) : 0.0) : ($self < $all1 - 0.5 ? round($part) : 0.0));
                 $desk = strtoupper(trim((string) ($r['counter_code'] ?? '')));
                 $d    = $desk !== '' ? CounterDesk::get($desk) : null;
                 $row  = ['state' => $r['booking_status'] === 'pending' ? 'wait' : 'sold', 'pnr' => (string) $r['pnr'], 'name' => (string) $r['full_name'], 'phone' => isPlaceholderPhone((string) $r['contact_phone']) ? '' : (string) $r['contact_phone'],
-                    'from' => self::stop((string) $r['boarding_stop']), 'to' => self::stop((string) $r['drop_stop']), 'boarded' => !empty($r['boarded_at']), 'fare' => $fare, 'cash' => $m['cash'], 'online' => $m['online'], 'agent' => $held,
+                    'from' => self::stop((string) $r['boarding_stop']), 'to' => self::stop((string) $r['drop_stop']) ?: $end, 'boarded' => !empty($r['boarded_at']), 'fare' => $fare, 'cash' => $m['cash'], 'online' => $m['online'], 'agent' => $held,
                     'balance' => in_array($st, ['agent', 'paid'], true) ? 0.0 : max(0.0, round($fare - $m['cash'] - $m['online'], 2)), 'pay' => ChalaniPng::payModeLabel((string) ($dm['pmBook'][$bid] ?? '')),
                     'who' => trim((string) ($c['who'] ?? '')) ?: (trim((string) ($c['whou'] ?? '')) ?: $how($c, $r)), 'desk' => $d !== null ? (string) $d['name'] : '',
                     'account' => self::account($c, $d !== null ? (string) $d['name'] : '')] + $row;
@@ -113,6 +121,7 @@ final class SeatTable
         $sum['seats'] = count($beds);
         $held = array_flip(Seats::lockedSeats($sid));
         $shut = array_flip(Seats::blockedSeats($sid));
+        $twin = $coach === 'sleeper' ? array_flip(Seats::usedNames($sid, 'sharing')) : [];      // empty, but a sold cabin has its name: cannot be sold
         if ($order !== 'stop') {
             $out = [];
             $put = [];
@@ -121,7 +130,7 @@ final class SeatTable
                     $k = $on[$b]['seat'] . '|' . ($on[$b]['pnr'] ?? '');
                     if (!isset($put[$k])) { $put[$k] = true; $out[] = $on[$b]; }
                 } else {
-                    $st = isset($held[$b]) ? 'hold' : (isset($shut[$b]) ? 'shut' : 'free');
+                    $st = isset($held[$b]) ? 'hold' : (isset($shut[$b]) || isset($twin[$b]) ? 'shut' : 'free');
                     $sum[$st]++;
                     $out[] = ['seat' => Seats::displayLabel($b, $coach), 'state' => $st, 'n' => 1];
                 }

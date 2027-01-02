@@ -1055,6 +1055,28 @@ final class Seats
         return array_keys($out);
     }
 
+    /** sw1: a private cabin on a sleeper that is named like this bed is another place, nobody's neighbour. Sleepers only. */
+    private const NOT_CABIN = "JOIN bookings b ON b.id = bs.booking_id AND COALESCE(b.booking_mode, 'sharing') <> 'private'";
+
+    /**
+     * sw1 (2 Jan 2027): the names already used on this bus. A private cabin is stored under its own name (cabin L7 = beds
+     * L13 + L14) and a bed under its number (bed L7), and the database keeps one row per name: with cabin L7 sold, the empty
+     * bed L7 was shown free and every sale of it was refused, the money already taken. Such a berth is not offered.
+     *
+     * @param string $token this visitor's own hold key: a bed somebody else is paying for keeps its name from a cabin sale
+     * @return list<string>
+     */
+    public static function usedNames(int $scheduleId, string $bookingType, string $token = ''): array
+    {
+        $out = pluck(Database::fetchAll('SELECT seat_no FROM booking_seats WHERE schedule_id = :s AND released_at IS NULL', ['s' => $scheduleId]), 'seat_no');
+        if ($bookingType === 'private') {
+            require_once __DIR__ . '/counterdesk.php';      // a counter's promised offline berth keeps its name too
+            $out = array_merge($out, pluck(CounterDesk::hasColumn('seat_blocks', 'desk_code') ? Database::fetchAll("SELECT seat_no FROM seat_blocks WHERE schedule_id = :s AND COALESCE(desk_code, '') <> ''", ['s' => $scheduleId]) : [], 'seat_no'),
+                pluck(Database::fetchAll('SELECT seat_no FROM seat_locks WHERE schedule_id = :s AND expires_at > NOW() AND lock_token <> :t', ['s' => $scheduleId, 't' => $token]), 'seat_no'));
+        }
+        return array_values(array_unique(array_map('strval', $out)));
+    }
+
     /**
      * Find, or lazily create, the schedule row for a route on a date.
      *
@@ -1261,6 +1283,9 @@ final class Seats
         // Blocks and staff seats are stored canonically (sharing) — translate
         // them to the shown mode too so private sees its cabin dimmed.
         $blocked = self::physicalSetToMode(self::blockedSeats((int) $schedule['id']), $bookingType, $coachType);
+        if ($coachType === 'sleeper') {
+            $blocked = array_values(array_unique(array_merge($blocked, array_intersect(array_map('strval', $all), array_diff(self::usedNames((int) $schedule['id'], $bookingType, $token), array_map('strval', $booked))))));
+        }
         $staff   = self::physicalSetToMode(self::staffSeats($coachType), $bookingType, $coachType);
         // Mode-aware emergency berth (Private Sleeper -> L3). Additive to the
         // permanent staff pair; empty for sharing/seater so those maps are
@@ -1427,6 +1452,7 @@ final class Seats
         $mode             = $bookingType ?? 'sharing';
         $occupiedPhysical = self::bookedPhysical($scheduleId);
         $blockedPhysical  = self::blockedSeats($scheduleId);
+        $namesUsed        = self::coachForSchedule($scheduleId) === 'sleeper' ? array_flip(self::usedNames($scheduleId, $mode, $token)) : [];      // sw1: a hold that could never become a ticket is refused now, not after the payment
         $reservedPhysical = [];
         if (!$allowStaffSeats) {
             $reservedPhysical = array_values(array_unique(array_merge(
@@ -1462,7 +1488,7 @@ final class Seats
                 continue;
             }
 
-            if (array_intersect($beds, $occupiedPhysical)
+            if (isset($namesUsed[$seat]) || array_intersect($beds, $occupiedPhysical)
                 || array_intersect($beds, $blockedPhysical)
                 || array_intersect($beds, $reservedPhysical)) {
                 $failed[] = $seat;
@@ -1951,6 +1977,7 @@ final class Seats
 
         $sql = 'SELECT bp.gender
                   FROM booking_seats bs
+                  ' . (self::coachForSchedule($scheduleId) === 'sleeper' ? self::NOT_CABIN : '') . '
                   JOIN booking_passengers bp
                     ON bp.booking_id = bs.booking_id AND bp.seat_no = bs.seat_no
                  WHERE bs.schedule_id = :s
@@ -2064,7 +2091,7 @@ final class Seats
             $vacSet = array_flip(array_map('strtoupper', $vacating));
             foreach ($incoming as $unitKey => $incomingSeats) {
                 $others = array_values(array_filter(self::unitSeats((string) $unitKey, $coachType),
-                    static fn(string $s): bool => !isset($incomingSeats[strtoupper($s)]) && !isset($vacSet[strtoupper($s)])));
+                    static fn(string $s): bool => !array_key_exists(strtoupper($s), $incomingSeats) && !isset($vacSet[strtoupper($s)])));
                 if ($others === []) {
                     continue;
                 }
@@ -2074,8 +2101,10 @@ final class Seats
                     $ph[] = ':o' . $i;
                     $pp['o' . $i] = $o;
                 }
+                $join = $coachType === 'sleeper' ? self::NOT_CABIN : '';
                 $occ = Database::fetchAll(
                     'SELECT bp.gender FROM booking_seats bs
+                       ' . $join . '
                        JOIN booking_passengers bp ON bp.booking_id = bs.booking_id AND bp.seat_no = bs.seat_no
                       WHERE bs.schedule_id = :s AND bs.released_at IS NULL AND bs.seat_no IN (' . implode(', ', $ph) . ')',
                     $pp
@@ -2413,6 +2442,7 @@ final class Seats
     {
         $all     = self::seatIds($coachType, 'sharing');
         $blocked = array_flip(self::blockedSeats($scheduleId));
+        $twin    = $coachType === 'sleeper' ? array_flip(self::usedNames($scheduleId, 'sharing')) : [];      // sw1: empty, but a sold cabin has its name
         $staff   = array_flip(self::staffSeats($coachType));
 
         // booking_legs carries the pickup: joined through bs.leg_id (the seat's
@@ -2523,7 +2553,7 @@ final class Seats
             $row    = $bookedBy[$seat] ?? [];
             $status = 'open';
             if ($row !== [])                { $status = 'booked'; }
-            elseif (isset($blocked[$seat])) { $status = 'blocked'; }
+            elseif (isset($blocked[$seat]) || isset($twin[$seat])) { $status = 'blocked'; }
             elseif (isset($staff[$seat]))   { $status = 'staff'; }
             elseif (isset($holds[$seat]))   { $status = 'held'; }
 
@@ -2543,6 +2573,7 @@ final class Seats
                 'seat'       => $seat,
                 'unit'       => self::unitKey($seat),
                 'status'     => $status,
+                'twin'       => $row === [] && !isset($blocked[$seat]) && isset($twin[$seat]),      // nothing to unblock
                 'isStaff'    => isset($staff[$seat]),
                 'genderLock' => $unitLock[self::unitKey($seat)] ?? 'none',
                 'mine'       => $mine,

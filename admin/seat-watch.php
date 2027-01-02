@@ -37,7 +37,7 @@ foreach ($rows as $i => $r) {
 }
 if (($_GET['format'] ?? '') === 'xlsx') {
     require_once __DIR__ . '/_export.php';
-    Logger::audit('seat_watch.export', 'seat_watch', null, null, ['rows' => count($rows)]);
+    Logger::audit('seat_watch.export', 'seat_watch', '', null, ['rows' => count($rows)]);
     shg_export_xlsx('SHG-seat-watch-' . $from . '-' . $to . '.xlsx', 'Seat watch', ['पहिलो', 'अन्तिम', 'नतिजा', 'रुट', 'यात्रा मिति', 'बस', 'सिट', 'कहाँबाट', 'नाम', 'मोबाइल', 'PNR'],
         array_map(static fn(array $r): array => [$r['first_at'], $r['last_at'], SeatWatch::STAGES[$r['stage']], $r['from_city'] . ' → ' . $r['to_city'], $r['travel_date'], $r['bus_number'], $r['shown'], SeatWatch::sourceLabel((string) $r['source']), (string) $r['full_name'], (string) $r['phone'], (string) $r['pnr']], array_values($rows)));
 }

@@ -24,7 +24,7 @@ $admin = admin_boot();
 $id    = (int) $admin['id'];
 $e     = static fn($v): string => Security::e((string) ($v ?? ''));
 $flash = null;
-$fresh = (time() - (int) ($_SESSION[ADMIN_SESSION_KEY]['logged_in_at'] ?? 0)) <= 900;
+$fresh = (time() - (int) ($_SESSION[ADMIN_SESSION_KEY]['logged_in_at'] ?? 0)) <= 900 && (string) ($_SESSION[ADMIN_SESSION_KEY]['via'] ?? '') !== 'dob';      // li1: as pin-setup.php
 $st    = QuickUnlock::status($id);
 $hasQk = $st['pin'] || $st['pattern'];
 $secOn = QuickUnlock::secReady();

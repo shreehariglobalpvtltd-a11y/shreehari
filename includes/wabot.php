@@ -71,7 +71,7 @@ final class WaBot
                     require_once INCLUDE_PATH . '/wabooking.php';
                 }
                 if (class_exists('WaBooking') && method_exists('WaBooking', 'formToSentence')) {
-                    $asSentence = WaBooking::formToSentence($body);
+                    $asSentence = WaBooking::formToSentence($body, $senderDigits);
                     if ($asSentence !== $body) {
                         WaBooking::noteFormAgent($senderDigits, $body);
                         $body = $asSentence;

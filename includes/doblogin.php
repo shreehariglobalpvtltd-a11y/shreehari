@@ -25,6 +25,7 @@ require_once __DIR__ . '/quickunlock.php';
 require_once __DIR__ . '/loginlog.php';
 require_once __DIR__ . '/adminsessions.php';
 require_once __DIR__ . '/adminalerts.php';
+require_once __DIR__ . '/agentwallet.php';
 
 final class DobLogin
 {
@@ -87,6 +88,11 @@ final class DobLogin
                 $out[] = ['id' => $p['id'], 'name' => self::short($p['name']), 'sub' => $p['place'], 'pin' => $p['role'] === 'superadmin' && self::superPin()];
             }
         }
+        /* two entries that would read the same: these show the whole name, and the account's code if that is the same too */
+        $n = array_count_values(array_map(static fn(array $x): string => $x['name'] . '|' . $x['sub'], $out));
+        foreach ($out as $i => $x) { if ($n[$x['name'] . '|' . $x['sub']] > 1) { $out[$i]['name'] = (string) Database::scalar('SELECT full_name FROM admins WHERE id = :i', ['i' => $x['id']], $x['name']); } }
+        $n = array_count_values(array_map(static fn(array $x): string => $x['name'] . '|' . $x['sub'], $out));
+        foreach ($out as $i => $x) { if ($n[$x['name'] . '|' . $x['sub']] > 1) { $out[$i]['sub'] = trim($x['sub'] . ' · ' . (AgentWallet::agentCodeLabel($x['id']) ?: 'ID ' . $x['id']), ' ·'); } }
         return $out;
     }
 

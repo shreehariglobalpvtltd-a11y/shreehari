@@ -158,7 +158,7 @@ final class OfflineSeats
             $dir = '';
             foreach (QuickTicket::routes() as $r) { if ((int) $r['id'] === (int) $s['route_id']) { $dir = (string) $r['direction']; } }
             $bus  = Database::fetch('SELECT * FROM offline_seat_bus WHERE schedule_id = :s AND desk_code = :d', ['s' => $sid, 'd' => $desk]);
-            $sold = Seats::bookedPhysical($sid, true);
+            $sold = array_values(array_unique(array_merge(Seats::bookedPhysical($sid, true), Seats::usedNames($sid, 'sharing'))));      // sw1: never promise a berth whose name a sold cabin has
             $have = self::held($sid, $desk);
             $want = $dir === '' || ($bus !== null && $bus['freed_at'] !== null) ? [] : self::plan($desk, $dir);
             foreach ($have as $x) {

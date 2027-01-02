@@ -65,7 +65,7 @@ final class RoleMenu
                 'bulk' => ['धेरै टिकट', 'Bulk', ['bulk-tickets.php']],
             ]],
             'tickets' => ['icon' => 'ticket', 'ne' => 'टिकटहरू', 'en' => 'Tickets', 'tabs' => [
-                'register' => ['रजिस्टर', 'Register', ['seat-table.php', 'seat-watch.php', 'qr-codes.php', 'bookings.php', 'agent-passengers.php']],
+                'register' => ['रजिस्टर', 'Register', ['bookings.php', 'seat-table.php', 'seat-watch.php', 'qr-codes.php', 'agent-passengers.php']],
                 'print'    => ['खोज्ने र प्रिन्ट', 'Find & print', ['ticket-find.php', 'trip-tickets.php']],   // tkt (22 Dec 2026)
                 'requests' => ['अनुरोध', 'Requests', ['ticket-requests.php', 'reschedule.php', 'missed-bus.php', 'refunds.php']],
                 'wa'       => ['WhatsApp टिकट', 'WhatsApp tickets', ['wa-queue.php']],

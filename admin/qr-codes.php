@@ -10,7 +10,7 @@ foreach (['qr', 'salecode', 'counterdesk', 'agentwallet'] as $f) { require_once 
 $admin = admin_boot('bookings.view');
 $e  = static fn($v): string => Security::e((string) $v);
 $me = (int) $admin['id'];
-$all = Auth::seesEveryone();
+$all = Auth::seesEveryone() && !in_array((string) $admin['role'], ['agent', 'counter'], true);
 $list = [];
 $myDesk = (string) CounterDesk::forAdmin($me)['code'];
 if ($all) { $list['OFFICE'] = ['name' => 'S Hari Global', 'sub' => 'कार्यालय', 'code' => '', 'agent' => false, 'town' => '']; }
@@ -34,7 +34,7 @@ if ($one !== null) {
 admin_header('टिकटको QR · Ticket QR codes', 'qr-codes');
 ?>
 <style>.qc .r{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line,#e6ebf3)}.qc .r>span{flex:1;min-width:190px;overflow-wrap:anywhere}.qc small{display:block;font-size:13px}</style>
-<div class="qc"><p>QR बाट काटिएको टिकट उही काउन्टर वा एजेन्टको नाममा गनिन्छ। कार्यालयको QR सबैका लागि हो। काउन्टरको WhatsApp QR ले चढ्ने ठाउँ मात्र भर्छ, बिक्री कार्यालयमा गनिन्छ।</p>
+<div class="qc"><p>एजेन्टको QR बाट काटिएको टिकट त्यही एजेन्टको खातामा जान्छ। काउन्टरको QR ले चढ्ने ठाउँ भरिदिन्छ, तर यात्रु आफैँले काटेको टिकट कम्पनीको बिक्रीमा गनिन्छ।</p>
 <?php foreach ($list as $k => $x): $l = SaleCode::links($x['code'], $x['agent'], $x['town']); ?><div class="r"><span><b><?= $e($x['name']) ?></b><small><?= $e($x['sub']) ?></small></span><a class="btn" target="_blank" href="/admin/qr-codes.php?print=<?= $e(rawurlencode((string) $k)) ?>">🖨 QR छाप्ने</a><button type="button" class="btn ghost" data-copy="<?= $e($l['web']) ?>">लिङ्क कपी</button><button type="button" class="btn ghost" data-copy="<?= $e($l['wa']) ?>">WhatsApp लिङ्क कपी</button></div><?php endforeach; ?></div>
 <script>document.querySelectorAll('[data-copy]').forEach(function (b) { b.addEventListener('click', function () { var t = b.textContent; navigator.clipboard.writeText(b.dataset.copy).then(function () { b.textContent = '✅ कपी भयो'; setTimeout(function () { b.textContent = t; }, 1500); }, function () { prompt('Copy:', b.dataset.copy); }); }); });</script>
 <?php admin_footer();

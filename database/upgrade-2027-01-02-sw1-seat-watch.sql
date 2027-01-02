@@ -15,5 +15,6 @@ CREATE TABLE IF NOT EXISTS seat_watch (
   last_at DATETIME NOT NULL,
   UNIQUE KEY uq_watch_visitor (visitor, schedule_id),
   KEY ix_watch_last (stage, last_at),
-  KEY ix_watch_first (first_at)
+  KEY ix_watch_first (first_at),
+  KEY ix_watch_sched (schedule_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

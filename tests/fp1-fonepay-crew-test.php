@@ -381,6 +381,8 @@ $uniq = static function (): float {
     }
     return 7777.77;
 };
+/* qc1: this suite books many times from one number; the limits are for the public */
+foreach (['public_unpaid_hour', 'public_unpaid_day'] as $k) { if (!Database::exists('SELECT 1 FROM settings WHERE skey = :k', ['k' => $k])) { Settings::set($k, '0', 'int'); register_shutdown_function(static function () use ($k): void { Database::delete('settings', 'skey = :k', ['k' => $k]); }); } } Settings::flush();
 /* a pending online booking; $ageMin = how long ago it was made (30: an alert 11 minutes old comes AFTER it) */
 $mk = static function (?float $total = null, int $ageMin = 30) use ($route, $TD, &$seatList, $uniq): array {
     $res = null;

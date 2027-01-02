@@ -80,7 +80,7 @@ h1{font-size:22px;line-height:1.4;margin:0 0 16px;text-align:center}
 <?php if (isset($safeNext) && $safeNext !== 'index.php'): ?><input type="hidden" name="next" value="<?= $h($safeNext) ?>"><?php endif; ?>
 <label class="f"><span>मोबाइल नम्बर · Mobile number</span><input name="mob" type="tel" inputmode="numeric" maxlength="16" required autocomplete="off" autofocus></label>
 <fieldset class="f"><legend>जन्म मिति (अंग्रेजी, AD) · Date of birth</legend><div class="d3">
-<input name="dd" inputmode="numeric" pattern="\d{1,2}" maxlength="2" required autocomplete="off" placeholder="गते DD" aria-label="गते · Day"><input name="mm" inputmode="numeric" pattern="\d{1,2}" maxlength="2" required autocomplete="off" placeholder="महिना MM" aria-label="महिना · Month"><input name="yy" inputmode="numeric" pattern="\d{4}" maxlength="4" required autocomplete="off" placeholder="साल YYYY" aria-label="साल · Year"></div></fieldset>
+<input name="dd" inputmode="numeric" pattern="\d{1,2}" maxlength="2" required autocomplete="off" placeholder="गते" aria-label="गते · Day"><input name="mm" inputmode="numeric" pattern="\d{1,2}" maxlength="2" required autocomplete="off" placeholder="महिना" aria-label="महिना · Month"><input name="yy" inputmode="numeric" pattern="\d{4}" maxlength="4" required autocomplete="off" placeholder="साल" aria-label="साल · Year"></div></fieldset>
 <?php if ($who['pin']): ?><label class="f"><span>एडमिन PIN · Admin PIN</span><input name="pin" type="password" inputmode="numeric" pattern="\d{4,6}" maxlength="6" required autocomplete="off"></label><?php endif; ?>
 <button class="go">भित्र जाने · Sign in</button></form>
 <a class="b" href="<?= $h($link(['m' => $m])) ?>">‹ अर्को नाम · Another name</a>

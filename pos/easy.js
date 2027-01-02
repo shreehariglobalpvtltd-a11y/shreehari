@@ -60,6 +60,7 @@ window.ShgEasy = function (P) {
     try { r = await P.api('/api/pos-door.php', body); } catch (e) { r = { ok: false, msg: 'नेट छैन — नेट आएपछि खोल्नुहोस्' }; }
     sending = false; if (D.firstElementChild) D.firstElementChild.classList.remove('busy');
     if (!r.ok) { digits = ''; dots(); return bad(D, r.msg || 'मिलेन'); }
+    D.hidden = true; freeze();      // li1: the counter question of an office login opens now, never under this box
     await P.signed(body.counter || (r.data && r.data.desk) || ''); P.fx('ok');
     if (first && P.W) return printer(); shut(D); P.say('✅ खुल्यो — अब सिट थिचेर ticket काट्नुहोस्', 'ok');
   }

@@ -120,7 +120,7 @@ final class WaBooking
      * Mehsana bata, 20/11, 1 seat". Only when at least two labelled lines are found and one is the
      * name; anything else is returned untouched. Empty fields are simply left out (the engine asks).
      */
-    public static function formToSentence(string $text): string
+    public static function formToSentence(string $text, string $own = ''): string
     {
         if (!str_contains($text, ':') && !str_contains($text, '：') && !str_contains($text, '=') && !str_contains($text, '-')) {
             return $text;
@@ -143,6 +143,7 @@ final class WaBooking
             return $text;
         }
         $parts = ['naam ' . $got['name']];
+        if (($got['phone'] ?? '') === '' && array_key_exists('phone', $got)) { $got['phone'] = $own; }      // qc1: left empty = the number that is writing
         if (($got['phone'] ?? '') !== '') { $parts[] = 'number ' . (preg_replace('/[^\d+]/', '', $got['phone']) ?? ''); }
         if (($got['from'] ?? '') !== '')  { $parts[] = $got['from'] . ' bata'; }
         if (($got['date'] ?? '') !== '')  { $parts[] = $got['date']; }
@@ -166,7 +167,7 @@ final class WaBooking
            rewritten into the plain sentence this engine already reads well, so a label never
            ends up inside the passenger's name. */
         if ($staff === null) { self::noteFormAgent($phoneDigits, $text); }   // "एजेन्ट: SHG-0008" on the form credits that agent
-        $text = self::formToSentence($text);
+        $text = self::formToSentence($text, $staff === null ? $phoneDigits : '');
         $firstText = $text;                       // the message as it came (one-message sale)
         if (!Settings::getBool('wa_booking_on', true)) {
             return null;
@@ -1992,6 +1993,8 @@ final class WaBooking
         $saleCountry = ($contact !== '' && strlen($contact) >= 12) ? (str_starts_with($contact, '977') ? 'NP' : 'IN')
                      : ($senderCountry !== '' ? $senderCountry : (string) ($slots['country'] ?? ''));
         try {
+            require_once INCLUDE_PATH . '/salecode.php';
+            SaleCode::$chat = $phoneDigits;      // qc1: this chat's own unpaid bookings count, whatever number it types
             $res = QuickTicket::sellCustomer([
                 'name'      => $paxName,
                 // 15 Oct 2026: a clear name ("Sita Kumari") seats by gender; unsure = none, as before
@@ -2026,10 +2029,13 @@ final class WaBooking
                    under one name on the border manifest. */
                 'passengers' => self::partyForSale($slots),
             ], null);
+            SaleCode::chatSold($phoneDigits, (string) ($res['pnr'] ?? ''));
         } catch (Throwable $e) {
             self::clear($phoneDigits);
             // QuickTicket throws passenger-safe bilingual text on purpose.
             return self::out(trim($e->getMessage()) !== '' ? $e->getMessage() : self::say('failed', $lang));
+        } finally {
+            SaleCode::$chat = '';
         }
 
         self::clear($phoneDigits);
