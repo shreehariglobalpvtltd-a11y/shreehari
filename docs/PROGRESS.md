@@ -2,7 +2,7 @@
 
 Order of the owner: [ALL-IN-ONE.md](ALL-IN-ONE.md) (2 Jan 2027). **Continue here.**
 
-Branch `claude/all-in-one-20270102`, cut from `release-20270102-ag1` (the newest release on GitHub; that it is the live one is NOT PROVEN from the cloud: run the loop in DEPLOY.md first). Built in a cloud session: no SSH key there, so nothing of it is live.
+Branch `claude/all-in-one-20270102`, cut from `release-20270102-ag1` (live on 2 Jan 2027 by its marker: `/pos/sw.js` says `pos-29`; prove it with the loop in DEPLOY.md before deploying). Built in a cloud session: no SSH key there, so nothing of it is live.
 
 | Release | State | What is left |
 |---|---|---|
@@ -13,6 +13,8 @@ Branch `claude/all-in-one-20270102`, cut from `release-20270102-ag1` (the newest
 | 5 ticket QR | built and tested (qc1) | deploy; real WhatsApp: owner |
 | 6 Windows app, print, WhatsApp | print jobs, phone to PC and the "Hi SHG-..." answer exist | the setup's folder question: `shari-desktop` on the owner's PC; Meta billing: owner |
 | 7 sign-in by name, mobile, date of birth | built and tested, OFF (li1) | owner's answer on the superadmin's extra step; dates of birth filled in on `admin/login-people.php` |
+
+WhatsApp, from Meta's own price page (2 Jan 2027): replies inside the 24-hour window are free for the first 1,000 a month per number, also without a payment method; after that they are charged and need one. Utility templates are charged, also inside the window. An Indian account not moved to INR billing by 31 Dec 2026 gets nothing delivered since 1 Jan 2027: check the currency in Meta's Billing Hub first.
 
 Deploy (on the PC with the key): prove the live base, push this branch to `/var/repos/shg.git`, back up, run the SQL, `deploy-prod.sh <live> claude/all-in-one-20270102 <release-name> --dry-run`, then without it, count the bookings before and after.
 

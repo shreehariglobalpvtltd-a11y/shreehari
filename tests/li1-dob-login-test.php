@@ -66,6 +66,9 @@ try {
     check('the admin has one notice of the new device', $bell('नयाँ उपकरण') === $n0 + 1);
     $body = (string) Database::scalar("SELECT body FROM notifications WHERE audience = 'admin' ORDER BY id DESC LIMIT 1", [], ''); check('the notice has no number and no date of birth', !preg_match('/9000011111|1990/', $body), $body);
     $s = Database::fetch('SELECT * FROM admin_sessions WHERE admin_id = :i AND ended_at IS NULL', ['i' => $ag]);
+    $tok = static function (Br $q, string $u): array { preg_match('/name="([^"]*csrf[^"]*)" value="([^"]*)"/i', $q->go($u), $m); return [$m[1] ?? 'x' => $m[2] ?? '']; };
+    $b->go('/admin/pin-setup.php?offer=1', $tok($b, '/admin/pin-setup.php?offer=1') + ['qk_kind' => 'pin', 'pin' => '7392', 'pin2' => '7392']); $b->go('/admin/quick-unlock.php', $tok($b, '/admin/quick-unlock.php') + ['action' => 'set_pin', 'pin' => '7392', 'pin2' => '7392']); check('number and date of birth never plant a PIN', !QuickUnlock::status($ag)['pin']);
+    check('...nor pass for a proof when the password is changed', (new ReflectionMethod('Auth', 'viaOtpFor'))->invoke(null, 'dob', ['must_change_pw' => 1]) === false);
     check('it stays signed in (two years, moving on with use)', $s !== null && strtotime((string) $s['remember_until']) > time() + 700 * 86400, $s);
     Database::run('UPDATE admin_sessions SET last_seen = :t WHERE admin_id = :i', ['t' => date('Y-m-d H:i:s', time() - 86400 * 20), 'i' => $ag]); $b->go('/admin/index.php'); check('20 quiet days later: still in, no PIN asked', $b->in() && !str_contains($b->url, 'quick'), $b->url);
 
@@ -78,7 +81,7 @@ try {
     $calm(); $x = new Br(); $n0 = $bell('लगइन रोकियो'); for ($i = 0; $i < 5; $i++) { $h = $x->sign('agent', $ag, '9000011111', '1991-01-0' . ($i + 1)); }
     check('five wrong tries: wait', str_contains($h, '१५ मिनेट'), $h); check('...the admin has one notice', $bell('लगइन रोकियो') === $n0 + 1);
     $h = $x->sign('agent', $ag, '9000011111', '1990-05-17'); check('...and right details wait too', !$x->in() && str_contains($h, '१५ मिनेट'), $h);
-    check('the device that is in stays in', $p->in());
+    check('the device that is in stays in', $p->in()); $p->go('/admin/logout.php'); $p->sign('agent', $ag, '9000011111', '1990-05-17'); check("a stranger's wrong tries do not pause the person's own device", $p->in());
     for ($k = 0; $k < 2; $k++) { Database::run("DELETE FROM rate_limits WHERE bucket IN ('dob_login','easy_login_ip')"); for ($i = 0; $i < 5; $i++) { $x->sign('agent', $ag, '9000011111', '1992-0' . ($k + 1) . '-0' . ($i + 1)); } }
     Database::run("DELETE FROM rate_limits WHERE bucket IN ('dob_login','easy_login_ip')"); $x->sign('agent', $ag, '9000011111', '1990-05-17'); check('15 wrong tries in a day: a strange browser is shut out until tomorrow', !$x->in());
     Database::run("DELETE FROM rate_limits WHERE bucket IN ('dob_login','easy_login_ip')"); $p->go('/admin/logout.php'); $p->sign('agent', $ag, '9000011111', '1990-05-17'); check("...the person's own device is not", $p->in());
@@ -91,6 +94,7 @@ try {
     Database::update('admins', ['is_active' => 0], 'id = :i', ['i' => $ct]); for ($i = 0; $i < 34 && $c->in(); $i++) { sleep(1); } check('stopped by the admin: out, and gone from the list', !$c->in() && DobLogin::people('counter') === array_values(array_filter(DobLogin::people('counter'), static fn(array $q): bool => $q['id'] !== $ct)));
     $calm(); $o = new Br(); $h = $o->go('/admin/login.php?old=1&who=new'); check('the older ways are one tap away', str_contains($h, 'pick=counter') || str_contains($h, 'name="euser"'), $h);
     $h = $o->go('/admin/login.php?pw=1'); preg_match('/name="([^"]*csrf[^"]*)" value="([^"]*)"/i', $h, $q); $o->go('/admin/login.php', [$q[1] => $q[2], 'door' => 'easy', 'emode' => 'admin', 'euser' => 'li1n', 'epass' => 'Keep-li1n']); check('a person with no date still opens with the password', $o->in(), $o->url);
+    check('one person, one number', !DobLogin::save($no, '1991-02-03', '9000011111', '91', $su)['ok'] && DobLogin::save($no, '1991-02-03', '9000011112', '91', $su)['ok']); Database::run('UPDATE ap_members SET dob = NULL WHERE admin_id = :i', ['i' => $no]);
     $a = new Br(); $a->sign('agent', $ag, '9000011111', '1990-05-17'); $a->go('/admin/login-people.php'); check('the details page is the superadmin\'s alone', $a->code === 403 || str_contains($a->url, 'login.php'), [$a->code, $a->url]);
     $h = $s2->go('/admin/login-people.php'); check('...who sees who is missing, and never a number or a date', str_contains($h, 'Lione Nodob') && !preg_match('/90000111|1990-|1975-/', $h), mb_substr($h, 0, 200));
     check('a wrong date in logs: never the value', (int) Database::scalar("SELECT COUNT(*) FROM audit_logs WHERE CONCAT_WS(' ', action, entity_id, old_value, new_value, detail, reason) LIKE '%1990-05%'", [], 0) === 0);

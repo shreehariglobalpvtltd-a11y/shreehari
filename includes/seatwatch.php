@@ -71,6 +71,8 @@ final class SeatWatch
                 if ($seen > time() - 300) { return; }
                 $_SESSION['seat_watch'] = [$sid => time()] + array_slice((array) ($_SESSION['seat_watch'] ?? []), 0, 10, true);
             }
+            /* a script with fresh cookies cannot fill the bell: 40 new lookers an hour from one address, holds and sales always */
+            if ($stage === 'open' && !Security::rateLimit('seat_watch', Security::clientIp(), 40, 3600)) { return; }
             self::write($v, $sid, $stage, $seats, $who, self::source());
         } catch (Throwable $e) {
             Logger::warning('seat watch skipped', ['e' => $e->getMessage()]);
@@ -84,8 +86,9 @@ final class SeatWatch
             if ($bookingId <= 0 || !self::on()) { return; }
             $b = Database::fetch('SELECT b.id, b.status, b.contact_phone, l.schedule_id FROM bookings b JOIN booking_legs l ON l.booking_id = b.id WHERE b.id = :b ORDER BY l.id LIMIT 1', ['b' => $bookingId]);
             if ($b === null) { return; }
-            $p = Database::fetchAll('SELECT seat_no, full_name FROM booking_passengers WHERE booking_id = :b ORDER BY id', ['b' => $bookingId]);
-            self::note((int) $b['schedule_id'], in_array($b['status'], ['confirmed', 'completed'], true) ? 'sold' : 'pay', array_values(array_unique(array_column($p, 'seat_no'))),
+            $p = Database::fetchAll('SELECT p.seat_no, p.full_name, b.booking_mode FROM booking_passengers p JOIN bookings b ON b.id = p.booking_id WHERE p.booking_id = :b ORDER BY p.id', ['b' => $bookingId]);
+            $beds = []; foreach ($p as $x) { array_push($beds, ...(Seats::physicalSeats((string) $x['seat_no'], (string) ($x['booking_mode'] ?: 'sharing')) ?: [(string) $x['seat_no']])); }      // a cabin = its beds, the names the map and the holds use
+            self::note((int) $b['schedule_id'], in_array($b['status'], ['confirmed', 'completed'], true) ? 'sold' : 'pay', array_values(array_unique($beds)),
                 ['name' => (string) ($p[0]['full_name'] ?? ''), 'phone' => isPlaceholderPhone((string) $b['contact_phone']) ? '' : (string) $b['contact_phone'], 'booking' => $bookingId]);
         } catch (Throwable $e) {
             Logger::warning('seat watch skipped', ['e' => $e->getMessage()]);
@@ -117,6 +120,9 @@ final class SeatWatch
     private static function tell(array $r): void
     {
         $stage = (string) $r['stage'];
+        if (in_array($stage, ['left', 'expired', 'open'], true) && Database::exists("SELECT 1 FROM seat_watch WHERE visitor = :v AND stage = 'sold'", ['v' => (string) $r['visitor']])) {
+            return;      // bought on another bus the same day: the notice keeps saying so
+        }
         $t = Database::fetch('SELECT r.from_city, r.to_city, s.travel_date, b.bus_name FROM schedules s JOIN routes r ON r.id = s.route_id LEFT JOIN buses b ON b.id = COALESCE(s.bus_id, r.bus_id) WHERE s.id = :s', ['s' => (int) $r['schedule_id']]) ?? [];
         $seats = implode(', ', array_map(static fn(string $x): string => Seats::displayLabel($x), array_filter(explode(',', (string) $r['seats']), 'strlen')));
         $title = '💺 ' . self::STAGES[$stage];

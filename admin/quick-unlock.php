@@ -17,7 +17,7 @@ $admin = admin_boot();
 $id    = (int) $admin['id'];
 $flash = null;
 // 15 Nov 2026: someone who signed in within 15 minutes (code + PIN / WhatsApp / password) is not asked for a password they may never have used
-$fresh = (time() - (int) ($_SESSION[ADMIN_SESSION_KEY]['logged_in_at'] ?? 0)) <= 900;
+$fresh = (time() - (int) ($_SESSION[ADMIN_SESSION_KEY]['logged_in_at'] ?? 0)) <= 900 && (string) ($_SESSION[ADMIN_SESSION_KEY]['via'] ?? '') !== 'dob';      // li1: mobile + date of birth may be known to others, so it never plants a PIN
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     Security::requireCsrf();

@@ -121,8 +121,8 @@ final class DobLogin
             return $no;
         }
         $a     = (array) Database::fetch('SELECT * FROM admins WHERE id = :i AND is_active = 1', ['i' => $id]);
-        $key   = 'd:' . $id;
         $known = self::usedHere($id);
+        $key   = ($known ? 'k:' : 'd:') . $id;      // a stranger's wrong tries never pause the person's own device
         $wait  = ['ok' => false, 'error' => '५ पटक मिलेन — १५ मिनेटपछि फेरि गर्नुहोस् · 5 wrong tries, wait 15 minutes.'];
         if (!EasyLogin::precount($key, 'dob_login', self::TRIES, self::SEC, self::SEC)) {
             return $wait;
@@ -135,6 +135,8 @@ final class DobLogin
         $right = (int) hash_equals($ten, self::ten($mobile)) & (int) hash_equals($want, $dob) & (int) ($ten !== '' && $want !== '');
         if ($right === 1 && (string) $a['role'] === 'superadmin' && self::superPin()) {
             $right = preg_match('/^\d{4,6}$/', $pin) === 1 && !empty(QuickUnlock::match([$id], 'pin', $pin)['ok']) ? 1 : 0;
+        } elseif ((string) $a['role'] === 'superadmin' && self::superPin()) {
+            password_verify($pin, (string) ($a['pin_hash'] ?? ''));      // the same work, so the time taken does not tell that the number and the date were right
         }
         if ($right !== 1) {
             LoginLog::record((string) $a['username'], 'bad_password', $id, 'dob');
@@ -150,6 +152,10 @@ final class DobLogin
         if ((string) ($a['password_hash'] ?? '') === '') {      // Auth::openAfterQuick needs one on file; nobody knows this one
             $a['password_hash'] = Security::hashPassword(bin2hex(random_bytes(16)));
             Database::update('admins', ['password_hash' => $a['password_hash']], 'id = :i', ['i' => $id]);
+        }
+        if ((int) ($a['must_change_pw'] ?? 0) === 1 && (string) $a['role'] !== 'superadmin') {      // never forced at this door, as at the password and PIN doors
+            Database::run('UPDATE admins SET must_change_pw = 0 WHERE id = :i', ['i' => $id]);
+            $a['must_change_pw'] = 0;
         }
         try {
             $r = Auth::openAfterQuick($a, 'dob');
@@ -190,6 +196,11 @@ final class DobLogin
     public static function save(int $id, string $dob, string $mobile, string $cc, int $by): array
     {
         require_once __DIR__ . '/codelogin.php';
+        $ten = self::ten($mobile);      // one person, one registered number
+        $who = $ten === '' ? null : Database::fetch("SELECT full_name, username FROM admins WHERE is_active = 1 AND id <> :i AND RIGHT(REPLACE(REPLACE(COALESCE(phone, ''), ' ', ''), '-', ''), 10) = :p LIMIT 1", ['i' => $id, 'p' => $ten]);
+        if ($who !== null) {
+            return ['ok' => false, 'error' => 'यो नम्बर ' . ($who['full_name'] ?: $who['username']) . ' को नाममा छ · That number belongs to someone else.'];
+        }
         if ($id !== $by) {
             return CodeLogin::officeSetDetails($id, $dob, $mobile, $cc, $by, true);
         }
@@ -199,6 +210,7 @@ final class DobLogin
         require_once __DIR__ . '/agentpro.php';
         AgentPro::saveCard($id, ['dob' => $dob], $by);
         Database::update('admins', ['phone' => self::ten($mobile)], 'id = :i', ['i' => $id]);
+        Database::run('INSERT INTO admin_profiles (admin_id, country_code) VALUES (:a, :c) ON DUPLICATE KEY UPDATE country_code = VALUES(country_code)', ['a' => $id, 'c' => $cc === '977' ? '977' : '91']);
         Logger::audit('admin.login.details_set', 'admin', (string) $id, null, ['mobile' => maskPhone(self::ten($mobile)), 'dob' => 'set'], 'own number and date of birth set');
         return ['ok' => true];
     }

@@ -1278,7 +1278,7 @@ final class Auth
             'permissions'    => jsonColumn($admin['permissions']),
             'must_change_pw' => (int) $admin['must_change_pw'] === 1,
             'via_otp'        => false,
-            'via'            => 'remember',
+            'via'            => (string) ($row['via'] ?? '') === 'dob' ? 'dob' : 'remember',      // li1: still no proof for a new PIN or password
             'logged_in_at'   => (int) (strtotime((string) ($row['created_at'] ?? '')) ?: time() - 86400),
             'last_seen'      => time(),
             'checked_at'     => time(),
@@ -1839,7 +1839,7 @@ final class Auth
      */
     private static function viaOtpFor(string $how, array $admin): bool
     {
-        if ($how === 'portal') {
+        if ($how === 'portal' || $how === 'dob') {      // li1: a number and a date of birth never replace a password
             return false;   // 25 Dec 2026: the counter portal checked the password itself, so changing it asks the current one
         }
         return !in_array($how, ['pin', 'pattern'], true) || (int) ($admin['must_change_pw'] ?? 0) !== 1;

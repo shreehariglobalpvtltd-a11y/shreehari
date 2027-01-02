@@ -32,7 +32,7 @@ if ($T !== null && ($_GET['format'] ?? '') === 'xlsx') {
     }
     $s = $T['sum'];
     $data[] = ['जम्मा', $s['sold'] . ' / ' . $s['seats'], '', '', '', '', '', $s['fare'], $s['cash'], $s['online'], $s['agent'], $s['balance'], $T['npr']['fare'] ?: '', '', '', '', '', ''];
-    shg_export_xlsx('SHG-seats-' . $date . '-' . $sid . '.xlsx', 'Seats', ['सिट', 'अवस्था', 'PNR', 'यात्रु', 'मोबाइल', 'चढ्ने', 'ओर्लने', 'भाडा INR', 'नगद', 'अनलाइन', 'एजेन्टसँग', 'बाँकी', 'NPR मा लिएको', 'भुक्तानी', 'कसले काट्यो', 'कसको खाता', 'काउन्टर', 'कति पटक समाते'], $data, [7, 8, 9, 10, 11, 12, 17]);
+    shg_export_xlsx('SHG-seats-' . $date . '-' . $sid . '.xlsx', 'Seats', ['सिट', 'अवस्था', 'PNR', 'यात्रु', 'मोबाइल', 'चढ्ने', 'ओर्लने', 'भाडा INR', 'नगद', 'अनलाइन', 'त्यसमध्ये एजेन्टसँग', 'बाँकी', 'NPR मा लिएको', 'भुक्तानी', 'कसले काट्यो', 'कसको खाता', 'काउन्टर', 'कति पटक समाते'], $data, [7, 8, 9, 10, 11, 12, 17]);
 }
 
 if ($T !== null && $print !== '') {
@@ -78,7 +78,7 @@ $tone = ['sold' => '#0B7A3B', 'wait' => '#8A5300', 'hold' => '#8A5300', 'shut' =
 <?php if ($T['clash'] !== []): ?><p class="warn" role="alert"><b>एउटै सिटमा दुई टिकट: <?= $e(implode(', ', $T['clash'])) ?></b> — कुनै टिकट आफैँ रद्द हुँदैन। हेरेर एउटाको सिट सार्नुहोस्।</p><?php endif; ?>
 <?php if ($T['lack'] !== []): ?><p class="warn">काउन्टरको विवरण बाँकी: <?= $e(implode(' · ', $T['lack'])) ?> — <a href="/admin/counters.php">यहाँ भर्नुहोस्</a></p><?php endif; ?>
 <p><b><?= (int) $s['sold'] ?></b> बिक्यो · <b><?= (int) $s['free'] ?></b> खाली · <?= (int) $s['hold'] ?> समातेको · <?= (int) $s['shut'] ?> रोकेको · जम्मा <?= (int) $s['seats'] ?> सिट</p>
-<div class="seatscroll"><table><thead><tr><th>सिट</th><th>अवस्था</th><th>यात्रु</th><th>चढ्ने → ओर्लने</th><th class="n">भाडा</th><th class="n">नगद</th><th class="n">अनलाइन</th><th class="n">एजेन्टसँग</th><th class="n">बाँकी</th><th>कसले काट्यो</th><th>कसको खाता</th><th class="n">प्रयास</th></tr></thead><tbody>
+<div class="seatscroll"><table><thead><tr><th>सिट</th><th>अवस्था</th><th>यात्रु</th><th>चढ्ने → ओर्लने</th><th class="n">भाडा</th><th class="n">नगद</th><th class="n">अनलाइन</th><th class="n">त्यसमध्ये एजेन्टसँग</th><th class="n">बाँकी</th><th>कसले काट्यो</th><th>कसको खाता</th><th class="n">प्रयास</th></tr></thead><tbody>
 <?php foreach ($T['rows'] as $r): $has = isset($r['pnr']); ?><tr><td><?= $e($r['seat']) ?><?= $r['n'] > 1 ? '<small>क्याबिन, ' . (int) $r['n'] . ' सिट</small>' : '' ?></td><td style="color:<?= $tone[$r['state']] ?>;font-weight:700"><?= !empty($r['boarded']) ? 'चढ्यो' : SeatTable::STATE[$r['state']] ?></td>
 <?php if (!$has): ?><td colspan="9"></td><?php else: ?><td><?= $e($r['name']) ?><small><?= $e($r['phone']) ?> · <a href="/admin/booking-view.php?pnr=<?= $e(rawurlencode($r['pnr'])) ?>"><?= $e($r['pnr']) ?></a></small></td><td><?= $e($r['from'] . ($r['to'] !== '' ? ' → ' . $r['to'] : '')) ?></td>
 <?php foreach (['fare', 'cash', 'online', 'agent', 'balance'] as $k): ?><td class="n"><?= $e($rs($r[$k])) ?><?= !empty($r['npr'][$k]) ? '<small>NPR ' . number_format($r['npr'][$k]) . '</small>' : '' ?></td><?php endforeach; ?><td><?= $e($r['who']) ?></td><td><?= $e($r['account']) ?><small><?= $e($r['desk']) ?></small></td><?php endif; ?><td class="n"><?= (int) ($T['tries'][$r['seat']] ?? 0) ?: '' ?></td></tr>

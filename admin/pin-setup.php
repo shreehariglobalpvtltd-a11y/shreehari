@@ -15,7 +15,7 @@ require_once INCLUDE_PATH . '/codelogin.php';
 
 $admin = admin_boot();
 $id    = (int) $admin['id'];
-$fresh = (time() - (int) ($_SESSION[ADMIN_SESSION_KEY]['logged_in_at'] ?? 0)) <= 900;
+$fresh = (time() - (int) ($_SESSION[ADMIN_SESSION_KEY]['logged_in_at'] ?? 0)) <= 900 && (string) ($_SESSION[ADMIN_SESSION_KEY]['via'] ?? '') !== 'dob';      // li1: mobile + date of birth may be known to others, so it never plants a PIN
 $st    = QuickUnlock::status($id);
 $flash = null;
 

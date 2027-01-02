@@ -676,7 +676,8 @@ final class ChalaniPng
         $advPart = static function (array $r) use ($share): float {
             return $share((float) ($r['adv_paid'] ?? 0), $r);
         };
-        $money = static function (array $r) use ($farePer, $extraOnRow, $mfState, $mfTicks, $advPart): array {
+        $advCash = static fn(array $r): float => $share(min((float) ($r['adv_cash'] ?? 0), (float) ($r['adv_paid'] ?? 0)), $r);      // sw1: shared like the fare, so cash and online each add up
+        $money = static function (array $r) use ($farePer, $extraOnRow, $mfState, $mfTicks, $advPart, $advCash): array {
             $fare   = (float) $farePer($r);
             $extra  = (float) $extraOnRow($r);
             $bid    = (int) ($r['booking_id'] ?? 0);
@@ -687,16 +688,16 @@ final class ChalaniPng
             if ($way === '' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1: the advance came in online, the rest is still due
                 $online = $advPart($r);
                 if ((float) ($r['adv_cash'] ?? 0) > 0) {   // app1226: the desk took the advance in cash
-                    $cash = round($online * min(1.0, (float) $r['adv_cash'] / (float) $r['adv_paid']));
-                    $online -= $cash;
+                    $cash = $advCash($r);
+                    $online = max(0.0, $online - $cash);
                 }
             } elseif ($way === 'cash' && (float) ($r['adv_paid'] ?? 0) > 0) {   // adv1 review: settled in cash - the advance part was online
                 $adv    = min($fare, $advPart($r));
-                $adv   -= round($adv * min(1.0, (float) ($r['adv_cash'] ?? 0) / (float) $r['adv_paid']));   // app1226: cash at the desk stays cash
+                $adv    = max(0.0, $adv - $advCash($r));   // app1226: cash at the desk stays cash
                 $cash   = $fare - $adv + $xIn;
                 $online = $adv;
             } elseif ($way === 'online' && (float) ($r['adv_cash'] ?? 0) > 0) {   // app1226: cash advance at the desk, the balance paid online
-                $cash   = min($fare, round($advPart($r) * min(1.0, (float) $r['adv_cash'] / max(0.01, (float) $r['adv_paid']))));
+                $cash   = min($fare, $advCash($r));
                 $online = $fare - $cash + $xIn;
             }
             return ['ticket' => $fare, 'extra' => $extra, 'cash' => $cash, 'online' => $online];

@@ -67,6 +67,7 @@ final class SeatTable
         $sum  = ['seats' => 0, 'sold' => 0, 'free' => 0, 'hold' => 0, 'shut' => 0, 'fare' => 0.0, 'cash' => 0.0, 'online' => 0.0, 'agent' => 0.0, 'balance' => 0.0];
         $on   = [];
         $rows = [];
+        $rest = [];      // what rounding left over, carried to the booking's next seat
         $clash = [];
         $desks = [];
         /* nobody signed in = the passenger; an office or counter ticket with nobody written on it is never given a name */
@@ -83,12 +84,13 @@ final class SeatTable
             if ($mine[$bid] ?? false) {
                 $m    = ($dm['money'])($r);
                 $fare = $m['ticket'] + $m['extra'];
-                $held = ($dm['state'][$bid] ?? '') === 'agent' ? max(0.0, round($fare - $m['cash'] - $m['online'], 2)) : 0.0;     // paid, the agent still has it
+                $st   = (string) ($dm['state'][$bid] ?? 'due');
+                $held = $st === 'agent' ? max(0.0, round($fare - $m['online'], 2)) : 0.0;     // of which: the passenger paid, the agent has not handed it in yet
                 $desk = strtoupper(trim((string) ($r['counter_code'] ?? '')));
                 $d    = $desk !== '' ? CounterDesk::get($desk) : null;
                 $row  = ['state' => $r['booking_status'] === 'pending' ? 'wait' : 'sold', 'pnr' => (string) $r['pnr'], 'name' => (string) $r['full_name'], 'phone' => isPlaceholderPhone((string) $r['contact_phone']) ? '' : (string) $r['contact_phone'],
                     'from' => self::stop((string) $r['boarding_stop']), 'to' => self::stop((string) $r['drop_stop']), 'boarded' => !empty($r['boarded_at']), 'fare' => $fare, 'cash' => $m['cash'], 'online' => $m['online'], 'agent' => $held,
-                    'balance' => max(0.0, round($fare - $m['cash'] - $m['online'] - $held, 2)), 'pay' => ChalaniPng::payModeLabel((string) ($dm['pmBook'][$bid] ?? '')),
+                    'balance' => in_array($st, ['agent', 'paid'], true) ? 0.0 : max(0.0, round($fare - $m['cash'] - $m['online'], 2)), 'pay' => ChalaniPng::payModeLabel((string) ($dm['pmBook'][$bid] ?? '')),
                     'who' => trim((string) ($c['who'] ?? '')) ?: (trim((string) ($c['whou'] ?? '')) ?: $how($c, $r)), 'desk' => $d !== null ? (string) $d['name'] : '',
                     'account' => self::account($c, $d !== null ? (string) $d['name'] : '')] + $row;
                 /* a sale a Nepal counter took in NPR: the rupees frozen on the ticket, shared the same way; never added to INR */
@@ -96,7 +98,7 @@ final class SeatTable
                 $row['npr'] = [];
                 foreach (array_keys($inr) as $k) {
                     $sum[$k] += $row[$k];
-                    if ($k2 > 0) { $row['npr'][$k] = round($row[$k] * $k2); $npr[$k] += $row['npr'][$k]; } else { $inr[$k] += $row[$k]; }
+                    if ($k2 > 0) { $v = $row[$k] * $k2; $row['npr'][$k] = round($v + ($rest[$bid][$k] ?? 0.0)); $rest[$bid][$k] = ($rest[$bid][$k] ?? 0.0) + $v - $row['npr'][$k]; $npr[$k] += $row['npr'][$k]; } else { $inr[$k] += $row[$k]; }
                 }
                 if ($desk !== '') { $desks[$desk] = true; }
             }
