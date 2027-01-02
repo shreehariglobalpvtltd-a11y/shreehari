@@ -83,6 +83,12 @@ $title = $crew ? 'बसको यात्रु र बाटो' : 'बस �
     <p class="meta" id="blMeta"></p>
   </section>
 <?php if ($crew): ?>
+  <section class="card send" id="blSend">
+    <p id="sdSay" role="status" aria-live="polite"><b>यात्रा सुरु गर्दा यो थिच्नुहोस्</b>यात्रु र कार्यालयले बस कहाँ पुग्यो हेर्न पाउँछन् · Press when you start</p>
+    <button type="button" class="btn go big" id="sdOn">📍 यात्रा सुरु · Start and share</button>
+    <button type="button" class="btn ghost" id="sdOff" hidden>✋ पठाउन बन्द गर्ने · Stop</button>
+    <p class="note" id="sdTip" hidden>🔆 यो पाना खुला र फोन चार्जमा राख्नुहोस्। Screen बन्द हुँदा ठाउँ पठाउन रोकिन्छ, फेरि खोल्दा आफैं सुरु हुन्छ · Keep this page open and the phone on charge.</p>
+  </section>
   <a class="btn go" id="blNav" target="_blank" rel="noopener" hidden></a>
   <section class="card" id="blCrew">
     <h2>यात्रु · Passengers</h2>

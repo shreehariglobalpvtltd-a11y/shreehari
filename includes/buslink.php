@@ -121,6 +121,64 @@ final class BusLink
         return ['where' => $where, 'at' => $now * 1000] + ($on ? [] : ['paused' => true]) + ($link['role'] === 'c' && $people ? ['seats' => self::people($link['sid'])] : []);
     }
 
+    /**
+     * cl1 (2 Jan 2027): the crew's own phone sends where the bus is, from the crew link itself - no app, no PIN. The first place
+     * starts the trip (LiveTrips::startForBus), as a tracker of the bus does. Only a c link, only this bus, only while it is on
+     * this journey; a driver phone that is sending already keeps the trip, and an ended trip stays ended.
+     *
+     * @param array{sid:int, role:string, exp:int} $link check()
+     * @param list<mixed> $points [{t (ms), lat, lng, kmh?, brg?, acc?}]
+     * @return array{state:string, moved:bool, from?:int} on = taken | driver = the driver's app sends already | wait = too early | over = send no more | off = not possible
+     */
+    public static function place(array $link, array $points, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        $say = static fn(string $s, bool $m = false): array => ['state' => $s, 'moved' => $m];
+        require_once __DIR__ . '/gpstrackers.php';
+        if ($link['role'] !== 'c' || !LiveTrips::available() || !Settings::getBool('crew_link_live_on', true)) {
+            return $say('off');
+        }
+        $s = Database::fetch('SELECT bus_id, status, is_blocked FROM schedules WHERE id = :s', ['s' => $link['sid']]);
+        if ($s === null || in_array((string) $s['status'], ['arrived', 'cancelled'], true)) {
+            return $say('over');
+        }
+        $busId = (int) ($s['bus_id'] ?? 0);
+        if ($busId <= 0 || (int) $s['is_blocked'] === 1) {
+            return $say('off');
+        }
+        $run = GpsTrackers::tripForBus($busId, $now);
+        if ($run === null || (int) $run['scheduleId'] !== $link['sid']) {
+            $dep = self::expiry($link['sid']) - self::LIFE_H * 3600;
+            return $now < $dep ? $say('wait') + ['from' => ($dep - GpsTrackers::LEAD_SEC) * 1000] : $say('over');
+        }
+        try {
+            $trip = LiveTrips::startForBus($link['sid'], $busId, $now);
+        } catch (RuntimeException $e) {
+            return $say('over');
+        }
+        if ((string) $trip['status'] === 'running' && LiveTrips::offDuty($trip, $now)) {
+            LiveTrips::end((int) $trip['id'], $now);
+            return $say('over');
+        }
+        if ((string) $trip['status'] !== 'running') {
+            return $say('over');
+        }
+        if ($trip['device_id'] !== null && $trip['last_ping_at'] !== null && $now - (int) strtotime((string) $trip['last_ping_at']) < LiveTrips::takeoverSeconds()) {
+            return $say('driver');
+        }
+        $pts = [];
+        foreach (array_slice($points, 0, LiveTrips::MAX_BATCH) as $p) {
+            if (is_array($p) && is_numeric($p['t'] ?? null) && (float) $p['t'] > 0) {
+                $pts[] = ['seq' => min($now + 120, (int) floor((float) $p['t'] / 1000))] + $p;      // the second is its number, as a tracker's: sent twice, stored once
+            }
+        }
+        $r = LiveTrips::ingest($trip, $pts, $now, true);
+        if ($r['moved']) {
+            try { require_once __DIR__ . '/navlive.php'; NavLive::gpsChanged(); NavLive::publishTrip($link['sid']); } catch (Throwable $e) { Logger::warning('crew link: map push unavailable', [], 'nav'); }
+        }
+        return $say('on', $r['moved']);
+    }
+
     /** Public tracking is switched off by the office and this is a family's link: a right key, no answer (track.php does the same). */
     public static function paused(array $link): bool
     {

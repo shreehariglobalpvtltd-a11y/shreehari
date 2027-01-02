@@ -6,6 +6,7 @@
  *   &only=where     the bus alone (a crew page asks for its people once a minute)
  *   &part=map       the route for assets/js/track-map.js: road-line version, stops with a pin, halts
  *   &part=line&v=N  the line itself (encoded, precision 6); the stored road, else straight between the pins (straight = true)
+ *   POST {points:[{t,lat,lng,kmh,brg,acc}]}   the crew's phone sends where the bus is (cl1, a crew link only) -> { state, moved }
  *
  * No sign-in: the signature is the door. A wrong, run-out or replaced link gets one and the same 404; a family's right link
  * while the office has paused public tracking (map_track_links_on = 0) gets 503, as track.php.
@@ -33,6 +34,19 @@ try {
     }
     if (BusLink::paused($link)) {
         Response::error('लाइभ ठाउँ अहिले बन्द गरिएको छ, कार्यालयमा फोन गर्नुहोस् · Live tracking is paused, please call the office', 503);
+    }
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        if (!Security::rateLimit('bus_live_send', $link['sid'] . ':' . Security::clientIp(), 30, 60)) {
+            Response::error('एकछिन पर्खनुहोस् · Please wait a minute', 429);
+        }
+        if ($link['role'] !== 'c') {
+            Response::error('यो लिङ्क हेर्न मात्र हो · This link is only for looking', 403);
+        }
+        $in = json_decode((string) file_get_contents('php://input', false, null, 0, 65536), true);
+        if (!is_array($in) || !is_array($in['points'] ?? null)) {
+            Response::error('Bad request', 400);
+        }
+        Response::success(BusLink::place($link, array_values($in['points'])));
     }
     $part = (string) (is_scalar($_GET['part'] ?? '') ? ($_GET['part'] ?? '') : '');
 

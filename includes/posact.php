@@ -203,7 +203,7 @@ final class PosAct
         $say  = static fn(string $url, string $line): array => ['url' => $url, 'text' => implode("\n", [$head, $line, $trip, $url])];
         return [
             'p' => self::familyLink() ? $say(BusLink::url($sid, 'p'), 'बस कहाँ पुग्यो, यहाँ हेर्नुहोस् · See where the bus is') : null,
-            'c' => BusLink::mayMake('c') ? $say(BusLink::url($sid, 'c'), 'ड्राइभर / सहयोगीलाई मात्र: यात्रु र सिट। अरूलाई नपठाउनुहोस् · Driver and helper only, do not forward') : null,
+            'c' => BusLink::mayMake('c') ? $say(BusLink::url($sid, 'c'), 'ड्राइभर / सहयोगीलाई मात्र: यात्रु र सिट। यात्रा सुरु गर्दा यो खोलेर 📍 यात्रा सुरु थिच्नुहोस्, बसको ठाउँ आफैं जान्छ। अरूलाई नपठाउनुहोस् · Driver and helper only: open it and press Start, do not forward') : null,
         ];
     }
 

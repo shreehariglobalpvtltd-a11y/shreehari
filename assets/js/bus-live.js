@@ -113,6 +113,59 @@
       var n = $('p' + open); if (n) n.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
     });
   }
+  /* ---------- cl1 (2 Jan 2027): this phone is the bus's GPS - one press, no app, no PIN ---------- */
+  if (C.crew && $('blSend')) (function () {
+    var KEY = 'shg:crewlive', ME = (/(?:^|&)s=(\d+)/.exec(C.q) || [])[1], id = null, lock = null, q = [], sending = false, last = 0, sent = 0, st = '', acc = 0, done = false, hold = 0, from = 0;
+    function keep(on) { try { if (on) localStorage.setItem(KEY, ME); else if (localStorage.getItem(KEY) === ME) localStorage.removeItem(KEY); } catch (e) { /* private mode */ } }
+    function kept() { try { return localStorage.getItem(KEY) === ME; } catch (e) { return false; } }
+    function say(c, a, b) { $('blSend').className = 'card send ' + c; put('sdSay', '<b>' + a + '</b>' + b); }
+    function awake() { if (navigator.wakeLock && !document.hidden && id !== null) navigator.wakeLock.request('screen').then(function (l) { lock = l; }, function () { /* battery saver */ }); }
+    function show() {
+      if (id === null || done) return;
+      var ago = sent ? Math.round((Date.now() - sent) / 1000) : -1;
+      if (st === 'driver') return say('ok', '✅ चालकको app ले पठाइरहेको छ', 'यो फोनबाट पठाउनु पर्दैन · The driver\'s app is sending already');
+      if (st === 'wait') return say('wait', '🕐 अझै समय भएको छैन', (from ? esc(hm(from)) + ' बजेदेखि आफैं सुरु हुन्छ · Starts by itself then' : 'समय भएपछि आफैं सुरु हुन्छ · Starts by itself'));
+      if (acc > 100) return say('wait', '⚠️ ठाउँ ठ्याक्क आएन', 'फोनको Settings मा Location → Precise खोल्नुहोस् · Turn on precise location');
+      if (ago >= 0 && ago < 90) return say('ok', '✅ बसको ठाउँ पठाइँदैछ', 'भर्खरै ' + ago + ' सेकेन्ड अघि · Sent ' + ago + ' s ago');
+      say('wait', navigator.onLine === false ? '📡 नेट छैन' : '⏳ ठाउँ खोज्दैछ…', navigator.onLine === false ? 'नेट आएपछि आफैं पठाउँछ · Sends by itself when the network is back' : 'खुला ठाउँमा राख्नुहोस् · Finding the place');
+    }
+    function flush() {
+      if (sending || !q.length || done || Date.now() < hold) return;
+      sending = true; var part = q.slice(0, 200), ctl = window.AbortController ? new AbortController() : null, kill = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+      fetch('/api/bus-live.php?' + C.q, { method: 'POST', credentials: 'omit', cache: 'no-store', signal: ctl ? ctl.signal : undefined, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ points: part }) }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) {
+          if (r.status === 404) return finish('🔗 यो लिङ्क सकियो', 'कार्यालयबाट नयाँ लिङ्क लिनुहोस् · Ask the office for a new link');
+          if (r.status === 429) { hold = Date.now() + 60000; return; }
+          if (!j || !j.ok || !j.data) { hold = Date.now() + 15000; return; }
+          q = q.slice(part.length); st = j.data.state; from = j.data.from || 0;
+          if (st === 'over') return finish('🏁 यो यात्रा सकियो', 'अब यो फोनले ठाउँ पठाउँदैन · This journey is over, nothing more is sent');
+          if (st === 'off') return finish('यो बसमा अहिले मिल्दैन', 'कार्यालयमा फोन गर्नुहोस् · Please call the office');
+          if (st === 'on') { var was0 = sent; sent = Date.now(); if (!was0) { fails = 0; plus(800); } }      // the first one: the headline turns LIVE at once
+        });
+      }).catch(function () { hold = Date.now() + 10000; }).then(function () { clearTimeout(kill); sending = false; show(); });
+    }
+    function got(p) {
+      var c = p.coords, n = Date.now(); acc = Math.round(c.accuracy || 0); if (n - last < 12000) return show(); last = n;
+      var x = { t: Math.round(p.timestamp || n), lat: +c.latitude.toFixed(6), lng: +c.longitude.toFixed(6), acc: acc };
+      if (c.speed != null && c.speed >= 0) x.kmh = Math.round(c.speed * 36) / 10; if (c.heading != null && !isNaN(c.heading)) x.brg = Math.round(c.heading);
+      q.push(x); if (q.length > 600) q.splice(1, 1); flush(); show();
+    }
+    function bad(e) { if (e.code === 1) { stop(); keep(0); say('no', '📍 Location खोल्नुहोस्', 'फोनले सोध्दा Allow थिच्नुहोस्, अनि फेरि सुरु गर्नुहोस् · Allow location, then press again'); } else show(); }
+    function stop() { if (id !== null) navigator.geolocation.clearWatch(id); id = null; if (lock) lock.release().catch(function () { /* gone */ }); lock = null; $('sdOn').hidden = false; $('sdOff').hidden = $('sdTip').hidden = true; }
+    function finish(a, b) { stop(); keep(0); done = true; q = []; $('sdOn').hidden = true; say('', a, b); }
+    function start() {
+      if (id !== null || done) return;
+      if (!navigator.geolocation) return say('no', 'यो फोनमा GPS छैन', 'अर्को फोन चलाउनुहोस् · Use another phone');
+      id = navigator.geolocation.watchPosition(got, bad, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 }); keep(1);
+      $('sdOn').hidden = true; $('sdOff').hidden = $('sdTip').hidden = false; awake(); show();
+    }
+    $('sdOn').addEventListener('click', start);
+    $('sdOff').addEventListener('click', function () { stop(); keep(0); q = []; sent = 0; say('', '✋ बन्द छ', 'फेरि पठाउन तल थिच्नुहोस् · Stopped'); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { awake(); flush(); } });
+    window.addEventListener('online', function () { hold = 0; flush(); });
+    setInterval(function () { if (over && !done) return finish('🔗 यो लिङ्क सकियो', 'This link has ended'); show(); flush(); }, 5000);
+    if (W.state === 'arrived' || W.state === 'cancelled') { keep(0); $('blSend').hidden = true; } else if (kept()) start();
+  })();
   function still() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
 
   function net() {

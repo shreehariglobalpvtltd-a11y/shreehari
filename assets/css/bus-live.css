@@ -40,6 +40,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-app
 .rail .dn{color:var(--muted)}.rail .dn i{background:var(--grn);border-color:var(--grn)}.rail .dn::before{background:var(--grn)}
 .rail .nx b{font-size:18px;font-weight:800}.rail .nx i{border-color:#F07C1F;background:#F07C1F}.rail li.nx span{font-size:16px}
 .rail .dy{padding:8px 0 2px;font-weight:700;color:var(--pri);font-size:14px;min-height:0}.rail .dy::before{display:none}
+/* cl1: this phone is the bus's GPS */
+.send{text-align:center;border-width:2px}.send p{margin:0 0 12px;font-size:15px}.send p b{display:block;font-size:20px;line-height:1.35}.send .note{margin:12px 0 0}
+.btn.big{min-height:72px;font-size:21px}.send.ok{border-color:#0B7A3B}.send.ok p b{color:var(--grn)}.send.wait{border-color:#F07C1F}.send.no{border-color:var(--red)}.send.no p b{color:var(--red)}
 /* the crew */
 .tot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .tot span{background:var(--soft);border-radius:12px;padding:8px 6px;text-align:center;font-size:12.5px;line-height:1.35}.tot b{display:block;font-size:21px;line-height:1.25}
