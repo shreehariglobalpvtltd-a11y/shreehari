@@ -16,7 +16,13 @@ Branch `claude/all-in-one-20270102`, cut from `release-20270102-ag1` (live on 2 
 
 WhatsApp, from Meta's own price page (2 Jan 2027): replies inside the 24-hour window are free for the first 1,000 a month per number, also without a payment method; after that they are charged and need one. Utility templates are charged, also inside the window. An Indian account not moved to INR billing by 31 Dec 2026 gets nothing delivered since 1 Jan 2027: check the currency in Meta's Billing Hub first.
 
-Deploy (on the PC with the key): prove the live base, push this branch to `/var/repos/shg.git`, back up, run the SQL, `deploy-prod.sh <live> claude/all-in-one-20270102 <release-name> --dry-run`, then without it, count the bookings before and after.
+State on 2 Jan 2027, evening: the owner said "sab garera live gardeu". Everything above is rehearsed (100+ bookings by all roles, 20 on the last berth: one wins) and reviewed three times; nothing is live. The only thing missing is the PC with the SSH key.
+
+Open questions for the owner: (1) the superadmin's extra PIN at the new sign-in; (2) one device per person: a phone signs the PC out; (3) a passenger's own purchase through a counter's QR: company's or counter's sale; (4) storing private cabins by their beds, to win back up to two berths per cabin; (5) cash the crew collected on an agent's ticket and the office settled is put on the agent's day close (`CounterBook`, an older money rule).
+
+Before the files: compare `SELECT NOW()` with PHP's `date()` on live; deploy outside the evening rush, as files are written one by one.
+
+Deploy: [GO-LIVE-2027-01-02.md](GO-LIVE-2027-01-02.md), on the PC with the key.
 
 Suites that fail the same way on `release-20270102-ag1` in the cloud (they need `shari-desktop/test/router.php` or the PC's setup): ec1, op1-one-pos, ls1, st1, lg1, ic1-bank-door, otp1-http, otp2-http, portal1-http.
 
