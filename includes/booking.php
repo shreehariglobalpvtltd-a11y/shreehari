@@ -409,6 +409,10 @@ final class BookingService
             // Staff get the 8-15 range the counter UI has always promised.
             throw new RuntimeException('Please enter a valid mobile number.');
         }
+        if ($seller === null && !Auth::isSellingStaff()) {
+            require_once __DIR__ . '/salecode.php';
+            SaleCode::brake($phone);      // qc1: unpaid bookings per number and per browser
+        }
 
         $route = Database::fetch('SELECT * FROM routes WHERE id = :id AND is_active = 1 LIMIT 1', ['id' => $routeId]);
         if ($route === null) {

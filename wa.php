@@ -25,6 +25,8 @@ $lang = in_array((string) ($_GET['l'] ?? ''), ['ne', 'hi', 'en'], true) ? (strin
 $from = Security::clean((string) ($_GET['from'] ?? ''), 40);
 $agentRaw = strtoupper(Security::clean((string) ($_GET['a'] ?? ''), 16));
 $agent = '';
+require_once INCLUDE_PATH . '/salecode.php';
+if ($agentRaw !== '' && !SaleCode::ok($agentRaw, $_GET['s'] ?? null)) { $agentRaw = ''; }      // qc1
 if ($agentRaw !== '') {
     try {
         require_once INCLUDE_PATH . '/agentwallet.php';

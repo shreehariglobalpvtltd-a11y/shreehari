@@ -165,6 +165,7 @@ function admin_nav(): array
                 'label' => '📞 फोन गर्नुपर्ने यात्रु · Pickup calls' . ($n > 0 ? ' (' . $n . ')' : ''),
                 'perm' => 'pickups.call', 'section' => $S3, 'hot' => $n > 0, 'badge' => $n]];
         })()),
+        ['href' => 'qr-codes.php',     'icon' => 'ticket',    'label' => 'टिकटको QR · Ticket QR codes', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'seat-table.php',   'icon' => 'clipboard', 'label' => 'सिट तालिका · Seat table', 'perm' => 'bookings.view', 'section' => $S3],
         ['href' => 'seat-watch.php',   'icon' => 'clipboard', 'label' => 'सिट निगरानी · Seat watch', 'perm' => 'reports.view', 'section' => $S3],
         ['href' => 'bookings.php',     'icon' => 'ticket',    'label' => $agentView ? 'My Tickets' : 'Tickets Register', 'perm' => 'bookings.view', 'section' => $S3],

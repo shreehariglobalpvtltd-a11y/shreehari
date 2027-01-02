@@ -79,6 +79,7 @@ register_shutdown_function('cleanup');
 
 echo "\n=== op5: every unpaid hold frees itself ===\n\n";
 cleanup();
+setKeep('public_unpaid_hour', '0', 'int'); setKeep('public_unpaid_day', '0', 'int');      // qc1: this suite books many times from one number
 foreach (['whatsapp_notify_customer' => '0', 'whatsapp_notify_admin' => '0', 'email_enabled' => '0'] as $k => $v) { setKeep($k, $v, 'bool'); }
 setKeep('booking_expiry_minutes', '120', 'int');
 setKeep('seat_hold_autorelease_on', null);

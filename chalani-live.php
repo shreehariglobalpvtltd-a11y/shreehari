@@ -464,6 +464,11 @@ dialog.pq::backdrop{background:rgba(8,15,30,.55)}
         <span class="<?= $boardDue > 0 ? 'c-board' : 'c-n' ?>">🚌 बसमा उठाउनु पर्ने · To collect on boarding: <?= (int) $boardDueN ?> जना · ₹<?= $e(number_format($boardDue)) ?></span>
       </div>
       <?php if ($crew && isset($crewMoney[(int) $dep['sid']])): echo $crewMoneyBox($crewMoney[(int) $dep['sid']]); endif; ?>
+      <?php if ($crew && !empty($dep['sid'])):   /* sw1: each counter with passengers on this bus - its own name, person, number and place, as it filled them in */
+          require_once INCLUDE_PATH . '/seattable.php';
+          foreach (SeatTable::of((int) $dep['sid'], 'stop', true)['desks'] as $dk): $tel = OpsHub::dialPhone((string) explode('/', $dk['phone'])[0], CounterDesk::side($dk['code']) === 'nepal' ? '977' : '91'); ?>
+        <div class="row">🏢 <b><?= $e($dk['name']) ?></b><?= $dk['person'] !== '' ? ' · ' . $e($dk['person']) : '' ?> · <?php if ($tel !== null): ?><a href="tel:<?= $e($tel['tel']) ?>">📞 <?= $e($dk['phone']) ?></a><?php else: ?>नम्बर छैन<?php endif; ?> · <?php if ($dk['map'] !== ''): ?><a href="<?= $e($dk['map']) ?>" target="_blank" rel="noopener">📍 नक्सा</a><?php else: ?>लोकेसन छैन<?php endif; ?></div>
+      <?php endforeach; endif; ?>
       <?php foreach ($groups as $place => $bks): $paxHere = array_sum(array_map(static fn(array $g): int => $g['n'], $bks)); ?>
         <div class="place">📍 <?= (int) ($placeNo[$place] ?? 0) ?> · <?= $e($place) ?> · <?= $paxHere ?> यात्रु</div>
         <?php foreach ($bks as $g): [$lbl, $cls] = OpsHub::payLabel($g['state']); $r = $g['r']; ?>

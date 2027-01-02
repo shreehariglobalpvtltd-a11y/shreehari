@@ -24,6 +24,8 @@ if (preg_match('#^/b/([A-Za-z0-9-]{2,16})/?$#', (string) parse_url((string) ($_S
     $raw = $m[1];
 }
 $raw = strtoupper(Security::clean(is_scalar($raw) ? (string) $raw : '', 16));
+require_once INCLUDE_PATH . '/salecode.php';
+if (!SaleCode::ok($raw, $_GET['s'] ?? null)) { $raw = ''; }      // qc1: a QR whose seal does not fit is the office's
 $who = ''; $town = ''; $agent = ''; $tel = ''; $src = 'link:web'; $nepal = false;
 try {
     $d = $raw !== '' ? CounterDesk::get($raw) : null;
