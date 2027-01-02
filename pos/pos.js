@@ -759,7 +759,7 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
   let prnPick = false;
   async function drawPrinters(found) {
     const p = await W.call('printers', { scan: found, ask: true }), a = p.now ? await W.call('alive', {}).catch(() => null) : null; if (a && a.moved) return drawPrinters(found);      // followed to its new address: read again
-    prnHere = !!p.now; $('oStart').checked = !!p.start; $('ver').textContent = 'S Hari Global Management ' + p.version + ' · ' + p.folder;
+    prnHere = !!p.now; $('oStart').checked = !!p.start; $('ver').textContent = 'S Hari Global Management ' + p.version; $('ver').title = p.folder || '';      // li1: the folder's name in plain sight only confused the staff
     mm = +p.mm === 58 ? 58 : 80; $('prnMore').open = !p.now;      // one printer chosen: nothing else to look at
     if (p.now) for (const x of p.saved || []) if (x.id !== p.now) await W.call('drop', { id: x.id }).catch(() => {});
     const cur = p.now ? (p.saved || []).find(x => x.id === p.now) || { id: p.now, name: p.nowName || p.now, how: '' } : null, open = !cur || prnPick || !!found || !!(a && !a.ok);

@@ -181,6 +181,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && CounterPortal::takesLogin
    held device step keep every older door exactly as it was.
    ===================================================================== */
 require_once INCLUDE_PATH . '/easylogin.php';
+/* li1 (2 Jan 2027): name + mobile + date of birth leads while login_dob_on = 1. Every older address
+   (?pick, ?pw, ?who, ?as, ?step, ?classic, ?old) keeps its own page. */
+if (Settings::getBool('login_dob_on', false) && Auth::deviceHold() === null && !Auth::newDeviceHold()) {
+    $dobPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['door'] ?? '') === 'dob';
+    if ($dobPost || (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && array_intersect(array_keys($_GET), ['who', 'pick', 'pw', 'as', 'classic', 'step', 'other', 'code', 'forget', 'relock', 'portal_old', 'old']) === [])) {
+        if (!$dobPost && ($me = Auth::admin()) !== null) {
+            Response::redirect($safeNext !== 'index.php' ? 'admin/' . $safeNext : ltrim(Auth::homeUrl($me), '/'));
+        }
+        require __DIR__ . '/_dob-door.php';
+        exit;
+    }
+}
 if (isset($_GET['app'])) { $_SESSION['shg_old_desk_app'] = $_GET['app'] === '1'; }   // op1: Auth::sellUrl()
 if (EasyLogin::on() && Auth::deviceHold() === null && !Auth::newDeviceHold() && !Auth::passwordFree()) {   // otp4: password-free opens the number door   // 30 Nov 2026 (otp1): a held code step shows first
     $easyPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['door'] ?? '') === 'easy';

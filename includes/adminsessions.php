@@ -281,6 +281,16 @@ final class AdminSessions
         ], $where, $params);
     }
 
+    /** li1 (2 Jan 2027): a new device takes the place of the others (DobLogin). The WhatsApp sign-in is not a device and stays. */
+    public static function endOthers(int $adminId, string $keepToken, string $reason): int
+    {
+        if ($adminId <= 0 || $keepToken === '' || !self::ensure()) {
+            return 0;
+        }
+        return Database::update('admin_sessions', ['ended_at' => date('Y-m-d H:i:s'), 'ended_by' => $adminId, 'end_reason' => mb_substr($reason, 0, 120)],
+            'admin_id = :a AND ended_at IS NULL AND token_hash <> :k', ['a' => $adminId, 'k' => self::hashToken($keepToken)]);
+    }
+
     /** A revoked device takes its open browsers with it. */
     public static function endDevice(int $adminId, string $deviceHash, int $by, string $reason = 'device revoked'): int
     {
@@ -427,6 +437,9 @@ final class AdminSessions
             if ($id <= 0 || $role === '' || $role === 'viewer') {
                 return 0;
             }
+            if (Settings::getBool('login_dob_on', false) && !Auth::admin2faEnabled($id)) {
+                return 730 * 86400;   // li1 (owner: "aafai logout nahos"): slides on every use
+            }
             if (self::rememberIsField($admin)) {
                 /* 25 Nov 2026 (mp1-lg, owner plan: "30-90 din samma login rahos"): the code default is
                    90 days (was 365) and the window is capped by login_remember_max_days (default 90,
@@ -456,6 +469,9 @@ final class AdminSessions
             $id   = (int) ($admin['id'] ?? 0);
             if ($id <= 0 || $role === '' || $role === 'viewer') {
                 return false;
+            }
+            if (Settings::getBool('login_dob_on', false)) {
+                return !Auth::admin2faEnabled($id);   // li1: everybody stays signed in until the office ends it
             }
             if (in_array($role, ['superadmin', 'manager', 'accountant'], true)) {
                 /* dt1 (27 Dec 2026, owner: "ek choti login garepachhi save hos"): an office login stays on its
@@ -489,6 +505,9 @@ final class AdminSessions
      */
     public static function idleLockMin(string $role): int
     {
+        if (Settings::getBool('login_dob_on', false)) {
+            return 0;   // li1: no PIN is asked again
+        }
         $min = (int) Settings::getString('staff_idle_lock_min', '30');
         if ($min > 0 && in_array($role, ['counter', 'agent'], true)
             && in_array($role, array_map('strval', Settings::getArray('staff_idle_lock_off_roles', [])), true)) {

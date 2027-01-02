@@ -11,13 +11,30 @@ window.ShgEasy = function (P) {
   const shut = d => { d.hidden = true; d.innerHTML = ''; freeze(); };
 
   /* ---------- sign in: a counter by PIN, an agent by ID and password, the office on the full page ---------- */
-  let list = [], pick = '', digits = '', first = false, sending = false;
+  let list = [], people = null, mode = '', digits = '', pick = '', first = false, sending = false;
   async function door(start) {
     first = !!start; pick = P.cfg().code || ''; if (!D.hidden) return;
-    try { const r = await P.api('/api/pos-door.php'); if (r.ok) list = r.data.counters; } catch (e) { /* no internet: the counters this page knows */ }
+    try { const r = await P.api('/api/pos-door.php'); if (r.ok) { list = r.data.counters; people = r.data.people || null; } } catch (e) { /* no internet: the counters this page knows */ }
     if (!list.length) list = P.desks().map(d => ({ code: d.code, name: d.name }));
-    first ? counters() : pin();
+    people ? modes() : first ? counters() : pin();
   }
+  /* li1 (2 Jan 2027, owner: mode, name, mobile and date of birth): only while the server sends the names (login_dob_on) */
+  const MODES = { counter: '🏢 काउन्टर', agent: '🤝 एजेन्ट', admin: '👑 एडमिन' };
+  function modes() {
+    box(D, 'को हुनुहुन्छ?', '<div class="cgrid">' + Object.keys(MODES).map(m => '<button type="button" class="btn" data-ez="mode" data-v="' + m + '"><b>' + MODES[m] + '</b></button>').join('') + '</div><div class="acts"><button type="button" class="btn" data-ez="oldway">PIN वा पासवर्ड</button><button type="button" class="btn" data-ez="skip">पछि</button></div>');
+  }
+  function names(m) {
+    mode = m; const l = people[m] || [];
+    box(D, 'आफ्नो नाम छान्नुहोस्', l.length ? '<div class="cgrid">' + l.map(p => '<button type="button" class="btn" data-ez="name" data-v="' + p.id + '"><b>' + esc(p.name) + '</b><small>' + esc(p.sub) + '</small></button>').join('') + '</div>' : '<p>एडमिनले मोबाइल र जन्म मिति राखेपछि नाम देखिन्छ।</p>');
+    D.querySelector('.box').insertAdjacentHTML('beforeend', '<div class="acts"><button type="button" class="btn" data-ez="modes">‹ फर्कने</button><button type="button" class="btn" data-ez="oldway">PIN वा पासवर्ड</button></div>');
+  }
+  function facts(id) {
+    const p = (people[mode] || []).find(x => x.id === +id); if (!p) return names(mode); pick = p.id;
+    const n = (i, l, x) => '<label class="fld"><span>' + l + '</span><input id="' + i + '" inputmode="numeric" maxlength="' + x + '" autocomplete="off"></label>';
+    box(D, esc(p.name), n('ezMob', 'मोबाइल नम्बर', 16) + '<div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px">' + n('ezDd', 'जन्म गते', 2) + n('ezMm', 'महिना', 2) + n('ezYy', 'साल (AD)', 4) + '</div>' + (p.pin ? '<label class="fld"><span>एडमिन PIN</span><input id="ezPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>' : '') + '<button type="button" class="btn dark wide" data-ez="factsgo">खोल्ने · Sign in</button><button type="button" class="btn wide" data-ez="mode" data-v="' + mode + '">‹ अर्को नाम</button>');
+    $('ezMob').focus();
+  }
+  const sendFacts = () => enter({ person: pick, mode, mobile: $('ezMob').value, dd: $('ezDd').value, mm: $('ezMm').value, yy: $('ezYy').value, pin: $('ezPin') ? $('ezPin').value : '' });
   function counters() {
     box(D, 'कुन काउन्टर?', '<div class="cgrid">' + list.map(d => { const n = d.name.split(/\s+[—–-]\s+/); return '<button type="button" class="btn' + (d.code === pick ? ' dark' : '') + '" data-ez="desk" data-v="' + esc(d.code) + '"><b>📍 ' + esc(n[0]) + '</b><small>' + esc(n.slice(1).join(' · ') || d.code) + '</small></button>'; }).join('') + '</div>' + foot(), first ? 1 : 0);
   }
@@ -43,7 +60,7 @@ window.ShgEasy = function (P) {
     try { r = await P.api('/api/pos-door.php', body); } catch (e) { r = { ok: false, msg: 'नेट छैन — नेट आएपछि खोल्नुहोस्' }; }
     sending = false; if (D.firstElementChild) D.firstElementChild.classList.remove('busy');
     if (!r.ok) { digits = ''; dots(); return bad(D, r.msg || 'मिलेन'); }
-    await P.signed(body.counter || ''); P.fx('ok');
+    await P.signed(body.counter || (r.data && r.data.desk) || ''); P.fx('ok');
     if (first && P.W) return printer(); shut(D); P.say('✅ खुल्यो — अब सिट थिचेर ticket काट्नुहोस्', 'ok');
   }
 
@@ -225,11 +242,11 @@ window.ShgEasy = function (P) {
     if (!x.ok) return bad(D, x.msg || 'सेभ भएन'); pn = x.data; drawPins(); P.fx('ok'); P.say(map ? '✅ लोकेसन सेभ भयो' : '🗑️ लोकेसन हटाइयो', 'ok');
   }
 
-  const DO = { pinok: (v, b) => { const i = b.parentNode.querySelector('input'), t = i.value.trim(); if (!t) return bad(D, 'पहिले लिङ्क टाँस्नुहोस्'); pinSave(i, t); }, pindel: async (v, b) => { const i = b.parentNode.querySelector('input'); if (b.dataset.sure) return pinSave(i, ''); b.dataset.sure = 1; b.textContent = 'हटाउने?'; }, pinsee: v => window.open(v, '_blank', 'noopener'), pinnew: () => { shut(D); P.site('/admin/routes.php'); }, rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र PIN दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
+  const DO = { modes, mode: names, name: facts, factsgo: sendFacts, oldway: () => { people = null; counters(); }, pinok: (v, b) => { const i = b.parentNode.querySelector('input'), t = i.value.trim(); if (!t) return bad(D, 'पहिले लिङ्क टाँस्नुहोस्'); pinSave(i, t); }, pindel: async (v, b) => { const i = b.parentNode.querySelector('input'); if (b.dataset.sure) return pinSave(i, ''); b.dataset.sure = 1; b.textContent = 'हटाउने?'; }, pinsee: v => window.open(v, '_blank', 'noopener'), pinnew: () => { shut(D); P.site('/admin/routes.php'); }, rate: setRate, desk: v => { pick = v; pin(); }, back: counters, agent, key, skip: () => shut(D), full: () => { shut(D); P.site('/admin/login.php?app=2'); }, agentgo: () => { const i = $('ezId').value.trim(), w = $('ezPw').value; if (!i || !w) return bad(D, 'ID र PIN दुवै लेख्नुहोस्'); enter({ id: i, password: w }); },
     prn: async v => { try { await P.W.call('choose', { id: v }); P.fx('ok'); } catch (e) { return bad(D, e.message === 'PAIR' ? 'यो फोन जोड्न सेटिङमा जानुहोस्' : e.message); } printer(); }, find: () => printer(true), other: async () => { shut(D); P.go('set'); }, test: () => P.test(), done: () => { shut(D); P.go('seat'); } };
   D.addEventListener('click', e => { const b = e.target.closest('[data-ez]'); if (b) DO[b.dataset.ez](b.dataset.v, b); });
   M.addEventListener('click', e => { const b = e.target.closest('[data-pay]'); if (b && pend && Date.now() - M.dataset.at > 250) pend(b.dataset.pay); });      // the second half of a double tap is not an answer
-  document.addEventListener('keydown', e => { if (D.hidden) return; if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } }, true);
+  document.addEventListener('keydown', e => { if (D.hidden) return; if (/^F[2349]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape') { e.preventDefault(); shut(D); return; } if (D.querySelector('.pad') && /^(\d|Backspace|Enter)$/.test(e.key)) { e.preventDefault(); key(e.key === 'Backspace' ? '⌫' : e.key === 'Enter' ? '✓' : e.key); } else if (e.key === 'Enter' && $('ezPw') && e.target.tagName === 'INPUT') { e.preventDefault(); DO.agentgo(); } else if (e.key === 'Enter' && $('ezMob') && e.target.tagName === 'INPUT') { e.preventDefault(); sendFacts(); } }, true);
   /* ---------- the ticket link: name and number, on any phone (st1, b.php) ---------- */
   async function bookLink() {
     const s = P.setup() || {}, L = P.live().staff, code = L && L.role === 'agent' ? s.agentCode || '' : P.cfg().code || '', url = 'https://www.shreehariglobal.in/b' + (code ? '/' + encodeURIComponent(code) : ''), text = '🎫 S Hari Global — भारत ⇄ नेपाल बस\nनाम र नम्बर हालेर टिकट काट्नुहोस्:\n' + url;

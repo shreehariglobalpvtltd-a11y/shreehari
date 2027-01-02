@@ -127,6 +127,7 @@ function admin_nav(): array
         ['href' => 'routes.php',       'icon' => 'road',      'label' => 'Pickup / Drop Stops & Fares', 'perm' => 'routes.view',  'section' => $S2],
         ['href' => 'fare-book.php',    'icon' => 'card',      'label' => 'भाडा घटाउने, बढाउने · Fare book', 'perm' => 'settings.manage', 'section' => $S2],
         ['href' => 'new-counter.php',  'icon' => 'building',  'label' => 'नयाँ काउन्टर · New counter', 'perm' => 'permissions.manage', 'section' => $S2],
+        ['href' => 'login-people.php', 'icon' => 'shield',    'label' => 'लगइन: मोबाइल र जन्म मिति · Login details', 'perm' => 'permissions.manage', 'section' => $S2],
         ['href' => 'counter-pins.php', 'icon' => 'shield',    'label' => 'सबैको PIN · Sign-in PINs', 'perm' => 'permissions.manage', 'section' => $S2],
         ['href' => 'offline-seats.php', 'icon' => 'shield',   'label' => 'अफलाइन सिट · Offline seats', 'perm' => 'permissions.manage', 'section' => $S2],
         ['href' => 'agreements.php',   'icon' => 'user-cog',  'label' => 'Agents by Location (web cards)', 'perm' => 'customers.view', 'section' => $S2],

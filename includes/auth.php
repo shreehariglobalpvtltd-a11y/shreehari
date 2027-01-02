@@ -1572,6 +1572,9 @@ final class Auth
             if ($via === 'portal' && CounterPortal::skipsOtp($role, $admin['permissions'] ?? null)) {
                 return false;
             }
+            if ($via === 'dob') {
+                return false;   // li1 (owner): mobile + date of birth, no code; the admin gets a notice instead (DobLogin)
+            }
             require_once __DIR__ . '/otpservice.php';
             require_once __DIR__ . '/trusteddevices.php';
             $intl = self::staffIntl($admin);
