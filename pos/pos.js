@@ -695,11 +695,24 @@ table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:baseli
     ['बस', 1, [['🗓️', 'बस चल्ने मिति', 'run-days.php'], ['🚍', 'बस / सिट / भाडा', 'bus-control.php'], ['💺', 'सिट नक्सा', 'seatmap.php'], ['🗺️', 'Live नक्सा', 'map.php'], ['🧭', 'अहमदाबाद आउने बाटो', '#map'], ['🛰️', 'बसमा फोन जोड्ने (GPS)', 'gps-center.php']]],
     ['यो PC / फोन', 0, [['🖨️', 'प्रिन्टर र काउन्टर', '#set'], ['⚙️', 'अरू सेटिङ', 'easy-settings.php', 1]]]
   ];
+  /* ag1: an agent's own pages in place of the counter's drawer; the figures on top come from api/pos-me.php */
+  const MINE = [['💰', 'मेरो हिसाब', 'agent-home.php'], ['🧾', 'कमिसन, ticket अनुसार', 'agent-statement.php'], ['👥', 'मेरा यात्रु', 'agent-passengers.php']];
+  const isAgent = () => !!live.staff && live.staff.role === 'agent';
+  let meN = 0;
+  async function drawMe() {
+    const n = ++meN, box = $('meBox'); if (!box) return;
+    let r; try { r = await api('/api/pos-me.php'); } catch (e) { r = { ok: false, msg: 'नेट आएपछि कमिसन देखिन्छ' }; }
+    if (n !== meN || !$('meBox')) return;
+    if (!r.ok) { $('meBox').innerHTML = '<p class="none">' + esc(r.msg || 'खुलेन') + '</p>'; return; }
+    const d = r.data, T = (a, b, c) => '<div' + (c ? ' class="hero"' : '') + '><span>' + a + '</span><b>' + esc(b) + '</b></div>';
+    $('meBox').innerHTML = '<div class="sum">' + T('आजको कमिसन', cash(d.today.commission), 1) + T('आजका यात्रु', d.today.heads) + T('यो महिनाको कमिसन', cash(d.month.commission)) + T('यो महिनाका यात्रु', d.month.heads) + (d.give > 0 ? T('कम्पनीलाई दिनुपर्ने', cash(d.give)) : d.get > 0 ? T('कम्पनीबाट पाउनुपर्ने', cash(d.get)) : T('हिसाब', '✅ मिलेको')) + '</div>' + (d.sure ? '' : '<p class="oldn">⚠️ यो हिसाब पूरा मिलेको छैन, अफिसलाई सोध्नुहोस्।</p>') + (d.stop ? '<p class="oldn">⛔ ' + esc(d.stop) + '</p>' : '') + (d.rate ? '<p class="hintp">मेरो दर: ' + esc(d.rate) + '</p>' : '');
+  }
   const isOffice = () => !!live.staff && ['superadmin', 'manager'].includes(live.staff.role);
   function drawMan() {
     const tile = x => '<button type="button" class="tile" ' + (x[2] === '#set' ? 'data-go="set"' : x[2] === '#pin' ? 'data-pins="1"' : x[2] === '#rate' ? 'data-rate="1"' : x[2] === '#blink' ? 'data-blink="1"' : x[2] === '#ai' ? 'data-ai="1"' : x[2] === '#map' ? 'data-path="/route-map.php"' : 'data-path="/admin/' + x[2] + '"') + '><i aria-hidden="true">' + x[0] + '</i>' + x[1] + '</button>', L = live.staff;
-    $('man').innerHTML = L ? '<div class="card me"><b>' + esc(L.name) + '</b><span>' + (isOffice() ? 'एडमिन — सबै मिलाउन मिल्छ' : 'टिकट, ticket र आफ्नो हिसाब') + '</span></div>' + MAN.filter(g => !g[1] || isOffice()).map(g => '<h2 class="cn">' + g[0] + '</h2><div class="tiles">' + g[2].filter(x => !x[3] || isOffice()).map(tile).join('') + '</div>').join('')
+    $('man').innerHTML = L ? '<div class="card me"><b>' + esc(L.name) + '</b><span>' + (isOffice() ? 'एडमिन — सबै मिलाउन मिल्छ' : 'टिकट, ticket र आफ्नो हिसाब') + '</span></div>' + (isAgent() ? '<div id="meBox" aria-live="polite"><p class="none">हिसाब खुल्दैछ…</p></div>' : '') + MAN.filter(g => !g[1] || isOffice()).map(g => isAgent() && g[0] === 'पैसा' ? [g[0], 0, MINE] : g).map(g => '<h2 class="cn">' + g[0] + '</h2><div class="tiles">' + g[2].filter(x => !x[3] || isOffice()).map(tile).join('') + '</div>').join('')
       : '<div class="card login"><h2>लगइन एक पटक मात्र</h2><p>काउन्टर PIN ले, एजेन्ट ID र password ले खुल्छ।</p><button type="button" class="btn dark wide" data-door="1">लगइन · Sign in</button><button type="button" class="btn wide" data-go="sell">Skip — लगइन बिना ticket काट्ने</button></div>';
+    if (isAgent()) drawMe();
   }
   async function pickDesk() {
     if (!isOffice()) return E.door();      // a counter changes with its PIN
