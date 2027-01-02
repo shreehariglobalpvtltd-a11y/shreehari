@@ -22,7 +22,7 @@ try {
     check('₹700 earned, ₹200 taken back: ₹500 more today and this month', $d('today') === 500.0 && $d('month') === 500.0, [$b['data'] ?? 0, $n['data'] ?? 0]);
     $net = static fn(array $x): float => $x['data']['give'] - $x['data']['get']; check('cash in hand less commission is what is left to hand over', round($net($n) - $net($b), 2) === 8500.0, [$net($b), $net($n)]);
     check('the same as the agent\'s own page', round(AgentReport::home($a)['today']['commission'], 2) === round($n['data']['today']['commission'], 2));
-    $z = (int) Database::scalar("SELECT a.id FROM admins a WHERE a.role = 'agent' AND a.is_active = 1 AND NOT EXISTS (SELECT 1 FROM agent_ledger l WHERE l.agent_admin_id = a.id) LIMIT 1", [], 0); if ($z) { check('nothing earned is 0, never -0', !str_contains(json_encode($as($z)), '-0'), $as($z)); }
+    $z = (int) Database::scalar("SELECT a.id FROM admins a WHERE a.role = 'agent' AND a.is_active = 1 AND NOT EXISTS (SELECT 1 FROM agent_ledger l WHERE l.agent_admin_id = a.id) LIMIT 1", [], 0); if ($z) { check('nothing earned is 0, never -0', !str_contains(json_encode($as($z)), ':-0'), $as($z)); }
     check('no sale, no fare, no company share in the answer', array_diff(array_keys($n['data']), ['code', 'rate', 'today', 'month', 'give', 'get', 'sure', 'stop']) === [] && !isset($n['data']['today']['sales']), array_keys($n['data']));
     foreach (['superadmin', 'counter'] as $r) { $x = $as($id($r)); check("$r: refused", ($x['ok'] ?? true) === false, $x); } check('nobody signed in: refused', ($as(0)['ok'] ?? true) === false);
 } finally { Database::delete('agent_ledger', 'note = :n', ['n' => $note]); }
