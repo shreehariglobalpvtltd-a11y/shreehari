@@ -1,4 +1,26 @@
-# Progress - ticket system (owner's list of 30 Dec 2026)
+# Progress - ticket system
+
+Order of the owner: [ALL-IN-ONE.md](ALL-IN-ONE.md) (2 Jan 2027). **Continue here.**
+
+Branch `claude/all-in-one-20270102`, cut from `release-20270102-ag1` (the newest release on GitHub; that it is the live one is NOT PROVEN from the cloud: run the loop in DEPLOY.md first). Built in a cloud session: no SSH key there, so nothing of it is live.
+
+| Release | State | What is left |
+|---|---|---|
+| 1 seat table, cut by / account, seat lock | built and tested (sw1) | deploy |
+| 2 seat watch | built and tested (sw1) | run `database/upgrade-2027-01-02-sw1-seat-watch.sql` by hand first; deploy |
+| 3 chalani and counter places | built and tested (sw1, qc1) | paper: owner |
+| 4 crew app | the web page has scan, 4 digits, offline, roles (driver / co-driver / conductor / host) | GPS with the screen off: source of the S Hari Driver app, on the owner's PC; real phone: owner |
+| 5 ticket QR | built and tested (qc1) | deploy; real WhatsApp: owner |
+| 6 Windows app, print, WhatsApp | print jobs, phone to PC and the "Hi SHG-..." answer exist | the setup's folder question: `shari-desktop` on the owner's PC; Meta billing: owner |
+| 7 sign-in by name, mobile, date of birth | built and tested, OFF (li1) | owner's answer on the superadmin's extra step; dates of birth filled in on `admin/login-people.php` |
+
+Deploy (on the PC with the key): prove the live base, push this branch to `/var/repos/shg.git`, back up, run the SQL, `deploy-prod.sh <live> claude/all-in-one-20270102 <release-name> --dry-run`, then without it, count the bookings before and after.
+
+Suites that fail the same way on `release-20270102-ag1` in the cloud (they need `shari-desktop/test/router.php` or the PC's setup): ec1, op1-one-pos, ls1, st1, lg1, ic1-bank-door, otp1-http, otp2-http, portal1-http.
+
+---
+
+## The owner's list of 30 Dec 2026
 
 Live now: `release-20261231-ls1` (31 Dec 2026, 12:52 IST) = deploy base. Windows 1.9.0, Android 1.7.0.
 
